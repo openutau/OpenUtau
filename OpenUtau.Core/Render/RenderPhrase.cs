@@ -66,6 +66,7 @@ namespace OpenUtau.Core.Render {
         public readonly double adjustedTempo;
         public readonly Tuple<string, int?, string>[] flags;// flag, value, abbr. Abbr is kept here for flag filtering.
         public readonly string suffix;
+        public readonly string suffix2; // only set when the part has an xsy curve
         public readonly float volume;
         public readonly float velocity;
         public readonly float modulation;
@@ -75,10 +76,26 @@ namespace OpenUtau.Core.Render {
         // voicevox & enunu args
         public readonly int toneShift;
 
-        public readonly UOto oto;
-        public readonly ulong hash;
+        public UOto oto { get; private set; }
+        public readonly UOto oto2;
+        public ulong hash { get; private set; }
 
-        internal RenderPhone(UProject project, UTrack track, UVoicePart part, UNote note, UPhoneme phoneme, int phrasePosition) {
+        // Masks the hashes of an xsy secondary-variant render so its cache
+        // files stay distinct from the primary render's.
+        internal const ulong Oto2HashMask = 0x5858585858585858;
+
+        /// <summary>
+        /// A copy of this phone carrying a different oto (the secondary oto of an
+        /// xsy render) with the matching hash mask.
+        /// </summary>
+        internal RenderPhone WithOto(UOto oto) {
+            var copy = (RenderPhone)MemberwiseClone();
+            copy.oto = oto;
+            copy.hash = hash ^ Oto2HashMask;
+            return copy;
+        }
+
+        internal RenderPhone(UProject project, UTrack track, UVoicePart part, UNote note, UPhoneme phoneme, int phrasePosition, bool xsyAvailable) {
             position = part.position + phoneme.position - phrasePosition;
             duration = phoneme.Duration;
             end = position + duration;
@@ -120,6 +137,11 @@ namespace OpenUtau.Core.Render {
             string voiceColor = phoneme.GetVoiceColor(project, track);
             suffix = track.Singer.Subbanks.FirstOrDefault(
                 subbank => subbank.Color == voiceColor)?.Suffix ?? string.Empty;
+            string targetColor = xsyAvailable ? phoneme.GetVoiceColor2(project, track) : null;
+            if (!string.IsNullOrEmpty(targetColor)) {
+                suffix2 = track.Singer.Subbanks.FirstOrDefault(
+                    subbank => subbank.Color == targetColor)?.Suffix ?? string.Empty;
+            }
             volume = phoneme.GetExpression(project, track, Format.Ustx.VOL).Item1 * 0.01f;
             velocity = phoneme.GetExpression(project, track, Format.Ustx.VEL).Item1 * 0.01f;
             modulation = phoneme.GetExpression(project, track, Format.Ustx.MOD).Item1 * 0.01f;
@@ -129,6 +151,12 @@ namespace OpenUtau.Core.Render {
             toneShift = (int)phoneme.GetExpression(project, track, Format.Ustx.SHFT).Item1;
 
             oto = phoneme.oto;
+            if (oto != null && !string.IsNullOrEmpty(targetColor)) {
+                string basePhoneme = oto.Phonetic ?? phoneme.phoneme;
+                if (track.Singer.TryGetMappedOto(basePhoneme, note.tone, targetColor, out var secondaryOto)) {
+                    oto2 = secondaryOto;
+                }
+            }
             hash = Hash();
         }
         private ulong Hash() {
@@ -147,6 +175,9 @@ namespace OpenUtau.Core.Render {
                         }
                     }
                     writer.Write(suffix);
+                    if (suffix2 != null) {
+                        writer.Write(suffix2);
+                    }
                     writer.Write(volume);
                     writer.Write(velocity);
                     writer.Write(modulation);
@@ -177,7 +208,7 @@ namespace OpenUtau.Core.Render {
         public readonly double leadingMs;
 
         public readonly RenderNote[] notes;
-        public readonly RenderPhone[] phones;
+        public RenderPhone[] phones { get; private set; }
 
         public readonly float[] pitches;
         public readonly float[] pitchesBeforeDeviation;
@@ -187,12 +218,20 @@ namespace OpenUtau.Core.Render {
         public readonly float[] toneShift;
         public readonly float[] tension;
         public readonly float[] voicing;
+        public readonly float[] xsy;
         public readonly Tuple<string, float[]>[] curves;//custom curves defined by renderer
         public readonly ulong preEffectHash;
-        public readonly ulong hash;
+        public ulong hash { get; private set; }
 
         internal readonly IRenderer renderer;
         public readonly string wavtool;
+
+        /// <summary>
+        /// The [startMs, endMs) range (absolute ms) of the rendered phrase
+        /// audio, including the leading pre-utter and the release tail,
+        /// matching the slot layout used by the mix.
+        /// </summary>
+        public readonly PhraseLayout Layout;
 
         private List<string> cacheFiles = new List<string>();
 
@@ -230,8 +269,11 @@ namespace OpenUtau.Core.Render {
             notes = uNotes
                 .Select(n => new RenderNote(project, part, n, position))
                 .ToArray();
+            // xsy (cross synthesis) work is skipped entirely unless the part
+            // actually carries an xsy curve, so default renders pay nothing.
+            bool xsyAvailable = part.curves.Any(c => c.abbr == Format.Ustx.XSY);
             phones = phonemes
-                .Select(p => new RenderPhone(project, track, part, p.Parent, p, position))
+                .Select(p => new RenderPhone(project, track, part, p.Parent, p, position, xsyAvailable))
                 .ToArray();
 
             leading = phones.First().leading;
@@ -442,6 +484,16 @@ namespace OpenUtau.Core.Render {
                     case Format.Ustx.TENC: tension = curveSampled; break;
                     case Format.Ustx.BREC: breathiness = curveSampled; break;
                     case Format.Ustx.VOIC: voicing = curveSampled; break;
+                    case Format.Ustx.XSY:
+                        xsy = curveSampled;
+                        foreach (var phone in phones) {
+                            int startIdx = Math.Max(0, (phone.position - phone.leading - pitchStart) / pitchInterval);
+                            int endIdx = Math.Min(xsy.Length, Math.Max(0, (phone.position - pitchStart) / pitchInterval));
+                            for (int k = startIdx; k < endIdx; k++) {
+                                xsy[k] = 0f;
+                            }
+                        }
+                        break;
                     default:
                         curves.Add(Tuple.Create(curve.abbr,curveSampled));
                         break;
@@ -468,6 +520,16 @@ namespace OpenUtau.Core.Render {
             this.curves = curves.ToArray();
             preEffectHash = Hash(false);
             hash = Hash(true);
+
+            try {
+                var layout = renderer.Layout(this);
+                double startMs = layout.positionMs - layout.leadingMs;
+                Layout = new PhraseLayout(startMs, startMs + layout.estimatedLengthMs, layout.leadingMs, layout.estimatedLengthMs);
+            } catch {
+                // Layout can fail when the singer is not usable; fall back
+                // to the phoneme span.
+                Layout = new PhraseLayout(positionMs, endMs, 0, endMs - positionMs);
+            }
         }
 
         private static float[] SampleCurve(UCurve curve, int start, int length, Func<float, UCurve, float> convert) {
@@ -498,7 +560,7 @@ namespace OpenUtau.Core.Render {
                         writer.Write(phone.hash);
                     }
                     if (postEffect) {
-                        foreach (var array in new float[][] { pitches, dynamics, gender, breathiness, toneShift, tension, voicing }) {
+                        foreach (var array in new float[][] { pitches, dynamics, gender, breathiness, toneShift, tension, voicing, xsy }) {
                             if (array == null) {
                                 writer.Write("null");
                             } else {
@@ -519,6 +581,25 @@ namespace OpenUtau.Core.Render {
             }
         }
 
+        /// <summary>
+        /// The secondary variant of an xsy cross-synthesis render: a separate phrase
+        /// in which every phone that has an oto2 carries the oto2 instead of the oto,
+        /// with the xsy hash mask applied. The live phrase is never mutated. The copy
+        /// shares the cache-file list, so both variants' cache files are cleaned up
+        /// together.
+        /// </summary>
+        internal static RenderPhrase BuildXsyVariant(RenderPhrase src) {
+            var variant = (RenderPhrase)src.MemberwiseClone();
+            var phones = new RenderPhone[src.phones.Length];
+            for (int i = 0; i < src.phones.Length; ++i) {
+                var phone = src.phones[i];
+                phones[i] = phone.oto2 != null ? phone.WithOto(phone.oto2) : phone;
+            }
+            variant.phones = phones;
+            variant.hash = src.hash ^ RenderPhone.Oto2HashMask;
+            return variant;
+        }
+
         public static List<RenderPhrase> FromPart(UProject project, UTrack track, UVoicePart part) {
             var phrases = new List<RenderPhrase>();
             var phonemes = part.phonemes
@@ -527,9 +608,14 @@ namespace OpenUtau.Core.Render {
             if (phonemes.Count == 0) {
                 return phrases;
             }
+            var renderer = track.RendererSettings.Renderer;
             var phrasePhonemes = new List<UPhoneme>() { phonemes[0] };
             for (int i = 1; i < phonemes.Count; ++i) {
-                if (phonemes[i - 1].End != phonemes[i].position) {
+                // A gap normally starts a new phrase, but the renderer may ask
+                // to keep adjacent phrases together when their padded audio
+                // would overlap (e.g. DiffSinger input padding).
+                if (phonemes[i - 1].End != phonemes[i].position
+                    && !renderer.ShouldMergePhrases(project, track, phonemes[i - 1], phonemes[i])) {
                     phrases.Add(new RenderPhrase(project, track, part, phrasePhonemes));
                     phrasePhonemes.Clear();
                 }

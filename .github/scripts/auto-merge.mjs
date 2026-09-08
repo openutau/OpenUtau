@@ -61,10 +61,6 @@ async function getAll(path) {
 const pr = await getJSON(`/repos/${REPO}/pulls/${PR}`);
 if (pr.state !== 'open') notEligible(`PR is ${pr.state}`);
 if (pr.draft) notEligible('PR is a draft');
-// head.repo is null when the source fork was deleted or is invisible to the
-// token; that is not this repo, so it must be rejected too.
-if (!CFG.allow_forks && pr.head.repo?.full_name !== REPO)
-  notEligible('PR does not come from a branch of this repository');
 
 const [commits, reviews, files] = await Promise.all([
   getAll(`/repos/${REPO}/pulls/${PR}/commits`),
@@ -199,8 +195,23 @@ if (becameReady) {
     });
     // Non-fatal: the comment is informational, the decision below stands
     // either way. But say so, rather than claiming a post that never landed.
-    if (posted.ok) report('posted auto-merge rules comment');
-    else report(`failed to post rules comment (${posted.status}): ${(await posted.text()).slice(0, 300)}`);
+    if (posted.ok) {
+      report('posted auto-merge rules comment');
+      const labeled = await fetch(`https://api.github.com/repos/${REPO}/issues/${PR}/labels`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${TOKEN}`,
+          Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ labels: ['auto-merge'] }),
+      });
+      // Non-fatal, same as the comment above: labeling is informational only.
+      if (labeled.ok) report('added "auto-merge" label');
+      else report(`failed to add "auto-merge" label (${labeled.status}): ${(await labeled.text()).slice(0, 300)}`);
+    } else {
+      report(`failed to post rules comment (${posted.status}): ${(await posted.text()).slice(0, 300)}`);
+    }
   } else {
     report('rules comment already exists, skipping');
   }

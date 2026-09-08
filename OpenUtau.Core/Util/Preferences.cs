@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -133,6 +133,7 @@ namespace OpenUtau.Core.Util {
                         };
                         Default.PreferPortAudio = null;
                     }
+                    Default.MigrateRealTimePitchMode();
                 } else {
                     Reset();
                 }
@@ -185,6 +186,7 @@ namespace OpenUtau.Core.Util {
             public bool DiffSingerVarianceLocalPitchPatch = false;
             public bool DiffSingerLangCodeHide = false;
             public bool DiffSingerLocalRetaking = false;
+            public bool Metronome = false;
             public bool SkipRenderingMutedTracks = false;
             public string Language = string.Empty;
             public string? SortingOrder = null;
@@ -202,6 +204,9 @@ namespace OpenUtau.Core.Util {
             public uint AudioBackEnd = 0; // 0 = Automatic, 1 = MiniAudio, 2 = SDL
             public bool UseSystemDefaultAudioDevice = true;
             public double PlayPosMarkerMargin = 0.9;
+            public int MetronomeVolume = 60;
+            public int MetronomeHighFrequency = 2200;
+            public int MetronomeLowFrequency = 1320;
             public int LockStartTime = 0;
             public int PlaybackAutoScroll = 2;
             public bool ReverseLogOrder = true;
@@ -210,8 +215,12 @@ namespace OpenUtau.Core.Util {
             public bool ShowGhostNotes = true;
             public bool NoteHoverGlow = true;
             public bool ShowPlaybackNoteHighlight = true;
+            public bool ShowPlaybackNoteBounce = false;
             public EditTool EditTool = new EditTool();
             public bool PlayTone = true;
+            /// <summary>Legacy; migrated to <see cref="RealTimePitchMode"/> on load.</summary>
+            public bool RealTimePitchGeneration = false;
+            public int RealTimePitchMode = (int)LivePitchMode.Off;
             public bool ShowVibrato = true;
             public bool ShowPitch = true;
             public bool ShowFinalPitch = true;
@@ -293,6 +302,17 @@ errors.txt
             [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
             public int? Theme;
             public bool? PreferPortAudio = false;
+
+            public void MigrateRealTimePitchMode() {
+                if (RealTimePitchGeneration && RealTimePitchMode == (int)LivePitchMode.Off) {
+                    RealTimePitchMode = (int)LivePitchMode.Normal;
+                }
+                RealTimePitchGeneration = false;
+                if (RealTimePitchMode < (int)LivePitchMode.Off
+                    || RealTimePitchMode > (int)LivePitchMode.Fast) {
+                    RealTimePitchMode = (int)LivePitchMode.Off;
+                }
+            }
         }
 
         /// <summary>
