@@ -182,6 +182,7 @@ namespace OpenUtau.App.ViewModels {
                             ExpShadowOpacity = 0;
                         } else {
                             ExpTrackHeight = 0;
+                            ExpShadowOpacity = 0.3;
                         }
                         ShowCurveToolbar = descriptor.type == UExpressionType.Curve;
                     } else {
@@ -1015,7 +1016,7 @@ namespace OpenUtau.App.ViewModels {
             }
             var vibrato = note.vibrato;
             DocManager.Inst.StartUndoGroup("command.vibrato.edit");
-            DocManager.Inst.ExecuteCmd(new VibratoLengthCommand(Part, note, vibrato.length == 0 ? NotePresets.Default.DefaultVibrato.VibratoLength : 0));
+            DocManager.Inst.ExecuteCmd(new VibratoLengthCommand(Part, note, vibrato.GetToggleLength()));
             DocManager.Inst.EndUndoGroup();
         }
 
@@ -1165,6 +1166,19 @@ namespace OpenUtau.App.ViewModels {
                     SetPlayPos(setPlayPosTick.playPosTick, setPlayPosTick.waitingRendering);
                     if (!setPlayPosTick.pause || Preferences.Default.LockStartTime == 1) {
                         MaybeAutoScroll(PlayPosX);
+                    }
+                    if (Preferences.Default.NoteSelectionOnPlay && Part != null && !setPlayPosTick.pause && !setPlayPosTick.waitingRendering) {
+                        int relativeTick = setPlayPosTick.playPosTick - Part.position;
+                        var hitNote = Part.notes.FirstOrDefault(n => n.position <= relativeTick && n.End > relativeTick);
+                        if (hitNote != null) {
+                            if (!Selection.Contains(hitNote) || Selection.Count > 1) {
+                                SelectNote(hitNote);
+                            }
+                        } else {
+                            if (!Selection.IsEmpty) {
+                                DeselectNotes();
+                            }
+                        }
                     }
                 } else if (cmd is SetRangeSelectionNotification) {
                     UpdateHighlight();

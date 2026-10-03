@@ -10,6 +10,7 @@ using OpenUtau.Core.Format;
 using OpenUtau.Core.Render;
 using OpenUtau.Core.SignalChain;
 using OpenUtau.Core.Ustx;
+
 using OpenUtau.Core.Util;
 using Serilog;
 using System.Collections.Concurrent;
@@ -538,8 +539,9 @@ namespace OpenUtau.Core {
         public async Task RenderMixdown(UProject project, string exportPath) {
             await Task.Run(() => {
                 try {
+                    WaveMix projectMix;
                     RenderEngine engine = new RenderEngine(project);
-                    var projectMix = engine.RenderMixdown(DocManager.Inst.MainScheduler, ref renderCancellation, wait: true).Item1;
+                    projectMix = engine.RenderMixdown(DocManager.Inst.MainScheduler, ref renderCancellation, wait: true).Item1;
                     DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exporting to {exportPath}."));
 
                     CheckFileWritable(exportPath);
@@ -562,8 +564,9 @@ namespace OpenUtau.Core {
             await Task.Run(() => {
                 string file = "";
                 try {
+                    List<WaveMix> trackMixes;
                     RenderEngine engine = new RenderEngine(project);
-                    var trackMixes = engine.RenderTracks(DocManager.Inst.MainScheduler, ref renderCancellation);
+                    trackMixes = engine.RenderTracks(DocManager.Inst.MainScheduler, ref renderCancellation);
                     for (int i = 0; i < trackMixes.Count; ++i) {
                         if (trackMixes[i] == null || i >= project.tracks.Count || project.tracks[i].Muted) {
                             continue;

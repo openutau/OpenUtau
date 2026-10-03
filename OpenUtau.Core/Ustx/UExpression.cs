@@ -60,7 +60,7 @@ namespace OpenUtau.Core.Ustx {
         /// <summary>
         /// For Options
         /// </summary>
-        public UExpressionDescriptor(string name, string abbr, bool isFlag, string[] options) {
+        public UExpressionDescriptor(string name, string abbr, bool isFlag, string[] options, bool skipOutputIfDefault = false) {
             this.name = name;
             this.abbr = abbr.ToLower();
             type = UExpressionType.Options;
@@ -68,6 +68,7 @@ namespace OpenUtau.Core.Ustx {
             max = options.Length - 1;
             this.isFlag = isFlag;
             this.options = options;
+            this.skipOutputIfDefault = skipOutputIfDefault;
         }
 
         public UExpression Create() {
@@ -122,7 +123,7 @@ namespace OpenUtau.Core.Ustx {
         public float value {
             get => _value;
             set => _value = descriptor == null ? value
-                : abbr == Format.Ustx.CLR ? value
+                : abbr == Format.Ustx.CLR || abbr == Format.Ustx.CLRY ? value
                 : Math.Min(descriptor.max, Math.Max(descriptor.min, value));
         }
 

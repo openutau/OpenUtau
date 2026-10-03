@@ -1,0 +1,163 @@
+name: Add RMVPE generate frq
+run-name: Add RMVPE generate frq
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version"
+        default: "0.0.0-rmvpe-frq"
+        required: true
+        type: string
+
+env:
+  BUILD_VERSION: ${{ inputs.version || '0.0.0-rmvpe-frq' }}
+
+jobs:
+  build:
+    runs-on: ${{ matrix.arch.runs-on }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - { name: win-x64, rid: win-x64, arch: x64, os: win, runs-on: windows-latest }
+          - { name: win-x86, rid: win-x86, arch: x86, os: win, runs-on: windows-latest }
+          - { name: win-arm64, rid: win-arm64, arch: arm64, os: win, runs-on: windows-latest }
+          - { name: osx-x64, rid: osx-x64, arch: x64, os: osx, runs-on: macos-15-intel }
+          - { name: osx-arm64, rid: osx-arm64, arch: arm64, os: osx, runs-on: macos-15-intel }
+          - { name: linux-x64, rid: linux-x64, arch: x64, os: linux, runs-on: ubuntu-latest, linuxarch: x86_64 }
+          - { name: linux-arm64, rid: linux-arm64, arch: arm64, os: linux, runs-on: ubuntu-latest, linuxarch: aarch64 }
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            6.0.x
+            8.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install NSIS via Chocolatey
+        run: choco install nsis --version=3.11 --no-progress --yes
+        if: ${{ matrix.arch.os == 'win' }}
+      - uses: justalemon/VersionPatcher@v0.7.1
+        with:
+          version: ${{ env.BUILD_VERSION }}
+          csproj-files: "OpenUtau/*.csproj"
+
+      - name: Test
+        run: dotnet test OpenUtau.Test -p:NuGetAudit=false
+
+      - name: Restore
+        run: dotnet restore OpenUtau -r ${{ matrix.arch.rid }} -p:NuGetAudit=false || (sleep 10 && dotnet restore OpenUtau -r ${{ matrix.arch.rid }} -p:NuGetAudit=false)
+
+      - name: Build (Windows and Linux)
+        run: dotnet publish OpenUtau -c Release -r ${{ matrix.arch.rid }} --self-contained true --no-restore -o bin/${{ matrix.arch.name }}/
+        if: ${{ matrix.arch.os != 'osx' }}
+
+      - name: Build (MacOS)
+        run: dotnet msbuild OpenUtau -t:BundleApp -p:Configuration=Release -p:RuntimeIdentifier=${{ matrix.arch.rid }} -p:UseAppHost=true -p:SelfContained=true -p:OutputPath=../bin/${{ matrix.arch.name }}/
+        if: ${{ matrix.arch.os == 'osx' }}
+
+      - name: DirectML
+        shell: cmd
+        run: |
+          curl -L https://www.nuget.org/api/v2/package/Microsoft.AI.DirectML/1.15.4 -o Microsoft.AI.DirectML.nupkg
+          mkdir Microsoft.AI.DirectML
+          tar -xf Microsoft.AI.DirectML.nupkg -C Microsoft.AI.DirectML
+          copy /y Microsoft.AI.DirectML\bin\${{ matrix.arch.arch }}-${{ matrix.arch.os }}\DirectML.dll bin\${{ matrix.arch.name }}\
+        if: ${{ matrix.arch.os == 'win' }}
+
+      - name: Set executable permission
+        run: chmod +x bin/${{ matrix.arch.name }}/OpenUtau
+        if: ${{ matrix.arch.os == 'linux' }}
+
+      - name: Zip
+        run: |
+          cd bin/${{ matrix.arch.name }}
+          7z a ../../OpenUtau-${{ matrix.arch.name }}.zip *
+        if: ${{ matrix.arch.os == 'win' }}
+
+      - name: Tar.gz
+        run: |
+          cd bin/${{ matrix.arch.name }}
+          tar -czf ../../OpenUtau-${{ matrix.arch.name }}.tar.gz *
+        if: ${{ matrix.arch.os == 'linux' }}
+
+      - name: Get VC Redist
+        run: curl https://aka.ms/vs/17/release/vc_redist.${{ matrix.arch.arch }}.exe -o vc_redist.${{ matrix.arch.arch }}.exe
+        if: ${{ matrix.arch.os == 'win' }}
+
+      - name: Create Installer
+        uses: joncloud/makensis-action@v4.1
+        with:
+          script-file: OpenUtau.nsi
+          arguments: "-DPRODUCT_VERSION=${{ env.BUILD_VERSION }} -DARCH=${{ matrix.arch.arch }}"
+        if: ${{ matrix.arch.os == 'win' }}
+
+      - name: Create Dmg
+        run: |
+          npm install -g create-dmg
+          cp OpenUtau/Assets/OpenUtau.icns bin/${{ matrix.arch.name }}/publish/OpenUtau.app/Contents/Resources/
+          create-dmg bin/${{ matrix.arch.name }}/publish/OpenUtau.app || true
+          mv *.dmg OpenUtau-${{ matrix.arch.name }}.dmg
+        if: ${{ matrix.arch.os == 'osx' }}
+
+      - name: Install LinuxDeploy
+        uses: AnimMouse/setup-appimage@v1
+        with:
+          name: linuxdeploy
+          url: https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+        if: ${{ matrix.arch.os == 'linux' }}
+
+      - name: Create AppImage
+        run: |
+          cp OpenUtau/Assets/OpenUtau.desktop bin/${{ matrix.arch.name }}
+          cp OpenUtau/Assets/OpenUtau.png bin/${{ matrix.arch.name }}
+          cp OpenUtau/Assets/OpenUtau.png bin/${{ matrix.arch.name }}/.DirIcon
+          cp OpenUtau/Assets/AppRun bin/${{ matrix.arch.name }}
+          chmod 755 bin/${{ matrix.arch.name }}/AppRun
+          ARCH=${{ matrix.arch.linuxarch }} linuxdeploy --appdir bin/${{ matrix.arch.name }} --output appimage
+        if: ${{ matrix.arch.os == 'linux' }}
+
+      - name: Upload Linux archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenUtau-${{ matrix.arch.name }}.tar.gz
+          path: OpenUtau-${{ matrix.arch.name }}.tar.gz
+          if-no-files-found: error
+        if: ${{ matrix.arch.os == 'linux' }}
+
+      - name: Upload Windows portable
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenUtau-${{ matrix.arch.name }}.zip
+          path: OpenUtau-${{ matrix.arch.name }}.zip
+          if-no-files-found: error
+        if: ${{ matrix.arch.os == 'win' }}
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenUtau-${{ matrix.arch.name }}.exe
+          path: OpenUtau-${{ matrix.arch.name }}.exe
+          if-no-files-found: error
+        if: ${{ matrix.arch.os == 'win' }}
+
+      - name: Upload Linux AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenUtau-${{ matrix.arch.name }}.AppImage
+          path: OpenUtau-${{ matrix.arch.linuxarch }}.AppImage
+          if-no-files-found: error
+        if: ${{ matrix.arch.os == 'linux' }}
+
+      - name: Upload macOS disk image
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenUtau-${{ matrix.arch.name }}.dmg
+          path: OpenUtau-${{ matrix.arch.name }}.dmg
+          if-no-files-found: error
+        if: ${{ matrix.arch.os == 'osx' }}

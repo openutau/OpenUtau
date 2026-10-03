@@ -12,6 +12,10 @@ namespace OpenUtau.Core.Ustx {
         public string renderer;
         public string resampler;
         public string wavtool;
+        // Legacy Custom Server fields — retained for backward-compatible deserialization
+        // but no longer used by HiFiUTAU or any active renderer.
+        public string serverUrl;
+        public string endpoint;
 
         [YamlIgnore] public IRenderer Renderer { get; set; }
         [YamlIgnore] public IResampler Resampler { get; set; }
@@ -63,6 +67,8 @@ namespace OpenUtau.Core.Ustx {
                 renderer = renderer,
                 resampler = resampler,
                 wavtool = wavtool,
+                serverUrl = serverUrl,
+                endpoint = endpoint,
             };
         }
     }
@@ -144,13 +150,23 @@ namespace OpenUtau.Core.Ustx {
                 return list;
             }
             var exps = project.expressions.Keys.ToList();
-            exps.Union(TrackExpressions.Select(exp => exp.abbr));
+            exps.AddRange(TrackExpressions
+                .Select(exp => exp.abbr)
+                .Where(abbr => !exps.Contains(abbr)));
             foreach (var abbr in exps) {
                 if (TryGetExpDescriptor(project, abbr, out var descriptor) && RendererSettings.Renderer.SupportsExpression(descriptor)) {
                     list.Add(descriptor);
                 }
             }
             return list;
+        }
+
+        public bool IsHiFiUtauNoteCurve(UExpressionDescriptor descriptor) {
+            return RendererSettings.renderer == Renderers.HIFIUTAU &&
+                descriptor.type == UExpressionType.Curve &&
+                descriptor.abbr != Format.Ustx.DYN &&
+                descriptor.abbr != Format.Ustx.PITD &&
+                descriptor.abbr != Format.Ustx.SHFC;
         }
 
         public void OnSingerRefreshed() {

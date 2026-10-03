@@ -1868,7 +1868,7 @@ namespace OpenUtau.App.Views {
 
             var oldModes = new[] { "" }.Concat(modes).ToArray();
             var colors = track.Singer.Subbanks.Select(s => s.Color).ToArray();
-            var dialog = new VoiceColorMappingDialog { DataContext = new VoiceColorMappingViewModel(oldModes, colors, track.TrackName) };
+            var dialog = new VoiceColorMappingDialog { DataContext = new VoiceColorMappingViewModel(oldModes, colors, track.TrackName, Array.Empty<string>()) };
             await dialog.ShowDialog(this);
             if (!dialog.Apply) return;
 
@@ -1903,7 +1903,7 @@ namespace OpenUtau.App.Views {
                 .Where(vpart => vpart.notes.Count > 0);
             if (parts.Any()) {
                 var dialog = new VoiceColorMappingDialog();
-                VoiceColorMappingViewModel vm = new VoiceColorMappingViewModel(oldColors, newColors, track.TrackName);
+                VoiceColorMappingViewModel vm = new VoiceColorMappingViewModel(oldColors, newColors, track.TrackName, Array.Empty<string>());
                 dialog.DataContext = vm;
                 await dialog.ShowDialog(this);
 
@@ -1919,7 +1919,7 @@ namespace OpenUtau.App.Views {
                 .Where(vpart => vpart.notes.Count > 0);
             if (parts.Any()) {
                 var dialog = new VoiceColorMappingDialog();
-                VoiceColorMappingViewModel vm = new VoiceColorMappingViewModel(oldColors, newColors, track.TrackName);
+                VoiceColorMappingViewModel vm = new VoiceColorMappingViewModel(oldColors, newColors, track.TrackName, Array.Empty<string>());
                 dialog.DataContext = vm;
                 dialog.onFinish = () => {
                     DocManager.Inst.StartUndoGroup("command.track.remapvc");
@@ -1934,6 +1934,16 @@ namespace OpenUtau.App.Views {
         void SetVoiceColorRemapping(UTrack track, IEnumerable<UVoicePart> parts, VoiceColorMappingViewModel vm) {
             foreach (var part in parts) {
                 foreach (var phoneme in part.phonemes) {
+                    var secondary = phoneme.GetExpression(DocManager.Inst.Project, track, Ustx.CLRY);
+                    var secondaryMapping = vm.ColorMappings.FirstOrDefault(m => m.OldIndex == (int)secondary.Item1);
+                    if (secondaryMapping != null && secondaryMapping.OldIndex != secondaryMapping.SelectedIndex) {
+                        DocManager.Inst.ExecuteCmd(new SetPhonemeExpressionCommand(
+                            DocManager.Inst.Project, track, part, phoneme, Ustx.CLRY,
+                            secondaryMapping.SelectedIndex == 0 ? null : secondaryMapping.SelectedIndex));
+                    } else if (secondaryMapping == null && secondary.Item2) {
+                        DocManager.Inst.ExecuteCmd(new SetPhonemeExpressionCommand(
+                            DocManager.Inst.Project, track, part, phoneme, Ustx.CLRY, null));
+                    }
                     var tuple = phoneme.GetExpression(DocManager.Inst.Project, track, Ustx.CLR);
                     if (vm.ColorMappings.Any(m => m.OldIndex == tuple.Item1)) {
                         var mapping = vm.ColorMappings.First(m => m.OldIndex == tuple.Item1);

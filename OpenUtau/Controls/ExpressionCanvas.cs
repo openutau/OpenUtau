@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using OpenUtau.App.ViewModels;
 using OpenUtau.Core;
+using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
 using OpenUtau.ViewModels;
 using ReactiveUI;
@@ -162,21 +163,26 @@ namespace OpenUtau.App.Controls {
                 context.DrawLine(lPen3, new Point(x3, defaultHeight), new Point(x4, defaultHeight));
 
                 curveSelection.GetWholeCurveAndSelection(descriptor.abbr, curve, out List<int> xs, out List<int> ys);
+                bool drewEffectiveCurve = DrawHiFiUtauEffectiveCurve(
+                    context, viewModel, project, track, descriptor, xs, ys, leftTick, rightTick, defaultHeight,
+                    lPen, lPen2, lPenSelected, lPen2Selected, brush);
                 if (curve == null) {
-                    xs.Insert(0, (int)leftTick);
-                    xs.Add((int)rightTick);
-                    for (int i = 0; i < xs.Count - 1; i++) {
-                        double x1 = Math.Round(viewModel.TickToneToPoint(xs[i], 0).X);
-                        double x2 = Math.Round(viewModel.TickToneToPoint(xs[i + 1], 0).X);
-                        if (curveSelection.HasValue(descriptor.abbr)) {
-                            if (curveSelection.StartPoint.x <= xs[i] && xs[i] <= curveSelection.EndPoint.x
-                                && curveSelection.StartPoint.x <= xs[i + 1] && xs[i + 1] <= curveSelection.EndPoint.x) {
-                                context.DrawLine(lPenSelected, new Point(x1, defaultHeight), new Point(x2, defaultHeight));
+                    if (!drewEffectiveCurve) {
+                        xs.Insert(0, (int)leftTick);
+                        xs.Add((int)rightTick);
+                        for (int i = 0; i < xs.Count - 1; i++) {
+                            double x1 = Math.Round(viewModel.TickToneToPoint(xs[i], 0).X);
+                            double x2 = Math.Round(viewModel.TickToneToPoint(xs[i + 1], 0).X);
+                            if (curveSelection.HasValue(descriptor.abbr)) {
+                                if (curveSelection.StartPoint.x <= xs[i] && xs[i] <= curveSelection.EndPoint.x
+                                    && curveSelection.StartPoint.x <= xs[i + 1] && xs[i + 1] <= curveSelection.EndPoint.x) {
+                                    context.DrawLine(lPenSelected, new Point(x1, defaultHeight), new Point(x2, defaultHeight));
+                                } else {
+                                    context.DrawLine(lPen, new Point(x1, defaultHeight), new Point(x2, defaultHeight));
+                                }
                             } else {
                                 context.DrawLine(lPen, new Point(x1, defaultHeight), new Point(x2, defaultHeight));
                             }
-                        } else {
-                            context.DrawLine(lPen, new Point(x1, defaultHeight), new Point(x2, defaultHeight));
                         }
                     }
                     return;
@@ -184,60 +190,62 @@ namespace OpenUtau.App.Controls {
 
                 int lTick = (int)Math.Floor(leftTick / 5) * 5;
                 int rTick = (int)Math.Ceiling(rightTick / 5) * 5;
-                int index = xs.BinarySearch(lTick);
-                if (index < 0) {
-                    index = -index - 1;
-                }
-                index = Math.Max(0, index) - 1;
-
-                // Create geometry elements for the custom curve fill
-                var fillGeometry = new PathGeometry();
-                var fillFigure = new PathFigure { IsClosed = true };
-                bool fillStarted = false;
-
-                while (index < xs.Count) {
-                    float tick1 = index < 0 ? lTick : xs[index];
-                    float value1 = index < 0 ? descriptor.defaultValue : ys[index];
-                    double x1 = viewModel.TickToneToPoint(tick1, 0).X;
-                    double y1 = defaultHeight - Bounds.Height * (value1 - descriptor.defaultValue) / (descriptor.max - descriptor.min);
-                    float tick2 = index == xs.Count - 1 ? rTick : xs[index + 1];
-                    float value2 = index == xs.Count - 1 ? descriptor.defaultValue : ys[index + 1];
-                    double x2 = viewModel.TickToneToPoint(tick2, 0).X;
-                    double y2 = defaultHeight - Bounds.Height * (value2 - descriptor.defaultValue) / (descriptor.max - descriptor.min);
-                    
-                    if (!fillStarted) {
-                        fillFigure.StartPoint = new Point(x1, defaultHeight);
-                        fillFigure.Segments!.Add(new LineSegment { Point = new Point(x1, y1), IsStroked = false });
-                        fillStarted = true;
+                if (!drewEffectiveCurve) {
+                    int index = xs.BinarySearch(lTick);
+                    if (index < 0) {
+                        index = -index - 1;
                     }
-                    fillFigure.Segments!.Add(new LineSegment { Point = new Point(x2, y2), IsStroked = false });
-                    
-                    if (tick2 >= rTick || index == xs.Count - 1) {
-                        fillFigure.Segments!.Add(new LineSegment { Point = new Point(x2, defaultHeight), IsStroked = false });
-                    }
+                    index = Math.Max(0, index) - 1;
 
-                    IPen pen;
-                    if (curveSelection.HasValue(descriptor.abbr)) {
-                        if (curveSelection.StartPoint.x <= tick1 && tick1 <= curveSelection.EndPoint.x
-                            && curveSelection.StartPoint.x <= tick2 && tick2 <= curveSelection.EndPoint.x) {
-                            pen = value1 == descriptor.defaultValue && value2 == descriptor.defaultValue ? lPenSelected : lPen2Selected;
+                    // Create geometry elements for the custom curve fill
+                    var fillGeometry = new PathGeometry();
+                    var fillFigure = new PathFigure { IsClosed = true };
+                    bool fillStarted = false;
+
+                    while (index < xs.Count) {
+                        float tick1 = index < 0 ? lTick : xs[index];
+                        float value1 = index < 0 ? descriptor.defaultValue : ys[index];
+                        double x1 = viewModel.TickToneToPoint(tick1, 0).X;
+                        double y1 = defaultHeight - Bounds.Height * (value1 - descriptor.defaultValue) / (descriptor.max - descriptor.min);
+                        float tick2 = index == xs.Count - 1 ? rTick : xs[index + 1];
+                        float value2 = index == xs.Count - 1 ? descriptor.defaultValue : ys[index + 1];
+                        double x2 = viewModel.TickToneToPoint(tick2, 0).X;
+                        double y2 = defaultHeight - Bounds.Height * (value2 - descriptor.defaultValue) / (descriptor.max - descriptor.min);
+
+                        if (!fillStarted) {
+                            fillFigure.StartPoint = new Point(x1, defaultHeight);
+                            fillFigure.Segments!.Add(new LineSegment { Point = new Point(x1, y1), IsStroked = false });
+                            fillStarted = true;
+                        }
+                        fillFigure.Segments!.Add(new LineSegment { Point = new Point(x2, y2), IsStroked = false });
+
+                        if (tick2 >= rTick || index == xs.Count - 1) {
+                            fillFigure.Segments!.Add(new LineSegment { Point = new Point(x2, defaultHeight), IsStroked = false });
+                        }
+
+                        IPen pen;
+                        if (curveSelection.HasValue(descriptor.abbr)) {
+                            if (curveSelection.StartPoint.x <= tick1 && tick1 <= curveSelection.EndPoint.x
+                                && curveSelection.StartPoint.x <= tick2 && tick2 <= curveSelection.EndPoint.x) {
+                                pen = value1 == descriptor.defaultValue && value2 == descriptor.defaultValue ? lPenSelected : lPen2Selected;
+                            } else {
+                                pen = value1 == descriptor.defaultValue && value2 == descriptor.defaultValue ? lPen : lPen2;
+                            }
                         } else {
                             pen = value1 == descriptor.defaultValue && value2 == descriptor.defaultValue ? lPen : lPen2;
                         }
-                    } else {
-                        pen = value1 == descriptor.defaultValue && value2 == descriptor.defaultValue ? lPen : lPen2;
+                        context.DrawLine(pen, new Point(x1, y1), new Point(x2, y2));
+                        index++;
+                        if (tick2 >= rTick) {
+                            break;
+                        }
                     }
-                    context.DrawLine(pen, new Point(x1, y1), new Point(x2, y2));
-                    index++;
-                    if (tick2 >= rTick) {
-                        break;
-                    }
-                }
-                
-                if (fillStarted) {
-                    fillGeometry.Figures!.Add(fillFigure);
-                    using (var state = context.PushOpacity(0.2)) {
-                        context.DrawGeometry(brush, null, fillGeometry);
+
+                    if (fillStarted) {
+                        fillGeometry.Figures!.Add(fillFigure);
+                        using (var state = context.PushOpacity(0.2)) {
+                            context.DrawGeometry(brush, null, fillGeometry);
+                        }
                     }
                 }
 
@@ -380,6 +388,136 @@ namespace OpenUtau.App.Controls {
                         textLayout.Draw(context, new Point());
                     }
                 }
+            }
+        }
+
+        bool DrawHiFiUtauEffectiveCurve(
+            DrawingContext context,
+            NotesViewModel viewModel,
+            UProject project,
+            UTrack track,
+            UExpressionDescriptor descriptor,
+            List<int> curveXs,
+            List<int> curveYs,
+            double leftTick,
+            double rightTick,
+            double defaultHeight,
+            IPen linePen,
+            IPen curvePen,
+            IPen selectedLinePen,
+            IPen selectedCurvePen,
+            IBrush fillBrush) {
+            if (!track.IsHiFiUtauNoteCurve(descriptor)) {
+                return false;
+            }
+            float globalOffset = SetGlobalCurveCommand.GetGlobalOffset(
+                Part!, descriptor.abbr, descriptor);
+            var overrides = Part!.phonemes
+                .Where(phoneme => !phoneme.Error && phoneme.Parent != null)
+                .Select(phoneme => (phoneme, expression: phoneme.GetExpression(project, track, descriptor.abbr)))
+                .Where(item => item.expression.Item2)
+                .ToList();
+            if (overrides.Count == 0 && Math.Abs(globalOffset) < 0.001f) {
+                return false;
+            }
+
+            int lTick = (int)Math.Floor(leftTick / UCurve.interval) * UCurve.interval;
+            int rTick = (int)Math.Ceiling(rightTick / UCurve.interval) * UCurve.interval;
+            var ticks = curveXs
+                .Concat(new[] { lTick, rTick })
+                .Concat(overrides.SelectMany(item => new[] {
+                    item.phoneme.position - UCurve.interval,
+                    item.phoneme.position,
+                    item.phoneme.End - UCurve.interval,
+                    item.phoneme.End,
+                }))
+                .Where(tick => tick >= lTick && tick <= rTick)
+                .Distinct()
+                .OrderBy(tick => tick)
+                .ToList();
+            var values = ticks.Select(GetEffectiveValue).ToList();
+
+            var fillGeometry = new PathGeometry();
+            var fillFigure = new PathFigure {
+                IsClosed = true,
+                StartPoint = new Point(
+                    viewModel.TickToneToPoint(ticks[0], 0).X,
+                    defaultHeight),
+            };
+            fillFigure.Segments!.Add(new LineSegment {
+                Point = new Point(viewModel.TickToneToPoint(ticks[0], 0).X,
+                    ValueToY(values[0])),
+                IsStroked = false,
+            });
+
+            for (int i = 0; i < ticks.Count - 1; i++) {
+                int tick1 = ticks[i];
+                int tick2 = ticks[i + 1];
+                float value1 = values[i];
+                float value2 = values[i + 1];
+                double x1 = viewModel.TickToneToPoint(tick1, 0).X;
+                double x2 = viewModel.TickToneToPoint(tick2, 0).X;
+                double y1 = defaultHeight - Bounds.Height *
+                    (value1 - descriptor.defaultValue) / (descriptor.max - descriptor.min);
+                double y2 = defaultHeight - Bounds.Height *
+                    (value2 - descriptor.defaultValue) / (descriptor.max - descriptor.min);
+                fillFigure.Segments!.Add(new LineSegment {
+                    Point = new Point(x2, y2),
+                    IsStroked = false,
+                });
+                bool selected = curveSelection.HasValue(descriptor.abbr) &&
+                    curveSelection.StartPoint.x <= tick1 && tick2 <= curveSelection.EndPoint.x;
+                bool isDefault = value1 == descriptor.defaultValue && value2 == descriptor.defaultValue;
+                IPen pen = selected
+                    ? isDefault ? selectedLinePen : selectedCurvePen
+                    : isDefault ? linePen : curvePen;
+                context.DrawLine(pen, new Point(x1, y1), new Point(x2, y2));
+            }
+            fillFigure.Segments!.Add(new LineSegment {
+                Point = new Point(viewModel.TickToneToPoint(ticks[^1], 0).X, defaultHeight),
+                IsStroked = false,
+            });
+            fillGeometry.Figures!.Add(fillFigure);
+            using (var state = context.PushOpacity(0.2)) {
+                context.DrawGeometry(fillBrush, null, fillGeometry);
+            }
+            return true;
+
+            double ValueToY(float value) => defaultHeight - Bounds.Height *
+                (value - descriptor.defaultValue) / (descriptor.max - descriptor.min);
+
+            float GetEffectiveValue(int tick) {
+                foreach (var item in overrides) {
+                    if (item.phoneme.position <= tick && tick < item.phoneme.End) {
+                        if (!HasDrawnCurveAt(tick)) {
+                            return Math.Clamp(
+                                item.expression.Item1 + globalOffset,
+                                descriptor.min,
+                                descriptor.max);
+                        }
+                        break;
+                    }
+                }
+                return Math.Clamp(
+                    SampleCurve(tick) + globalOffset,
+                    descriptor.min,
+                    descriptor.max);
+            }
+
+            bool HasDrawnCurveAt(int tick) =>
+                curveXs.Count > 0 && curveXs[0] <= tick && tick <= curveXs[^1];
+
+            float SampleCurve(int tick) {
+                int index = curveXs.BinarySearch(tick);
+                if (index >= 0) {
+                    return curveYs[index];
+                }
+                index = ~index;
+                if (index > 0 && index < curveXs.Count) {
+                    return (float)MusicMath.Linear(
+                        curveXs[index - 1], curveXs[index], curveYs[index - 1], curveYs[index], tick);
+                }
+                return descriptor.defaultValue;
             }
         }
 

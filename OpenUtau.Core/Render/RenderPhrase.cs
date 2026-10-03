@@ -66,10 +66,13 @@ namespace OpenUtau.Core.Render {
         public readonly double adjustedTempo;
         public readonly Tuple<string, int?, string>[] flags;// flag, value, abbr. Abbr is kept here for flag filtering.
         public readonly string suffix;
-        public readonly string suffix2; // only set when the part has an xsy curve
         public readonly float volume;
         public readonly float velocity;
         public readonly float modulation;
+        public readonly float gender;
+        public readonly float breathiness;
+        public readonly float tension;
+        public readonly float voicing;
         public readonly bool direct;
         public readonly Vector2[] envelope;
 
@@ -80,7 +83,7 @@ namespace OpenUtau.Core.Render {
         public readonly UOto oto2;
         public readonly ulong hash;
 
-        internal RenderPhone(UProject project, UTrack track, UVoicePart part, UNote note, UPhoneme phoneme, int phrasePosition, bool xsyAvailable) {
+        internal RenderPhone(UProject project, UTrack track, UVoicePart part, UNote note, UPhoneme phoneme, int phrasePosition, bool xsyAvailable = false) {
             position = part.position + phoneme.position - phrasePosition;
             duration = phoneme.Duration;
             end = position + duration;
@@ -122,23 +125,24 @@ namespace OpenUtau.Core.Render {
             string voiceColor = phoneme.GetVoiceColor(project, track);
             suffix = track.Singer.Subbanks.FirstOrDefault(
                 subbank => subbank.Color == voiceColor)?.Suffix ?? string.Empty;
-            string targetColor = xsyAvailable ? phoneme.GetVoiceColor2(project, track) : null;
-            if (!string.IsNullOrEmpty(targetColor)) {
-                suffix2 = track.Singer.Subbanks.FirstOrDefault(
-                    subbank => subbank.Color == targetColor)?.Suffix ?? string.Empty;
-            }
             volume = phoneme.GetExpression(project, track, Format.Ustx.VOL).Item1 * 0.01f;
             velocity = phoneme.GetExpression(project, track, Format.Ustx.VEL).Item1 * 0.01f;
             modulation = phoneme.GetExpression(project, track, Format.Ustx.MOD).Item1 * 0.01f;
+            gender = phoneme.GetExpression(project, track, Format.Ustx.GENC).Item1;
+            breathiness = phoneme.GetExpression(project, track, Format.Ustx.BREC).Item1;
+            tension = phoneme.GetExpression(project, track, Format.Ustx.TENC).Item1;
+            voicing = phoneme.GetExpression(project, track, Format.Ustx.VOIC).Item1;
             leadingMs = phoneme.preutter;
             envelope = phoneme.envelope.data.ToArray();
             direct = phoneme.GetExpression(project, track, Format.Ustx.DIR).Item1 == 1;
             toneShift = (int)phoneme.GetExpression(project, track, Format.Ustx.SHFT).Item1;
 
             oto = phoneme.oto;
-            if (oto != null && !string.IsNullOrEmpty(targetColor)) {
+            string targetColor = xsyAvailable ? phoneme.GetVoiceColor2(project, track) : null;
+            if (oto != null && targetColor != null) {
                 string basePhoneme = oto.Phonetic ?? phoneme.phoneme;
-                if (track.Singer.TryGetMappedOto(basePhoneme, note.tone, targetColor, out var secondaryOto)) {
+                if (track.Singer.TryGetMappedOto(basePhoneme, note.tone, targetColor, out var secondaryOto) &&
+                    secondaryOto.IsColorMatch(targetColor)) {
                     oto2 = secondaryOto;
                 }
             }
@@ -160,12 +164,23 @@ namespace OpenUtau.Core.Render {
                         }
                     }
                     writer.Write(suffix);
-                    if (suffix2 != null) {
-                        writer.Write(suffix2);
+                    if (oto2 != null) {
+                        writer.Write(oto2.File ?? string.Empty);
+                        writer.Write(oto2.Alias ?? string.Empty);
+                        writer.Write(oto2.Offset);
+                        writer.Write(oto2.Consonant);
+                        writer.Write(oto2.Cutoff);
+                        writer.Write(oto2.Preutter);
+                        writer.Write(oto2.Overlap);
+                        writer.Write(File.Exists(oto2.File) ? File.GetLastWriteTimeUtc(oto2.File).Ticks : 0L);
                     }
                     writer.Write(volume);
                     writer.Write(velocity);
                     writer.Write(modulation);
+                    writer.Write(gender);
+                    writer.Write(breathiness);
+                    writer.Write(tension);
+                    writer.Write(voicing);
                     writer.Write(direct);
                     writer.Write(leadingMs);
                     foreach (var point in envelope) {
@@ -194,15 +209,20 @@ namespace OpenUtau.Core.Render {
 
         public readonly RenderNote[] notes;
         public readonly RenderPhone[] phones;
+        public readonly RenderPhone[]? secondaryPhones;
 
         public readonly float[] pitches;
         public readonly float[] pitchesBeforeDeviation;
         public readonly float[] dynamics;
         public readonly float[] gender;
+        public readonly bool[] genderCurveActive = Array.Empty<bool>();
         public readonly float[] breathiness;
+        public readonly bool[] breathinessCurveActive = Array.Empty<bool>();
         public readonly float[] toneShift;
         public readonly float[] tension;
+        public readonly bool[] tensionCurveActive = Array.Empty<bool>();
         public readonly float[] voicing;
+        public readonly bool[] voicingCurveActive = Array.Empty<bool>();
         public readonly float[] xsy;
         public readonly Tuple<string, float[]>[] curves;//custom curves defined by renderer
         public readonly ulong preEffectHash;
@@ -233,6 +253,7 @@ namespace OpenUtau.Core.Render {
         private List<string> cacheFiles = new List<string>();
 
         internal RenderPhrase(UProject project, UTrack track, UVoicePart part, IEnumerable<UPhoneme> phonemes) {
+            phonemes = phonemes.ToList();
             var uNotes = new List<UNote> { phonemes.First().Parent };
             var endNote = phonemes.Last().Parent;
             while (endNote.Next != null && endNote.Next.Extends != null) {
@@ -266,19 +287,38 @@ namespace OpenUtau.Core.Render {
             notes = uNotes
                 .Select(n => new RenderNote(project, part, n, position))
                 .ToArray();
-            // xsy (cross synthesis) work is skipped entirely unless the part
-            // actually carries an xsy curve, so default renders pay nothing.
-            bool xsyAvailable = part.curves.Any(c => c.abbr == Format.Ustx.XSY);
+            // Cross synthesis. HiFiUTAU renders it natively inside the renderer
+            // (feature-domain blend of a secondary phoneme pass), so for it the
+            // gate also covers global values and note-level XSY expressions.
+            // Every other renderer uses the generic RenderEngine path, which
+            // only has something to work with when the part carries an xsy curve.
+            bool xsyAvailable = renderer is HiFiUtau.HiFiUtauRenderer
+                ? part.curves.Any(c => c.abbr == Format.Ustx.XSY) ||
+                    part.hifiUtauGlobalValues?.ContainsKey(Format.Ustx.XSY) == true ||
+                    phonemes.Any(p => p.GetExpression(project, track, Format.Ustx.XSY).Item1 > 0)
+                : part.curves.Any(c => c.abbr == Format.Ustx.XSY);
             phones = phonemes
                 .Select(p => new RenderPhone(project, track, part, p.Parent, p, position, xsyAvailable))
                 .ToArray();
 
-            leading = phones.First().leading;
+            // Secondary copies are only consumed by the HiFi renderer's native
+            // cross-synthesis; the generic path swaps oto2 in at render time via
+            // reflection instead, so skip building them for other renderers.
+            if (xsyAvailable && renderer is HiFiUtau.HiFiUtauRenderer) {
+                var secondaryOtos = phones.Select(p => !p.direct && p.oto2 != null && File.Exists(p.oto2.File)
+                    ? p.oto2 : p.oto).ToArray();
+                if (secondaryOtos.Where((oto, i) => oto != phones[i].oto).Any()) {
+                    secondaryPhones = UPhoneme.CreateRenderCopies(phonemes.ToArray(), secondaryOtos, project, track, part)
+                        .Select(p => new RenderPhone(project, track, part, p.Parent, p, position))
+                        .ToArray();
+                }
+            }
+            leading = Math.Max(phones.First().leading, secondaryPhones?.First().leading ?? 0);
 
             positionMs = phones.First().positionMs;
             endMs = phones.Last().endMs;
             durationMs = endMs - positionMs;
-            leadingMs = phones.First().leadingMs;
+            leadingMs = Math.Max(phones.First().leadingMs, secondaryPhones?.First().leadingMs ?? 0);
 
             const int pitchInterval = 5;
             int pitchStart = position - part.position - leading;
@@ -456,13 +496,21 @@ namespace OpenUtau.Core.Render {
 
             var curves = new List<Tuple<string, float[]>>();
 
-            foreach(var descriptor in project.expressions.Values) {
+            foreach (var descriptor in track.GetSupportedExps(project)
+                .Where(descriptor => descriptor.type == UExpressionType.Curve)) {
                 if(descriptor.type != UExpressionType.Curve) {
                     continue;
                 }
                 var curve = part.curves.FirstOrDefault(c => c.abbr == descriptor.abbr);
                 bool isSupported = renderer.SupportsExpression(descriptor);
                 if (!isSupported) {
+                    continue;
+                }
+                bool hasNoteOverrides = phonemes.Any(phoneme =>
+                    phoneme.GetExpression(project, track, descriptor.abbr).Item2);
+                bool hasGlobalValue = part.hifiUtauGlobalValues?.ContainsKey(descriptor.abbr) == true;
+                if (curve == null && descriptor.skipOutputIfDefault && descriptor.defaultValue == 0 &&
+                    !hasNoteOverrides && !hasGlobalValue) {
                     continue;
                 }
                 if (curve == null) {
@@ -473,21 +521,54 @@ namespace OpenUtau.Core.Render {
                     convert = ((x, c) => x == c.descriptor.min ? 0 : (float)MusicMath.DecibelToLinear(x * 0.1));
                 }
                 var curveSampled = SampleCurve(curve, pitchStart, pitches.Length, convert);
+                var curveActive = SampleCurveActivity(curve, pitchStart, pitches.Length);
+                bool isHiFiUtauCurve = track.IsHiFiUtauNoteCurve(descriptor);
+                float globalOffset = isHiFiUtauCurve
+                    ? SetGlobalCurveCommand.GetGlobalOffset(part, descriptor.abbr, descriptor)
+                    : 0;
+                if (isHiFiUtauCurve) {
+                    for (int i = 0; i < curveSampled.Length; i++) {
+                        curveSampled[i] = Math.Clamp(
+                            curveSampled[i] + globalOffset,
+                            descriptor.min,
+                            descriptor.max);
+                    }
+                }
+                ApplyNoteExpressionOverrides(
+                    project, track, phonemes, descriptor, pitchStart, curveSampled, curveActive, globalOffset);
                 switch (curve.abbr) {
                     case Format.Ustx.PITD: break;
                     case Format.Ustx.DYN : dynamics = curveSampled; break;
                     case Format.Ustx.SHFC: toneShift = curveSampled; break;
-                    case Format.Ustx.GENC: gender = curveSampled; break;
-                    case Format.Ustx.TENC: tension = curveSampled; break;
-                    case Format.Ustx.BREC: breathiness = curveSampled; break;
-                    case Format.Ustx.VOIC: voicing = curveSampled; break;
+                    case Format.Ustx.GENC:
+                        gender = curveSampled;
+                        genderCurveActive = curveActive;
+                        break;
+                    case Format.Ustx.TENC:
+                        tension = curveSampled;
+                        tensionCurveActive = curveActive;
+                        break;
+                    case Format.Ustx.BREC:
+                        breathiness = curveSampled;
+                        breathinessCurveActive = curveActive;
+                        break;
+                    case Format.Ustx.VOIC:
+                        voicing = curveSampled;
+                        voicingCurveActive = curveActive;
+                        break;
                     case Format.Ustx.XSY:
                         xsy = curveSampled;
-                        foreach (var phone in phones) {
-                            int startIdx = Math.Max(0, (phone.position - phone.leading - pitchStart) / pitchInterval);
-                            int endIdx = Math.Min(xsy.Length, Math.Max(0, (phone.position - pitchStart) / pitchInterval));
-                            for (int k = startIdx; k < endIdx; k++) {
-                                xsy[k] = 0f;
+                        // The generic (non-HiFi) path blends two independently
+                        // rendered waveforms, so each preutter is kept on its own
+                        // color to avoid doubling consonants. HiFiUTAU blends in
+                        // feature space and needs the full curve across the phrase.
+                        if (!(renderer is HiFiUtau.HiFiUtauRenderer)) {
+                            foreach (var phone in phones) {
+                                int startIdx = Math.Max(0, (phone.position - phone.leading - pitchStart) / pitchInterval);
+                                int endIdx = Math.Min(xsy.Length, Math.Max(0, (phone.position - pitchStart) / pitchInterval));
+                                for (int k = startIdx; k < endIdx; k++) {
+                                    xsy[k] = 0f;
+                                }
                             }
                         }
                         break;
@@ -528,6 +609,50 @@ namespace OpenUtau.Core.Render {
             return result;
         }
 
+        private static bool[] SampleCurveActivity(UCurve curve, int start, int length) {
+            var result = new bool[length];
+            if (curve.xs == null || curve.xs.Count == 0) {
+                return result;
+            }
+            int first = curve.xs[0];
+            int last = curve.xs[^1];
+            for (int i = 0; i < length; i++) {
+                int tick = start + i * UCurve.interval;
+                result[i] = first <= tick && tick <= last;
+            }
+            return result;
+        }
+
+        private static void ApplyNoteExpressionOverrides(
+            UProject project,
+            UTrack track,
+            IEnumerable<UPhoneme> phonemes,
+            UExpressionDescriptor descriptor,
+            int start,
+            float[] values,
+            bool[] curveActive,
+            float globalOffset = 0) {
+            const int interval = 5;
+            foreach (var phoneme in phonemes) {
+                var expression = phoneme.GetExpression(project, track, descriptor.abbr);
+                if (!expression.Item2) {
+                    continue;
+                }
+                int first = Math.Max(0, (int)Math.Ceiling((phoneme.position - start) / (double)interval));
+                int last = Math.Min(values.Length, (int)Math.Ceiling((phoneme.End - start) / (double)interval));
+                for (int i = first; i < last; i++) {
+                    if (curveActive[i]) {
+                        continue;
+                    }
+                    values[i] = Math.Clamp(
+                        expression.Item1 + globalOffset,
+                        descriptor.min,
+                        descriptor.max);
+                    curveActive[i] = true;
+                }
+            }
+        }
+
         private static float[] SampleCurve(UVoicePart part, string abbr, int start, int length, Func<float, UCurve, float> convert) {
             var curve = part.curves.FirstOrDefault(c => c.abbr == abbr);
             if (curve == null) {
@@ -546,6 +671,11 @@ namespace OpenUtau.Core.Render {
                     foreach (var phone in phones) {
                         writer.Write(phone.hash);
                     }
+                    if (secondaryPhones != null) {
+                        foreach (var phone in secondaryPhones) {
+                            writer.Write(phone.hash);
+                        }
+                    }
                     if (postEffect) {
                         foreach (var array in new float[][] { pitches, dynamics, gender, breathiness, toneShift, tension, voicing, xsy }) {
                             if (array == null) {
@@ -554,6 +684,11 @@ namespace OpenUtau.Core.Render {
                                 foreach (var v in array) {
                                     writer.Write(v);
                                 }
+                            }
+                        }
+                        foreach (var active in new bool[][] { genderCurveActive, breathinessCurveActive, tensionCurveActive, voicingCurveActive }) {
+                            foreach (var value in active) {
+                                writer.Write(value);
                             }
                         }
                         foreach(var curve in curves) {
@@ -606,7 +741,8 @@ namespace OpenUtau.Core.Render {
 
         public void DeleteCacheFiles() {
             foreach (var filename in cacheFiles) {
-                var files = Directory.EnumerateFiles(PathManager.Inst.CachePath, $"{filename}*");
+                var files = Directory.EnumerateFiles(
+                    PathManager.Inst.CachePath, $"{filename}*", SearchOption.AllDirectories);
                 foreach (var file in files) {
                     try {
                         File.Delete(file);

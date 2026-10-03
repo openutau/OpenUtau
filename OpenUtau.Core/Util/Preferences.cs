@@ -170,6 +170,8 @@ namespace OpenUtau.Core.Util {
             public bool PreRender = true;
             public int NumRenderThreads = 2;
             public string DefaultRenderer = string.Empty;
+            public string DefaultServerUrl = "http://localhost:8000";
+            public string DefaultEndpoint = "/synthesize";
             public int WorldlineR = 0;
             public string OnnxRunner = string.Empty;
             public int OnnxGpu = 0;
@@ -209,6 +211,7 @@ namespace OpenUtau.Core.Util {
             public int MetronomeLowFrequency = 1320;
             public int LockStartTime = 0;
             public int PlaybackAutoScroll = 2;
+            public bool NoteSelectionOnPlay = false;
             public bool ReverseLogOrder = true;
             public bool ShowPortrait = true;
             public bool ShowIcon = true;
@@ -245,8 +248,9 @@ namespace OpenUtau.Core.Util {
             public bool RememberUst = true;
             public bool RememberVsqx = true;
             public string WinePath = string.Empty;
-            public bool UseWayland  = Environment.GetEnvironmentVariable("WAYLAND_DISPLAY") != null
-                                         || Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") == "wayland"; //Check for Wayland
+            // Keep X11/XWayland as the default until Avalonia's native Wayland
+            // backend integrates reliably with desktop decorations, scaling, and cursors.
+            public bool UseWayland = false;
             public string PhoneticAssistant = string.Empty;
             public string RecentOpenSingerDirectory = string.Empty;
             public string RecentOpenProjectDirectory = string.Empty;
