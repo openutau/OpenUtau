@@ -214,6 +214,10 @@ namespace OpenUtau.Core.Pipeline {
         public float Modulation { get; private set; }
         public readonly bool Direct;
         public readonly int ToneShift;
+        public readonly float Gender;
+        public readonly float Breathiness;
+        public readonly float Tension;
+        public readonly float Voicing;
         public Vector2[] Envelope { get; private set; }
 
         // MOD+ inputs (raw values; the builder applies them).
@@ -293,6 +297,10 @@ namespace OpenUtau.Core.Pipeline {
             Modulation = phoneme.GetExpression(project, track, Format.Ustx.MOD).Item1 * 0.01f;
             Direct = phoneme.GetExpression(project, track, Format.Ustx.DIR).Item1 == 1;
             ToneShift = (int)phoneme.GetExpression(project, track, Format.Ustx.SHFT).Item1;
+            Gender = phoneme.GetExpression(project, track, Format.Ustx.GENC).Item1;
+            Breathiness = phoneme.GetExpression(project, track, Format.Ustx.BREC).Item1;
+            Tension = phoneme.GetExpression(project, track, Format.Ustx.TENC).Item1;
+            Voicing = phoneme.GetExpression(project, track, Format.Ustx.VOIC).Item1;
             Envelope = phoneme.envelope.data.ToArray();
             // mod+ is an optional descriptor; the original code only resolved
             // the value when the descriptor existed, so an absent one means
@@ -300,16 +308,13 @@ namespace OpenUtau.Core.Pipeline {
             bool hasModp = track.TryGetExpDescriptor(project, Format.Ustx.MODP, out _);
             ModpRaw = hasModp ? phoneme.GetExpression(project, track, Format.Ustx.MODP).Item1 : 0f;
 
-            // HiFiUTAU and other renderers consume the resolved expression values
-            // directly. Keep the values populated even when no expression graph is
-            // present; the graph only changes how values are driven, not whether
-            // the standard renderer expressions exist.
-            var values = new Dictionary<string, float>();
-            foreach (var descriptor in flagExpressions.Where(d =>
-                d.type is UExpressionType.Numerical or UExpressionType.Options)) {
-                values[descriptor.abbr] = phoneme.GetExpression(project, track, descriptor.abbr).Item1;
+            if (graphExpressions != null) {
+                var values = new Dictionary<string, float>();
+                foreach (var descriptor in graphExpressions) {
+                    values[descriptor.abbr] = phoneme.GetExpression(project, track, descriptor.abbr).Item1;
+                }
+                Values = values;
             }
-            Values = values;
 
             Oto = phoneme.oto;
             if (Oto != null && !string.IsNullOrEmpty(targetColor)) {
