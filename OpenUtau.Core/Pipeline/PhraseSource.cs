@@ -300,13 +300,16 @@ namespace OpenUtau.Core.Pipeline {
             bool hasModp = track.TryGetExpDescriptor(project, Format.Ustx.MODP, out _);
             ModpRaw = hasModp ? phoneme.GetExpression(project, track, Format.Ustx.MODP).Item1 : 0f;
 
-            if (graphExpressions != null) {
-                var values = new Dictionary<string, float>();
-                foreach (var descriptor in graphExpressions) {
-                    values[descriptor.abbr] = phoneme.GetExpression(project, track, descriptor.abbr).Item1;
-                }
-                Values = values;
+            // HiFiUTAU and other renderers consume the resolved expression values
+            // directly. Keep the values populated even when no expression graph is
+            // present; the graph only changes how values are driven, not whether
+            // the standard renderer expressions exist.
+            var values = new Dictionary<string, float>();
+            foreach (var descriptor in flagExpressions.Where(d =>
+                d.type is UExpressionType.Numerical or UExpressionType.Options)) {
+                values[descriptor.abbr] = phoneme.GetExpression(project, track, descriptor.abbr).Item1;
             }
+            Values = values;
 
             Oto = phoneme.oto;
             if (Oto != null && !string.IsNullOrEmpty(targetColor)) {

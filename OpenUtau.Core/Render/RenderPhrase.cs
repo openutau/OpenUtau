@@ -128,10 +128,14 @@ namespace OpenUtau.Core.Render {
             volume = phoneme.Volume;
             velocity = phoneme.Velocity;
             modulation = phoneme.Modulation;
-            gender = phoneme.Values != null && phoneme.Values.TryGetValue(Format.Ustx.GENC, out var genderValue) ? genderValue : 0;
-            breathiness = phoneme.Values != null && phoneme.Values.TryGetValue(Format.Ustx.BREC, out var breathinessValue) ? breathinessValue : 0;
-            tension = phoneme.Values != null && phoneme.Values.TryGetValue(Format.Ustx.TENC, out var tensionValue) ? tensionValue : 0;
-            voicing = phoneme.Values != null && phoneme.Values.TryGetValue(Format.Ustx.VOIC, out var voicingValue) ? voicingValue : 0;
+            gender = phoneme.Values != null && phoneme.Values.TryGetValue(Format.Ustx.GENC, out var genderValue)
+                ? genderValue : 0;
+            breathiness = phoneme.Values != null && phoneme.Values.TryGetValue(Format.Ustx.BREC, out var breathinessValue)
+                ? breathinessValue : 0;
+            tension = phoneme.Values != null && phoneme.Values.TryGetValue(Format.Ustx.TENC, out var tensionValue)
+                ? tensionValue : 0;
+            voicing = phoneme.Values != null && phoneme.Values.TryGetValue(Format.Ustx.VOIC, out var voicingValue)
+                ? voicingValue : 0;
             envelope = phoneme.Envelope;
             direct = phoneme.Direct;
             toneShift = phoneme.ToneShift;
