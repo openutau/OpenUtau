@@ -246,19 +246,20 @@ namespace OpenUtau.Core.Ustx {
         /// If the phoneme does not have the corresponding expression, return the track's expression and false
         /// <summary>
         public Tuple<float, bool> GetExpression(UProject project, UTrack track, string abbr) {
-            track.TryGetExpDescriptor(project, abbr, out var descriptor);
+            // Loops rather than LINQ: phrase snapshots call this for every phoneme and expression.
             var note = Parent.Extends ?? Parent;
-            var phonemeExp = note.phonemeExpressions.FirstOrDefault(exp => exp.descriptor?.abbr == abbr && exp.index == index);
-            if (phonemeExp != null) {
-                return Tuple.Create(phonemeExp.value, true);
-            } else {
-                var phonemizerExp = note.phonemizerExpressions.FirstOrDefault(exp => exp.descriptor?.abbr == abbr && exp.index == index);
-                if (phonemizerExp != null) {
-                    return Tuple.Create(phonemizerExp.value, false);
-                } else {
-                    return Tuple.Create(descriptor.CustomDefaultValue, false);
+            foreach (var exp in note.phonemeExpressions) {
+                if (exp.descriptor?.abbr == abbr && exp.index == index) {
+                    return Tuple.Create(exp.value, true);
                 }
             }
+            foreach (var exp in note.phonemizerExpressions) {
+                if (exp.descriptor?.abbr == abbr && exp.index == index) {
+                    return Tuple.Create(exp.value, false);
+                }
+            }
+            track.TryGetExpDescriptor(project, abbr, out var descriptor);
+            return Tuple.Create(descriptor.CustomDefaultValue, false);
         }
 
         public void SetExpression(UProject project, UTrack track, string abbr, float? value) {
@@ -283,15 +284,29 @@ namespace OpenUtau.Core.Ustx {
         }
 
         public Tuple<string, int?, string>[] GetResamplerFlags(UProject project, UTrack track) {
-            var flags = new List<Tuple<string, int?, string>>();
+            return BuildResamplerFlags(GetExpressionDescriptors(project, track),
+                abbr => GetExpression(project, track, abbr).Item1);
+        }
+
+        /// <summary>
+        /// The track's expressions in flag order: the project's, with the track's own replacing theirs.
+        /// </summary>
+        public static List<UExpressionDescriptor> GetExpressionDescriptors(UProject project, UTrack track) {
             var expressions = new List<UExpressionDescriptor>();
             expressions.AddRange(project.expressions.Values);
             expressions.RemoveAll(exp => track.TrackExpressions.Any(te => te.abbr == exp.abbr));
             expressions.AddRange(track.TrackExpressions);
+            return expressions;
+        }
+
+        /// <summary>The resampler flags of the given expressions, from each expression's value.</summary>
+        public static Tuple<string, int?, string>[] BuildResamplerFlags(
+                IEnumerable<UExpressionDescriptor> expressions, Func<string, float> getValue) {
+            var flags = new List<Tuple<string, int?, string>>();
             foreach (var descriptor in expressions) {
                 if (descriptor.type == UExpressionType.Numerical) {
                     if (!string.IsNullOrEmpty(descriptor.flag)) {
-                        int value = (int)GetExpression(project, track, descriptor.abbr).Item1;
+                        int value = (int)getValue(descriptor.abbr);
                         if (descriptor.skipOutputIfDefault && value == (int)descriptor.defaultValue) {
                             continue;
                         }
@@ -299,7 +314,7 @@ namespace OpenUtau.Core.Ustx {
                     }
                 } else if (descriptor.type == UExpressionType.Options) {
                     if (descriptor.isFlag) {
-                        int value = (int)GetExpression(project, track, descriptor.abbr).Item1;
+                        int value = (int)getValue(descriptor.abbr);
                         if (descriptor.skipOutputIfDefault && value == (int)descriptor.defaultValue) {
                             continue;
                         }

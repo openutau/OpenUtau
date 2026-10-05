@@ -367,8 +367,11 @@ namespace OpenUtau.Core.HiFiUtau {
         }
 
         static void WriteCacheWave(string path, float[] samples) {
-            var source = new WaveSource(0, 0, 0, 1);
-            source.SetSamples(samples);
+            var source = new SlotMixSource();
+            source.SetSlots(new[] {
+                new SampleSlot(0, samples.Length * 1000.0 / HiFiUtauConfig.OutputSampleRate,
+                    1, new Frozen<float>(samples, samples.Length), SlotState.Ready),
+            });
             WaveFileWriter.CreateWaveFile16(path, new ExportAdapter(source).ToMono(1, 0));
         }
 

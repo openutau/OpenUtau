@@ -1,19 +1,18 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Reactive.Linq;
 using System.Text.RegularExpressions;
 using OpenUtau.Audio;
 using OpenUtau.Classic;
 using OpenUtau.Core;
+using OpenUtau.Core.Render;
 using OpenUtau.Core.Util;
 using ReactiveUI;
-using ReactiveUI.SourceGenerators;
 using ReactiveUI.Primitives;
-using ReactiveUI.Avalonia;
-using OpenUtau.Core.Render;
+using ReactiveUI.Primitives.Concurrency;
+using ReactiveUI.SourceGenerators;
 using Serilog;
 
 namespace OpenUtau.App.ViewModels {
@@ -88,7 +87,7 @@ namespace OpenUtau.App.ViewModels {
         public int LogicalCoreCount {
             get => Environment.ProcessorCount;
         }
-        [Reactive] public partial bool HighThreads { get; set; }
+        public bool HighThreads => highThreads.Value;
         public int SafeMaxThreadCount {
             get => Math.Min(8, LogicalCoreCount / 2);
         }
@@ -98,7 +97,10 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial string OnnxRunner { get; set; }
         public List<GpuInfo> OnnxGpuOptions { get; set; }
         [Reactive] public partial GpuInfo OnnxGpu { get; set; }
-        [Reactive] public partial bool ShowOnnxGpu { get; set; }
+        public bool ShowOnnxGpu => showOnnxGpu.Value;
+
+        public List<string> MergePhrasesSecs { get; } = new List<string> { "Auto", "2.5", "5", "7.5", "10" };
+        [Reactive] public partial int MergePhrasesSecIndex { get; set; }
 
         // GAME backend (onnx / ggml)
         public List<string> GameBackendOptions { get; } = new() { "ONNX", "GGML" };
@@ -112,10 +114,11 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial bool ShowIcon { get; set; }
         [Reactive] public partial bool ShowGhostNotes { get; set; }
         [Reactive] public partial bool NoteHoverGlow { get; set; }
+        [Reactive] public partial bool ReduceAnimations { get; set; }
         [Reactive] public partial bool ShowPlaybackNoteHighlight { get; set; }
         [Reactive] public partial bool ShowPlaybackNoteBounce { get; set; }
         [Reactive] public partial bool DetachPianoRoll { get; set; }
-        [Reactive] public partial bool ThemeEditable { get; set; }
+        public bool ThemeEditable => themeEditable.Value;
         public List<string> ThemeItems => ThemeManager.GetAvailableThemes();
         public bool IsThemeEditorOpen => Views.ThemeEditorWindow.IsOpen;
 
@@ -137,7 +140,6 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial bool DiffSingerTensorCache { get; set; }
         [Reactive] public partial bool DiffSingerVarianceLocalPitchPatch { get; set; }
         [Reactive] public partial bool DiffSingerLangCodeHide { get; set; }
-        [Reactive] public partial bool DiffSingerLocalRetaking { get; set; }
 
         // Advanced
         [Reactive] public partial bool RememberMid { get; set; }
@@ -145,6 +147,23 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial bool RememberVsqx { get; set; }
         [Reactive] public partial bool Wayland { get; set; }
         public string WinePath => Preferences.Default.WinePath;
+        [Reactive] public partial bool DefaultSnapCurve { get; set; }
+
+        private readonly ObservableAsPropertyHelper<bool> highThreads;
+        private readonly ObservableAsPropertyHelper<bool> showOnnxGpu;
+        private readonly ObservableAsPropertyHelper<bool> themeEditable;
+
+        // WhenAnyValue emits the current value immediately on subscribe, not just on
+        // change. For preferences that just need to persist changes to disk, that
+        // means every subscription below would call Preferences.Save() once during
+        // construction with the value that was just loaded from disk - Skip(1) drops
+        // that redundant initial emission and keeps only real changes.
+        void PersistOn<T>(IObservable<T> source, Action<T> assign) where T : notnull {
+            source.Skip(1).Subscribe(v => {
+                assign(v);
+                Preferences.Save();
+            });
+        }
 
         public PreferencesViewModel() {
             var audioOutput = PlaybackManager.Inst.AudioOutput;
@@ -190,7 +209,11 @@ namespace OpenUtau.App.ViewModels {
             OnnxGpuOptions = Onnx.getGpuInfo();
             OnnxGpu = OnnxGpuOptions.Count > 0
                 ? OnnxGpuOptions.FirstOrDefault(x => x.deviceId == Preferences.Default.OnnxGpu, OnnxGpuOptions[0])
-                : new GpuInfo();            ShowOnnxGpu = (OnnxRunner == "DirectML" || OnnxRunner == "CUDA");
+                : new GpuInfo();
+            MergePhrasesSecIndex = Math.Max(0, MergePhrasesSecs.IndexOf(
+                Preferences.Default.MergePhrasesSec == 0
+                    ? "Auto"
+                    : Preferences.Default.MergePhrasesSec.ToString()));
             // GAME backend: ONNX is the default, GGML is available when installed.
             // The options list always includes both so the ComboBox UX is stable.
             GameBackend = Preferences.Default.GameBackend switch {
@@ -204,7 +227,6 @@ namespace OpenUtau.App.ViewModels {
             DiffSingerTensorCache = Preferences.Default.DiffSingerTensorCache;
             DiffSingerVarianceLocalPitchPatch = Preferences.Default.DiffSingerVarianceLocalPitchPatch;
             DiffSingerLangCodeHide = Preferences.Default.DiffSingerLangCodeHide;
-            DiffSingerLocalRetaking = Preferences.Default.DiffSingerLocalRetaking;
             SkipRenderingMutedTracks = Preferences.Default.SkipRenderingMutedTracks;
             ThemeName = Preferences.Default.ThemeName;
             DegreeStyle = Preferences.Default.DegreeStyle;
@@ -213,6 +235,7 @@ namespace OpenUtau.App.ViewModels {
             ShowIcon = Preferences.Default.ShowIcon;
             ShowGhostNotes = Preferences.Default.ShowGhostNotes;
             NoteHoverGlow = Preferences.Default.NoteHoverGlow;
+            ReduceAnimations = Preferences.Default.ReduceAnimations;
             ShowPlaybackNoteHighlight = Preferences.Default.ShowPlaybackNoteHighlight;
             ShowPlaybackNoteBounce = Preferences.Default.ShowPlaybackNoteBounce;
             DetachPianoRoll = Preferences.Default.DetachPianoRoll;
@@ -227,18 +250,32 @@ namespace OpenUtau.App.ViewModels {
             RememberMid = Preferences.Default.RememberMid;
             RememberUst = Preferences.Default.RememberUst;
             RememberVsqx = Preferences.Default.RememberVsqx;
+            DefaultSnapCurve = Preferences.Default.DefaultSnapCurve;
             ClearCacheOnQuit = Preferences.Default.ClearCacheOnQuit;
             Wayland = Preferences.Default.UseWayland;
 
             MessageBus.Current.Listen<ThemeEditorStateChangedEvent>()
                 .Subscribe(_ => this.RaisePropertyChanged(nameof(IsThemeEditorOpen)));
-            
-            this.WhenAnyValue(vm => vm.UseSystemDefaultDevice)
-                .Subscribe(useDefault => {
-                    Preferences.Default.UseSystemDefaultAudioDevice = useDefault;
-                    Preferences.Save();
-                });
+
+            // Derived UI-only state: these should reflect the loaded value right
+            // away, so unlike the persistence subscriptions below they are not
+            // Skip(1)'d, and ToProperty raises change notifications for us instead
+            // of relying on a manual RaisePropertyChanged call in an unrelated
+            // subscription.
+            this.WhenAnyValue(vm => vm.NumRenderThreads)
+                .Select(n => n > SafeMaxThreadCount)
+                .ToProperty(this, vm => vm.HighThreads, out highThreads);
+            this.WhenAnyValue(vm => vm.OnnxRunner)
+                .Select(runner => runner == "DirectML" || runner == "CUDA")
+                .ToProperty(this, vm => vm.ShowOnnxGpu, out showOnnxGpu);
+            this.WhenAnyValue(vm => vm.ThemeName)
+                .Select(themeName => themeName != "Light" && themeName != "Dark" && !Colors.CustomTheme.IsPackageTheme(themeName))
+                .ToProperty(this, vm => vm.ThemeEditable, out themeEditable);
+
+            PersistOn(this.WhenAnyValue(vm => vm.UseSystemDefaultDevice),
+                useDefault => Preferences.Default.UseSystemDefaultAudioDevice = useDefault);
             this.WhenAnyValue(vm => vm.AudioOutputDevice)
+                .Skip(1)
                 .OfType<AudioOutputDevice>()
                 .SubscribeOn(AvaloniaScheduler.Instance)
                 .Subscribe(device => {
@@ -253,62 +290,32 @@ namespace OpenUtau.App.ViewModels {
                         }
                     }
                 });
-            this.WhenAnyValue(vm => vm.AudioBackEnd)
-                .Subscribe(index => {
-                    Preferences.Default.AudioBackEnd = index;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.PlaybackAutoScroll)
-                .Subscribe(autoScroll => {
-                    Preferences.Default.PlaybackAutoScroll = autoScroll;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.PlayPosMarkerMargin)
-                .Subscribe(playPosMarkerMargin => {
-                    Preferences.Default.PlayPosMarkerMargin = playPosMarkerMargin;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.MetronomeVolume)
-                .Subscribe(metronomeVolume => {
-                    Preferences.Default.MetronomeVolume = metronomeVolume;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.MetronomeHighFrequency)
-                .Subscribe(metronomeHighFrequency => {
-                    Preferences.Default.MetronomeHighFrequency = metronomeHighFrequency;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.MetronomeLowFrequency)
-                .Subscribe(metronomeLowFrequency => {
-                    Preferences.Default.MetronomeLowFrequency = metronomeLowFrequency;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.LockStartTime)
-                .Subscribe(lockStartTime => {
-                    Preferences.Default.LockStartTime = lockStartTime;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.InstallToAdditionalSingersPath)
-                .Subscribe(additionalSingersPath => {
-                    Preferences.Default.InstallToAdditionalSingersPath = additionalSingersPath;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.Wayland)
-                .Subscribe(additionalSingersPath => {
-                    Preferences.Default.UseWayland = Wayland;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.LoadDeepFolders)
-                .Subscribe(loadDeepFolders => {
-                    Preferences.Default.LoadDeepFolderSinger = loadDeepFolders;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.PreRender)
-                .Subscribe(preRender => {
-                    Preferences.Default.PreRender = preRender;
-                    Preferences.Save();
-                });
+            PersistOn(this.WhenAnyValue(vm => vm.AudioBackEnd),
+                index => Preferences.Default.AudioBackEnd = index);
+            PersistOn(this.WhenAnyValue(vm => vm.ReduceAnimations),
+                reduceAnimations => Preferences.Default.ReduceAnimations = reduceAnimations);
+            PersistOn(this.WhenAnyValue(vm => vm.PlaybackAutoScroll),
+                autoScroll => Preferences.Default.PlaybackAutoScroll = autoScroll);
+            PersistOn(this.WhenAnyValue(vm => vm.PlayPosMarkerMargin),
+                playPosMarkerMargin => Preferences.Default.PlayPosMarkerMargin = playPosMarkerMargin);
+            PersistOn(this.WhenAnyValue(vm => vm.MetronomeVolume),
+                metronomeVolume => Preferences.Default.MetronomeVolume = metronomeVolume);
+            PersistOn(this.WhenAnyValue(vm => vm.MetronomeHighFrequency),
+                metronomeHighFrequency => Preferences.Default.MetronomeHighFrequency = metronomeHighFrequency);
+            PersistOn(this.WhenAnyValue(vm => vm.MetronomeLowFrequency),
+                metronomeLowFrequency => Preferences.Default.MetronomeLowFrequency = metronomeLowFrequency);
+            PersistOn(this.WhenAnyValue(vm => vm.LockStartTime),
+                lockStartTime => Preferences.Default.LockStartTime = lockStartTime);
+            PersistOn(this.WhenAnyValue(vm => vm.InstallToAdditionalSingersPath),
+                additionalSingersPath => Preferences.Default.InstallToAdditionalSingersPath = additionalSingersPath);
+            PersistOn(this.WhenAnyValue(vm => vm.Wayland),
+                wayland => Preferences.Default.UseWayland = wayland);
+            PersistOn(this.WhenAnyValue(vm => vm.LoadDeepFolders),
+                loadDeepFolders => Preferences.Default.LoadDeepFolderSinger = loadDeepFolders);
+            PersistOn(this.WhenAnyValue(vm => vm.PreRender),
+                preRender => Preferences.Default.PreRender = preRender);
             this.WhenAnyValue(vm => vm.Language)
+                .Skip(1)
                 .OfType<CultureInfo>()
                 .Subscribe(lang => {
                     Preferences.Default.Language = lang?.Name ?? string.Empty;
@@ -316,14 +323,15 @@ namespace OpenUtau.App.ViewModels {
                     App.SetLanguage(Preferences.Default.Language);
                 });
             this.WhenAnyValue(vm => vm.SortingOrder)
+                .Skip(1)
                 .OfType<CultureInfo>()
                 .Subscribe(so => {
                     Preferences.Default.SortingOrder = so?.Name ?? null;
                     Preferences.Save();
                 });
             this.WhenAnyValue(vm => vm.ThemeName)
+                .Skip(1)
                 .Subscribe(themeName => {
-                    ThemeEditable = themeName != "Light" && themeName != "Dark" && !Colors.CustomTheme.IsPackageTheme(themeName);
                     if (!IsThemeEditorOpen) {
                         Preferences.Default.ThemeName = themeName;
                         Preferences.Save();
@@ -331,177 +339,135 @@ namespace OpenUtau.App.ViewModels {
                     }
                 });
             this.WhenAnyValue(vm => vm.DegreeStyle)
+                .Skip(1)
                 .Subscribe(degreeStyle => {
                     Preferences.Default.DegreeStyle = degreeStyle;
                     Preferences.Save();
                     MessageBus.Current.SendMessage(new PianorollRefreshEvent("Part"));
                 });
             this.WhenAnyValue(vm => vm.UseTrackColor)
+                .Skip(1)
                 .Subscribe(trackColor => {
                     Preferences.Default.UseTrackColor = trackColor;
                     Preferences.Save();
                     MessageBus.Current.SendMessage(new PianorollRefreshEvent("TrackColor"));
                 });
             this.WhenAnyValue(vm => vm.ShowPortrait)
+                .Skip(1)
                 .Subscribe(showPortrait => {
                     Preferences.Default.ShowPortrait = showPortrait;
                     Preferences.Save();
                     MessageBus.Current.SendMessage(new PianorollRefreshEvent("Portrait"));
                 });
             this.WhenAnyValue(vm => vm.ShowIcon)
+                .Skip(1)
                 .Subscribe(showIcon => {
                     Preferences.Default.ShowIcon = showIcon;
                     Preferences.Save();
                     MessageBus.Current.SendMessage(new PianorollRefreshEvent("Portrait"));
                 });
             this.WhenAnyValue(vm => vm.ShowGhostNotes)
+                .Skip(1)
                 .Subscribe(showGhostNotes => {
                     Preferences.Default.ShowGhostNotes = showGhostNotes;
                     Preferences.Save();
                     MessageBus.Current.SendMessage(new PianorollRefreshEvent("Part"));
                 });
             this.WhenAnyValue(vm => vm.NoteHoverGlow)
+                .Skip(1)
                 .Subscribe(noteHoverGlow => {
                     Preferences.Default.NoteHoverGlow = noteHoverGlow;
                     Preferences.Save();
                     MessageBus.Current.SendMessage(new NotesRefreshEvent());
                 });
             this.WhenAnyValue(vm => vm.ShowPlaybackNoteHighlight)
+                .Skip(1)
                 .Subscribe(showPlaybackNoteHighlight => {
                     Preferences.Default.ShowPlaybackNoteHighlight = showPlaybackNoteHighlight;
                     Preferences.Save();
                     MessageBus.Current.SendMessage(new PianorollRefreshEvent("PlaybackNoteHighlight"));
                 });
             this.WhenAnyValue(vm => vm.ShowPlaybackNoteBounce)
+                .Skip(1)
                 .Subscribe(showPlaybackNoteBounce => {
                     Preferences.Default.ShowPlaybackNoteBounce = showPlaybackNoteBounce;
                     Preferences.Save();
                     MessageBus.Current.SendMessage(new PianorollRefreshEvent("PlaybackNoteBounce"));
                 });
             this.WhenAnyValue(vm => vm.DetachPianoRoll)
+                .Skip(1)
                 .Subscribe(detachPianoRoll => {
                     Preferences.Default.DetachPianoRoll = detachPianoRoll;
                     Preferences.Save();
                     MessageBus.Current.SendMessage(new PianorollRefreshEvent("Attachment"));
                 });
-            this.WhenAnyValue(vm => vm.Channel)
-                .Subscribe(channel => {
-                    Preferences.Default.Channel = channel switch {
-                        1 => "beta",
-                        2 => "alpha",
-                        _ => "stable"
-                    };
-                    Preferences.Save();
-                });
+            PersistOn(this.WhenAnyValue(vm => vm.Channel), channel => {
+                Preferences.Default.Channel = channel switch {
+                    1 => "beta",
+                    2 => "alpha",
+                    _ => "stable"
+                };
+            });
             this.WhenAnyValue(vm => vm.LyricsHelper)
+                .Skip(1)
                 .OfType<LyricsHelperOption>()
                 .Subscribe(option => {
                     ActiveLyricsHelper.Inst.Set(option?.klass);
                     Preferences.Default.LyricHelper = option?.klass?.Name ?? string.Empty;
                     Preferences.Save();
                 });
-            this.WhenAnyValue(vm => vm.LyricsHelperBrackets)
-                .Subscribe(brackets => {
-                    Preferences.Default.LyricsHelperBrackets = brackets;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.OtoEditor)
+            PersistOn(this.WhenAnyValue(vm => vm.LyricsHelperBrackets),
+                brackets => Preferences.Default.LyricsHelperBrackets = brackets);
+            PersistOn(this.WhenAnyValue(vm => vm.OtoEditor),
+                index => Preferences.Default.OtoEditor = index);
+            PersistOn(this.WhenAnyValue(vm => vm.NumRenderThreads),
+                index => Preferences.Default.NumRenderThreads = index);
+            PersistOn(this.WhenAnyValue(vm => vm.DefaultRenderer),
+                index => Preferences.Default.DefaultRenderer = index);
+            PersistOn(this.WhenAnyValue(vm => vm.OnnxRunner),
+                index => Preferences.Default.OnnxRunner = index);
+            PersistOn(this.WhenAnyValue(vm => vm.OnnxGpu),
+                gpu => Preferences.Default.OnnxGpu = gpu.deviceId);
+            this.WhenAnyValue(vm => vm.MergePhrasesSecIndex)
+                .Skip(1)
                 .Subscribe(index => {
-                    Preferences.Default.OtoEditor = index;
+                    if (index < 0 || index >= MergePhrasesSecs.Count) {
+                        return;
+                    }
+                    string item = MergePhrasesSecs[index];
+                    Preferences.Default.MergePhrasesSec = item == "Auto" ? 0 : float.Parse(item);
                     Preferences.Save();
+                    DocManager.Inst.ExecuteCmd(new ValidateProjectNotification());
+                    DocManager.Inst.ExecuteCmd(new PreRenderNotification());
                 });
-            this.WhenAnyValue(vm => vm.NumRenderThreads)
-                .Subscribe(index => {
-                    Preferences.Default.NumRenderThreads = index;
-                    HighThreads = index > SafeMaxThreadCount ? true : false;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.DefaultRenderer)
-                .Subscribe(index => {
-                    Preferences.Default.DefaultRenderer = index;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.OnnxRunner)
-                .Subscribe(index => {
-                    Preferences.Default.OnnxRunner = index;
-                    Preferences.Save();
-                    ToggleOnnxGpuDisplay(index == "DirectML" || index == "CUDA");
-                });
-            this.WhenAnyValue(vm => vm.OnnxGpu)
-                .Subscribe(index => {
-                    Preferences.Default.OnnxGpu = index.deviceId;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.GameBackend)
-                .Subscribe(index => {
-                    Preferences.Default.GameBackend = index == "GGML" ? "ggml" : "onnx";
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.RememberMid)
-                .Subscribe(index => {
-                    Preferences.Default.RememberMid = index;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.RememberUst)
-                .Subscribe(index => {
-                    Preferences.Default.RememberUst = index;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.RememberVsqx)
-                .Subscribe(index => {
-                    Preferences.Default.RememberVsqx = index;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.ClearCacheOnQuit)
-                .Subscribe(index => {
-                    Preferences.Default.ClearCacheOnQuit = index;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.DiffSingerSteps)
-                .Subscribe(index => {
-                    Preferences.Default.DiffSingerSteps = index;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.DiffSingerStepsVariance)
-                 .Subscribe(index => {
-                     Preferences.Default.DiffSingerStepsVariance = index;
-                     Preferences.Save();
-                 });
-            this.WhenAnyValue(vm => vm.DiffSingerStepsPitch)
-                .Subscribe(index => {
-                    Preferences.Default.DiffSingerStepsPitch = index;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.DiffSingerDepth)
-                .Subscribe(index => {
-                    Preferences.Default.DiffSingerDepth = index / 100;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.DiffSingerTensorCache)
-                .Subscribe(useCache => {
-                    Preferences.Default.DiffSingerTensorCache = useCache;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.DiffSingerVarianceLocalPitchPatch)
-                .Subscribe(useLocalPatch => {
-                    Preferences.Default.DiffSingerVarianceLocalPitchPatch = useLocalPatch;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.DiffSingerLangCodeHide)
-                .Subscribe(useCache => {
-                    Preferences.Default.DiffSingerLangCodeHide = useCache;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.DiffSingerLocalRetaking)
-                .Subscribe(value => {
-                    Preferences.Default.DiffSingerLocalRetaking = value;
-                    Preferences.Save();
-                });
-            this.WhenAnyValue(vm => vm.SkipRenderingMutedTracks)
-                .Subscribe(skipRenderingMutedTracks => {
-                    Preferences.Default.SkipRenderingMutedTracks = skipRenderingMutedTracks;
-                    Preferences.Save();
-                });
+            PersistOn(this.WhenAnyValue(vm => vm.GameBackend),
+                backend => Preferences.Default.GameBackend = backend == "GGML" ? "ggml" : "onnx");
+            PersistOn(this.WhenAnyValue(vm => vm.RememberMid),
+                value => Preferences.Default.RememberMid = value);
+            PersistOn(this.WhenAnyValue(vm => vm.RememberUst),
+                value => Preferences.Default.RememberUst = value);
+            PersistOn(this.WhenAnyValue(vm => vm.RememberVsqx),
+                value => Preferences.Default.RememberVsqx = value);
+            PersistOn(this.WhenAnyValue(vm => vm.DefaultSnapCurve),
+                value => Preferences.Default.DefaultSnapCurve = value);
+            PersistOn(this.WhenAnyValue(vm => vm.ClearCacheOnQuit),
+                value => Preferences.Default.ClearCacheOnQuit = value);
+            PersistOn(this.WhenAnyValue(vm => vm.DiffSingerSteps),
+                value => Preferences.Default.DiffSingerSteps = value);
+            PersistOn(this.WhenAnyValue(vm => vm.DiffSingerStepsVariance),
+                value => Preferences.Default.DiffSingerStepsVariance = value);
+            PersistOn(this.WhenAnyValue(vm => vm.DiffSingerStepsPitch),
+                value => Preferences.Default.DiffSingerStepsPitch = value);
+            PersistOn(this.WhenAnyValue(vm => vm.DiffSingerDepth),
+                value => Preferences.Default.DiffSingerDepth = value / 100);
+            PersistOn(this.WhenAnyValue(vm => vm.DiffSingerTensorCache),
+                value => Preferences.Default.DiffSingerTensorCache = value);
+            PersistOn(this.WhenAnyValue(vm => vm.DiffSingerVarianceLocalPitchPatch),
+                value => Preferences.Default.DiffSingerVarianceLocalPitchPatch = value);
+            PersistOn(this.WhenAnyValue(vm => vm.DiffSingerLangCodeHide),
+                value => Preferences.Default.DiffSingerLangCodeHide = value);
+            PersistOn(this.WhenAnyValue(vm => vm.SkipRenderingMutedTracks),
+                skipRenderingMutedTracks => Preferences.Default.SkipRenderingMutedTracks = skipRenderingMutedTracks);
         }
 
         public void TestAudioOutputDevice() {
@@ -572,10 +538,6 @@ namespace OpenUtau.App.ViewModels {
             Colors.CustomTheme.ListThemes();
             _ = OudepLoaderRegistry.LoadAllAsync();
             this.RaisePropertyChanged(nameof(ThemeItems));
-        }
-
-        public void ToggleOnnxGpuDisplay(bool show) {
-            ShowOnnxGpu = show;
         }
     }
 }

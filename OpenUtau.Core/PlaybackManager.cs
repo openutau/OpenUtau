@@ -238,7 +238,6 @@ namespace OpenUtau.Core {
 
     public class PlaybackManager : SingletonBase<PlaybackManager>, ICmdSubscriber {
         public ConcurrentDictionary<string, (int trackNo, double posMs, float[] samples, DateTime renderTime)> LiveWaveformCache = new ConcurrentDictionary<string, (int, double, float[], DateTime)>();
-        public bool IsWaveformBlanked { get; set; } = false;
         private PlaybackManager() {
             DocManager.Inst.AddSubscriber(this);
             try {
@@ -259,10 +258,20 @@ namespace OpenUtau.Core {
         List<Fader> faders;
         MasterAdapter masterMix;
         MasterAdapter editingMix;
-        
+
+        /// <summary>
+        /// The frozen-slot transport: phrase pcm cache (document lifetime) and the
+        /// active playback session's per-track slot sources. See MixPlanner.
+        /// </summary>
+        public MixPlanner MixPlanner { get; } = new MixPlanner();
+
         double startMs;
         public int StartTick => DocManager.Inst.Project.timeAxis.MsPosToTickPos(startMs);
+        // One cancellation source per render lane so starting playback, pre-rendering
+        // or exporting no longer cancel each other in flight.
         CancellationTokenSource renderCancellation;
+        CancellationTokenSource preRenderCancellation;
+        CancellationTokenSource exportCancellation;
         UVoicePart preRenderFocusPart;
         int preRenderFocusTick = -1;
 
@@ -454,17 +463,18 @@ namespace OpenUtau.Core {
         private void Render(UProject project, int tick, int endTick, int trackNo) {
             Task.Run(() => {
                 try {
-                    LiveWaveformCache.Clear();
-                    IsWaveformBlanked = false;
-                    
                     Task.Factory.StartNew(() => {
                         DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
                     }, CancellationToken.None, TaskCreationOptions.None, DocManager.Inst.MainScheduler);
 
                     RenderEngine engine = new RenderEngine(project, startTick: tick, endTick: endTick, trackNo: trackNo);
-                    var result = engine.RenderMixdown(DocManager.Inst.MainScheduler, ref renderCancellation, wait: false);
+                    var result = engine.RenderMixdown(DocManager.Inst.MainScheduler, ref renderCancellation, wait: false, applyMixFx: true, planner: MixPlanner);
                     playbackMix = new PlaybackMix(result.Item1, metronomeEngine);
                     var playbackAdapter = new MasterAdapter(playbackMix);
+                    // Hold mode: wait for pending phrases (today's behaviour), except
+                    // in loop mode where a pending phrase must not stall the clock.
+                    // Failed phrases never hold in either mode.
+                    playbackAdapter.HoldWhenUnready = !LoopPlayback;
                     playbackAdapter.SetPosition((int)(project.timeAxis.TickPosToMsPos(tick) * 44100 / 1000) * 2);
                     faders = result.Item2;
                     StartPlayback(project.timeAxis.TickPosToMsPos(tick), playbackAdapter);
@@ -541,7 +551,10 @@ namespace OpenUtau.Core {
                 try {
                     WaveMix projectMix;
                     RenderEngine engine = new RenderEngine(project);
-                    projectMix = engine.RenderMixdown(DocManager.Inst.MainScheduler, ref renderCancellation, wait: true).Item1;
+                    // A throwaway planner: the export session must not clobber a live
+                    // playback session on the shared planner.
+                    var planner = new MixPlanner();
+                    projectMix = engine.RenderMixdown(DocManager.Inst.MainScheduler, ref exportCancellation, wait: true, applyMixFx: true, planner).Item1;
                     DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exporting to {exportPath}."));
 
                     CheckFileWritable(exportPath);
@@ -564,9 +577,12 @@ namespace OpenUtau.Core {
             await Task.Run(() => {
                 string file = "";
                 try {
-                    List<WaveMix> trackMixes;
+                    List<SlotMixSource> trackMixes;
                     RenderEngine engine = new RenderEngine(project);
-                    trackMixes = engine.RenderTracks(DocManager.Inst.MainScheduler, ref renderCancellation);
+                    // A throwaway planner: the export session must not clobber a live
+                    // playback session on the shared planner.
+                    var planner = new MixPlanner();
+                    trackMixes = engine.RenderTracks(DocManager.Inst.MainScheduler, ref exportCancellation, planner);
                     for (int i = 0; i < trackMixes.Count; ++i) {
                         if (trackMixes[i] == null || i >= project.tracks.Count || project.tracks[i].Muted) {
                             continue;
@@ -605,7 +621,7 @@ namespace OpenUtau.Core {
                 DocManager.Inst.Project,
                 focusPart: preRenderFocusPart,
                 focusTick: preRenderFocusTick);
-            engine.PreRenderProject(ref renderCancellation);
+            engine.PreRenderProject(ref preRenderCancellation, MixPlanner);
         }
 
         #region ICmdSubscriber
@@ -638,7 +654,9 @@ namespace OpenUtau.Core {
             } else if (cmd is LoadProjectNotification) {
                 StopPlayback();
                 renderCancellation?.Cancel();
-                LiveWaveformCache.Clear();
+                preRenderCancellation?.Cancel();
+                exportCancellation?.Cancel();
+                MixPlanner.Clear();
                 DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
                 preRenderFocusPart = null;
                 preRenderFocusTick = -1;
