@@ -529,6 +529,28 @@ namespace OpenUtau.App.ViewModels {
             return Task.Run(() => {
                 double stepMs = Frq.kHopSize * 1000.0 / 44100;
                 int count = 0;
+                if (method == "rmvpe") {
+                    Parallel.ForEach(files, new ParallelOptions {
+                        MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2)
+                    }, file => {
+                        if (!File.Exists(file)) {
+                            throw new FileNotFoundException(string.Format("File {0} missing!", file));
+                        }
+                        float[] samples;
+                        using (var waveStream = Core.Format.Wave.OpenFile(file)) {
+                            samples = Core.Format.Wave.GetSamples(waveStream.ToSampleProvider().ToMono(1, 0));
+                        }
+                        using var rmvpe = new Core.Analysis.RmvpeTranscriber();
+                        double[] f0 = rmvpe.InferFrqF0(samples, 44100,
+                            (samples.Length + Frq.kHopSize - 1) / Frq.kHopSize, stepMs / 1000.0);
+                        var frq = Frq.Build(samples, f0);
+                        using (var stream = File.OpenWrite(VoicebankFiles.GetFrqFile(file))) {
+                            frq.Save(stream);
+                        }
+                        progress.Invoke(Interlocked.Increment(ref count));
+                    });
+                    return;
+                }
                 if (method == "crepe") {
                     Parallel.For(0, files.Length, new ParallelOptions {
                         MaxDegreeOfParallelism = Environment.ProcessorCount / 2
