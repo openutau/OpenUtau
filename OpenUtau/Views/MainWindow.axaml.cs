@@ -1969,7 +1969,7 @@ namespace OpenUtau.App.Views {
 
             var oldModes = new[] { "" }.Concat(modes).ToArray();
             var colors = track.Singer.Subbanks.Select(s => s.Color).ToArray();
-            var dialog = new VoiceColorMappingDialog { DataContext = new VoiceColorMappingViewModel(oldModes, colors, track.TrackName, Array.Empty<string>()) };
+            var dialog = new VoiceColorMappingDialog { DataContext = new VoiceColorMappingViewModel(oldModes, colors, track.TrackName) };
             await dialog.ShowDialog(this);
             if (!dialog.Apply) return;
 
@@ -2004,7 +2004,7 @@ namespace OpenUtau.App.Views {
                 .Where(vpart => vpart.notes.Count > 0);
             if (parts.Any()) {
                 var dialog = new VoiceColorMappingDialog();
-                VoiceColorMappingViewModel vm = new VoiceColorMappingViewModel(oldColors, newColors, track.TrackName, Array.Empty<string>());
+                VoiceColorMappingViewModel vm = new VoiceColorMappingViewModel(oldColors, newColors, track.TrackName);
                 dialog.DataContext = vm;
                 await dialog.ShowDialog(this);
 
@@ -2020,7 +2020,7 @@ namespace OpenUtau.App.Views {
                 .Where(vpart => vpart.notes.Count > 0);
             if (parts.Any()) {
                 var dialog = new VoiceColorMappingDialog();
-                VoiceColorMappingViewModel vm = new VoiceColorMappingViewModel(oldColors, newColors, track.TrackName, Array.Empty<string>());
+                VoiceColorMappingViewModel vm = new VoiceColorMappingViewModel(oldColors, newColors, track.TrackName);
                 dialog.DataContext = vm;
                 dialog.onFinish = () => {
                     DocManager.Inst.StartUndoGroup("command.track.remapvc");
