@@ -44,22 +44,15 @@ namespace OpenUtau.Core.Render {
         }
 
         public static List<string> getRendererOptions() {
-            return new List<string> {
-                "WORLDLINE-R",
-                "Classic",
-                "HiFiUTAU"
-            };
+            return new List<string> { WORLDLINE_R, WORLDLINE_R11, CLASSIC, HIFIUTAU };
         }
 
         public static string GetDefaultRenderer(USingerType singerType) {
-            if (singerType == USingerType.Classic) {
-                return Preferences.Default.DefaultRenderer switch {
-                    "Classic" => CLASSIC,
-                    "HiFiUTAU" => HIFIUTAU,
-                    _ => GetSupportedRenderers(singerType)[0],
-                };
+            if (singerType == USingerType.Classic && classicRenderers.Contains(Preferences.Default.DefaultRenderer)) {
+                return Preferences.Default.DefaultRenderer;
+            } else {
+                return GetSupportedRenderers(singerType)[0];
             }
-            return GetSupportedRenderers(singerType)[0];
         }
 
         /// <summary>
