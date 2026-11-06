@@ -51,6 +51,29 @@ namespace OpenUtau.Core.Render {
     public static class ExternalRendererRegistry {
         public const int ApiVersion = 1;
         static readonly object locker = new object();
+        // Bounded shared lock pool: the same canonical output always takes the
+        // same lock, including across tracks and Singers-window providers.
+        static readonly SemaphoreSlim[] analysisLocks = Enumerable.Range(0, 64)
+            .Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+        static async Task<IDisposable> LockAnalysisAsync(IEnumerable<string> paths, CancellationToken cancellation) {
+            var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            var indexes = paths.Select(path => (comparer.GetHashCode(Path.GetFullPath(path)) & int.MaxValue)
+                % analysisLocks.Length).Distinct().OrderBy(index => index).ToArray();
+            var acquired = new List<SemaphoreSlim>();
+            try {
+                foreach (var index in indexes) {
+                    await analysisLocks[index].WaitAsync(cancellation);
+                    acquired.Add(analysisLocks[index]);
+                }
+                return new AnalysisLease(acquired);
+            } catch {
+                foreach (var gate in acquired) gate.Release();
+                throw;
+            }
+        }
+        sealed class AnalysisLease(List<SemaphoreSlim> gates) : IDisposable {
+            public void Dispose() { foreach (var gate in gates) gate.Release(); }
+        }
         static IReadOnlyList<ExternalRendererDescriptor> renderers = Array.Empty<ExternalRendererDescriptor>();
         static IReadOnlyList<RendererDiscoveryDiagnostic> diagnostics =
             Array.Empty<RendererDiscoveryDiagnostic>();
@@ -64,8 +87,8 @@ namespace OpenUtau.Core.Render {
 
         public static void Discover(string basePath) {
             var discovered = new List<ExternalRendererDescriptor>();
-            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var ids = new HashSet<string>(Render.Renderers.BuiltInIds, StringComparer.OrdinalIgnoreCase);
+            var names = new HashSet<string>(Render.Renderers.BuiltInIds, StringComparer.OrdinalIgnoreCase);
             var discoveryDiagnostics = new List<RendererDiscoveryDiagnostic>();
             try {
                 Directory.CreateDirectory(basePath);
@@ -97,7 +120,7 @@ namespace OpenUtau.Core.Render {
                         ids.Add(renderer.id);
                         names.Add(renderer.name);
                         discovered.Add(new ExternalRendererDescriptor(
-                            renderer.id, renderer.name, USingerType.Classic, path, manifest, metadata));
+                            renderer.id, renderer.name, renderer.singerType, path, manifest, metadata));
                     } catch (Exception e) {
                         Log.Error(e, "Failed to discover external renderer manifest {ManifestPath}", path);
                         discoveryDiagnostics.Add(new(path,
@@ -225,6 +248,7 @@ namespace OpenUtau.Core.Render {
             Type type) {
             return new ResamplerManifest {
                 renderer = new RendererManifest {
+                    singerType = attribute.SingerType,
                     enabled = true,
                     id = attribute.Id,
                     name = attribute.Name,
@@ -291,6 +315,7 @@ namespace OpenUtau.Core.Render {
                             format, Path.GetFullPath(source), context.Analysis.GetPath(format, source), overwrite))
                         .Select(provider.ResolveRequest)
                         .ToArray();
+                    using var lease = await LockAnalysisAsync(allRequests.Select(request => request.OutputFile), cancellation);
                     var skipped = allRequests.Where(request => !overwrite && File.Exists(request.OutputFile))
                         .Select(request => new RendererAnalysisResult(
                             request, RendererAnalysisOutcome.AlreadyValid)).ToArray();
@@ -381,6 +406,7 @@ namespace OpenUtau.Core.Render {
             var required = context.Analysis.Formats.Where(pair => pair.Value.required).ToArray();
             if (required.Length == 0) return;
             var requests = new List<RendererAnalysisRequest>();
+            var resolved = new List<(RendererAnalysisRequest Request, AnalysisFormatManifest Format)>();
             foreach (var source in sourceFiles.Distinct(StringComparer.OrdinalIgnoreCase)) {
                 foreach (var pair in required) {
                     cancellation.ThrowIfCancellationRequested();
@@ -388,17 +414,23 @@ namespace OpenUtau.Core.Render {
                         context.Analysis.GetPath(pair.Key, source), false);
                     if (settings != null) request = request with { Settings = settings };
                     if (provider != null) request = provider.ResolveRequest(request);
-                    var state = provider == null
-                        ? context.Analysis.GetBasicState(pair.Key, request.SourceFile)
-                        : await provider.ValidateAsync(request, cancellation);
-                    if (state == RendererAnalysisState.Valid) continue;
-                    if (!pair.Value.canGenerate) {
-                        throw new InvalidDataException(
-                            $"Required analysis '{pair.Key}' for '{source}' is {state.ToString().ToLowerInvariant()} " +
-                            $"and renderer '{context.RendererId}' cannot generate it.");
-                    }
-                    requests.Add(request);
+                    resolved.Add((request, pair.Value));
                 }
+            }
+            using var lease = await LockAnalysisAsync(resolved.Select(item => item.Request.OutputFile), cancellation);
+            foreach (var item in resolved) {
+                cancellation.ThrowIfCancellationRequested();
+                var request = item.Request;
+                var state = provider == null
+                    ? context.Analysis.GetBasicState(request.Format, request.SourceFile)
+                    : await provider.ValidateAsync(request, cancellation);
+                if (state == RendererAnalysisState.Valid) continue;
+                if (!item.Format.canGenerate) {
+                    throw new InvalidDataException(
+                        $"Required analysis '{request.Format}' for '{request.SourceFile}' is {state.ToString().ToLowerInvariant()} " +
+                        $"and renderer '{context.RendererId}' cannot generate it.");
+                }
+                requests.Add(request);
             }
             if (requests.Count == 0) return;
             if (provider == null) {
@@ -425,6 +457,9 @@ namespace OpenUtau.Core.Render {
         }
 
         static void Validate(RendererManifest renderer, string path) {
+            if (!Enum.IsDefined(renderer.singerType)) {
+                throw new InvalidDataException($"Invalid renderer singer type in {path}.");
+            }
             if (string.IsNullOrWhiteSpace(renderer.id)) {
                 throw new InvalidDataException($"Renderer id is missing in {path}.");
             }
@@ -607,6 +642,12 @@ namespace OpenUtau.Core.Render {
             public string Name => descriptor.Name;
             public bool SupportsRenderPitch => renderer.SupportsRenderPitch;
             public bool SupportsRealCurve => renderer.SupportsRealCurve;
+            public bool SupportsPhonemeEnvelope => renderer.SupportsPhonemeEnvelope;
+            public string ExpressionGraphSlot => renderer.ExpressionGraphSlot;
+            public (double HeadMs, double TailMs) PhrasePadding(USinger singer, IEnumerable<UPhoneme> phonemes) =>
+                renderer.PhrasePadding(singer, phonemes);
+            public bool ShouldMergePhrases(UProject project, UTrack track, UPhoneme prev, UPhoneme next) =>
+                renderer.ShouldMergePhrases(project, track, prev, next);
             public bool SupportsExpression(UExpressionDescriptor expression) =>
                 descriptor.Metadata.Expressions.Keys.Any(abbr =>
                     string.Equals(abbr, expression.abbr, StringComparison.OrdinalIgnoreCase)) ||

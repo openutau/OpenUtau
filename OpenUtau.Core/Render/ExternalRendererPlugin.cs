@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using OpenUtau.Classic;
@@ -175,7 +177,8 @@ namespace OpenUtau.Core.Render {
         readonly string rendererKey;
         internal RendererCacheService(string rendererId) {
             rendererKey = string.Concat(rendererId.Select(character =>
-                char.IsLetterOrDigit(character) || character is '-' or '_' ? character : '-'));
+                char.IsLetterOrDigit(character) || character is '-' or '_' ? character : '-'))
+                + "-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rendererId)));
         }
 
         public string GetPhrasePath(RenderPhrase phrase, string extension = ".wav") {

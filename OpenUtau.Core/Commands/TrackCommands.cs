@@ -170,6 +170,7 @@ namespace OpenUtau.Core {
     public class TrackChangeRenderSettingCommand : TrackCommand {
         readonly URenderSettings newSettings;
         readonly URenderSettings oldSettings;
+        Dictionary<string, UExpressionDescriptor> previousExpressions;
         public TrackChangeRenderSettingCommand(UProject project, UTrack track, URenderSettings newSettings) {
             this.project = project;
             this.track = track;
@@ -179,13 +180,34 @@ namespace OpenUtau.Core {
         public override string ToString() { return "Change render setting"; }
         public override void Execute() {
             var settings = newSettings.Clone();
-            settings.Validate(track, fallbackUnavailableRenderer: false);
+            var expressions = new Dictionary<string, UExpressionDescriptor>(project.expressions);
+            try {
+                settings.Validate(track, fallbackUnavailableRenderer: false);
+                if (settings.Renderer != null && track.Singer?.Found == true) {
+                    foreach (var descriptor in settings.Renderer.GetSuggestedExpressions(track.Singer, settings)
+                            ?? Array.Empty<UExpressionDescriptor>()) {
+                        if (descriptor != null && !string.IsNullOrWhiteSpace(descriptor.abbr)
+                                && !expressions.Keys.Any(abbr => string.Equals(abbr, descriptor.abbr,
+                                    StringComparison.OrdinalIgnoreCase))) {
+                            expressions.Add(descriptor.abbr, descriptor.Clone());
+                        }
+                    }
+                }
+            } catch {
+                if (settings.Renderer is IDisposable disposable) disposable.Dispose();
+                throw;
+            }
             ReplaceSettings(settings);
+            previousExpressions = project.expressions;
+            project.expressions = expressions;
         }
         public override void Unexecute() {
             var settings = oldSettings.Clone();
             settings.Validate(track);
             ReplaceSettings(settings);
+            if (previousExpressions != null) {
+                project.expressions = new Dictionary<string, UExpressionDescriptor>(previousExpressions);
+            }
         }
         void ReplaceSettings(URenderSettings settings) {
             if (!ReferenceEquals(track.RendererSettings.Renderer, settings.Renderer) &&
@@ -193,7 +215,6 @@ namespace OpenUtau.Core {
                 disposable.Dispose();
             }
             track.RendererSettings = settings;
-            track.RegisterRendererExpressions(project);
         }
     }
 }

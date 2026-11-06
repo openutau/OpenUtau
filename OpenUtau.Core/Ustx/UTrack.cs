@@ -23,10 +23,12 @@ namespace OpenUtau.Core.Ustx {
             rendererSettings ??= new Dictionary<string, string>();
             if (track.Singer == null || !track.Singer.Found) {
                 renderer = null;
-                Renderer = null;
                 resampler = null;
-                Resampler = null;
                 wavtool = null;
+            }
+            if (Render.SineRenderer.IsFallbackActive(track)) {
+                Renderer = Render.SineRenderer.RendererFor(track);
+                Resampler = null;
                 Wavtool = null;
                 RendererLoadError = null;
                 return;
@@ -97,6 +99,8 @@ namespace OpenUtau.Core.Ustx {
         }
 
         public URenderSettings Clone() {
+            // Copy configuration only. The clone does not own or borrow the
+            // current Renderer; validating it must never dispose that instance.
             return new URenderSettings {
                 renderer = renderer,
                 resampler = resampler,
@@ -210,7 +214,6 @@ namespace OpenUtau.Core.Ustx {
                 RendererSettings = new URenderSettings();
             }
             RendererSettings.Validate(this);
-            RegisterRendererExpressions(project);
             if (project.expressions.TryGetValue(Format.Ustx.CLR, out var descriptor)) {
                 if (VoiceColorExp == null && Singer != null && Singer.Found && Singer.Loaded) {
                     var colors = Singer.Subbanks.Select(subbank => subbank.Color).ToHashSet();
@@ -231,18 +234,6 @@ namespace OpenUtau.Core.Ustx {
                         VoiceColor2Exp.max = VoiceColor2Exp.options.Length - 1;
                         VoiceColor2Exp.CustomDefaultValue = Math.Clamp(VoiceColor2Exp.CustomDefaultValue, VoiceColor2Exp.min, VoiceColor2Exp.max);
                     }
-                }
-            }
-        }
-
-        public void RegisterRendererExpressions(UProject project) {
-            if (RendererSettings.Renderer == null || Singer == null || !Singer.Found) {
-                return;
-            }
-            foreach (var descriptor in RendererSettings.Renderer.GetSuggestedExpressions(
-                    Singer, RendererSettings) ?? Array.Empty<UExpressionDescriptor>()) {
-                if (descriptor != null && !string.IsNullOrWhiteSpace(descriptor.abbr)) {
-                    project.RegisterExpression(descriptor);
                 }
             }
         }
@@ -274,7 +265,7 @@ namespace OpenUtau.Core.Ustx {
 
         public void BeforeSave() {
             singer = Singer?.Id;
-            phonemizer = Phonemizer.GetType().FullName;
+            phonemizer = Phonemizer.Id;
             if (Singer != null && Singer.Found && VoiceColorExp != null && VoiceColorExp.options.Length > 0) {
                 VoiceColorNames = VoiceColorExp.options.ToArray();
             } else {

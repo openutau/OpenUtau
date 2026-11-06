@@ -33,6 +33,7 @@ namespace OpenUtau.Classic {
 
     public class RendererManifest {
         public bool enabled = false;
+        public USingerType singerType = USingerType.Classic;
         public string id;
         public string name;
         public RendererBridgeManifest bridge;

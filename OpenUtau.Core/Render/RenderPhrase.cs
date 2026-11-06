@@ -561,7 +561,7 @@ namespace OpenUtau.Core.Render {
         private ulong Hash(bool postEffect) {
             using (var stream = new MemoryStream()) {
                 using (var writer = new BinaryWriter(stream)) {
-                    writer.Write(singer.Id);
+                    writer.Write(singer?.Id ?? string.Empty);
                     writer.Write(renderer == null ? "" : Renderers.GetRendererId(renderer));
                     writer.Write(wavtool ?? "");
                     foreach (var setting in rendererSettings.OrderBy(pair => pair.Key,

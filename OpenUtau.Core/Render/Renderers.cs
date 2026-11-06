@@ -25,20 +25,19 @@ namespace OpenUtau.Core.Render {
         static readonly string[] diffSingerRenderers = new[] { DIFFSINGER };
         static readonly string[] voicevoxRenderers = new[] { VOICEVOX };
         static readonly string[] noRenderers = new string[0];
+        internal static readonly string[] BuiltInIds = {
+            CLASSIC, WORLDLINE_R, WORLDLINE_R2, WORLDLINE_R11, ENUNU, VOGEN, DIFFSINGER, VOICEVOX,
+        };
 
         public static string[] GetSupportedRenderers(USingerType singerType) {
             return GetSupportedRendererOptions(singerType).Select(option => option.Id).ToArray();
         }
 
         public static RendererOption[] GetSupportedRendererOptions(USingerType singerType) {
-            if (singerType == USingerType.Classic) {
-                return classicRenderers.Select(name => new RendererOption(name, name)).Concat(
-                    ExternalRendererRegistry.Renderers
-                        .Where(renderer => renderer.SingerType == singerType)
-                        .Select(renderer => new RendererOption(renderer.Id, renderer.Name))).ToArray();
-            }
             string[] names;
             switch (singerType) {
+                case USingerType.Classic:
+                    names = classicRenderers; break;
                 case USingerType.Enunu:
                     names = enunuRenderers; break;
                 case USingerType.Vogen:
@@ -50,7 +49,9 @@ namespace OpenUtau.Core.Render {
                 default:
                     names = noRenderers; break;
             }
-            return names.Select(name => new RendererOption(name, name)).ToArray();
+            return names.Select(name => new RendererOption(name, name)).Concat(
+                ExternalRendererRegistry.Renderers.Where(renderer => renderer.SingerType == singerType)
+                    .Select(renderer => new RendererOption(renderer.Id, renderer.Name))).ToArray();
         }
 
         public static List<string> getRendererOptions() {

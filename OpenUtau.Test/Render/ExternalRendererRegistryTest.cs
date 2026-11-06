@@ -16,6 +16,148 @@ namespace OpenUtau.Test.Render;
 
 public class ExternalRendererRegistryTest {
     [Fact]
+    public void CacheIdsCannotCollide() {
+        var field = typeof(RendererCacheService).GetField("rendererKey", BindingFlags.Instance | BindingFlags.NonPublic);
+        string Key(string id) => (string)field.GetValue(new RendererPluginContext(id, id, ".", "", new()).Cache);
+        Assert.NotEqual(Key("org.example"), Key("org-example"));
+        Assert.Equal(Key("org.example"), Key("org.example"));
+    }
+
+    [Theory]
+    [InlineData("CLASSIC", "External")]
+    [InlineData("external", "worldline-r")]
+    [InlineData("WORLDLINE-R2", "External")]
+    public void RejectsBuiltInIdentity(string id, string name) {
+        var directory = CreateDirectory();
+        try {
+            WriteManifest(directory, id, name);
+            ExternalRendererRegistry.Discover(directory);
+            Assert.Empty(ExternalRendererRegistry.Renderers);
+        } finally { Directory.Delete(directory, true); }
+    }
+
+    static void WriteManifest(string directory, string id, string name, string singerType = "Classic") {
+        var assembly = typeof(TestRendererPlugin).Assembly.Location.Replace("\\", "/");
+        File.WriteAllText(Path.Combine(directory, "renderer.yaml"), $$"""
+            renderer:
+              enabled: true
+              id: {{id}}
+              name: {{name}}
+              singer_type: {{singerType}}
+              bridge:
+                assembly: "{{assembly}}"
+                type: OpenUtau.Test.Render.TestRendererPlugin
+                api_version: 1
+            """);
+    }
+
+    [Fact]
+    public void NonClassicRendererIsListed() {
+        var directory = CreateDirectory();
+        try {
+            WriteManifest(directory, "org.test.diff", "NonClassic Renderer", "DiffSinger");
+            ExternalRendererRegistry.Discover(directory);
+            Assert.Equal(USingerType.DiffSinger, Assert.Single(ExternalRendererRegistry.Renderers).SingerType);
+            Assert.Contains(Renderers.GetSupportedRendererOptions(USingerType.DiffSinger), option => option.Id == "org.test.diff");
+            Assert.DoesNotContain(Renderers.GetSupportedRendererOptions(USingerType.Classic), option => option.Id == "org.test.diff");
+            using var renderer = (IDisposable)ExternalRendererRegistry.CreateRenderer("org.test.diff");
+            Assert.Equal(USingerType.DiffSinger, ((IRenderer)renderer).SingerType);
+        } finally { Directory.Delete(directory, true); }
+    }
+
+    [Fact]
+    public void ProxyForwardsPhraseAndGraphBehavior() {
+        var directory = CreateDirectory();
+        try {
+            WriteManifest(directory, "org.test.forward", "Forwarding Renderer");
+            ExternalRendererRegistry.Discover(directory);
+            var renderer = ExternalRendererRegistry.CreateRenderer("org.test.forward");
+            using var lifetime = (IDisposable)renderer;
+            Assert.False(renderer.SupportsPhonemeEnvelope);
+            Assert.Equal((123d, 456d), renderer.PhrasePadding(null, Array.Empty<UPhoneme>()));
+            Assert.True(renderer.ShouldMergePhrases(null, null, null, null));
+            Assert.Equal("test-graph-slot", renderer.ExpressionGraphSlot);
+        } finally { Directory.Delete(directory, true); }
+    }
+
+    [Fact]
+    public async Task AnalysisIsCoordinatedAcrossProviders() {
+        var directory = CreateDirectory();
+        try {
+            var metadata = new RendererPluginMetadata {
+                AnalysisFormats = new Dictionary<string, AnalysisFormatManifest> { ["test"] = new() {
+                    path = "{wav_dir}/{wav_stem}.analysis", required = true, canGenerate = true,
+                } },
+            };
+            var context = new RendererPluginContext("test", "Test", directory, "", new(), metadata);
+            var first = new RacingProvider();
+            var second = new RacingProvider();
+            var source = Path.Combine(directory, "source.wav");
+            await Task.WhenAll(
+                ExternalRendererRegistry.PrepareRequiredAnalysisAsync(first, context, new[] { source }, new Progress<int>(), CancellationToken.None),
+                ExternalRendererRegistry.PrepareRequiredAnalysisAsync(second, context, new[] { source }, new Progress<int>(), CancellationToken.None));
+            Assert.Equal(1, first.Generated + second.Generated);
+        } finally { Directory.Delete(directory, true); }
+    }
+
+    sealed class RacingProvider : IRendererAnalysisProvider {
+        public int Generated;
+        public ValueTask<RendererAnalysisState> ValidateAsync(RendererAnalysisRequest request, CancellationToken token) =>
+            ValueTask.FromResult(File.Exists(request.OutputFile) ? RendererAnalysisState.Valid : RendererAnalysisState.Missing);
+        public async Task<IReadOnlyList<RendererAnalysisResult>> GenerateAsync(
+                IReadOnlyList<RendererAnalysisRequest> requests, IProgress<int> progress, CancellationToken token) {
+            await Task.Delay(40, token);
+            Generated += requests.Count;
+            return requests.Select(request => {
+                File.WriteAllText(request.OutputFile, "ok");
+                return new RendererAnalysisResult(request, RendererAnalysisOutcome.Generated);
+            }).ToArray();
+        }
+    }
+
+    [Fact]
+    public void RendererChangeOwnsDisposalAndExpressionUndo() {
+        var directory = CreateDirectory();
+        try {
+            File.Copy(typeof(TestRendererPlugin).Assembly.Location, Path.Combine(directory, "plugin.dll"));
+            ExternalRendererRegistry.Discover(directory);
+            var oldRenderer = new TestRenderer(Renderers.WORLDLINE_R);
+            var track = new UTrack { Singer = new TestSinger(), RendererSettings = new() {
+                renderer = Renderers.WORLDLINE_R, Renderer = oldRenderer,
+            } };
+            var project = new UProject();
+            Assert.Null(track.RendererSettings.Clone().Renderer);
+            var failed = new TrackChangeRenderSettingCommand(project, track, new() { renderer = "missing.renderer" });
+            Assert.Throws<KeyNotFoundException>(() => failed.Execute());
+            Assert.Same(oldRenderer, track.RendererSettings.Renderer);
+            Assert.Equal(0, oldRenderer.DisposeCount);
+            var command = new TrackChangeRenderSettingCommand(project, track, new() { renderer = "org.openutau.test.renderer" });
+            command.Execute();
+            Assert.Equal(1, oldRenderer.DisposeCount);
+            Assert.Contains("test-expression", project.expressions.Keys);
+            var proxy = track.RendererSettings.Renderer;
+            var selected = proxy.GetType().GetField("renderer", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(proxy);
+            command.Unexecute();
+            Assert.DoesNotContain("test-expression", project.expressions.Keys);
+            Assert.Equal(1, oldRenderer.DisposeCount);
+            Assert.Equal(1, selected.GetType().GetProperty("DisposeCount").GetValue(selected));
+            command.Execute();
+            Assert.Contains("test-expression", project.expressions.Keys);
+            ((IDisposable)track.RendererSettings.Renderer).Dispose();
+        } finally { Directory.Delete(directory, true); }
+    }
+
+    [Fact]
+    public void ValidationDoesNotAddExpressions() {
+        var project = new UProject();
+        var track = new UTrack { Singer = new TestSinger(), RendererSettings = new() {
+            renderer = "Conflict Renderer", Renderer = new TestRenderer("Conflict Renderer"),
+        } };
+        Assert.NotEmpty(track.RendererSettings.Renderer.GetSuggestedExpressions(track.Singer, track.RendererSettings));
+        track.Validate(new ValidateOptions(), project);
+        Assert.DoesNotContain("test-expression", project.expressions.Keys);
+    }
+    [Fact]
     public void FallbackPreservesRendererId() {
         var track = new UTrack { Singer = new TestSinger() };
         var settings = new URenderSettings {
@@ -501,10 +643,16 @@ public sealed class TestAnalysisProvider : IRendererAnalysisProvider {
         ValueTask.FromResult(analysis.GetBasicState(request.Format, request.SourceFile));
 }
 
-public sealed class TestRenderer : IRenderer {
+public sealed class TestRenderer : IRenderer, IDisposable {
     readonly string name;
     public TestRenderer(string name) => this.name = name;
-    public USingerType SingerType => USingerType.Classic;
+    public USingerType SingerType => name == "NonClassic Renderer" ? USingerType.DiffSinger : USingerType.Classic;
+    public int DisposeCount { get; private set; }
+    public void Dispose() { if (++DisposeCount > 1) throw new InvalidOperationException("Double disposal"); }
+    public bool SupportsPhonemeEnvelope => name != "Forwarding Renderer";
+    public string ExpressionGraphSlot => "test-graph-slot";
+    public (double HeadMs, double TailMs) PhrasePadding(USinger singer, IEnumerable<UPhoneme> phonemes) => (123, 456);
+    public bool ShouldMergePhrases(UProject project, UTrack track, UPhoneme prev, UPhoneme next) => true;
     public bool SupportsRenderPitch => false;
     public bool SupportsExpression(UExpressionDescriptor descriptor) => false;
     public RenderResult Layout(RenderPhrase phrase) => new();
