@@ -128,15 +128,20 @@ namespace OpenUtau.App.Views {
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
             int tick = notesVm.PointToTick(point);
-            int tone = notesVm.PointToTone(point);
+            int lastTone = notesVm.PointToTone(point);
+            int tone = startTone;
+            if (shiftHeld) {
+                lastTone = 0;
+                tone = ViewConstants.MaxTone;
+            }
 
             int minTick = Math.Min(tick, startTick);
             int maxTick = Math.Max(tick, startTick);
             notesVm.TickToLineTick(minTick, out int x0, out int _);
             notesVm.TickToLineTick(maxTick, out int _, out int x1);
 
-            int y0 = Math.Min(tone, startTone) - 1;
-            int y1 = Math.Max(tone, startTone);
+            int y0 = Math.Min(lastTone, tone) - 1;
+            int y1 = Math.Max(lastTone, tone);
 
             var leftTop = notesVm.TickToneToPoint(x0, y1);
             var Size = notesVm.TickToneToSize(x1 - x0, y1 - y0);
