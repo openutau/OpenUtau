@@ -105,7 +105,7 @@ namespace OpenUtau.Core.HiFiUtau {
 
                     var rawHash = ComputeRawHash(phrase);
                     var rawWavPath = Path.Join(rawDir, $"{model.Hash:x16}-{rawHash:x16}.wav");
-                    var finalWavPath = Path.Join(finalDir, $"{model.Hash:x16}-{rawHash:x16}-{phrase.hash:x16}-classic-direct-v2-hg-growl-rd-tension-v1-hn-gain-v2.wav");
+                    var finalWavPath = Path.Join(finalDir, $"{model.Hash:x16}-{rawHash:x16}-{phrase.hash:x16}-classic-direct-v2-hg-growl-rd-tension-v2-hn-gain-v2.wav");
                     var hnsepHarmonicPath = Path.Join(hnsepDir, $"harmonic-{model.Hash:x16}-{rawHash:x16}.wav");
                     var hnsepNoisePath = Path.Join(hnsepDir, $"noise-{model.Hash:x16}-{rawHash:x16}.wav");
                     phrase.AddCacheFile(finalWavPath);
@@ -430,7 +430,7 @@ namespace OpenUtau.Core.HiFiUtau {
             return ratios;
         }
 
-        static float SampleCrossSynthesisAt(RenderPhrase phrase, double positionMs) {
+        internal static float SampleCrossSynthesisAt(RenderPhrase phrase, double positionMs) {
             double tick = phrase.timeAxis.MsPosToNonExactTickPos(positionMs);
             double index = Math.Clamp(
                 (tick - (phrase.position - phrase.leading)) / UCurve.interval,
