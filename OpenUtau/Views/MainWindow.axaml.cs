@@ -109,7 +109,12 @@ namespace OpenUtau.App.Views {
             autosaveTimer = new DispatcherTimer(
                 TimeSpan.FromSeconds(30),
                 DispatcherPriority.Normal,
-                (sender, args) => DocManager.Inst.AutoSave());
+                (_, _) => {
+                    string result = DocManager.Inst.AutoSave();
+                    if (!string.IsNullOrEmpty(result)) {
+                        DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, ThemeManager.GetString(result)));
+                    }
+                });
             autosaveTimer.Start();
 
             notificationManager = new WindowNotificationManager(this) {
