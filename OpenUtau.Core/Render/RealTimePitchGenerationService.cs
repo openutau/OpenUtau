@@ -101,6 +101,19 @@ namespace OpenUtau.Core.Render {
                 SchedulePart(lyricCmd.Part, GetSettings(lyricCmd.Part).LyricFallbackMs);
                 return;
             }
+            if (cmd is ExpCommand expCmd && ToneShiftNotes(cmd) is { } shiftedNotes) {
+                if (!SupportsToneShift(GetRenderer(expCmd.Part), DocManager.Inst.Project)) {
+                    return;
+                }
+                // The tone shift changes what the renderer is given (for Voicevox, the key the engine sings in)
+                // and the notes are phonemized again: wait for that, as for a lyric change.
+                lock (scheduleLock) {
+                    lyricPendingParts.Add(expCmd.Part);
+                    TrackAffectedNotes(expCmd.Part, shiftedNotes);
+                }
+                SchedulePart(expCmd.Part, GetSettings(expCmd.Part).LyricFallbackMs);
+                return;
+            }
             if (cmd is PhonemizedNotification phonemized) {
                 bool schedule;
                 lock (scheduleLock) {
@@ -117,6 +130,30 @@ namespace OpenUtau.Core.Render {
                 }
                 SchedulePart(noteCmd.Part, GetSettings(noteCmd.Part).DebounceMs);
             }
+        }
+
+        /// <summary>The notes whose tone shift (SHFT) the command changes, or null for any other command.</summary>
+        internal static UNote[]? ToneShiftNotes(UCommand cmd) {
+            switch (cmd) {
+                case SetNoteExpressionCommand c when c.Key == Format.Ustx.SHFT:
+                    return new[] { c.Note };
+                case SetNotesSameExpressionCommand c when c.Key == Format.Ustx.SHFT:
+                    return c.notes;
+                case SetPhonemeExpressionCommand c when c.Key == Format.Ustx.SHFT:
+                    return c.phoneme.Parent != null ? new[] { c.phoneme.Parent } : Array.Empty<UNote>();
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>
+        /// Whether the renderer uses the tone shift, so that a change to it changes the pitch it generates.
+        /// DiffSinger only supports the tone shift curve (SHFC), which is added after the pitch model runs.
+        /// </summary>
+        internal static bool SupportsToneShift(IRenderer? renderer, UProject project) {
+            return renderer != null
+                && project.expressions.TryGetValue(Format.Ustx.SHFT, out var descriptor)
+                && renderer.SupportsExpression(descriptor);
         }
 
         void TrackAffectedNotes(UVoicePart part, UNote[] notes) {
