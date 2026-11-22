@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using NWaves.Transforms;
+using OpenUtau.Core.Render;
 
 namespace OpenUtau.Core.HiFiUtau {
     class HiFiUtauMelExtractor {
@@ -52,6 +53,48 @@ namespace OpenUtau.Core.HiFiUtau {
             return result;
         }
 
+        public (float[,] logHarmonic, float[,] noise)? SplitVowelMel(
+                float[,] mel, float[] audio, int[] centers, int firstFrame) {
+            // Give DIO and D4C recording context on both sides of the oto vowel.
+            int margin = config.SampleRate / 20;
+            int origin = centers[firstFrame] - margin;
+            int end = centers[^1] + margin + 1;
+            var segment = new float[end - origin];
+            int start = Math.Max(0, origin);
+            Array.Copy(audio, start, segment, start - origin, Math.Min(end, audio.Length) - start);
+            int hop = Math.Max(1, config.SampleRate / 200);
+            var analysis = Worldline.InitAnalysisConfig(config.SampleRate, hop, config.FftSize);
+            var f0 = Worldline.F0(segment, config.SampleRate, analysis.frame_ms, 0);
+            if (f0 == null || f0.Length == 0) {
+                return null;
+            }
+            Worldline.WorldAnalysisF0In(ref analysis, segment, f0, out _, out var ap);
+            var aperiodicity = ap.ToArray<double>();
+            int fftBins = config.FftSize / 2 + 1;
+            int frames = centers.Length - firstFrame;
+            var logHarmonic = new float[config.NumMels, frames];
+            var noise = new float[config.NumMels, frames];
+            for (int t = 0; t < frames; t++) {
+                double position = (centers[firstFrame + t] - origin) / (double)hop;
+                int left = Math.Min((int)position, f0.Length - 1);
+                int right = Math.Min(left + 1, f0.Length - 1);
+                double fraction = position - left;
+                for (int b = 0; b < config.NumMels; b++) {
+                    // D4C's smooth spectral envelope is sampled at each mel band's peak.
+                    int bin = melBands[b].Center;
+                    double from = aperiodicity[left * fftBins + bin];
+                    double to = aperiodicity[right * fftBins + bin];
+                    double amplitudeRatio = Math.Clamp(from + (to - from) * fraction, 0, 1);
+                    // The squared aperiodicity is the noise-to-total power ratio (Wiener gain).
+                    double noiseShare = amplitudeRatio * amplitudeRatio;
+                    double magnitude = Math.Exp(mel[b, firstFrame + t]);
+                    noise[b, t] = (float)(magnitude * noiseShare);
+                    logHarmonic[b, t] = (float)Math.Log(Math.Max(magnitude * (1 - noiseShare), 1e-20));
+                }
+            }
+            return (logHarmonic, noise);
+        }
+
         static MelBand[] CreateMelBands(HiFiUtauConfig config) {
             int fftBins = config.FftSize / 2 + 1;
             var bands = new MelBand[config.NumMels];
@@ -88,7 +131,7 @@ namespace OpenUtau.Core.HiFiUtau {
                 while (weights.Count > 0 && weights[^1] == 0) {
                     weights.RemoveAt(weights.Count - 1);
                 }
-                bands[m - 1] = new MelBand(left, weights.ToArray());
+                bands[m - 1] = new MelBand(left, center, weights.ToArray());
             }
             return bands;
         }
@@ -117,12 +160,14 @@ namespace OpenUtau.Core.HiFiUtau {
         }
 
         readonly struct MelBand {
-            public MelBand(int start, float[] weights) {
+            public MelBand(int start, int center, float[] weights) {
                 Start = start;
+                Center = center;
                 Weights = weights;
             }
 
             public readonly int Start;
+            public readonly int Center;
             public readonly float[] Weights;
         }
     }
