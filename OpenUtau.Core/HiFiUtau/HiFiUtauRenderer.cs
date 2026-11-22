@@ -188,7 +188,7 @@ namespace OpenUtau.Core.HiFiUtau {
         static ulong ComputeRawHash(RenderPhrase phrase) {
             using var stream = new MemoryStream();
             using (var writer = new BinaryWriter(stream)) {
-                writer.Write("hifiutau-v20-loop-vowel-noise");
+                writer.Write("hifiutau-v19-encoder-tail-final-fades");
                 writer.Write(phrase.preEffectHash);
                 WriteCurve(writer, phrase.pitches);
                 WriteCurve(writer, phrase.xsy);
@@ -499,22 +499,18 @@ namespace OpenUtau.Core.HiFiUtau {
             // A fixed region may occupy the complete destination. Keep it
             // monotonic instead of reserving a fake one-frame vowel tail.
             targetConFrames = Math.Min(targetConFrames, totalFrames);
-            bool loopMode = phone.StretchMode == (int)StretchMode.Loop;
-            var vowelLayers = !loopMode && vowFramesOrig > 1 && totalFrames - targetConFrames > vowFramesOrig
-                ? melExtractor.SplitVowelMel(melFull, audio, centers, conFramesOrig)
-                : null;
-            var melOut = loopMode
+            var melOut = phone.StretchMode == (int)StretchMode.Loop
                 ? HiFiUtauMath.ResamplePhoneMelLoop(
                     melFull, totalFrames, conFramesOrig, targetConFrames, vowFramesOrig, stretch)
                 : HiFiUtauMath.ResamplePhoneMel(
-                    melFull, totalFrames, conFramesOrig, targetConFrames, vowFramesOrig, stretch, vowelLayers);
+                    melFull, totalFrames, conFramesOrig, targetConFrames, vowFramesOrig, stretch);
 
             if (preToLeftMs > 0) {
                 int leftCutFrames = (int)(preToLeftMs / config.MsPerFeatureFrame);
                 melOut = HiFiUtauMath.SliceMel(melOut, Math.Min(leftCutFrames, melOut.GetLength(1)), melOut.GetLength(1));
             } else if (preToLeftMs < 0) {
                 int leftPadFrames = (int)(-preToLeftMs / config.MsPerFeatureFrame);
-                melOut = loopMode
+                melOut = phone.StretchMode == (int)StretchMode.Loop
                     ? HiFiUtauMath.PadBlankLeftFadeIn(melOut, leftPadFrames)
                     : HiFiUtauMath.PadBlankLeft(melOut, leftPadFrames);
             }

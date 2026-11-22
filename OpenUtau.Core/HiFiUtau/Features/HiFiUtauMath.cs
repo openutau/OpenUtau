@@ -415,9 +415,7 @@ namespace OpenUtau.Core.HiFiUtau {
             return result;
         }
 
-        public static float[,] ResamplePhoneMel(float[,] mel, int totalFrames, int conFramesOrig,
-                int targetConFrames, int vowFramesOrig, double stretch,
-                (float[,] logHarmonic, float[,] noise)? vowelLayers = null) {
+        public static float[,] ResamplePhoneMel(float[,] mel, int totalFrames, int conFramesOrig, int targetConFrames, int vowFramesOrig, double stretch) {
             totalFrames = Math.Max(1, totalFrames);
             int bins = mel.GetLength(0);
             int frames = mel.GetLength(1);
@@ -439,21 +437,8 @@ namespace OpenUtau.Core.HiFiUtau {
                 int i0 = (int)Math.Floor(src);
                 int i1 = Math.Min(frames - 1, i0 + 1);
                 float frac = (float)(src - i0);
-                if (t >= targetConFrames && vowelLayers is { } layers) {
-                    // Read the noise at its recorded rate, reflecting at the oto vowel edges.
-                    int period = 2 * (vowFramesOrig - 1);
-                    int phase = (t - targetConFrames) % period;
-                    int loopFrame = Math.Min(phase, period - phase);
-                    for (int b = 0; b < bins; b++) {
-                        float h0 = layers.logHarmonic[b, i0 - conFramesOrig];
-                        float h1 = layers.logHarmonic[b, i1 - conFramesOrig];
-                        double harmonic = Math.Exp(h0 + (h1 - h0) * frac);
-                        result[b, t] = (float)Math.Log(Math.Max(harmonic + layers.noise[b, loopFrame], 1e-9));
-                    }
-                } else {
-                    for (int b = 0; b < bins; b++) {
-                        result[b, t] = mel[b, i0] + (mel[b, i1] - mel[b, i0]) * frac;
-                    }
+                for (int b = 0; b < bins; b++) {
+                    result[b, t] = mel[b, i0] + (mel[b, i1] - mel[b, i0]) * frac;
                 }
             }
             return result;
