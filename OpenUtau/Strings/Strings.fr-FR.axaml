@@ -102,6 +102,9 @@
 
   <system:String x:Key="dawintegration.autoconnect">Connecter automatiquement</system:String>
   <system:String x:Key="dawintegration.autoconnect.tooltip">Connecte chaque instance d'OpenUtau Bridge dès qu'elle apparaît dans le DAW, sans ouvrir cette fenêtre. Le projet doit d'abord être enregistré. Un plugin déconnecté ici reste déconnecté jusqu'à ce qu'il soit rechargé.</system:String>
+  <system:String x:Key="dawintegration.binding.duplicate">{0} plugins lisent la piste {1}, elle sonne donc plus fort dans le DAW.</system:String>
+  <system:String x:Key="dawintegration.binding.missing">(piste supprimée)</system:String>
+  <system:String x:Key="dawintegration.binding.none">(aucune piste)</system:String>
   <system:String x:Key="dawintegration.bpmmismatch">Le tempo du DAW ne correspond pas à ce projet. Les timelines seront synchronisées en secondes, mais pas en mesures (Bars) — Veuillez synchroniser les BPM.</system:String>
   <system:String x:Key="dawintegration.caption">Intégration DAW</system:String>
   <!--<system:String x:Key="dawintegration.col.apiversion">API</system:String>-->
@@ -109,6 +112,7 @@
   <!--<system:String x:Key="dawintegration.col.name">Plugin</system:String>-->
   <!--<system:String x:Key="dawintegration.col.port">Port</system:String>-->
   <system:String x:Key="dawintegration.col.state">Connexion</system:String>
+  <system:String x:Key="dawintegration.col.track">Piste</system:String>
   <!--<system:String x:Key="dawintegration.compatible">Compatible</system:String>-->
   <system:String x:Key="dawintegration.connect">Connecter</system:String>
   <system:String x:Key="dawintegration.connectall">Tout connecter</system:String>
