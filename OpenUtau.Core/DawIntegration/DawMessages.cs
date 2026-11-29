@@ -134,6 +134,11 @@ namespace OpenUtau.Core.DawIntegration {
     /// serialization views (<c>voiceParts</c>/<c>waveParts</c>), so concurrent edits would race.
     /// </remarks>
     public static class DawUstx {
+        /// <summary>The friendly error for a project that has never been saved.</summary>
+        public static MessageCustomizableException UnsavedProject() => new MessageCustomizableException(
+            "The project has not been saved. Save it before connecting a DAW plugin.",
+            "<translate:dawintegration.unsavedproject>", new InvalidOperationException(), false);
+
         /// <summary>
         /// Serializes the open project to USTX YAML. An unsaved project has no
         /// <c>FilePath</c>, and <c>UWavePart.BeforeSave</c> builds paths relative to it, so
@@ -141,11 +146,6 @@ namespace OpenUtau.Core.DawIntegration {
         /// exception that tells the user nothing. That case is reported here instead, in the
         /// same shape as the renderer's friendly errors.
         /// </summary>
-        /// <summary>The friendly error for a project that has never been saved.</summary>
-        public static MessageCustomizableException UnsavedProject() => new MessageCustomizableException(
-            "The project has not been saved. Save it before connecting a DAW plugin.",
-            "<translate:dawintegration.unsavedproject>", new InvalidOperationException(), false);
-
         public static string Serialize(Ustx.UProject project) {
             if (string.IsNullOrEmpty(project.FilePath)) {
                 throw UnsavedProject();

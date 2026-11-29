@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
@@ -187,6 +188,215 @@ namespace OpenUtau.Core.DawIntegration {
             auto.ClearSkips();
             result = await auto.PassAsync();
             Assert.Equal(new[] { plugin.Port }, result.Connected.Select(s => s.Port));
+        }
+
+        /// <summary>
+        /// Opens transports as the manager would, then runs <paramref name="afterOpen"/> with the
+        /// socket up and before the manager installs it. A step that throws disposes the socket.
+        /// </summary>
+        private void AfterSocketOpens(Func<Task> afterOpen) {
+            manager.TransportConnector = async (port, cancellation) => {
+                var opened = await DawTransport.ConnectAsync(
+                    port, manager.TransportOptions, manager.NowUtc, cancellation);
+                try {
+                    await afterOpen();
+                } catch {
+                    opened.Dispose();
+                    throw;
+                }
+                return opened;
+            };
+        }
+
+        private static TaskCompletionSource<bool> NewGate() =>
+            new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        private bool PluginSideClosed(DawTestPlugin plugin) =>
+            plugin.Transport == null || !plugin.Transport.IsConnected;
+
+        [Fact]
+        public async Task DisablingAutoConnectMidHandshakeDoesNotSkipThatPlugin() {
+            var plugin = StartPlugin("Plugin");
+            plugin.HoldInit = NewGate();
+            var auto = NewConnector();
+            auto.Enabled = true;
+            await plugin.WaitForAsync(DawMessageKind.Init);
+
+            // Off and on again while the first pass is still handshaking. The first pass is
+            // cancelled; nothing it saw may keep the plugin from the next pass.
+            auto.Enabled = false;
+            auto.Enabled = true;
+            plugin.HoldInit.SetResult(true);
+
+            await WaitUntil(() => IsConnected(plugin), "the plugin to connect on the next pass");
+            Assert.Single(manager.Connections);
+        }
+
+        [Fact]
+        public async Task AFailureInACancelledPassIsNotRemembered() {
+            // The first connect fails with an ordinary error (as a disposed token source or a
+            // socket torn down by the cancellation would), after auto-connect was turned off
+            // and on again. The new pass waits for the old one to finish.
+            var plugin = StartPlugin("Plugin");
+            var auto = NewConnector();
+            int attempts = 0;
+            AfterSocketOpens(() => {
+                if (Interlocked.Increment(ref attempts) == 1) {
+                    auto.Enabled = false;
+                    auto.Enabled = true;
+                    throw new IOException("torn down by the cancellation");
+                }
+                return Task.CompletedTask;
+            });
+
+            auto.Enabled = true;
+
+            // The cancelled pass must not record that failure: the next pass connects.
+            await WaitUntil(() => IsConnected(plugin), "the plugin to connect on the next pass");
+            Assert.Equal(2, Volatile.Read(ref attempts));
+        }
+
+        [Fact]
+        public async Task AnyErrorAfterCancellationIsACancellation() {
+            // The open fails with an ordinary error once the caller has cancelled, as a socket
+            // torn down by the cancellation would: that is the cancellation, not a plugin failure.
+            var plugin = StartPlugin("Plugin");
+            var cts = new System.Threading.CancellationTokenSource();
+            AfterSocketOpens(() => {
+                cts.Cancel();
+                throw new IOException("torn down by the cancellation");
+            });
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => manager.ConnectAllAsync(finder.Scan(), cts.Token));
+            Assert.Empty(manager.Connections);
+        }
+
+        [Fact]
+        public async Task ACancelledConnectAllIsACancellationNotAFailure() {
+            var plugin = StartPlugin("Plugin");
+            plugin.HoldInit = NewGate();
+            var cts = new System.Threading.CancellationTokenSource();
+            var connecting = manager.ConnectAllAsync(finder.Scan(), cts.Token);
+            await plugin.WaitForAsync(DawMessageKind.Init);
+
+            cts.Cancel();
+            cts.Dispose();
+            plugin.HoldInit.SetResult(true);
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connecting);
+            Assert.Empty(manager.Connections);
+        }
+
+        [Fact]
+        public async Task ADisconnectBeforeTheTransportIsInstalledWins() {
+            var plugin = StartPlugin("Plugin");
+            var socketOpen = NewGate();
+            var proceed = NewGate();
+            AfterSocketOpens(async () => {
+                socketOpen.TrySetResult(true);
+                await proceed.Task;
+            });
+            var connecting = manager.ConnectAllAsync(finder.Scan());
+            await socketOpen.Task;
+
+            // The disconnect finds the connection listed but without a transport to close.
+            await manager.DisconnectAsync(plugin.Port);
+            proceed.SetResult(true);
+            var result = await connecting;
+
+            // Neither connected nor failed: the user asked for it to go away.
+            Assert.Empty(result.Connected);
+            Assert.Empty(result.Failed);
+            Assert.Empty(manager.Connections);
+            Assert.False(manager.IsConnected);
+            await WaitUntil(() => PluginSideClosed(plugin), "the plugin side of the socket to close");
+            Assert.Equal(0, InitCount(plugin));
+        }
+
+        [Fact]
+        public async Task ADisconnectDuringInitWins() {
+            var plugin = StartPlugin("Plugin");
+            plugin.HoldInit = NewGate();
+            var connecting = manager.ConnectAsync(plugin.Advertisement);
+            await plugin.WaitForAsync(DawMessageKind.Init);
+
+            await manager.DisconnectAsync(plugin.Port);
+            plugin.HoldInit.SetResult(true);
+
+            await Assert.ThrowsAsync<DawConnectAbortedException>(() => connecting);
+            Assert.Empty(manager.Connections);
+            Assert.False(manager.IsConnected);
+            // Nothing followed init: the connection never went live.
+            Assert.DoesNotContain(DawMessageKind.UpdateTracks, plugin.Received);
+        }
+
+        [Fact]
+        public async Task ARewrittenAdvertisementEndsAManualSkip() {
+            var plugin = StartPlugin("Plugin");
+            var auto = NewConnector();
+            auto.Enabled = true;
+            await WaitUntil(() => IsConnected(plugin), "the first connection");
+            auto.Skip(plugin.Port);
+            await manager.DisconnectAsync(plugin.Port);
+            Assert.Empty((await auto.PassAsync()).Connected);
+
+            // A plugin writes its advertisement only when it binds its port, so a rewrite is a
+            // new instance (the old one was unloaded and the port reused), not the one the
+            // user disconnected.
+            File.SetLastWriteTimeUtc(plugin.DiscoveryPath, DateTime.UtcNow.AddSeconds(5));
+
+            // The watcher's pass may get there first; either pass may connect it.
+            await auto.PassAsync();
+            await WaitUntil(() => IsConnected(plugin), "the new instance to connect");
+        }
+
+        [Fact]
+        public async Task AFailureRecordedAfterAnOffAndOnIsNotRemembered() {
+            // A pass driven without a token (the public PassAsync) cannot see the toggle in its
+            // token; the pass must still notice it was switched off and on, and record nothing.
+            // A long debounce keeps the watcher's own passes out of the way.
+            var auto = new DawAutoConnector(manager, finder, TimeSpan.FromHours(1), TimeSpan.FromHours(1));
+            connector = auto;
+            var firstPass = NewGate();
+            auto.PassCompleted += _ => firstPass.TrySetResult(true);
+            auto.Enabled = true;
+            await firstPass.Task;
+            var plugin = StartPlugin("Plugin");
+            int attempts = 0;
+            AfterSocketOpens(() => {
+                if (Interlocked.Increment(ref attempts) == 1) {
+                    auto.Enabled = false;
+                    auto.Enabled = true;
+                    throw new IOException("failed for a reason of its own");
+                }
+                return Task.CompletedTask;
+            });
+
+            var result = await auto.PassAsync();
+
+            // Recorded as a failure of that pass, which then saw the toggle and wrote no skip,
+            // so the pass the toggle started connects the plugin.
+            Assert.Single(result.Failed);
+            await WaitUntil(() => IsConnected(plugin), "the plugin to connect on the next pass");
+        }
+
+        [Fact]
+        public async Task AnUnloadedPluginTriggersAPass() {
+            var plugin = StartPlugin("Plugin");
+            var auto = NewConnector();
+            int passes = 0;
+            auto.PassCompleted += _ => Interlocked.Increment(ref passes);
+            auto.Enabled = true;
+            await WaitUntil(() => IsConnected(plugin), "the first connection");
+            await WaitUntil(() => Volatile.Read(ref passes) > 0, "the first pass to finish");
+            int before = Volatile.Read(ref passes);
+
+            // Unloading deletes the advertisement and nothing else changes in the directory:
+            // only a Deleted event can start the pass that forgets the instance.
+            File.Delete(plugin.DiscoveryPath);
+
+            await WaitUntil(() => Volatile.Read(ref passes) > before, "a pass after the deletion");
         }
 
         [Fact]

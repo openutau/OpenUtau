@@ -38,9 +38,11 @@ namespace OpenUtau.Core.DawIntegration {
         private sealed class SkipEntry {
             /// <summary>The advertisement file, when known.</summary>
             public string? FilePath;
-            /// <summary>The file's write time when it failed; a rewrite ends the skip.</summary>
+            /// <summary>The file's write time when it failed or was disconnected; a rewrite
+            /// ends the skip. <see cref="DateTime.MinValue"/> when unknown.</summary>
             public DateTime WriteTime;
-            /// <summary>A manual disconnect: skipped until the advertisement goes away.</summary>
+            /// <summary>A manual disconnect: skipped until the advertisement goes away, or is
+            /// rewritten by a new plugin instance on the same port.</summary>
             public bool UntilGone;
         }
 
@@ -49,13 +51,19 @@ namespace OpenUtau.Core.DawIntegration {
         private readonly TimeSpan debounce;
         private readonly TimeSpan pollInterval;
         private readonly object lockObj = new object();
+        /// <summary>
+        /// Guards the DocManager subscription only, so DocManager's subscriber lock is never
+        /// taken while <see cref="lockObj"/> is held. <see cref="OnNext"/> runs under that
+        /// subscriber lock and takes <see cref="lockObj"/>; the reverse order never happens.
+        /// </summary>
+        private readonly object subscriptionLock = new object();
         private readonly SemaphoreSlim passGate = new SemaphoreSlim(1, 1);
 
         /// <summary>By port.</summary>
         private readonly Dictionary<int, SkipEntry> skipped = new Dictionary<int, SkipEntry>();
 
-        /// <summary>Port → advertisement file, from the last successful scan.</summary>
-        private Dictionary<int, string> lastSeen = new Dictionary<int, string>();
+        /// <summary>Port → advertisement, from the last successful scan.</summary>
+        private Dictionary<int, DawServer> lastSeen = new Dictionary<int, DawServer>();
 
         private FileSystemWatcher? watcher;
         private Timer? timer;
@@ -66,6 +74,9 @@ namespace OpenUtau.Core.DawIntegration {
         /// <summary>A trigger arrived after the running pass scanned; run again soon, not at
         /// the next poll.</summary>
         private bool rerunRequested;
+        /// <summary>Bumped every time auto-connect is turned on. A pass that started under an
+        /// older value was switched off meanwhile, whatever token it was given.</summary>
+        private int generation;
 
         private DawAutoConnector() : this(DawManager.Inst, DawServerFinder.Default) { }
 
@@ -100,6 +111,26 @@ namespace OpenUtau.Core.DawIntegration {
                         Stop();
                     }
                 }
+                // Outside lockObj: DocManager takes its own lock in Add/RemoveSubscriber.
+                SyncSubscription();
+            }
+        }
+
+        /// <summary>Brings the DocManager subscription in line with <see cref="Enabled"/>.
+        /// Safe to race: each call applies the latest state.</summary>
+        private void SyncSubscription() {
+            lock (subscriptionLock) {
+                bool want;
+                lock (lockObj) {
+                    want = enabled && !disposed;
+                }
+                if (want && !subscribed) {
+                    DocManager.Inst.AddSubscriber(this);
+                    subscribed = true;
+                } else if (!want && subscribed) {
+                    DocManager.Inst.RemoveSubscriber(this);
+                    subscribed = false;
+                }
             }
         }
 
@@ -108,9 +139,36 @@ namespace OpenUtau.Core.DawIntegration {
         /// plugin instance stays advertised.
         /// </summary>
         public void Skip(int port) {
+            DawServer? server;
             lock (lockObj) {
-                lastSeen.TryGetValue(port, out string? path);
-                skipped[port] = new SkipEntry { FilePath = path, UntilGone = true };
+                lastSeen.TryGetValue(port, out server);
+            }
+            if (server == null) {
+                // Connected by hand before any pass saw it: look the advertisement up now, so
+                // the skip ends with this instance rather than whenever the port goes away.
+                server = Scan()?.FirstOrDefault(s => s.Port == port);
+            }
+            if (server != null) {
+                Skip(server);
+                return;
+            }
+            lock (lockObj) {
+                skipped[port] = new SkipEntry { UntilGone = true, WriteTime = DateTime.MinValue };
+            }
+        }
+
+        /// <summary>
+        /// Keeps passes from reconnecting this plugin instance: until its advertisement goes
+        /// away, or is rewritten by a new instance that bound the same port.
+        /// </summary>
+        public void Skip(DawServer server) {
+            var entry = new SkipEntry {
+                FilePath = server.FilePath,
+                WriteTime = WriteTimeOf(server),
+                UntilGone = true,
+            };
+            lock (lockObj) {
+                skipped[server.Port] = entry;
             }
         }
 
@@ -125,6 +183,7 @@ namespace OpenUtau.Core.DawIntegration {
         private void Start() {
             // Disconnects made while this was off were not about auto-connect.
             skipped.Clear();
+            generation++;
             running = new CancellationTokenSource();
             timer ??= new Timer(_ => FireAndForget(PassAsync(CurrentToken())));
             try {
@@ -141,6 +200,8 @@ namespace OpenUtau.Core.DawIntegration {
                 watcher.Created += OnDirectoryChanged;
                 watcher.Changed += OnDirectoryChanged;
                 watcher.Renamed += OnDirectoryChanged;
+                // An unloaded plugin deletes its advertisement; a pass then ends its skip.
+                watcher.Deleted += OnDirectoryChanged;
                 watcher.Error += OnWatcherError;
                 watcher.EnableRaisingEvents = true;
             } catch (Exception e) {
@@ -149,26 +210,21 @@ namespace OpenUtau.Core.DawIntegration {
                 watcher?.Dispose();
                 watcher = null;
             }
-            if (!subscribed) {
-                DocManager.Inst.AddSubscriber(this);
-                subscribed = true;
-            }
             timer.Change(TimeSpan.Zero, Timeout.InfiniteTimeSpan);
             Log.Information("DAW: auto-connect on.");
         }
 
         // Called with lockObj held.
         private void Stop() {
+            // Cancelled, not disposed: a pass still in flight holds this token, and a disposed
+            // source can surface as an ObjectDisposedException instead of a cancellation, which
+            // a pass would record as a plugin failure. Without a timer, the source holds nothing
+            // that needs disposing.
             running?.Cancel();
-            running?.Dispose();
             running = null;
             watcher?.Dispose();
             watcher = null;
             timer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-            if (subscribed) {
-                DocManager.Inst.RemoveSubscriber(this);
-                subscribed = false;
-            }
             Log.Information("DAW: auto-connect off.");
         }
 
@@ -217,12 +273,14 @@ namespace OpenUtau.Core.DawIntegration {
         public async Task<DawConnectAllResult> PassAsync(CancellationToken cancellation = default) {
             var result = new DawConnectAllResult();
             await passGate.WaitAsync(cancellation);
+            int startedIn;
             try {
                 lock (lockObj) {
                     if (!enabled) {
                         return result;
                     }
                     rerunRequested = false;
+                    startedIn = generation;
                 }
                 // DawUstx refuses an unsaved project, and the error is the user's to see only
                 // when they connect by hand. Here the save notification brings us back.
@@ -234,7 +292,12 @@ namespace OpenUtau.Core.DawIntegration {
                     return result;
                 }
                 lock (lockObj) {
-                    lastSeen = found.ToDictionary(s => s.Port, s => s.FilePath);
+                    // Not ToDictionary: two advertisements may name one port (a stale file whose
+                    // port was reused), and that must not fail every pass.
+                    lastSeen = new Dictionary<int, DawServer>();
+                    foreach (var server in found) {
+                        lastSeen[server.Port] = server;
+                    }
                     foreach (var (port, entry) in skipped.ToList()) {
                         bool gone = entry.FilePath != null
                             ? !File.Exists(entry.FilePath)
@@ -248,6 +311,12 @@ namespace OpenUtau.Core.DawIntegration {
                 // an earlier one is still handshaking.
                 result = await manager.ConnectAllAsync(found, cancellation, server => !IsSkipped(server));
                 lock (lockObj) {
+                    // A pass that was switched off while connecting did not finish its work, so
+                    // nothing it saw may hold a plugin back once auto-connect is on again. The
+                    // generation catches an off-and-on that a caller's token does not show.
+                    if (cancellation.IsCancellationRequested || !enabled || generation != startedIn) {
+                        return result;
+                    }
                     foreach (var server in result.Failed.Select(f => f.Server).Concat(result.Incompatible)) {
                         if (skipped.TryGetValue(server.Port, out var existing) && existing.UntilGone) {
                             continue;
@@ -285,7 +354,11 @@ namespace OpenUtau.Core.DawIntegration {
                     skipped.Remove(server.Port);
                     return false;
                 }
-                if (entry.UntilGone || entry.WriteTime == WriteTimeOf(server)) {
+                if (entry.WriteTime == DateTime.MinValue && entry.UntilGone) {
+                    // Disconnected before any scan saw it: skipped until the port goes away.
+                    return true;
+                }
+                if (entry.WriteTime == WriteTimeOf(server)) {
                     return true;
                 }
                 skipped.Remove(server.Port);
@@ -329,6 +402,7 @@ namespace OpenUtau.Core.DawIntegration {
                 timer?.Dispose();
                 timer = null;
             }
+            SyncSubscription();
         }
     }
 }

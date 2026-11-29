@@ -262,6 +262,9 @@ namespace OpenUtau.App.ViewModels {
             IsBusy = true;
             try {
                 await DawManager.Inst.ConnectAsync(target.Server);
+            } catch (DawConnectAbortedException e) {
+                // Disconnected elsewhere while it was opening: what was asked for, not an error.
+                Log.Information($"DAW: {e.Message}");
             } catch (MessageCustomizableException e) {
                 // Friendly failures (e.g. the project has never been saved): show them the way
                 // the renderer's own errors are shown, not as a raw stack.
@@ -319,11 +322,16 @@ namespace OpenUtau.App.ViewModels {
                 // entry may have lost it (or never had one), in which case tear down all.
                 // Either way auto-connect must not bring the plugins straight back.
                 if (target is { } connected && connected.ConnectionState != DawConnectionState.Disconnected) {
-                    DawAutoConnector.Inst.Skip(connected.Port);
+                    DawAutoConnector.Inst.Skip(connected.Server);
                     await DawManager.Inst.DisconnectAsync(connected.Port);
                 } else {
                     foreach (var info in DawManager.Inst.Connections) {
-                        DawAutoConnector.Inst.Skip(info.Port);
+                        var listed = Servers.FirstOrDefault(item => item.Port == info.Port);
+                        if (listed != null) {
+                            DawAutoConnector.Inst.Skip(listed.Server);
+                        } else {
+                            DawAutoConnector.Inst.Skip(info.Port);
+                        }
                     }
                     await DawManager.Inst.DisconnectAsync();
                 }

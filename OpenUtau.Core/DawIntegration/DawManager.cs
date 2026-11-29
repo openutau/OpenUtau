@@ -194,6 +194,15 @@ namespace OpenUtau.Core.DawIntegration {
         Reconnecting,
     }
 
+    /// <summary>
+    /// A connect gave up because the same connection was disconnected (or replaced) while it
+    /// was still opening. Nothing is left connected. A cancellation, not a plugin failure.
+    /// </summary>
+    public sealed class DawConnectAbortedException : OperationCanceledException {
+        public DawConnectAbortedException(DawServer server)
+            : base($"The connection to plugin '{server.Name}' was closed while it was opening.") { }
+    }
+
     /// <summary>One plugin <see cref="DawManager.ConnectAllAsync"/> could not connect, and why.</summary>
     public sealed class DawConnectFailure {
         public DawServer Server { get; }
@@ -376,6 +385,17 @@ namespace OpenUtau.Core.DawIntegration {
             }
         }
 
+        /// <summary>
+        /// Opens the transport to a plugin port. Null means <see cref="DawTransport.ConnectAsync"/>
+        /// with <see cref="TransportOptions"/> and <see cref="NowUtc"/>. Injectable like those, so
+        /// tests can hold or fail an open after its socket is up.
+        /// </summary>
+        public Func<int, CancellationToken, Task<DawTransport>>? TransportConnector { get; set; }
+
+        /// <summary>The connection was closed locally or dropped from the list while it was
+        /// opening. Call under <see cref="stateLock"/>.</summary>
+        private bool IsAbandoned(Connection conn) => conn.ClosingLocally || !connections.Contains(conn);
+
         private async Task ConnectCoreAsync(DawServer target, CancellationToken cancellation) {
             if (!target.IsCompatible) {
                 throw new DawProtocolException(
@@ -447,9 +467,13 @@ namespace OpenUtau.Core.DawIntegration {
                     try {
                         await ConnectCoreAsync(server, cancellation);
                         result.Connected.Add(server);
+                    } catch (Exception) when (cancellation.IsCancellationRequested) {
+                        // Whatever a cancelled connect threw (a disposed token source, a closed
+                        // socket), it is a cancellation, never a plugin failure to remember.
+                        throw new OperationCanceledException(cancellation);
+                    } catch (DawConnectAbortedException) {
+                        // Disconnected by the user while connecting: not connected, not failed.
                     } catch (MessageCustomizableException) {
-                        throw;
-                    } catch (OperationCanceledException) when (cancellation.IsCancellationRequested) {
                         throw;
                     } catch (Exception e) {
                         Log.Warning(e, $"DAW: could not connect to {server}.");
@@ -468,8 +492,9 @@ namespace OpenUtau.Core.DawIntegration {
         /// carried the USTX baseline).
         /// </summary>
         private async Task OpenConnectionAsync(Connection conn, CancellationToken cancellation) {
-            var opened = await DawTransport.ConnectAsync(
-                conn.Server.Port, TransportOptions, NowUtc, cancellation);
+            var opened = TransportConnector != null
+                ? await TransportConnector(conn.Server.Port, cancellation)
+                : await DawTransport.ConnectAsync(conn.Server.Port, TransportOptions, NowUtc, cancellation);
             Action<string, JsonElement?> onNotification =
                 (kind, payload) => OnPluginNotification(conn, kind, payload);
             Action<DawDisconnectReason, string> onDisconnected =
@@ -477,8 +502,20 @@ namespace OpenUtau.Core.DawIntegration {
             opened.Notification += onNotification;
             opened.Disconnected += onDisconnected;
             opened.RequestHandler = ServeRequestAsync;
+            bool abandoned;
             lock (stateLock) {
-                conn.Transport = opened;
+                // A disconnect may have run while the socket was opening. It found no transport
+                // to close, so installing this one now would leave a live connection nobody
+                // tracks: give it up instead.
+                abandoned = IsAbandoned(conn);
+                if (!abandoned) {
+                    conn.Transport = opened;
+                }
+            }
+            if (abandoned) {
+                opened.Disconnected -= onDisconnected;
+                opened.Dispose();
+                throw new DawConnectAbortedException(conn.Server);
             }
             try {
                 // §6.1 as decided: init carries the USTX baseline and the answer is the api version.
@@ -492,6 +529,11 @@ namespace OpenUtau.Core.DawIntegration {
                         $"which this build cannot speak.");
                 }
                 lock (stateLock) {
+                    // Checked again once init is answered: a disconnect during init closed this
+                    // transport (or found the connection gone), and must win.
+                    if (IsAbandoned(conn)) {
+                        throw new DawConnectAbortedException(conn.Server);
+                    }
                     conn.NegotiatedMinor = version.Minor;
                 }
                 Subscribe();
@@ -503,6 +545,13 @@ namespace OpenUtau.Core.DawIntegration {
                 await SyncConnectionAsync(conn, DawSyncKind.Tracks, cancellation);
                 await SyncConnectionAsync(conn, DawSyncKind.ProjectInfo, cancellation);
                 await SyncConnectionAsync(conn, DawSyncKind.PartLayout, cancellation);
+                lock (stateLock) {
+                    // And once more at the end: a sync skips a connection whose transport is
+                    // gone, so a disconnect between the syncs would otherwise read as success.
+                    if (IsAbandoned(conn)) {
+                        throw new DawConnectAbortedException(conn.Server);
+                    }
+                }
             } catch {
                 // A failed open must not leave a wired, connected transport behind: if the peer
                 // later dropped it, the disconnected callback would start a second reconnect
@@ -513,13 +562,20 @@ namespace OpenUtau.Core.DawIntegration {
                 // live transport behind either.
                 opened.Disconnected -= onDisconnected;
                 bool stillCurrent;
+                bool closedUnderUs;
                 lock (stateLock) {
                     stillCurrent = ReferenceEquals(conn.Transport, opened);
                     if (stillCurrent) {
                         conn.Transport = null;
                     }
+                    closedUnderUs = IsAbandoned(conn);
                 }
                 opened.Dispose();
+                if (closedUnderUs) {
+                    // Whatever failed (a closed socket, a cancelled request) failed because the
+                    // connection was disconnected meanwhile: report that, not the symptom.
+                    throw new DawConnectAbortedException(conn.Server);
+                }
                 throw;
             }
         }
@@ -1179,8 +1235,13 @@ namespace OpenUtau.Core.DawIntegration {
         }
 
         private async Task CloseConnectionAsync(Connection conn, bool finalSync) {
-            conn.ClosingLocally = true;
-            var live = conn.Transport;
+            DawTransport? live;
+            lock (stateLock) {
+                // Under the lock, so an open in progress either sees the close before it installs
+                // its transport, or installs it first and has it closed here.
+                conn.ClosingLocally = true;
+                live = conn.Transport;
+            }
             if (finalSync && live != null && live.IsConnected) {
                 // Flush and drain the pending streams, so the due entries are consumed rather
                 // than replayed by the next pump tick (§9: the DAW keeps the final state).
