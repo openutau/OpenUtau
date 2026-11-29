@@ -154,7 +154,11 @@ public class CustomTheme {
         public string FinalPitchColor = "#C0C0C0";
         public string TrackBackgroundAltColor = "#F0F0F0";
 
-        public string WarningColor = "#FFF4CE";
+        private string? _warningColor;
+        public string WarningColor {
+            get => _warningColor ?? (IsDarkMode ? "#433519" : "#FFF4CE");
+            set => _warningColor = value;
+        }
 
         public string WhiteKeyColorLeft = "Transparent";
         public string WhiteKeyColorRight = "Transparent";
