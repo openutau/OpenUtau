@@ -77,6 +77,9 @@ namespace OpenUtau.Core.DawIntegration {
         /// <summary>Bumped every time auto-connect is turned on. A pass that started under an
         /// older value was switched off meanwhile, whatever token it was given.</summary>
         private int generation;
+        /// <summary>When the timer is set to fire next (UTC); <see cref="DateTime.MaxValue"/>
+        /// once it fired or was stopped. Lets the end of a pass keep a sooner run armed.</summary>
+        private DateTime armedFor = DateTime.MaxValue;
 
         private DawAutoConnector() : this(DawManager.Inst, DawServerFinder.Default) { }
 
@@ -185,7 +188,12 @@ namespace OpenUtau.Core.DawIntegration {
             skipped.Clear();
             generation++;
             running = new CancellationTokenSource();
-            timer ??= new Timer(_ => FireAndForget(PassAsync(CurrentToken())));
+            timer ??= new Timer(_ => {
+                lock (lockObj) {
+                    armedFor = DateTime.MaxValue;
+                }
+                FireAndForget(PassAsync(CurrentToken()));
+            });
             try {
                 if (OperatingSystem.IsWindows()) {
                     Directory.CreateDirectory(finder.Directory);
@@ -210,7 +218,7 @@ namespace OpenUtau.Core.DawIntegration {
                 watcher?.Dispose();
                 watcher = null;
             }
-            timer.Change(TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+            Arm(TimeSpan.Zero, onlyIfSooner: false);
             Log.Information("DAW: auto-connect on.");
         }
 
@@ -225,6 +233,7 @@ namespace OpenUtau.Core.DawIntegration {
             watcher?.Dispose();
             watcher = null;
             timer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            armedFor = DateTime.MaxValue;
             Log.Information("DAW: auto-connect off.");
         }
 
@@ -253,7 +262,8 @@ namespace OpenUtau.Core.DawIntegration {
             lock (lockObj) {
                 rerunRequested = true;
                 if (enabled && !disposed) {
-                    timer?.Change(delay, Timeout.InfiniteTimeSpan);
+                    // A debounce: every trigger restarts the wait.
+                    Arm(delay, onlyIfSooner: false);
                 }
             }
         }
@@ -261,9 +271,25 @@ namespace OpenUtau.Core.DawIntegration {
         private void ScheduleNext() {
             lock (lockObj) {
                 if (enabled && !disposed) {
-                    timer?.Change(rerunRequested ? debounce : pollInterval, Timeout.InfiniteTimeSpan);
+                    // Only ever sooner: turning auto-connect back on (or a trigger) may have armed
+                    // a run while this pass was finishing, and pushing that run out to the next
+                    // poll would leave new plugins waiting for it.
+                    Arm(rerunRequested ? debounce : pollInterval, onlyIfSooner: true);
                 }
             }
+        }
+
+        // Called with lockObj held.
+        private void Arm(TimeSpan delay, bool onlyIfSooner) {
+            if (timer == null) {
+                return;
+            }
+            var due = DateTime.UtcNow + delay;
+            if (onlyIfSooner && armedFor <= due) {
+                return;
+            }
+            armedFor = due;
+            timer.Change(delay, Timeout.InfiniteTimeSpan);
         }
 
         /// <summary>

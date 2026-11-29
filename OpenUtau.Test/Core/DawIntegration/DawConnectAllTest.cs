@@ -257,6 +257,25 @@ namespace OpenUtau.Core.DawIntegration {
         }
 
         [Fact]
+        public async Task TheEndOfAPassKeepsASoonerRunArmed() {
+            // A trigger arms a run 300 ms out; a pass that ends before then must not push that
+            // run to the next poll (an hour here). Turning auto-connect back on while a pass is
+            // finishing hits the same path, on a slower machine.
+            var auto = new DawAutoConnector(manager, finder, TimeSpan.FromMilliseconds(300), TimeSpan.FromHours(1));
+            connector = auto;
+            int passes = 0;
+            auto.PassCompleted += _ => Interlocked.Increment(ref passes);
+            auto.Enabled = true;
+            await WaitUntil(() => Volatile.Read(ref passes) == 1, "the first pass");
+
+            auto.OnNext(new SaveProjectNotification(project.FilePath), false);
+            await auto.PassAsync();
+            Assert.Equal(2, Volatile.Read(ref passes));
+
+            await WaitUntil(() => Volatile.Read(ref passes) == 3, "the run the trigger armed");
+        }
+
+        [Fact]
         public async Task AnyErrorAfterCancellationIsACancellation() {
             // The open fails with an ordinary error once the caller has cancelled, as a socket
             // torn down by the cancellation would: that is the cancellation, not a plugin failure.
