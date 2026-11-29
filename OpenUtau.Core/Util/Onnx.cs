@@ -270,11 +270,11 @@ namespace OpenUtau.Core {
             return getRunner() == "DirectML";
         }
 
-        /// <summary>Whether sessions created now run on the WebGPU plugin execution provider.</summary>
         public static bool IsCudaRunner() {
             return getRunner() == "CUDA";
         }
 
+        /// <summary>Whether sessions created now run on the WebGPU plugin execution provider.</summary>
         public static bool IsWebGpuRunner() {
             return getRunner() == "WebGPU";
         }
