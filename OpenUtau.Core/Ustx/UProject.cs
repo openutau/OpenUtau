@@ -80,11 +80,13 @@ namespace OpenUtau.Core.Ustx {
         [YamlIgnore] public bool TrackIdsUnsaved { get; set; }
 
         /// <summary>
-        /// Set when ids from <see cref="TrackIdsUnsaved"/> were sent to a DAW plugin, which will
-        /// remember them: the project now has changes to save, or the next open makes new ids
-        /// and the plugin's binding is lost. Part of <see cref="DocManager.ChangesSaved"/>.
+        /// Set when track ids changed outside the undo history and have to be saved: ids from
+        /// <see cref="TrackIdsUnsaved"/> were sent to a DAW plugin, which will remember them (the
+        /// next open would make new ones and lose the binding), or importing tracks had to
+        /// replace duplicate ids. Part of <see cref="DocManager.ChangesSaved"/>; saving clears it.
+        /// Whoever sets it publishes a notification, so the window title shows the change.
         /// </summary>
-        [YamlIgnore] public bool TrackIdsShared { get; set; }
+        [YamlIgnore] public bool TrackIdsModified { get; set; }
         [YamlIgnore] public int EndTick => parts.Count == 0 ? 0 : parts.Max(p => p.End);
 
         [YamlIgnore] public readonly TimeAxis timeAxis = new TimeAxis();

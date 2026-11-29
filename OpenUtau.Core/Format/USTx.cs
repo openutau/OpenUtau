@@ -114,7 +114,7 @@ namespace OpenUtau.Core.Format {
                 File.WriteAllText(filePath, Yaml.DefaultSerializer.Serialize(project), Encoding.UTF8);
                 project.Saved = true;
                 project.TrackIdsUnsaved = false;
-                project.TrackIdsShared = false;
+                project.TrackIdsModified = false;
                 project.AfterSave();
                 Preferences.Default.RecoveryPath = string.Empty;
                 Preferences.Save();

@@ -262,6 +262,41 @@ namespace OpenUtau.Core.DawIntegration {
         }
 
         [Fact]
+        public async Task AReorderKeepsIdsAndPartTrackIdsAligned() {
+            var openutau = NewManager();
+            await openutau.ConnectAsync(plugin.Advertisement);
+            string leadId = project.tracks[0].Id;
+            string harmonyId = project.tracks[1].Id;
+            var leadPart = project.parts[0];
+            var harmonyPart = project.parts[1];
+
+            // Move "Harmony" above "Lead", undo it, and redo it: ids follow the tracks, and
+            // every part's trackId names the track it sits on, whatever its trackNo is now.
+            var move = new MoveTrackCommand(project, project.tracks[1], up: true);
+            foreach (var step in new Action[] { move.Execute, move.Unexecute, move.Execute }) {
+                step();
+                int tracksBefore = plugin.Received.Count(k => k == DawMessageKind.UpdateTracks);
+                int layoutsBefore = plugin.Received.Count(k => k == DawMessageKind.UpdatePartLayout);
+                await openutau.SyncAsync(DawSyncKind.Tracks);
+                await openutau.SyncAsync(DawSyncKind.PartLayout);
+                await plugin.WaitForCountAsync(DawMessageKind.UpdateTracks, tracksBefore + 1);
+                await plugin.WaitForCountAsync(DawMessageKind.UpdatePartLayout, layoutsBefore + 1);
+
+                Assert.Equal(project.tracks.Select(t => t.Id), plugin.Tracks.Select(t => t.Id));
+                Assert.Equal(project.tracks.Select(t => t.TrackName), plugin.Tracks.Select(t => t.Name));
+                Assert.All(plugin.Layout, part => Assert.Equal(project.tracks[part.TrackNo].Id, part.TrackId));
+                // Pinned to the ids taken before any move, not recomputed from the project:
+                // each part keeps naming the track it was created on.
+                var leadEntry = Assert.Single(plugin.Layout, part => part.TrackNo == leadPart.trackNo);
+                Assert.Equal(leadId, leadEntry.TrackId);
+                var harmonyEntry = Assert.Single(plugin.Layout, part => part.TrackNo == harmonyPart.trackNo);
+                Assert.Equal(harmonyId, harmonyEntry.TrackId);
+                Assert.NotEqual(leadPart.trackNo, harmonyPart.trackNo);
+            }
+            Assert.Equal(new[] { harmonyId, leadId }, plugin.Tracks.Select(t => t.Id));
+        }
+
+        [Fact]
         public async Task IncompatibleAdvertisementIsRefusedWithoutDialing() {
             using var future = DawTestPlugin.Start("FuturePlugin", directory, "2.0");
             var openutau = NewManager();

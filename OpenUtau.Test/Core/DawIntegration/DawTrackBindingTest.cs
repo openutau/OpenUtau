@@ -106,7 +106,218 @@ namespace OpenUtau.Core.DawIntegration {
             await manager.BindTrackAsync(connected.Port, harmony);
 
             Assert.Equal(harmony, connected.BoundTrackId);
-            await WaitUntil(() => Info.BoundTrackId == harmony, "the confirmed binding");
+            // BindTrackAsync returns only once the plugin has reported the binding.
+            Assert.Equal(harmony, Info.BoundTrackId);
+        }
+
+        [Fact]
+        public async Task BindTrackAcceptsAReportThatArrivesBeforeTheAnswer() {
+            var connected = await ConnectAsync();
+            connected.BindTrackReply = DawTestPlugin.BindReply.ReportFirst;
+            string harmony = project.tracks[1].Id;
+
+            await manager.BindTrackAsync(connected.Port, harmony);
+
+            Assert.Equal(harmony, Info.BoundTrackId);
+        }
+
+        [Fact]
+        public async Task ARefusedBindingThrowsAndChangesNothing() {
+            var connected = await ConnectAsync();
+            connected.BindTrackReply = DawTestPlugin.BindReply.Refuse;
+
+            var error = await Assert.ThrowsAsync<DawProtocolException>(
+                () => manager.BindTrackAsync(connected.Port, project.tracks[1].Id));
+
+            Assert.Contains("refused", error.Message);
+            Assert.Null(Info.BoundTrackId);
+            Assert.Equal(DawConnectionState.Connected, Info.State);
+        }
+
+        [Fact]
+        public async Task ABindingThatIsNeverReportedTimesOut() {
+            var connected = await ConnectAsync();
+            connected.BindTrackReply = DawTestPlugin.BindReply.NeverReport;
+            manager.BindConfirmTimeout = TimeSpan.FromMilliseconds(200);
+
+            var error = await Assert.ThrowsAsync<DawProtocolException>(
+                () => manager.BindTrackAsync(connected.Port, project.tracks[1].Id));
+
+            Assert.Contains("did not report", error.Message);
+            Assert.Null(Info.BoundTrackId);
+            // A slow report is not a broken connection.
+            Assert.Equal(DawConnectionState.Connected, Info.State);
+        }
+
+        [Fact]
+        public async Task OlderAndNewerPluginsShareOneProject() {
+            using var older = DawTestPlugin.Start("Older", directory, "1.2");
+            using var newer = DawTestPlugin.Start("Newer", directory);
+            project.tracks[0].RendererSettings.renderer = "DIFFSINGER";
+            await manager.ConnectAsync(older.Advertisement);
+            await manager.ConnectAsync(newer.Advertisement);
+
+            // A track edit goes out once, to both, shaped for the lowest minor (1.2): ids are
+            // sent to both because they are additive, and the 1.2 fields are present.
+            await manager.SyncAsync(DawSyncKind.Tracks);
+            await older.WaitForCountAsync(DawMessageKind.UpdateTracks, 2);
+            await newer.WaitForCountAsync(DawMessageKind.UpdateTracks, 2);
+            foreach (var peer in new[] { older, newer }) {
+                Assert.Equal(project.tracks.Select(t => t.Id), peer.Tracks.Select(t => t.Id));
+                // A field omitted on the wire reads back as its default, the empty string,
+                // so a real value is what proves the field was sent.
+                Assert.Equal("DIFFSINGER", peer.Tracks[0].Engine);
+            }
+
+            // bindTrack is only for the peer that negotiated 1.3; the older one is never sent it.
+            await manager.BindTrackAsync(newer.Port, project.tracks[1].Id);
+            await Assert.ThrowsAsync<DawProtocolException>(
+                () => manager.BindTrackAsync(older.Port, project.tracks[1].Id));
+            Assert.DoesNotContain(DawMessageKind.BindTrack, older.Received);
+
+            var infos = manager.Connections;
+            Assert.Equal(2, infos.Single(i => i.Port == older.Port).NegotiatedMinor);
+            Assert.Null(infos.Single(i => i.Port == older.Port).BoundTrackId);
+            Assert.Equal(project.tracks[1].Id, infos.Single(i => i.Port == newer.Port).BoundTrackId);
+        }
+
+        [Fact]
+        public async Task ASharedPayloadIsShapedForTheLowestMinor() {
+            // With a 1.1 peer connected, the shared track list drops the 1.2 fields for every
+            // peer, the 1.3 one included; the 1.3 id stays, because it is always sent.
+            using var oldest = DawTestPlugin.Start("Oldest", directory, "1.1");
+            using var newer = DawTestPlugin.Start("Newer", directory);
+            project.tracks[0].RendererSettings.renderer = "DIFFSINGER";
+            await manager.ConnectAsync(oldest.Advertisement);
+            await manager.ConnectAsync(newer.Advertisement);
+
+            await manager.SyncAsync(DawSyncKind.Tracks);
+            await oldest.WaitForCountAsync(DawMessageKind.UpdateTracks, 2);
+            await newer.WaitForCountAsync(DawMessageKind.UpdateTracks, 2);
+
+            foreach (var peer in new[] { oldest, newer }) {
+                Assert.Equal(project.tracks.Select(t => t.Id), peer.Tracks.Select(t => t.Id));
+                // Omitted on the wire, so it reads back as the default instead of the value.
+                Assert.Equal(string.Empty, peer.Tracks[0].Engine);
+            }
+        }
+
+        /// <summary>A document edit, as far as the command stream is concerned.</summary>
+        private sealed class FakeEdit : UCommand {
+            public override void Execute() { }
+            public override void Unexecute() { }
+            public override string ToString() => "fake edit";
+        }
+
+        private async Task<(DawTestPlugin first, DawTestPlugin joining, Task connecting)> StartHeldHandshakeAsync() {
+            var first = await ConnectAsync();
+            var joining = DawTestPlugin.Start("Joining", directory, "1.2");
+            joining.HoldInit = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var connecting = manager.ConnectAsync(joining.Advertisement);
+            await joining.WaitForAsync(DawMessageKind.Init);
+            return (first, joining, connecting);
+        }
+
+        [Fact]
+        public async Task APeerStillHandshakingGetsNoBroadcast() {
+            var (first, joining, connecting) = await StartHeldHandshakeAsync();
+            using var _ = joining;
+
+            // Not usable yet: it has no negotiated minor and receives no streams.
+            Assert.Equal(DawConnectionState.Connecting,
+                manager.Connections.Single(i => i.Port == joining.Port).State);
+
+            // Syncs while the second peer is still in init reach only the first one. The
+            // joining peer gets the state from its own post-init syncs, shaped for its minor;
+            // the project did not change, so the init baseline is still current.
+            await manager.SyncAsync(DawSyncKind.Ustx);
+            await manager.SyncAsync(DawSyncKind.Tracks);
+            await first.WaitForCountAsync(DawMessageKind.UpdateTracks, 2);
+            Assert.Contains(DawMessageKind.UpdateUstx, first.Received);
+
+            joining.HoldInit!.SetResult(true);
+            await connecting;
+
+            Assert.Equal(
+                new[] { DawMessageKind.Init, DawMessageKind.UpdateTracks, DawMessageKind.UpdateProjectInfo, DawMessageKind.UpdatePartLayout },
+                joining.Received.ToArray());
+            var joined = manager.Connections.Single(i => i.Port == joining.Port);
+            Assert.Equal(2, joined.NegotiatedMinor);
+            Assert.Equal(DawConnectionState.Connected, joined.State);
+        }
+
+        [Fact]
+        public async Task AnEditDuringAHandshakeIsNotLostForThatPeer() {
+            var (first, joining, connecting) = await StartHeldHandshakeAsync();
+            using var _ = joining;
+
+            // The edit lands after the joining peer's baseline was serialized, and the pump
+            // sends (and so consumes) the USTX stream while that peer is still in init.
+            project.tracks[0].TrackName = "Lead (edited)";
+            manager.OnNext(new FakeEdit(), false);
+            await manager.SyncAsync(DawSyncKind.Ustx);
+            await first.WaitForAsync(DawMessageKind.UpdateUstx);
+
+            joining.HoldInit!.SetResult(true);
+            await connecting;
+
+            Assert.Equal(
+                new[] { DawMessageKind.Init, DawMessageKind.UpdateUstx, DawMessageKind.UpdateTracks,
+                    DawMessageKind.UpdateProjectInfo, DawMessageKind.UpdatePartLayout },
+                joining.Received.ToArray());
+            Assert.Contains("Lead (edited)", joining.Ustx);
+        }
+
+        [Fact]
+        public async Task ADroppedNewerPeerNoLongerCountsAsRememberingIds() {
+            using var older = DawTestPlugin.Start("Older", directory, "1.2");
+            using var newer = DawTestPlugin.Start("Newer", directory);
+            await manager.ConnectAsync(older.Advertisement);
+            await manager.ConnectAsync(newer.Advertisement);
+            // The newer peer dies and cannot come back; its connection waits on the ladder.
+            newer.StopListening();
+            newer.DropConnection();
+            await WaitUntil(() => manager.Connections.Single(i => i.Port == newer.Port).State
+                == DawConnectionState.Reconnecting, "the newer peer to drop");
+
+            // As after opening a project saved before track ids existed.
+            project.TrackIdsUnsaved = true;
+            await manager.SyncAsync(DawSyncKind.Tracks);
+            await older.WaitForCountAsync(DawMessageKind.UpdateTracks, 2);
+
+            // Only the 1.2 peer received the ids, and it forgets them.
+            Assert.False(project.TrackIdsModified);
+        }
+
+        [Fact]
+        public async Task ABindingWaitEndsWhenTheConnectionDrops() {
+            var connected = await ConnectAsync();
+            connected.BindTrackReply = DawTestPlugin.BindReply.NeverReport;
+            manager.BindConfirmTimeout = TimeSpan.FromSeconds(30);
+
+            var binding = manager.BindTrackAsync(connected.Port, project.tracks[1].Id);
+            await connected.WaitForAsync(DawMessageKind.BindTrack);
+            await WaitUntil(() => connected.BoundTrackId != null, "the plugin to answer");
+            connected.StopListening();
+            connected.DropConnection();
+
+            var error = await Assert.ThrowsAsync<DawProtocolException>(() => binding);
+            Assert.Contains("lost", error.Message);
+        }
+
+        [Fact]
+        public async Task SharingMadeUpIdsPublishesOneTitleRefresh() {
+            var published = new System.Collections.Concurrent.ConcurrentQueue<UCommand>();
+            manager.PublishCommand = published.Enqueue;
+            project.Saved = true;
+            project.TrackIdsUnsaved = true;
+
+            await ConnectAsync();
+            await manager.SyncAsync(DawSyncKind.Tracks);
+
+            // Once, when the flag is first set; later track syncs find it already set.
+            Assert.Single(published.OfType<TrackIdsModifiedNotification>());
+            Assert.True(project.TrackIdsModified);
         }
 
         [Fact]
@@ -135,7 +346,7 @@ namespace OpenUtau.Core.DawIntegration {
 
             await ConnectAsync();
 
-            Assert.True(project.TrackIdsShared);
+            Assert.True(project.TrackIdsModified);
             // Saved means "has a file", which is still true; only the changes are unsaved.
             Assert.True(project.Saved);
         }
@@ -147,7 +358,7 @@ namespace OpenUtau.Core.DawIntegration {
 
             await ConnectAsync("1.2");
 
-            Assert.False(project.TrackIdsShared);
+            Assert.False(project.TrackIdsModified);
             Assert.True(project.TrackIdsUnsaved);
         }
 
@@ -157,7 +368,7 @@ namespace OpenUtau.Core.DawIntegration {
 
             await ConnectAsync();
 
-            Assert.False(project.TrackIdsShared);
+            Assert.False(project.TrackIdsModified);
         }
 
         [Fact]

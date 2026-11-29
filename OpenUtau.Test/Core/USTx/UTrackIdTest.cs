@@ -1,8 +1,10 @@
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using OpenUtau.Core;
 using OpenUtau.Core.Format;
 using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Util;
 using Xunit;
 
 namespace OpenUtau.Test.Core.USTx {
@@ -53,23 +55,84 @@ namespace OpenUtau.Test.Core.USTx {
             Assert.False(loaded.TrackIdsUnsaved);
         }
 
-        [Fact]
-        public void AProjectSavedWithoutIdsGetsThemOnLoadAndIsFlagged() {
-            var project = ProjectWithTracks("Lead", "Harmony");
+        /// <summary>The project as an older OpenUtau, without track ids, would have saved it.</summary>
+        static string LegacyYaml(UProject project) {
             project.BeforeSave();
             string yaml = Yaml.DefaultSerializer.Serialize(project);
             project.AfterSave();
-            // What a project saved by an older OpenUtau looks like.
             string legacy = string.Join("\n", yaml.Replace("\r\n", "\n").Split('\n')
                 .Where(line => !line.TrimStart(' ', '-').StartsWith("id: ")));
             Assert.DoesNotContain("id: t", legacy);
+            return legacy;
+        }
 
-            var loaded = Yaml.DefaultDeserializer.Deserialize<UProject>(legacy);
+        [Fact]
+        public void AProjectSavedWithoutIdsGetsThemOnLoadAndIsFlagged() {
+            var project = ProjectWithTracks("Lead", "Harmony");
+
+            var loaded = Yaml.DefaultDeserializer.Deserialize<UProject>(LegacyYaml(project));
             loaded.AfterLoad();
 
             Assert.All(loaded.tracks, t => Assert.True(t.HasId));
             Assert.Equal(2, loaded.tracks.Select(t => t.Id).Distinct().Count());
             Assert.True(loaded.TrackIdsUnsaved);
+        }
+
+        [Fact]
+        public void ALegacyProjectIsUnmodifiedUntilItsIdsAreSharedAndSavingClearsBoth() {
+            string directory = Path.Combine(Path.GetTempPath(), "OpenUtauTrackIdTest", System.Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            string path = Path.Combine(directory, "legacy.ustx");
+            var original = ProjectWithTracks("Lead", "Harmony");
+            // The header the format detection looks for, as in any saved file.
+            original.ustxVersion = Ustx.kUstxVersion;
+            File.WriteAllText(path, LegacyYaml(original));
+            DocManager.Inst.CommandSink = _ => { };
+            UProject? previous = null;
+            // Ustx.Save also clears the recovery path and rewrites prefs.json, which outside
+            // Windows lives in the user's real data directory: put both back afterwards.
+            string prefsPath = PathManager.Inst.PrefsFilePath;
+            byte[]? prefsBefore = File.Exists(prefsPath) ? File.ReadAllBytes(prefsPath) : null;
+            string recoveryBefore = Preferences.Default.RecoveryPath;
+            bool recoveredBefore = DocManager.Inst.Recovered;
+            try {
+                // Opened the way the app opens a file: ReadProject runs AfterLoad.
+                var loaded = Formats.ReadProject(new[] { path })!;
+                previous = DocManager.Inst.TakeProjectForTest(loaded);
+                Assert.True(loaded.TrackIdsUnsaved);
+                // Made-up ids alone are not a change: a plain open must not prompt on close.
+                Assert.True(DocManager.Inst.ChangesSaved);
+
+                // What the DAW manager does once a 1.3 plugin has been sent the ids.
+                loaded.TrackIdsModified = true;
+                Assert.False(DocManager.Inst.ChangesSaved);
+
+                Ustx.Save(path, loaded);
+
+                Assert.False(loaded.TrackIdsUnsaved);
+                Assert.False(loaded.TrackIdsModified);
+                Assert.True(DocManager.Inst.ChangesSaved);
+                // And the saved file now carries the ids, so the next open keeps them.
+                var reopened = Formats.ReadProject(new[] { path })!;
+                Assert.Equal(loaded.tracks.Select(t => t.Id), reopened.tracks.Select(t => t.Id));
+                Assert.False(reopened.TrackIdsUnsaved);
+            } finally {
+                if (previous != null) {
+                    DocManager.Inst.TakeProjectForTest(previous);
+                }
+                Preferences.Default.RecoveryPath = recoveryBefore;
+                DocManager.Inst.Recovered = recoveredBefore;
+                if (prefsBefore != null) {
+                    File.WriteAllBytes(prefsPath, prefsBefore);
+                } else if (File.Exists(prefsPath)) {
+                    File.Delete(prefsPath);
+                }
+                try {
+                    Directory.Delete(directory, recursive: true);
+                } catch (IOException) {
+                    // A leftover temp directory is not worth failing a test over.
+                }
+            }
         }
 
         [Fact]
@@ -98,6 +161,40 @@ namespace OpenUtau.Test.Core.USTx {
             Assert.Equal(3, target.tracks.Count);
             Assert.Equal(leadId, target.tracks[0].Id);
             Assert.Equal(3, target.tracks.Select(t => t.Id).Distinct().Count());
+            // The replaced id is not in the undo history, so it has to make closing prompt.
+            Assert.True(target.TrackIdsModified);
+        }
+
+        [Fact]
+        public void ImportingDuplicateIdsMakesTheOpenProjectUnsaved() {
+            var target = ProjectWithTracks("Lead");
+            target.Saved = true;
+            var copyOfItself = RoundTrip(target);
+            DocManager.Inst.CommandSink = _ => { };
+            var previous = DocManager.Inst.TakeProjectForTest(target);
+            try {
+                Assert.True(DocManager.Inst.ChangesSaved);
+
+                Formats.ImportTracks(target, new[] { copyOfItself }, importTempo: false);
+
+                Assert.NotEqual(target.tracks[0].Id, target.tracks[1].Id);
+                Assert.False(DocManager.Inst.ChangesSaved);
+            } finally {
+                DocManager.Inst.TakeProjectForTest(previous);
+            }
+        }
+
+        [Fact]
+        public void ImportingDistinctIdsLeavesThemAlone() {
+            var target = ProjectWithTracks("Lead");
+            var other = RoundTrip(ProjectWithTracks("Other"));
+            string otherId = other.tracks[0].Id;
+            DocManager.Inst.CommandSink = _ => { };
+
+            Formats.ImportTracks(target, new[] { other }, importTempo: false);
+
+            Assert.Equal(otherId, target.tracks[1].Id);
+            Assert.False(target.TrackIdsModified);
         }
 
         [Fact]
