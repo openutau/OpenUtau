@@ -9,6 +9,11 @@ using OpenUtau.Core.Ustx;
 namespace OpenUtau.Core.Format {
     public static class SVP {
         public static UProject Load(string svpFilePath) => SVPImporter.Load(svpFilePath, isSv2: false);
+
+        /// <summary>
+        /// Saves the project as a SynthV Studio (.svp) project.
+        /// </summary>
+        public static void Save(string svpFilePath, UProject project) => SVPWriter.Save(svpFilePath, project);
     }
 
     public static class SVP2 {
@@ -39,6 +44,9 @@ namespace OpenUtau.Core.Format {
         private static UProject ConvertToUstx(SVPProject svpProject, string svpFilePath, bool isSv2) {
             var project = new UProject();
             Ustx.AddDefaultExpressions(project);
+            // A new project starts with an empty "Track1"; dropping it keeps the import
+            // from adding a phantom track in front of the tracks of the file.
+            project.tracks.Clear();
 
             project.RegisterExpression(new UExpressionDescriptor("tension (curve)", Ustx.TENC, -100, 100, 0) { type = UExpressionType.Curve });
             project.RegisterExpression(new UExpressionDescriptor("breathiness (curve)", Ustx.BREC, -100, 100, 0) { type = UExpressionType.Curve });
