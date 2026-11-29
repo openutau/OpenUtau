@@ -65,6 +65,9 @@ FunctionEnd
 
 Section "MainSection" SEC01
   SetOutPath "$INSTDIR"
+  Delete "$INSTDIR\onnxruntime*.dll"
+  Delete "$INSTDIR\Microsoft.ML.OnnxRuntime.dll"
+  Delete "$INSTDIR\DirectML.dll"
   SetOverwrite ifnewer
   File "${BUILD_DIR}\*"
 SectionEnd

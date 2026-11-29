@@ -371,7 +371,7 @@ jobs:
             If you encountered issues, see [FAQ](https://github.com/stakira/OpenUtau/wiki/FAQ)
 
             ## Windows CUDA build
-            `OpenUtau-win-x64-cuda` runs neural network inference on NVIDIA GPUs through CUDA instead of DirectML. It requires an NVIDIA driver with CUDA 12 support and cuDNN 9 installed. Other users should keep using the regular `win-x64` build.
+            `OpenUtau-win-x64-cuda` runs neural network inference on NVIDIA GPUs through CUDA instead of DirectML. It requires an NVIDIA driver with CUDA 12.8 support, the CUDA Toolkit 12.8 or newer (its runtime DLLs must be on PATH) and cuDNN 9. Other users should keep using the regular `win-x64` build.
 
             ## macOS says "This app is damaged"
             Open a terminal and run `xattr -rc /Applications/OpenUtau.app`. Try opening OpenUtau again.
