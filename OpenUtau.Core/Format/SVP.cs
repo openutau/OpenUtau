@@ -11,9 +11,17 @@ namespace OpenUtau.Core.Format {
         public static UProject Load(string svpFilePath) => SVPImporter.Load(svpFilePath, isSv2: false);
 
         /// <summary>
-        /// Saves the project as a SynthV Studio (.svp) project.
+        /// Saves the project as a SynthV Studio 2 (.svp) project (version 153).
         /// </summary>
-        public static void Save(string svpFilePath, UProject project) => SVPWriter.Save(svpFilePath, project);
+        public static void Save(string svpFilePath, UProject project) =>
+            SVPWriter.Save(svpFilePath, project, SVPWriter.SvpFormat.Sv2);
+
+        /// <summary>
+        /// 保存为 Synthesizer V Studio 1.x 能打开的 .svp（version 113，
+        /// 不含 mouthOpening / pitchTakes / vocalModes 等 SV2 或 1.9 之后才有的字段）。
+        /// </summary>
+        public static void SaveSv1(string svpFilePath, UProject project) =>
+            SVPWriter.Save(svpFilePath, project, SVPWriter.SvpFormat.Sv1);
     }
 
     public static class SVP2 {

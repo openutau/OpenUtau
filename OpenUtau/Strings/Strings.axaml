@@ -470,6 +470,7 @@ Do you want to continue by splitting at the nearest position after current playh
   <system:String x:Key="menu.file.exportmixdownrange">Mixdown Selected Range To Wav File</system:String>
   <system:String x:Key="menu.file.exportproject">Export Project</system:String>
   <system:String x:Key="menu.file.exportsvp">Export Svp File</system:String>
+  <system:String x:Key="menu.file.exportsvpsv1">Export Svp File (SV1 Compatible)</system:String>
   <system:String x:Key="menu.file.exportust">Export Ust Files</system:String>
   <system:String x:Key="menu.file.exportustto">Export Ust Files To...</system:String>
   <system:String x:Key="menu.file.exportwav">Export Wav Files</system:String>

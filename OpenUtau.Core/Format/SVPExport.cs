@@ -13,28 +13,43 @@ namespace OpenUtau.Core.Format {
     /// Writes SynthV Studio projects (.svp). The output is the same flat JSON document
     /// <see cref="SVPImporter"/> reads: one object holding tempo/meter, the group library
     /// and the tracks, with every value expressed in blicks (705600000 per whole note).
-    /// Version 153 is written so that Synthesizer V Studio 2 opens the project, and the
-    /// mouthOpening curve is always present so the importer detects it as SV2.
+    ///
+    /// 支持两种方言：
+    /// - <see cref="SvpFormat.Sv2"/>：version 153，SynthV Studio 2 的工程格式。会写入
+    ///   mouthOpening 曲线，导入侧正是靠这个字段把文件认成 SV2。
+    /// - <see cref="SvpFormat.Sv1"/>：version 113，SynthV Studio 1.x 的工程格式。去掉
+    ///   mouthOpening、pitchControls、musicalType、pitchTakes/timbreTakes、vocalModes
+    ///   等 SV2/1.9 之后才有的字段，保证 1.x（含 1.9.0）都能打开。
     /// </summary>
     internal static class SVPWriter {
-        // SVP version of Synthesizer V Studio 2 projects.
-        const int kVersion = 153;
+        internal enum SvpFormat {
+            Sv1,
+            Sv2,
+        }
+
+        // SynthV Studio 2 的工程版本号。
+        const int kVersionSv2 = 153;
+        // SynthV Studio 1.x 的工程版本号。取 113：这是 1.x 早期就存在的版本号，
+        // 更老的工程在 SynthV 里只会被当作旧工程升级，而版本号过大反而可能被旧版拒绝。
+        const int kVersionSv1 = 113;
         const double kBlicksPerWholeNote = 705600000.0;
         // Abbreviation of the SV2 mouth opening curve in OpenUtau projects.
         const string MouthOpening = "opec";
 
-        public static void Save(string filePath, UProject project) {
+        public static void Save(string filePath, UProject project, SvpFormat format) {
             try {
-                var root = BuildProject(project);
+                var root = BuildProject(project, format);
                 File.WriteAllText(filePath, Json.Serialize(root), new UTF8Encoding(false));
             } catch (Exception ex) {
                 throw new FileFormatException($"Failed to save svp: {filePath}", ex);
             }
         }
 
+        static int VersionOf(SvpFormat format) => format == SvpFormat.Sv2 ? kVersionSv2 : kVersionSv1;
+
         static double BlicksPerTick(UProject project) => kBlicksPerWholeNote / project.resolution;
 
-        static JsonObject BuildProject(UProject project) {
+        static JsonObject BuildProject(UProject project, SvpFormat format) {
             double bpt = BlicksPerTick(project);
             var timeAxis = new TimeAxis();
             timeAxis.BuildSegments(project);
@@ -58,28 +73,33 @@ namespace OpenUtau.Core.Format {
             var library = new JsonArray();
             var tracks = new JsonArray();
             for (int i = 0; i < project.tracks.Count; i++) {
-                tracks.Add(BuildTrack(project, project.tracks[i], i, bpt, timeAxis, library));
+                tracks.Add(BuildTrack(project, project.tracks[i], i, bpt, timeAxis, library, format));
+            }
+
+            var renderConfig = new JsonObject {
+                ["destination"] = "",
+                ["filename"] = project.name ?? "untitled",
+                ["numChannels"] = 1,
+                ["aspirationFormat"] = "noAspiration",
+                ["bitDepth"] = 16,
+                ["sampleRate"] = 44100,
+                ["exportMixDown"] = true,
+            };
+            if (format == SvpFormat.Sv2) {
+                // exportPitch 是 SV2 才有的导出选项，SV1 工程里不出现。
+                renderConfig["exportPitch"] = false;
             }
 
             return new JsonObject {
-                ["version"] = kVersion,
+                ["version"] = VersionOf(format),
                 ["time"] = new JsonObject { ["meter"] = meter, ["tempo"] = tempo },
                 ["library"] = library,
                 ["tracks"] = tracks,
-                ["renderConfig"] = new JsonObject {
-                    ["destination"] = "",
-                    ["filename"] = project.name ?? "untitled",
-                    ["numChannels"] = 1,
-                    ["aspirationFormat"] = "noAspiration",
-                    ["bitDepth"] = 16,
-                    ["sampleRate"] = 44100,
-                    ["exportMixDown"] = true,
-                    ["exportPitch"] = false,
-                },
+                ["renderConfig"] = renderConfig,
             };
         }
 
-        static JsonObject BuildTrack(UProject project, UTrack track, int trackNo, double bpt, TimeAxis timeAxis, JsonArray library) {
+        static JsonObject BuildTrack(UProject project, UTrack track, int trackNo, double bpt, TimeAxis timeAxis, JsonArray library, SvpFormat format) {
             var parts = project.parts
                 .Where(p => p.trackNo == trackNo)
                 .OrderBy(p => p.position)
@@ -92,8 +112,8 @@ namespace OpenUtau.Core.Format {
             foreach (var part in parts) {
                 if (part is UVoicePart voicePart) {
                     string uuid = Guid.NewGuid().ToString();
-                    var group = BuildGroup(project, voicePart, uuid, bpt, timeAxis);
-                    var groupRef = BuildVoiceRef(track, voicePart, uuid, bpt);
+                    var group = BuildGroup(project, voicePart, uuid, bpt, timeAxis, format);
+                    var groupRef = BuildVoiceRef(track, voicePart, uuid, bpt, format);
                     if (mainGroup == null) {
                         mainGroup = group;
                         mainRef = groupRef;
@@ -104,16 +124,18 @@ namespace OpenUtau.Core.Format {
                         extraRefs.Add(groupRef);
                     }
                 } else if (part is UWavePart wavePart) {
-                    var audioRef = BuildAudioRef(wavePart, bpt);
+                    var audioRef = BuildAudioRef(wavePart, bpt, format);
                     if (mainRef == null) {
                         // An audio-only track still needs a group to hang the reference on.
                         mainGroup = new JsonObject {
                             ["name"] = wavePart.name ?? "",
                             ["uuid"] = audioRef["groupID"].GetValue<string>(),
-                            ["parameters"] = BuildEmptyParameters(),
-                            ["vocalModes"] = new JsonObject(),
+                            ["parameters"] = BuildEmptyParameters(format),
                             ["notes"] = new JsonArray(),
                         };
+                        if (format == SvpFormat.Sv2) {
+                            mainGroup["vocalModes"] = new JsonObject();
+                        }
                         mainRef = audioRef;
                     } else {
                         extraRefs.Add(audioRef);
@@ -125,13 +147,15 @@ namespace OpenUtau.Core.Format {
                 mainGroup = new JsonObject {
                     ["name"] = track.TrackName ?? "",
                     ["uuid"] = Guid.NewGuid().ToString(),
-                    ["parameters"] = BuildEmptyParameters(),
-                    ["vocalModes"] = new JsonObject(),
+                    ["parameters"] = BuildEmptyParameters(format),
                     ["notes"] = new JsonArray(),
                 };
+                if (format == SvpFormat.Sv2) {
+                    mainGroup["vocalModes"] = new JsonObject();
+                }
             }
             if (mainRef == null) {
-                mainRef = BuildVoiceRef(track, null, mainGroup["uuid"].GetValue<string>(), bpt);
+                mainRef = BuildVoiceRef(track, null, mainGroup["uuid"].GetValue<string>(), bpt, format);
             }
 
             return new JsonObject {
@@ -158,40 +182,50 @@ namespace OpenUtau.Core.Format {
             return colors[index % colors.Length];
         }
 
-        static JsonObject BuildGroup(UProject project, UVoicePart part, string uuid, double bpt, TimeAxis timeAxis) {
+        static JsonObject BuildGroup(UProject project, UVoicePart part, string uuid, double bpt, TimeAxis timeAxis, SvpFormat format) {
             var notes = new JsonArray();
             foreach (var note in part.notes.OrderBy(n => n.position)) {
-                notes.Add(BuildNote(part, note, bpt, timeAxis));
+                notes.Add(BuildNote(part, note, bpt, timeAxis, format));
             }
-            return new JsonObject {
+            var group = new JsonObject {
                 ["name"] = part.name ?? "",
                 ["uuid"] = uuid,
-                ["parameters"] = BuildParameters(part, bpt),
-                ["vocalModes"] = new JsonObject(),
+                ["parameters"] = BuildParameters(part, bpt, format),
                 ["notes"] = notes,
             };
+            if (format == SvpFormat.Sv2) {
+                // vocalModes（表现力/音色模式）是 1.9 之后才有的字段，SV1 工程里省略。
+                group["vocalModes"] = new JsonObject();
+            }
+            return group;
         }
 
-        static JsonObject BuildNote(UVoicePart part, UNote note, double bpt, TimeAxis timeAxis) {
+        static JsonObject BuildNote(UVoicePart part, UNote note, double bpt, TimeAxis timeAxis, SvpFormat format) {
             double onsetMs = timeAxis.TickPosToMsPos(part.position + note.position);
             double noteSeconds = Math.Max(0.001, timeAxis.TickPosToMsPos(part.position + note.End) - onsetMs);
 
             (string lyrics, string phonemes) = SplitLyric(note.lyric);
-            return new JsonObject {
-                ["musicalType"] = "singing",
-                ["onset"] = (long)Math.Round((part.position + note.position) * bpt),
-                ["duration"] = (long)Math.Round(note.duration * bpt),
-                ["lyrics"] = lyrics,
-                ["phonemes"] = phonemes,
-                ["accent"] = "",
-                ["pitch"] = note.tone,
-                ["detune"] = 0,
-                ["instantMode"] = true,
-                ["attributes"] = new JsonObject { ["evenSyllableDuration"] = true },
-                ["systemAttributes"] = BuildSystemAttributes(note, noteSeconds),
-                ["pitchTakes"] = DefaultTakes(),
-                ["timbreTakes"] = DefaultTakes(),
-            };
+            var json = new JsonObject();
+            if (format == SvpFormat.Sv2) {
+                // musicalType 用来区分 singing/instrumental，是 SV2 的音符属性。
+                json["musicalType"] = "singing";
+            }
+            json["onset"] = (long)Math.Round((part.position + note.position) * bpt);
+            json["duration"] = (long)Math.Round(note.duration * bpt);
+            json["lyrics"] = lyrics;
+            json["phonemes"] = phonemes;
+            json["accent"] = "";
+            json["pitch"] = note.tone;
+            json["detune"] = 0;
+            json["instantMode"] = true;
+            json["attributes"] = new JsonObject { ["evenSyllableDuration"] = true };
+            json["systemAttributes"] = BuildSystemAttributes(note, noteSeconds);
+            if (format == SvpFormat.Sv2) {
+                // AI 重录（retake）是 SV2 才写入的音符数据，SV1 里没有。
+                json["pitchTakes"] = DefaultTakes();
+                json["timbreTakes"] = DefaultTakes();
+            }
+            return json;
         }
 
         static JsonObject DefaultTakes() => new JsonObject {
@@ -263,19 +297,25 @@ namespace OpenUtau.Core.Format {
             return (lyric, "");
         }
 
-        static JsonObject BuildVoiceRef(UTrack track, UVoicePart part, string uuid, double bpt) {
+        static JsonObject BuildVoiceRef(UTrack track, UVoicePart part, string uuid, double bpt, SvpFormat format) {
             int startTick = part?.position ?? 0;
             int endTick = part != null ? part.position + part.Duration : startTick;
             string singerName = track.Singer?.Name ?? "";
-            return new JsonObject {
+            var reference = new JsonObject {
                 ["groupID"] = uuid,
-                ["blickAbsoluteBegin"] = (long)Math.Round(startTick * bpt),
-                ["blickAbsoluteEnd"] = (long)Math.Round(endTick * bpt),
-                ["blickOffset"] = (long)Math.Round(startTick * bpt),
-                ["pitchOffset"] = 0,
-                ["isInstrumental"] = false,
-                ["systemPitchDelta"] = EmptyCurve(),
-                ["database"] = new JsonObject {
+            };
+            if (format == SvpFormat.Sv2) {
+                // 绝对起止 blick 是 SV2 的记录方式；SV1 工程只有相对偏移。
+                reference["blickAbsoluteBegin"] = (long)Math.Round(startTick * bpt);
+                reference["blickAbsoluteEnd"] = (long)Math.Round(endTick * bpt);
+            }
+            reference["blickOffset"] = (long)Math.Round(startTick * bpt);
+            reference["pitchOffset"] = 0;
+            reference["isInstrumental"] = false;
+            reference["systemPitchDelta"] = EmptyCurve();
+
+            if (format == SvpFormat.Sv2) {
+                reference["database"] = new JsonObject {
                     ["name"] = singerName,
                     ["language"] = "",
                     ["phoneset"] = "",
@@ -283,9 +323,19 @@ namespace OpenUtau.Core.Format {
                     ["phonesetOverride"] = "",
                     ["backendType"] = "",
                     ["version"] = "",
-                },
-                ["dictionary"] = "",
-                ["voice"] = new JsonObject {
+                };
+            } else {
+                // SV1 的数据库信息只有名称/语言/音素表三项。
+                reference["database"] = new JsonObject {
+                    ["name"] = singerName,
+                    ["language"] = "",
+                    ["phoneset"] = "",
+                };
+            }
+            reference["dictionary"] = "";
+
+            if (format == SvpFormat.Sv2) {
+                reference["voice"] = new JsonObject {
                     ["paramLoudness"] = 0.0,
                     ["paramTension"] = 0.0,
                     ["paramBreathiness"] = 0.0,
@@ -293,33 +343,54 @@ namespace OpenUtau.Core.Format {
                     ["vocalModeInherited"] = false,
                     ["vocalModePreset"] = "Customized",
                     ["vocalModeParams"] = new JsonObject(),
-                },
-                ["pitchTakes"] = DefaultTakes(),
-                ["timbreTakes"] = DefaultTakes(),
-            };
+                };
+                reference["pitchTakes"] = DefaultTakes();
+                reference["timbreTakes"] = DefaultTakes();
+            } else {
+                // SV1 的 voice 只有四个基础参数，没有 vocalMode 系列。
+                reference["voice"] = new JsonObject {
+                    ["paramLoudness"] = 0.0,
+                    ["paramTension"] = 0.0,
+                    ["paramBreathiness"] = 0.0,
+                    ["paramGender"] = 0.0,
+                };
+                // SV1 的人声轨引用里同样带着（空的）音频信息，和真实工程保持一致。
+                reference["audio"] = new JsonObject {
+                    ["filename"] = "",
+                    ["duration"] = 0.0,
+                };
+            }
+            return reference;
         }
 
-        static JsonObject BuildAudioRef(UWavePart part, double bpt) {
-            return new JsonObject {
+        static JsonObject BuildAudioRef(UWavePart part, double bpt, SvpFormat format) {
+            var reference = new JsonObject {
                 ["groupID"] = Guid.NewGuid().ToString(),
-                ["blickAbsoluteBegin"] = (long)Math.Round(part.position * bpt),
-                ["blickOffset"] = (long)Math.Round(part.position * bpt),
-                ["pitchOffset"] = 0,
-                ["isInstrumental"] = true,
-                ["audio"] = new JsonObject {
-                    ["filename"] = part.FilePath ?? "",
-                    ["duration"] = Math.Round(part.fileDurationMs / 1000.0, 4),
-                },
-                ["systemPitchDelta"] = EmptyCurve(),
-                ["voice"] = new JsonObject { ["vocalModeParams"] = new JsonObject() },
             };
+            if (format == SvpFormat.Sv2) {
+                reference["blickAbsoluteBegin"] = (long)Math.Round(part.position * bpt);
+            }
+            reference["blickOffset"] = (long)Math.Round(part.position * bpt);
+            reference["pitchOffset"] = 0;
+            reference["isInstrumental"] = true;
+            reference["audio"] = new JsonObject {
+                ["filename"] = part.FilePath ?? "",
+                ["duration"] = Math.Round(part.fileDurationMs / 1000.0, 4),
+            };
+            reference["systemPitchDelta"] = EmptyCurve();
+            if (format == SvpFormat.Sv2) {
+                reference["voice"] = new JsonObject { ["vocalModeParams"] = new JsonObject() };
+            } else {
+                reference["voice"] = new JsonObject();
+            }
+            return reference;
         }
 
-        static JsonObject BuildEmptyParameters() => BuildParameters(null, 1.0);
+        static JsonObject BuildEmptyParameters(SvpFormat format) => BuildParameters(null, 1.0, format);
 
-        static JsonObject BuildParameters(UVoicePart part, double bpt) {
+        static JsonObject BuildParameters(UVoicePart part, double bpt, SvpFormat format) {
             int partPos = part?.position ?? 0;
-            return new JsonObject {
+            var parameters = new JsonObject {
                 // Semitones relative to the note pitch.
                 ["pitchDelta"] = BuildCurve(part, Ustx.PITD, 1.0, bpt, partPos),
                 ["vibratoEnv"] = EmptyCurve(),
@@ -330,9 +401,13 @@ namespace OpenUtau.Core.Format {
                 ["voicing"] = BuildCurve(part, Ustx.VOIC, 0.01, bpt, partPos),
                 ["gender"] = BuildCurve(part, Ustx.GENC, 0.01, bpt, partPos),
                 ["toneShift"] = BuildCurve(part, Ustx.SHFC, 0.01, bpt, partPos),
-                // Only SV2 has this curve, its presence is what marks the file as SV2.
-                ["mouthOpening"] = BuildCurve(part, MouthOpening, 0.01, bpt, partPos),
             };
+            if (format == SvpFormat.Sv2) {
+                // Only SV2 has this curve, its presence is what marks the file as SV2.
+                parameters["mouthOpening"] = BuildCurve(part, MouthOpening, 0.01, bpt, partPos);
+            }
+            // SV1 完全没有 mouthOpening（口型开合）这个参数，写进去会被导入侧当成 SV2。
+            return parameters;
         }
 
         static JsonObject EmptyCurve() => new JsonObject {
