@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using Serilog;
@@ -54,7 +55,41 @@ namespace OpenUtau.Core.Util {
 
         private static long CuDnnGetVersion() => OS.IsWindows() ? cudnnGetVersionWindows() : cudnnGetVersionLinux();
 
-        public static bool IsCudaAvailable() {
+        private static readonly string[] WindowsRuntimeLibraries = {
+            "cudart64_12.dll",
+            "cublas64_12.dll",
+            "cublasLt64_12.dll",
+            "cufft64_11.dll",
+        };
+
+        public static bool IsDriverVersionSupported(int version, int minMajor, int minMinor) {
+            int major = version / 1000;
+            int minor = (version % 1000) / 10;
+            return major > minMajor || (major == minMajor && minor >= minMinor);
+        }
+
+        public static bool IsCudaRuntimeAvailable() {
+            if (!OS.IsWindows()) {
+                return true;
+            }
+            foreach (var library in WindowsRuntimeLibraries) {
+                if (!NativeLibrary.TryLoad(library, out var handle)) {
+                    Log.Warning($"[CUDA DETECTOR] CUDA runtime library {library} not found, install the CUDA Toolkit and add it to PATH");
+                    return false;
+                }
+                NativeLibrary.Free(handle);
+            }
+            return true;
+        }
+
+        public static int ResolveDeviceId(IReadOnlyList<GpuInfo> devices, int preferred) {
+            if (devices.Count == 0 || devices.Any(device => device.deviceId == preferred)) {
+                return Math.Max(preferred, 0);
+            }
+            return devices[0].deviceId;
+        }
+
+        public static bool IsCudaAvailable(int minMajor = 12, int minMinor = 0) {
             try {
                 int res = CuInit(0);
                 Log.Debug($"[CUDA DETECTOR] cuInit -> {res}");
@@ -68,7 +103,7 @@ namespace OpenUtau.Core.Util {
                 int minor = (version % 1000) / 10;
                 Log.Information($"[CUDA DETECTOR] Detected CUDA driver version {major}.{minor}");
 
-                return major >= 12;
+                return IsDriverVersionSupported(version, minMajor, minMinor);
             } catch (DllNotFoundException ex) {
                 Log.Error($"[CUDA DETECTOR] CUDA driver library not found: {ex.Message}");
                 return false;
