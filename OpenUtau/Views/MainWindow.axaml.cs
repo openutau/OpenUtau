@@ -983,24 +983,13 @@ namespace OpenUtau.App.Views {
                     bool asNewProject = true;
 
                     if (viewModel.Page == 1) {
-                        var cancelTcs = new TaskCompletionSource<bool>();
-                        var openAs = new ImportProjectDialog(projectFiles) {
-                            onFinish = async res => {
-                                bool cancelled = res == ImportProjectDialog.Result.Cancelled;
-                                if (!cancelled) {
-                                    asNewProject = res == ImportProjectDialog.Result.AsNewProject;
-                                    if (asNewProject && await AskIfSaveAndContinue() == false) {
-                                        cancelled = true;
-                                        return;
-                                    }
-                                }
-                                cancelTcs.SetResult(cancelled);
-                            }
-                        };
-
-                        openAs.Show(this);
-
-                        if (await cancelTcs.Task) {
+                        var openAs = new ImportProjectDialog(projectFiles);
+                        var result = await openAs.ShowDialog<ImportProjectDialog.Result>(this);
+                        if (result == ImportProjectDialog.Result.Cancelled) {
+                            return;
+                        }
+                        asNewProject = result == ImportProjectDialog.Result.AsNewProject;
+                        if (asNewProject && await AskIfSaveAndContinue() == false) {
                             return;
                         }
                     }

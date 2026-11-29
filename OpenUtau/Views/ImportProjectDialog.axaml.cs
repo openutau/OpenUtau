@@ -6,13 +6,10 @@ using Avalonia.Interactivity;
 namespace OpenUtau.App.Views {
     public partial class ImportProjectDialog : Window {
         public enum Result {
+            Cancelled,
             AsNewProject,
             AsTracks,
-            Cancelled,
         }
-
-        public Action<Result>? onFinish;
-        private Result result = Result.Cancelled;
 
         public ImportProjectDialog(string[] files) {
             InitializeComponent();
@@ -20,17 +17,11 @@ namespace OpenUtau.App.Views {
         }
 
         private void ImportAsTracks(object? sender, RoutedEventArgs e) {
-            result = Result.AsTracks;
-            Close();
+            Close(Result.AsTracks);
         }
 
         private void ImportAsNewProject(object? sender, RoutedEventArgs e) {
-            result = Result.AsNewProject;
-            Close();
-        }
-
-        public void WindowClosing(object? sender, WindowClosingEventArgs e) {
-            onFinish?.Invoke(result);
+            Close(Result.AsNewProject);
         }
     }
 }
