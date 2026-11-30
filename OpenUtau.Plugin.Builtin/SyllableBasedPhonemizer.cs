@@ -2140,6 +2140,7 @@ namespace OpenUtau.Plugin.Builtin {
 
                             if (baseGroupTo == null) {
                                 finalPhonemes.Add(string.Join("", cleanParts));
+                                continue;
                             }
 
                             string reconstructed = "";
