@@ -1188,7 +1188,6 @@ namespace OpenUtau.Plugin.Builtin {
                     if (subResult == null) {
                         return null;
                     }
-                    continue;
                 }
                 for (int i = 0; i < subResult.Length; i++) {
                     string phoneme = subResult[i];
