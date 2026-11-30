@@ -397,8 +397,8 @@ namespace OpenUtau.Core.DiffSinger {
                         varianceResult.headFrames, varianceResult.tailFrames,
                         headFrames, tailFrames,
                         varianceResult.frameMs, frameMs);
-                    var energy = predictedEnergy.Zip(userEnergy, varianceDeltaFunctions[ENE])
-                        .Select(x => Math.Clamp(x, -96f, 0f)).ToArray();
+                    var energy = predictedEnergy.Zip(userEnergy, (p, u) => DiffSingerUtils.ApplyVarianceDelta(ENE, p, u))
+                        .ToArray();
                     acousticInputs.Add(NamedOnnxValue.CreateFromTensor("energy",
                         new DenseTensor<float>(energy, new int[] { energy.Length })
                         .Reshape(new int[] { 1, energy.Length })));
@@ -416,8 +416,9 @@ namespace OpenUtau.Core.DiffSinger {
                         varianceResult.headFrames, varianceResult.tailFrames,
                         headFrames, tailFrames,
                         varianceResult.frameMs, frameMs);
-                    var breathiness = predictedBreathiness.Zip(userBreathiness, varianceDeltaFunctions[Format.Ustx.BREC])
-                        .Select(x => Math.Clamp(x, -96f, 0f)).ToArray();
+                    var breathiness = predictedBreathiness.Zip(userBreathiness,
+                            (p, u) => DiffSingerUtils.ApplyVarianceDelta(Format.Ustx.BREC, p, u))
+                        .ToArray();
                     acousticInputs.Add(NamedOnnxValue.CreateFromTensor("breathiness",
                         new DenseTensor<float>(breathiness, new int[] { breathiness.Length })
                         .Reshape(new int[] { 1, breathiness.Length })));
@@ -435,8 +436,9 @@ namespace OpenUtau.Core.DiffSinger {
                         varianceResult.headFrames, varianceResult.tailFrames,
                         headFrames, tailFrames,
                         varianceResult.frameMs, frameMs);
-                    var voicing = predictedVoicing.Zip(userVoicing, varianceDeltaFunctions[Format.Ustx.VOIC])
-                        .Select(x => Math.Clamp(x, -96f, 0f)).ToArray();
+                    var voicing = predictedVoicing.Zip(userVoicing,
+                            (p, u) => DiffSingerUtils.ApplyVarianceDelta(Format.Ustx.VOIC, p, u))
+                        .ToArray();
                     acousticInputs.Add(NamedOnnxValue.CreateFromTensor("voicing",
                         new DenseTensor<float>(voicing, new int[] { voicing.Length })
                         .Reshape(new int[] { 1, voicing.Length })));
@@ -454,8 +456,9 @@ namespace OpenUtau.Core.DiffSinger {
                         varianceResult.headFrames, varianceResult.tailFrames,
                         headFrames, tailFrames,
                         varianceResult.frameMs, frameMs);
-                    var tension = predictedTension.Zip(userTension, varianceDeltaFunctions[Format.Ustx.TENC])
-                        .Select(x => Math.Clamp(x, -10f, 10f)).ToArray();
+                    var tension = predictedTension.Zip(userTension,
+                            (p, u) => DiffSingerUtils.ApplyVarianceDelta(Format.Ustx.TENC, p, u))
+                        .ToArray();
                     acousticInputs.Add(NamedOnnxValue.CreateFromTensor("tension",
                         new DenseTensor<float>(tension, new int[] { tension.Length })
                         .Reshape(new int[] { 1, tension.Length })));
@@ -567,17 +570,30 @@ namespace OpenUtau.Core.DiffSinger {
                 throw new Exception("This singer has no pitch predictor.");
             }
             using var dmlScope = Onnx.EnterDmlScope();
-            var noteRelativePositions = new int[phrase.notes.Length];
-            for (int i = 0; i < phrase.notes.Length; i++) {
-                noteRelativePositions[i] = phrase.notes[i].position;
-            }
-            var retakeNoteIndexes = DiffSingerRetake.MapSelectedPositionsToNoteIndexes(
+            // Retake only makes sense for notes that own frames in the pitch
+            // timeline. A failed note is still in phrase.notes (as pitch context),
+            // but it is excluded from the model's note sequence, so selecting it
+            // must not produce an all-false retake mask.
+            var includedNotes = DiffSingerUtils.NotesForPitch(phrase);
+            var noteRelativePositions = includedNotes.Select(note => note.position).ToArray();
+            var includedRetakeIndexes = DiffSingerRetake.MapSelectedPositionsToNoteIndexes(
                 phrase.position, noteRelativePositions, selectedNotePositions);
             // Use the reference inside SessionLock so a concurrent FreeMemory cannot dispose it first.
             lock (singer.SessionLock) {
                 var pitchPredictor = singer.getPitchPredictor()!;
-                if (retakeNoteIndexes.Count == 0 || retakeNoteIndexes.Count == phrase.notes.Length) {
+                if (selectedNotePositions == null || selectedNotePositions.Count == 0
+                    || includedRetakeIndexes.Count == includedNotes.Length) {
                     return pitchPredictor.Process(phrase, pitchSteps, fastRealtime);
+                }
+                if (includedRetakeIndexes.Count == 0) {
+                    // Only notes without a pitch timeline segment are selected.
+                    return null;
+                }
+                var retakeNoteIndexes = new HashSet<int>();
+                for (int i = 0; i < includedNotes.Length; ++i) {
+                    if (includedRetakeIndexes.Contains(i)) {
+                        retakeNoteIndexes.Add(Array.IndexOf(phrase.notes, includedNotes[i]));
+                    }
                 }
                 var frameMs = pitchPredictor.FrameMs;
                 int headFrames = DiffSingerUtils.headFrames;
