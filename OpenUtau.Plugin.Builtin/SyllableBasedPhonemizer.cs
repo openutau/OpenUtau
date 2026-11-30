@@ -2395,7 +2395,7 @@ namespace OpenUtau.Plugin.Builtin {
                 } else {
                     baseLengthMs = GetTransitionBasicLengthMs(nextAlias, tone, nextPAttr);
                 }
-                trueLengths[i] = (int)timeAxis.TickPosToMsPos(baseLengthMs * stretch);
+                trueLengths[i] = timeAxis.MsPosToTickPos(baseLengthMs * stretch);
             }
 
             // IsGlide
