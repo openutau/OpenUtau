@@ -2116,7 +2116,7 @@ namespace OpenUtau.Plugin.Builtin {
                         string cleanRulePh = rulePh.Trim('(', ')');
                         string baseRulePh = cleanRulePh.Split(['!', '=', '&'])[0];
 
-                        if (!IsGroupKeyword(baseRulePh) ? !IsGroupMatch(rulePh, currentPhoneme) : !string.Equals(rulePh, currentPhoneme, StringComparison.Ordinal)) continue;
+                        if (IsGroupKeyword(baseRulePh) ? !IsGroupMatch(rulePh, currentPhoneme) : !string.Equals(rulePh, currentPhoneme, StringComparison.Ordinal)) continue;
                         List<string> toArray = rule.ToList;
                         if (toArray == null || toArray.Count == 0) continue;
 
