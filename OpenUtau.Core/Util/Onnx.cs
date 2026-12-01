@@ -346,14 +346,14 @@ namespace OpenUtau.Core {
             return webGpuDevices[index];
         }
 
-        private static SessionOptions getCpuSessionOptions() {
+        private static SessionOptions getBaseSessionOptions() {
             var options = new SessionOptions();
             options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
             return options;
         }
 
         private static SessionOptions getOnnxSessionOptions() {
-            SessionOptions options = getCpuSessionOptions();
+            SessionOptions options = getBaseSessionOptions();
             string runner = getRunner();
             switch (runner) {
                 case "DirectML":
@@ -384,7 +384,7 @@ namespace OpenUtau.Core {
 
         public static InferenceSession getInferenceSession(byte[] model, OnnxRunnerChoice runnerChoice = OnnxRunnerChoice.Default) {
             if (runnerChoice == OnnxRunnerChoice.CPU) {
-                using var cpuOptions = getCpuSessionOptions();
+                using var cpuOptions = getBaseSessionOptions();
                 return new InferenceSession(model, cpuOptions);
             }
             // The usings hold the SessionOptions alive across the native session creation: the
@@ -397,14 +397,14 @@ namespace OpenUtau.Core {
                     return new InferenceSession(model, options);
                 },
                 () => {
-                    using var options = getCpuSessionOptions();
+                    using var options = getBaseSessionOptions();
                     return new InferenceSession(model, options);
                 });
         }
 
         public static InferenceSession getInferenceSession(string modelPath, OnnxRunnerChoice runnerChoice = OnnxRunnerChoice.Default) {
             if (runnerChoice == OnnxRunnerChoice.CPU) {
-                using var cpuOptions = getCpuSessionOptions();
+                using var cpuOptions = getBaseSessionOptions();
                 return new InferenceSession(modelPath, cpuOptions);
             }
             return createSession(
@@ -413,7 +413,7 @@ namespace OpenUtau.Core {
                     return new InferenceSession(modelPath, options);
                 },
                 () => {
-                    using var options = getCpuSessionOptions();
+                    using var options = getBaseSessionOptions();
                     return new InferenceSession(modelPath, options);
                 });
         }
