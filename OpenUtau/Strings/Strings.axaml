@@ -836,13 +836,7 @@ Warning: this option removes custom presets.</system:String>
   <system:String x:Key="prefs.appearance.theme">Theme</system:String>
   <system:String x:Key="prefs.appearance.theme.dark">Dark</system:String>
   <system:String x:Key="prefs.appearance.theme.light">Light</system:String>
-  <system:String x:Key="prefs.appearance.customtheme.edit.title">Edit Custom Theme</system:String>
   <system:String x:Key="prefs.appearance.customtheme.easyedit.title">Edit Custom Theme Colorsets</system:String>
-  <system:String x:Key="prefs.appearance.customtheme.delete.title">Delete Custom Theme</system:String>
-  <system:String x:Key="prefs.appearance.customtheme.delete.message">Are you sure you want to delete this theme?</system:String>
-  <system:String x:Key="prefs.appearance.customtheme.create.title">Create Custom Theme</system:String>
-  <system:String x:Key="prefs.appearance.customtheme.create.prompt">Enter Theme Name</system:String>
-  <system:String x:Key="prefs.appearance.customtheme.create.empty">Theme name cannot be empty.</system:String>
   <system:String x:Key="prefs.appearance.trackcolor">Use track color in UI</system:String>
   <system:String x:Key="prefs.appearance.uiscale">UI Scale</system:String>
   <system:String x:Key="prefs.cache">Cache</system:String>
@@ -1057,9 +1051,6 @@ The voicebank may not work on another OS.</system:String>
   <system:String x:Key="themeeditor.whitekeycolorright">White Key Color Right</system:String>
   <system:String x:Key="themeeditor.whitekeynamecolor">White Key Name Color</system:String>
 
-  <system:String x:Key="themeeditor.cancel">Cancel</system:String>
-  <system:String x:Key="themeeditor.save">Save</system:String>
-  <system:String x:Key="themeeditor.title">Theme Editor</system:String>
 
   <system:String x:Key="tip.aliasbox">Override Alias</system:String>
   <system:String x:Key="tip.exps">Numerical,Options Type

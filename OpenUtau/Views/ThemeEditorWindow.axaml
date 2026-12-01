@@ -4,7 +4,6 @@
         xmlns:local="using:OpenUtau.App.Views"
         xmlns:vm="using:OpenUtau.App.ViewModels"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:vm="using:OpenUtau.App.ViewModels"
         x:DataType="vm:ThemeEditorViewModel"
         mc:Ignorable="d" MinWidth="325" Width="325" Height="500"
         x:Class="OpenUtau.App.Views.ThemeEditorWindow" WindowStartupLocation="CenterOwner"
