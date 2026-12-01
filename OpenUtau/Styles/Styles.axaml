@@ -1,6 +1,8 @@
 ﻿<Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <Style>
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:OpenUtau.App.ViewModels"
+        xmlns:notif="using:Avalonia.Controls.Notifications">
+    <Style>
     <Style.Resources>
       <CornerRadius x:Key="ControlCornerRadius">0</CornerRadius>
       <CornerRadius x:Key="OverlayCornerRadius">0</CornerRadius>
@@ -9,9 +11,14 @@
       <Thickness x:Key="ComboBoxDropdownContentMargin">0</Thickness>
     </Style.Resources>
   </Style>
+  <!-- Popups are separate top-levels in Avalonia and do not inherit Window.FontFamily. -->
+  <Style Selector="ContextMenu, FlyoutPresenter, Menu, MenuItem, ComboBox, ComboBoxItem">
+      <Setter Property="FontFamily" Value="{DynamicResource ui.fontfamily}"/>
+  </Style>
   <Style Selector="Window">
     <Setter Property="FontFamily" Value="{DynamicResource ui.fontfamily}"/>
     <Setter Property="Icon" Value="/Assets/open-utau.ico"/>
+    <Setter Property="TransparencyLevelHint" Value="{DynamicResource ThemeTransparencyLevelHint}"/>
   </Style>
   <Style Selector="Menu">
     <Setter Property="Height" Value="24"/>
@@ -45,7 +52,7 @@
     <Setter Property="Height" Value="1" />
   </Style>
 
-  <Style Selector="MenuItem.MenuItemWithSubMenu MenuItem">
+  <Style Selector="MenuItem.MenuItemWithSubMenu MenuItem" x:DataType="vm:MenuItemViewModel">
     <Setter Property="Header" Value="{Binding Header}"/>
     <Setter Property="Command" Value="{Binding Command}"/>
     <Setter Property="CommandParameter" Value="{Binding CommandParameter}"/>
@@ -59,7 +66,7 @@
     <Setter Property="Padding" Value="4,2,4,2"/>
   </Style>
 
-  <Style Selector="ContextMenu.WithCommand MenuItem">
+  <Style Selector="ContextMenu.WithCommand MenuItem" x:DataType="vm:MenuItemViewModel">
     <Setter Property="Header" Value="{Binding Header}"/>
     <Setter Property="Command" Value="{Binding Command}"/>
     <Setter Property="CommandParameter" Value="{Binding CommandParameter}"/>
@@ -302,12 +309,15 @@
     <Setter Property="VerticalAlignment" Value="Center"/>
     <Setter Property="HorizontalAlignment" Value="Center"/>
   </Style>
-  <Style Selector="Border.playback Button">
+  <Style Selector="Border.playback Button, Border.playback ToggleButton">
     <Setter Property="Margin" Value="0"/>
     <Setter Property="Padding" Value="0"/>
     <Setter Property="Width" Value="21"/>
     <Setter Property="Height" Value="19"/>
     <Setter Property="Background" Value="Transparent"/>
+  </Style>
+  <Style Selector="Border.playback ToggleButton:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource NeutralAccentBrushSemi}"/>
   </Style>
 
   <Style Selector="Border.tips">
@@ -489,4 +499,89 @@
     <Setter Property="Margin" Value="0"/>
   </Style>
 
+  <Style Selector="NotificationCard">
+    <Setter Property="CornerRadius" Value="6"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <LayoutTransformControl Name="PART_LayoutTransformControl">
+          <Border Name="PART_ShadowBorder"
+                  CornerRadius="{TemplateBinding CornerRadius}"
+                  BoxShadow="0 4 12 0 #20000000"
+                  Margin="0,0,0,8">
+            <Border Name="PART_Border"
+                    Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
+                    CornerRadius="{TemplateBinding CornerRadius}"
+                    ClipToBounds="True">
+              <Grid ColumnDefinitions="6, *, Auto">
+                <Rectangle Name="PART_AccentBar"
+                           Grid.Column="0"
+                           Width="6"
+                           VerticalAlignment="Stretch"
+                           Fill="{DynamicResource AccentBrush1}"/>
+                <ContentPresenter Name="PART_ContentPresenter"
+                                  Grid.Column="1"
+                                  Content="{TemplateBinding Content}"
+                                  Margin="14,10"
+                                  VerticalAlignment="Center">
+                  <ContentPresenter.ContentTemplate>
+                    <DataTemplate x:DataType="notif:Notification">
+                      <TextBlock Text="{Binding Message}"
+                                 TextWrapping="Wrap"
+                                 VerticalAlignment="Center"/>
+                    </DataTemplate>
+                  </ContentPresenter.ContentTemplate>
+                </ContentPresenter>
+              </Grid>
+            </Border>
+          </Border>
+        </LayoutTransformControl>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
+  <Style Selector=":is(Window)">
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Window">
+        <Panel>
+          <Border Name="PART_TransparencyFallback" IsHitTestVisible="False" />
+          <Border Background="{TemplateBinding Background}" IsHitTestVisible="False" />
+          <Panel Background="Transparent" Margin="{TemplateBinding WindowDecorationMargin}" />
+          <VisualLayerManager Name="PART_VisualLayerManager">
+            <LayoutTransformControl>
+              <LayoutTransformControl.LayoutTransform>
+                <ScaleTransform ScaleX="{DynamicResource UiScale}" ScaleY="{DynamicResource UiScale}" />
+              </LayoutTransformControl.LayoutTransform>
+              <ContentPresenter Name="PART_ContentPresenter"
+                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                Content="{TemplateBinding Content}"
+                                Margin="{TemplateBinding Padding}"
+                                HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+            </LayoutTransformControl>
+          </VisualLayerManager>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="PopupRoot">
+    <Setter Property="Template">
+      <ControlTemplate TargetType="PopupRoot">
+        <Panel>
+          <Border Name="PART_TransparencyFallback" IsHitTestVisible="False" />
+          <VisualLayerManager Name="PART_VisualLayerManager">
+            <LayoutTransformControl>
+              <LayoutTransformControl.LayoutTransform>
+                <ScaleTransform ScaleX="{DynamicResource UiScale}" ScaleY="{DynamicResource UiScale}" />
+              </LayoutTransformControl.LayoutTransform>
+              <ContentPresenter Name="PART_ContentPresenter"
+                                Background="{TemplateBinding Background}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                Content="{TemplateBinding Content}"
+                                Padding="{TemplateBinding Padding}" />
+            </LayoutTransformControl>
+          </VisualLayerManager>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+  </Style>
 </Styles>

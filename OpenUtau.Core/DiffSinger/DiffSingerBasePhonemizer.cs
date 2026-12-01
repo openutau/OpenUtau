@@ -27,6 +27,10 @@ namespace OpenUtau.Core.DiffSinger
         IG2p g2p;
         Dictionary<string, int> phonemeTokens;
         DiffSingerSpeakerEmbedManager speakerEmbedManager;
+        private static int globalDsGeneration = 0;
+        private int localDsGeneration = 0;
+        private static YamlWatcher dsWatcher;
+        private static string currentlyWatchedDsDir;
 
         string defaultPause = "SP";
         protected virtual string GetDictionaryName()=>"dsdict.yaml";
@@ -35,12 +39,40 @@ namespace OpenUtau.Core.DiffSinger
         private bool _singerLoaded;
 
         public override void SetSinger(USinger singer) {
-            if (_singerLoaded && singer == this.singer) return;
+            if (_singerLoaded && singer == this.singer && localDsGeneration == globalDsGeneration) return;
             try {
+                localDsGeneration = globalDsGeneration;
                 _singerLoaded = _executeSetSinger(singer);
+                SetupYamlWatcher(rootPath);
             } catch {
                 _singerLoaded = false;
                 throw;
+            }
+        }
+
+        private void SetupYamlWatcher(string directory) {
+            if (string.IsNullOrEmpty(directory) || currentlyWatchedDsDir == directory) {
+                return;
+            }
+
+            if (dsWatcher != null) {
+                dsWatcher.Dispose();
+                dsWatcher = null;
+            }
+
+            currentlyWatchedDsDir = directory;
+
+            if (Directory.Exists(directory)) {
+                dsWatcher = new YamlWatcher(directory, () => {
+                    Log.Information($"[DiffSingerBasePhonemizer] Detected YAML change in {directory}. Reloading globally...");
+                    System.Threading.Thread.Sleep(200);
+                    globalDsGeneration++;
+
+                    // Signal OpenUtau to re-run the timeline runner
+                    if (this.singer != null) {
+                        OpenUtau.Core.SingerManager.Inst.ScheduleReload(this.singer);
+                    }
+                });
             }
         }
 
@@ -60,7 +92,7 @@ namespace OpenUtau.Core.DiffSinger
                 dsConfig = Yaml.DefaultDeserializer.Deserialize<DsConfig>(configTxt);
             } catch(Exception e) {
                 Log.Error(e, $"failed to load dsconfig from {configPath}");
-                throw;
+                throw new Exception($"Failed to load {configPath}", e);
             }
             //Load language id if needed
             if (dsConfig.use_lang_id) {
@@ -72,15 +104,15 @@ namespace OpenUtau.Core.DiffSinger
                     languageIds = DiffSingerUtils.LoadLanguageIds(langIdPath);
                 } catch (Exception e) {
                     Log.Error(e, $"failed to load language id from {langIdPath}");
-                    throw;
+                    throw new Exception($"Failed to load {langIdPath}", e);
                 }
             }
             this.frameMs = dsConfig.frameMs();
-            //Load g2p
-            g2p = LoadG2p(rootPath, dsConfig.use_lang_id);
             //Load phonemes list
             string phonemesPath = Path.Combine(rootPath, dsConfig.phonemes);
             phonemeTokens = DiffSingerUtils.LoadPhonemes(phonemesPath);
+            //Load g2p
+            g2p = LoadG2p(rootPath, dsConfig.use_lang_id);
             //Load models
             var linguisticModelPath = Path.Join(rootPath, dsConfig.linguistic);
             try {
@@ -89,7 +121,7 @@ namespace OpenUtau.Core.DiffSinger
                 linguisticModel = new InferenceSession(linguisticModelBytes);
             } catch (Exception e) {
                 Log.Error(e, $"failed to load linguistic model from {linguisticModelPath}");
-                throw;
+                throw new Exception($"Failed to load {linguisticModelPath}", e);
             }
             var durationModelPath = Path.Join(rootPath, dsConfig.dur);
             try {
@@ -98,7 +130,7 @@ namespace OpenUtau.Core.DiffSinger
                 durationModel = new InferenceSession(durationModelBytes);
             } catch (Exception e) {
                 Log.Error(e, $"failed to load duration model from {durationModelPath}");
-                throw;
+                throw new Exception($"Failed to load {durationModelPath}", e);
             }
             return true;
         }
@@ -111,6 +143,7 @@ namespace OpenUtau.Core.DiffSinger
             var dictionaryNames = new string[] {GetDictionaryName(), "dsdict.yaml"};
             // Load dictionary from singer folder.
             G2pDictionary.Builder g2pBuilder = new G2pDictionary.Builder();
+            bool dictFound = false;
             foreach(var dictionaryName in dictionaryNames){
                 string dictionaryPath = Path.Combine(rootPath, dictionaryName);
                 if (File.Exists(dictionaryPath)) {
@@ -120,14 +153,26 @@ namespace OpenUtau.Core.DiffSinger
                         Log.Error(e, $"Failed to load {dictionaryPath}");
                         throw;
                     }
+                    dictFound = true;
                     break;
                 }
+            }
+            if(!dictFound){
+                var triedPaths = string.Join(", ", dictionaryNames.Select(n => Path.Combine(rootPath, n)));
+                throw new FileNotFoundException(
+                    $"No dictionary file found. Tried: {triedPaths}");
             }
             //SP and AP should always be vowel
             g2pBuilder.AddSymbol("SP", true);
             g2pBuilder.AddSymbol("AP", true);
             g2ps.Add(g2pBuilder.Build());
             return new G2pFallbacks(g2ps.ToArray());
+        }
+
+        //Check if a symbol name is part of the voicebank's phoneme vocabulary (phonemes.txt).
+        //Only valid after the phoneme list has been loaded in SetSinger.
+        protected bool IsPhonemeSupported(string symbol) {
+            return phonemeTokens != null && phonemeTokens.ContainsKey(symbol);
         }
 
         //Check if the phoneme is supported. If unsupported, return an empty string.
@@ -185,13 +230,24 @@ namespace OpenUtau.Core.DiffSinger
             return new string[] { };
         }
 
-        string GetSpeakerAtIndex(Note note, int index){
+        string GetSpeakerAtIndex(Note note, int index) {
+            if (dsConfig.speakers == null) return "";
             var attr = note.phonemeAttributes?.FirstOrDefault(attr => attr.index == index) ?? default;
             var speaker = singer.Subbanks
-                .Where(subbank => subbank.Color == attr.voiceColor && subbank.toneSet.Contains(note.tone))
-                .FirstOrDefault();
-            if(speaker is null) {
-                return "";
+                .FirstOrDefault(subbank => subbank.Color == attr.voiceColor && subbank.toneSet.Contains(note.tone));
+            if (speaker is null) {
+                //Fall back to the first subbank matching the voice color
+                speaker = singer.Subbanks
+                    .FirstOrDefault(subbank => subbank.Color == attr.voiceColor);
+            }
+            if (speaker is null) {
+                //Fall back to the first defined subbank
+                speaker = singer.Subbanks.FirstOrDefault();
+            }
+            if (speaker is null) {
+                throw new Exception(
+                    $"No subbanks defined for singer \"{singer.Name}\". " +
+                    "Please check the singer's configuration.");
             }
             return speaker.Suffix;
         }
@@ -247,11 +303,6 @@ namespace OpenUtau.Core.DiffSinger
             return wordPhonemes;
         }
 
-        int framesBetweenTickPos(double tickPos1, double tickPos2) {
-            return (int)(timeAxis.TickPosToMsPos(tickPos2)/frameMs) 
-                - (int)(timeAxis.TickPosToMsPos(tickPos1)/frameMs);
-        }
-
         public static IEnumerable<double> CumulativeSum(IEnumerable<double> sequence, double start = 0) {
             double sum = start;
             foreach (var item in sequence) {
@@ -289,11 +340,15 @@ namespace OpenUtau.Core.DiffSinger
         int PhonemeTokenize(string phoneme){
             bool success = phonemeTokens.TryGetValue(phoneme, out int token);
             if(!success){
-                throw new Exception($"Phoneme \"{phoneme}\" isn't supported by timing model. Please check {Path.Combine(rootPath, dsConfig.phonemes)}");
+                throw new Exception($"Phoneme \"{phoneme}\" isn't supported by duration model. Please check {Path.Combine(rootPath, dsConfig.phonemes)}");
             }
             return token;
         }
         
+        /// <summary>
+        /// Runs the linguistic encoder and the duration predictor for one part,
+        /// then aligns the predicted durations to the note grid.
+        /// </summary>
         protected override void ProcessPart(Note[][] phrase) {
             float padding = 500f;//Padding time for consonants at the beginning of a sentence, ms
             float frameMs = dsConfig.frameMs();
@@ -343,21 +398,26 @@ namespace OpenUtau.Core.DiffSinger
             var word_div = phrasePhonemes.Take(phrasePhonemes.Count-1)
                 .Select(n => (Int64)n.Phonemes.Count)
                 .ToArray();
-            //Pairwise(phrasePhonemes)
-            var word_dur = phrasePhonemes
-                .Zip(phrasePhonemes.Skip(1), (a, b) => (long)framesBetweenTickPos(a.Position, b.Position))
+            // Frame budgets must use the same cumulative rounding as the training data
+            // (round(cumsum(ms) / frame + 0.5)), not floor(end) - floor(start).
+            var wordDurMs = phrasePhonemes
+                .Zip(phrasePhonemes.Skip(1),
+                    (a, b) => timeAxis.TickPosToMsPos(b.Position) - timeAxis.TickPosToMsPos(a.Position))
+                .ToArray();
+            var word_dur = DiffSingerUtils.DurationsMsToFrames(wordDurMs, frameMs)
+                .Select(x => (long)x)
                 .ToArray();
             //Call Diffsinger Linguistic Encoder model
             var linguisticInputs = new List<NamedOnnxValue>();
             linguisticInputs.Add(NamedOnnxValue.CreateFromTensor("tokens",
                 new DenseTensor<Int64>(tokens, new int[] { tokens.Length }, false)
                 .Reshape(new int[] { 1, tokens.Length })));
-            linguisticInputs.Add(NamedOnnxValue.CreateFromTensor("word_div",
-                new DenseTensor<Int64>(word_div, new int[] { word_div.Length }, false)
-                .Reshape(new int[] { 1, word_div.Length })));
-            linguisticInputs.Add(NamedOnnxValue.CreateFromTensor("word_dur",
-                new DenseTensor<Int64>(word_dur, new int[] { word_dur.Length }, false)
-                .Reshape(new int[] { 1, word_dur.Length })));
+            var wordDivTensor = new DenseTensor<Int64>(word_div, new int[] { word_div.Length }, false)
+                .Reshape(new int[] { 1, word_div.Length });
+            var wordDurTensor = new DenseTensor<Int64>(word_dur, new int[] { word_dur.Length }, false)
+                .Reshape(new int[] { 1, word_dur.Length });
+            linguisticInputs.Add(NamedOnnxValue.CreateFromTensor("word_div", wordDivTensor));
+            linguisticInputs.Add(NamedOnnxValue.CreateFromTensor("word_dur", wordDurTensor));
             //Language id
             if(dsConfig.use_lang_id){
                 var langIdByPhone = phrasePhonemes
@@ -396,6 +456,16 @@ namespace OpenUtau.Core.DiffSinger
             durationInputs.Add(NamedOnnxValue.CreateFromTensor("ph_midi",
                 new DenseTensor<Int64>(ph_midi, new int[] { ph_midi.Length }, false)
                 .Reshape(new int[] { 1, ph_midi.Length })));
+            //Group-aware ("rel") duration models need word_div/word_dur; absolute ("abs") ones don't.
+            //When dsconfig leaves dur_type unspecified, probe the graph, so voicebanks that
+            //predate the key still work (interim attn voicebanks).
+            bool feedWordInputs = dsConfig.dur_type == "rel"
+                || (string.IsNullOrEmpty(dsConfig.dur_type)
+                    && durationModel.InputMetadata.ContainsKey("word_div"));
+            if (feedWordInputs) {
+                durationInputs.Add(NamedOnnxValue.CreateFromTensor("word_div", wordDivTensor));
+                durationInputs.Add(NamedOnnxValue.CreateFromTensor("word_dur", wordDurTensor));
+            }
             //Speaker
             if(dsConfig.speakers != null){
                 var speakerEmbedManager = getSpeakerEmbedManager();

@@ -4,6 +4,8 @@
         xmlns:local="using:OpenUtau.App.Views"
         xmlns:vm="using:OpenUtau.App.ViewModels"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="using:OpenUtau.App.ViewModels"
+        x:DataType="vm:ThemeEditorViewModel"
         mc:Ignorable="d" MinWidth="325" Width="325" Height="500"
         x:Class="OpenUtau.App.Views.ThemeEditorWindow" WindowStartupLocation="CenterOwner"
         Icon="/Assets/open-utau.ico"
@@ -52,7 +54,17 @@
               <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.isdarkmode}"/>
               <ToggleSwitch HorizontalAlignment="Right" IsChecked="{Binding IsDarkMode}"/>
             </Panel>
-            <Separator Margin="0"/>
+            <Panel>
+          <TextBlock VerticalAlignment="Center" Text="Transparency"/>
+          <ComboBox HorizontalAlignment="Right" SelectedItem="{Binding Transparency}">
+              <x:String>Transparent</x:String>
+              <x:String>None</x:String>
+              <x:String>Blur</x:String>
+              <x:String>AcrylicBlur</x:String>
+              <x:String>Mica</x:String>
+          </ComboBox>
+        </Panel>
+        <Separator Margin="0"/>
             <Panel>
               <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.backgroundcolor}"/>
               <ColorPicker Color="{Binding BackgroundColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
@@ -188,8 +200,8 @@
           </StackPanel>
         </ScrollViewer>
         <Grid Grid.Row="1" HorizontalAlignment="Stretch" ColumnDefinitions="*,10,*" Margin="10,0,10,0">
-          <Button Grid.Column="0" Content="{DynamicResource themeeditor.cancel}" HorizontalAlignment="Stretch" Click="OnCancel" />
-          <Button Grid.Column="2" Content="{DynamicResource themeeditor.save}" HorizontalAlignment="Stretch" Click="OnSave"/>
+          <Button Grid.Column="0" Content="{DynamicResource button.cancel}" HorizontalAlignment="Stretch" Click="OnCancel" />
+          <Button Grid.Column="2" Content="{DynamicResource button.save}" HorizontalAlignment="Stretch" Click="OnSave"/>
         </Grid>
       </Grid>
     </DataTemplate>

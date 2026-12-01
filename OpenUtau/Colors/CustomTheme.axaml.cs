@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Media;
 using OpenUtau.Core;
 using OpenUtau.Core.Util;
@@ -11,7 +12,18 @@ using Serilog;
 namespace OpenUtau.Colors;
 public class CustomTheme {
     public static Dictionary<string, string> Themes = [];
+    static HashSet<string> LocalThemes = [];
+    static HashSet<string> PackageThemes = [];
     public static ThemeYaml Default;
+
+    public static bool IsPackageTheme(string themeName) => PackageThemes.Contains(themeName);
+
+    public static void MarkPackageTheme(string themeName) => PackageThemes.Add(themeName);
+
+    internal static void ClearPackageThemes() {
+        foreach (var key in PackageThemes) Themes.Remove(key);
+        PackageThemes.Clear();
+    }
 
     static CustomTheme() {
         Default = new ThemeYaml();
@@ -33,7 +45,8 @@ public class CustomTheme {
     }
 
     public static void ListThemes() {
-        Themes.Clear();
+        foreach (var key in LocalThemes) Themes.Remove(key);
+        LocalThemes.Clear();
         Directory.CreateDirectory(PathManager.Inst.ThemesPath);
         foreach (var item in Directory.EnumerateFiles(PathManager.Inst.ThemesPath, "*.yaml")) {
             try {
@@ -45,6 +58,7 @@ public class CustomTheme {
                     dupIter++;
                 }
                 Themes.Add(themeName, item);
+                LocalThemes.Add(themeName);
             } catch (Exception e) {
                 Log.Error(e, $"Failed to parse yaml in {item}");
             }
@@ -55,7 +69,8 @@ public class CustomTheme {
         Load(themeName);
 
         if (Application.Current != null) {
-            Application.Current.Resources["IsDarkMode"] = Default.IsDarkMode; 
+            Application.Current.Resources["IsDarkMode"] = Default.IsDarkMode;
+            Application.Current.Resources["ThemeTransparencyLevelHint"] = ParseTransparency(Default.Transparency);
             SetResourceColor("BackgroundColor", Default.BackgroundColor);
             SetResourceColor("BackgroundColorPointerOver", Default.BackgroundColorPointerOver);
             SetResourceColor("BackgroundColorPressed", Default.BackgroundColorPressed);
@@ -97,7 +112,49 @@ public class CustomTheme {
             SetResourceColor("BlackKeyNameColor", Default.BlackKeyNameColor);
         }
     }
+    
+    private static readonly IReadOnlyList<WindowTransparencyLevel> NoneHint = new[] { WindowTransparencyLevel.None };
+    private static readonly IReadOnlyList<WindowTransparencyLevel> TransparentHint = new[] { WindowTransparencyLevel.Transparent };
+    private static readonly IReadOnlyList<WindowTransparencyLevel> BlurHint = new[] { WindowTransparencyLevel.Blur, WindowTransparencyLevel.Transparent };
+    private static readonly IReadOnlyList<WindowTransparencyLevel> AcrylicHint = new[] { WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Transparent };
+    private static readonly IReadOnlyList<WindowTransparencyLevel> MicaHint = new[] { WindowTransparencyLevel.Mica, WindowTransparencyLevel.Transparent };
 
+    public static IReadOnlyList<WindowTransparencyLevel> ParseTransparency(string? value) {
+        switch ((value ?? "").Trim().ToLowerInvariant()) {
+            case "transparent":
+                return TransparentHint;
+            case "":
+                if (HasTransparentColors(Default)) {
+                    return TransparentHint;
+                }
+                return NoneHint;
+            case "blur":
+                return BlurHint;
+            case "acrylicblur":
+                return AcrylicHint;
+            case "mica":
+                return MicaHint;
+            case "none":
+                return NoneHint;
+            default:
+                Log.Error($"Unknown TransparencyLevel \"{value}\" in {Default.Name} custom theme");
+                return TransparentHint;
+        }
+    }
+
+    private static bool HasTransparentColors(ThemeYaml theme) {
+        string[] colors = [
+            theme.BackgroundColor,
+            theme.TrackBackgroundAltColor,
+        ];
+        foreach (var c in colors) {
+            if (Color.TryParse(c, out var color) && color.A < 255) {
+                return true;
+            }
+        }
+        return false;
+    }
+    
     private static void SetResourceColor(string res, string colorStr) {
         if (Color.TryParse(colorStr, out var color)) {
             Application.Current!.Resources[res] = color;
@@ -111,6 +168,7 @@ public class CustomTheme {
         public string Name = "Custom YAML";
             
         public bool IsDarkMode = false;
+        public string Transparency = "Transparent";
         public string BackgroundColor = "#FFFFFF";
         public string BackgroundColorPointerOver = "#F0F0F0";
         public string BackgroundColorPressed = "#E0E0E0";

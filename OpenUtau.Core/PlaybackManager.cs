@@ -6,12 +6,13 @@ using System.Threading;
 using System.Threading.Tasks;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
+using OpenUtau.Core.Format;
 using OpenUtau.Core.Render;
 using OpenUtau.Core.SignalChain;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
-using OpenUtau.Core.Format;
 using Serilog;
+using System.Collections.Concurrent;
 
 namespace OpenUtau.Core {
     public class SineGenerator : ISampleProvider {
@@ -20,6 +21,7 @@ namespace OpenUtau.Core {
 
         private readonly double attackSampleCount;
         private readonly double releaseSampleCount;
+        private int startSampleOffset;
 
         public double freq { get; set; }
 
@@ -41,13 +43,23 @@ namespace OpenUtau.Core {
             releaseSampleCount = (releaseMs / 1000.0f) * waveFormat.SampleRate;
         }
 
+        public SineGenerator(double freq, float gain, int attackMs, int releaseMs, int startSampleOffset)
+            : this(freq, gain, attackMs, releaseMs) {
+            this.startSampleOffset = Math.Max(0, startSampleOffset);
+        }
+
+        public void SetGain(float gain) {
+            this.gain = gain;
+        }
+
         public int Read(float[] buffer, int offset, int count) {
             // Duplicate sample across two channels
             for (int i = 0; i < count / 2; i++) {
-                float sample = GetNextSample();
+                float sample = i < startSampleOffset ? 0 : GetNextSample();
                 buffer[offset + (i * 2)] += (float)sample * gain;
                 buffer[offset + (i * 2) + 1] += (float)sample * gain;
             }
+            startSampleOffset = Math.Max(0, startSampleOffset - count / 2);
             return count;
         }
 
@@ -86,7 +98,7 @@ namespace OpenUtau.Core {
     public class ToneGenerator : ISignalSource {
         private Dictionary<double, SineGenerator> activeFrequencies = new Dictionary<double, SineGenerator>();
         private List<SineGenerator> inactiveFrequencies = new List<SineGenerator>();
-        private readonly float gain = 0.4f;
+        private float gain = 0.4f;
 
         private readonly object _lockObj = new object();
 
@@ -94,6 +106,18 @@ namespace OpenUtau.Core {
 
         public ToneGenerator(float gain) {
             this.gain = gain;
+        }
+
+        public void SetGain(float gain) {
+            this.gain = gain;
+            lock (_lockObj) {
+                foreach (var generator in activeFrequencies.Values) {
+                    generator.SetGain(gain);
+                }
+                foreach (var generator in inactiveFrequencies) {
+                    generator.SetGain(gain);
+                }
+            }
         }
 
         public bool IsReady(int position, int count) {
@@ -117,44 +141,62 @@ namespace OpenUtau.Core {
             return position + count;
         }
         public void StartTone(double freq) {
-            if (activeFrequencies.ContainsKey(freq)) {
-                if (activeFrequencies[freq].isActive) {
-                    // Don't cut off tone to replace with the same frequency
-                    // Should never happen
-                    return;
-                }
-            }
-
             lock (_lockObj) {
+                if (activeFrequencies.ContainsKey(freq)) {
+                    if (activeFrequencies[freq].isActive) {
+                        // Don't cut off tone to replace with the same frequency
+                        // Should never happen
+                        return;
+                    }
+                }
                 activeFrequencies[freq] = new SineGenerator(freq, gain);
             }
         }
 
-        public void EndTone(double freq) {
-            if (activeFrequencies.ContainsKey(freq)) {
-                activeFrequencies[freq].Stop();
+        public void StartTone(double freq, int attackMs, int releaseMs, int startSampleOffset) {
+            lock (_lockObj) {
+                if (activeFrequencies.ContainsKey(freq)) {
+                    if (activeFrequencies[freq].isActive) {
+                        return;
+                    }
+                }
+                activeFrequencies[freq] = new SineGenerator(freq, gain, attackMs, releaseMs, startSampleOffset);
+            }
+        }
 
-                lock (_lockObj) {
+        public void StartTones(int startSampleOffset, params (double freq, int attackMs, int releaseMs)[] tones) {
+            foreach (var tone in tones) {
+                StartTone(tone.freq, tone.attackMs, tone.releaseMs, startSampleOffset);
+            }
+        }
+
+        public void EndTones(params double[] freqs) {
+            foreach (var freq in freqs) {
+                EndTone(freq);
+            }
+        }
+
+        public void EndTone(double freq) {
+
+            lock (_lockObj) {
+                if (activeFrequencies.ContainsKey(freq)) {
+                    activeFrequencies[freq].Stop();
                     // Move to inactive frequencies list
                     inactiveFrequencies.Add(activeFrequencies[freq]);
                     activeFrequencies.Remove(freq);
                 }
             }
-
             CleanupTones();
         }
 
         public void EndAllTones() {
-            foreach (var tone in activeFrequencies) {
-                tone.Value.Stop();
-
-                lock (_lockObj) {
-                    // Move to inactive frequencies list
-                    inactiveFrequencies.Add(tone.Value);
-                    activeFrequencies.Remove(tone.Key);
+            lock (_lockObj) {
+                foreach (var tone in activeFrequencies.Values) {
+                    tone.Stop();
+                    inactiveFrequencies.Add(tone);
                 }
+                activeFrequencies.Clear();
             }
-
 
             CleanupTones();
         }
@@ -163,6 +205,33 @@ namespace OpenUtau.Core {
             lock (_lockObj) {
                 inactiveFrequencies.RemoveAll(gen => !gen.isPlaying);
             }
+        }
+    }
+
+    class PlaybackMix : ISignalSource {
+        private readonly ISignalSource masterSource;
+        private readonly ISignalSource overlaySource;
+        private volatile bool masterExhausted;
+
+        // True once the master source stops producing audio, release tails included.
+        // The overlay can always produce sound, so the mix itself never reports
+        // end-of-stream and playback has to be stopped by play position instead.
+        public bool MasterExhausted => masterExhausted;
+
+        public PlaybackMix(ISignalSource masterSource, ISignalSource overlaySource) {
+            this.masterSource = masterSource;
+            this.overlaySource = overlaySource;
+        }
+
+        public bool IsReady(int position, int count) {
+            return masterSource.IsReady(position, count) && overlaySource.IsReady(position, count);
+        }
+
+        public int Mix(int position, float[] buffer, int offset, int count) {
+            int masterPos = masterSource.Mix(position, buffer, offset, count);
+            int overlayPos = overlaySource.Mix(position, buffer, offset, count);
+            masterExhausted = masterPos <= position;
+            return Math.Max(masterPos, overlayPos);
         }
     }
 
@@ -177,22 +246,67 @@ namespace OpenUtau.Core {
             }
 
             toneGenerator = new ToneGenerator();
+            metronomeEngine = new MetronomeEngine();
+            metronomeEngine.SetEnabled(Preferences.Default.Metronome);
             editingMix = new MasterAdapter(toneGenerator);
         }
 
         public readonly ToneGenerator toneGenerator;
+        private readonly MetronomeEngine metronomeEngine;
         List<Fader> faders;
         MasterAdapter masterMix;
         MasterAdapter editingMix;
-        
+
+        /// <summary>
+        /// The frozen-slot transport: phrase pcm cache (document lifetime) and the
+        /// active playback session's per-track slot sources. See MixPlanner.
+        /// </summary>
+        public MixPlanner MixPlanner { get; } = new MixPlanner();
+
         double startMs;
         public int StartTick => DocManager.Inst.Project.timeAxis.MsPosToTickPos(startMs);
+        // Playback and pre-render share one lane: both publish into MixPlanner, so a
+        // newer pass simply takes over from the older one. Export renders into its own
+        // planner and keeps its own lane.
         CancellationTokenSource renderCancellation;
+        CancellationTokenSource exportCancellation;
+        UVoicePart preRenderFocusPart;
+        int preRenderFocusTick = -1;
+
+        // Interactive ONNX edits share the render lane's session (and DirectML) lock, so a
+        // pre-render pass in flight makes them wait one audio phrase render per phrase.
+        readonly object preRenderGate = new object();
+        int preRenderHolders;
+        bool preRenderDeferred;
+
+        // Active playback range captured when playback starts. Its end remains a stop
+        // boundary even when looping is disabled.
+        private int playbackRangeStartTick = 0;
+        private int playbackRangeEndTick = -1;
+        // Tick where the current playback must end, -1 when unbounded (empty project).
+        private int playbackEndTick = -1;
+        private PlaybackMix playbackMix;
+        private bool loopProjectOnPlaybackEnd;
 
         public Audio.IAudioOutput AudioOutput { get; set; } = new Audio.DummyAudioOutput();
         public bool OutputActive => AudioOutput.PlaybackState == PlaybackState.Playing;
         public bool StartingToPlay { get; private set; }
         public bool PlayingMaster { get; private set; }
+        public bool LoopPlayback { get; set; }
+        public bool Metronome {
+            get => metronomeEngine.Enabled;
+            set {
+                if (metronomeEngine.Enabled == value) {
+                    return;
+                }
+                Preferences.Default.Metronome = value;
+                Preferences.Save();
+                metronomeEngine.SetEnabled(
+                    value,
+                    PlayingMaster ? DocManager.Inst.Project.timeAxis : null,
+                    PlayingMaster ? DocManager.Inst.playPosTick : -1);
+            }
+        }
 
         public void PlayTestSound() {
             masterMix = null;
@@ -200,6 +314,35 @@ namespace OpenUtau.Core {
             AudioOutput.Stop();
             AudioOutput.Init(new SignalGenerator(44100, 1).Take(TimeSpan.FromSeconds(1)));
             AudioOutput.Play();
+        }
+
+        public void PlayMetronomeClick() {
+            masterMix = null;
+            PlayingMaster = false;
+            toneGenerator.EndAllTones();
+            AudioOutput.Stop();
+            AudioOutput.Init(new MixingSampleProvider(new[] {
+                CreateMetronomePreviewTone(Preferences.Default.MetronomeHighFrequency, TimeSpan.Zero),
+                CreateMetronomePreviewTone(Preferences.Default.MetronomeLowFrequency, TimeSpan.FromMilliseconds(300)),
+            }) {
+                ReadFully = true,
+            });
+            AudioOutput.Play();
+        }
+
+        private static ISampleProvider CreateMetronomePreviewTone(double frequency, TimeSpan delay) {
+            return new OffsetSampleProvider(new SineGenerator(frequency, GetMetronomePreviewGain(), 5, 80)) {
+                DelayBy = delay,
+                Take = TimeSpan.FromMilliseconds(120),
+            };
+        }
+
+        private static float GetMetronomePreviewGain() {
+            return MathF.Sqrt(Math.Clamp(Preferences.Default.MetronomeVolume / 100f, 0f, 1f));
+        }
+
+        public static float GetMetronomeGain() {
+            return GetMetronomePreviewGain();
         }
 
         public void PlayTone(double freq) {
@@ -240,70 +383,166 @@ namespace OpenUtau.Core {
             if (PlayingMaster) {
                 PausePlayback();
             } else {
-                Play(
-                    DocManager.Inst.Project,
-                    tick: tick == -1 ? DocManager.Inst.playPosTick : tick,
-                    endTick: endTick,
-                    trackNo: trackNo);
+                int rangeStart = DocManager.Inst.rangeStartTick;
+                int rangeEnd = DocManager.Inst.rangeEndTick;
+                if (endTick == -1 && rangeEnd > rangeStart) {
+                    int playPos = DocManager.Inst.playPosTick;
+                    playbackRangeStartTick = rangeStart;
+                    playbackRangeEndTick = rangeEnd;
+                    loopProjectOnPlaybackEnd = false;
+                    Play(
+                        DocManager.Inst.Project,
+                        tick: tick == -1
+                            ? ((playPos >= rangeStart && playPos < rangeEnd) ? playPos : rangeStart)
+                            : tick,
+                        endTick: rangeEnd,
+                        trackNo: trackNo);
+                } else {
+                    playbackRangeEndTick = -1;
+                    // Explicit bounds are used for one-shot previews such as Alt+Space
+                    // on selected notes; they must not fall through to project looping.
+                    loopProjectOnPlaybackEnd = endTick == -1;
+                    Play(
+                        DocManager.Inst.Project,
+                        tick: tick == -1 ? DocManager.Inst.playPosTick : tick,
+                        endTick: endTick,
+                        trackNo: trackNo);
+                }
             }
         }
 
         public void Play(UProject project, int tick, int endTick = -1, int trackNo = -1) {
+            playbackEndTick = endTick == -1 ? project.EndTick : endTick;
             if (AudioOutput.PlaybackState == PlaybackState.Paused) {
                 PlayingMaster = true;
+                metronomeEngine.StartPlayback(project.timeAxis, DocManager.Inst.playPosTick);
                 AudioOutput.Play();
+                // No pre-render here: the pass deferred during the pause must not replace the
+                // session this resume is reading from. It runs when playback stops.
                 return;
             }
             AudioOutput.Stop();
-            Render(project, tick, endTick, trackNo);
             StartingToPlay = true;
             PlayingMaster = true;
+            Render(project, tick, endTick, trackNo);
         }
 
         public void StopPlayback() {
             AudioOutput.Stop();
+            StartingToPlay = false;
+            masterMix = null;
             PlayingMaster = false;
+            metronomeEngine.Stop();
+            playbackRangeEndTick = -1;
+            playbackEndTick = -1;
+            playbackMix = null;
+            loopProjectOnPlaybackEnd = false;
+            // A pass deferred while playback was paused has nothing to protect any more.
+            RunDeferredPreRender();
         }
 
         public void PausePlayback() {
             AudioOutput.Pause();
+            StartingToPlay = false;
             PlayingMaster = false;
+            metronomeEngine.Stop();
+            playbackRangeEndTick = -1;
+            loopProjectOnPlaybackEnd = false;
         }
 
         private void StartPlayback(double startMs, MasterAdapter masterAdapter) {
             toneGenerator.EndAllTones();
-
             this.startMs = startMs;
+            metronomeEngine.StartPlayback(DocManager.Inst.Project.timeAxis, StartTick);
             var start = TimeSpan.FromMilliseconds(startMs);
             Log.Information($"StartPlayback at {start}");
             masterMix = masterAdapter;
             AudioOutput.Stop();
             AudioOutput.Init(masterMix);
             AudioOutput.Play();
+            // Cleared only after playback actually starts. Until then UpdatePlayPos
+            // would see Stopped + PlayingMaster and stop the playback it is starting.
+            StartingToPlay = false;
         }
 
         private void Render(UProject project, int tick, int endTick, int trackNo) {
             Task.Run(() => {
                 try {
+                    Task.Factory.StartNew(() => {
+                        DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
+                    }, CancellationToken.None, TaskCreationOptions.None, DocManager.Inst.MainScheduler);
+
                     RenderEngine engine = new RenderEngine(project, startTick: tick, endTick: endTick, trackNo: trackNo);
-                    var result = engine.RenderProject(DocManager.Inst.MainScheduler, ref renderCancellation);
+                    var result = engine.RenderMixdown(DocManager.Inst.MainScheduler, ref renderCancellation, wait: false, applyMixFx: true, planner: MixPlanner);
+                    playbackMix = new PlaybackMix(result.Item1, metronomeEngine);
+                    var playbackAdapter = new MasterAdapter(playbackMix);
+                    // Hold mode: wait for pending phrases (today's behaviour), except
+                    // in loop mode where a pending phrase must not stall the clock.
+                    // Failed phrases never hold in either mode.
+                    playbackAdapter.HoldWhenUnready = !LoopPlayback;
+                    playbackAdapter.SetPosition((int)(project.timeAxis.TickPosToMsPos(tick) * 44100 / 1000) * 2);
                     faders = result.Item2;
-                    StartingToPlay = false;
-                    StartPlayback(project.timeAxis.TickPosToMsPos(tick), result.Item1);
+                    StartPlayback(project.timeAxis.TickPosToMsPos(tick), playbackAdapter);
+
+                    Task.Factory.StartNew(() => {
+                        DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
+                    }, CancellationToken.None, TaskCreationOptions.None, DocManager.Inst.MainScheduler);
                 } catch (Exception e) {
                     Log.Error(e, "Failed to render.");
                     StopPlayback();
                     var customEx = new MessageCustomizableException("Failed to render.", "<translate:errors.failed.render>", e);
-                    DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
+                    Task.Factory.StartNew(() => {
+                        DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
+                    }, CancellationToken.None, TaskCreationOptions.None, DocManager.Inst.MainScheduler);
                 }
             });
         }
 
         public void UpdatePlayPos() {
-            if (AudioOutput != null && AudioOutput.PlaybackState == PlaybackState.Playing && PlayingMaster) {
+            if (AudioOutput != null && AudioOutput.PlaybackState == PlaybackState.Playing && PlayingMaster && masterMix != null) {
+
                 double ms = (AudioOutput.GetPosition() / sizeof(float) - masterMix.Waited / 2) * 1000.0 / 44100;
                 int tick = DocManager.Inst.Project.timeAxis.MsPosToTickPos(startMs + ms);
+                if (playbackRangeEndTick > 0 && tick >= playbackRangeEndTick) {
+                    HandlePlaybackBoundary(hasPlaybackRange: true);
+                    return;
+                }
+                if (playbackRangeEndTick <= 0 &&
+                    playbackEndTick > 0 &&
+                    tick >= playbackEndTick &&
+                    (playbackMix == null || playbackMix.MasterExhausted)) {
+                    HandlePlaybackBoundary(hasPlaybackRange: false);
+                    return;
+                }
                 DocManager.Inst.ExecuteCmd(new SetPlayPosTickNotification(tick, masterMix.IsWaiting));
+            } else if (AudioOutput != null &&
+                AudioOutput.PlaybackState == PlaybackState.Stopped &&
+                PlayingMaster &&
+                !StartingToPlay) {
+                HandlePlaybackBoundary(hasPlaybackRange: playbackRangeEndTick > 0);
+            }
+        }
+
+        private void HandlePlaybackBoundary(bool hasPlaybackRange) {
+            if (LoopPlayback) {
+                if (hasPlaybackRange) {
+                    Play(
+                        DocManager.Inst.Project,
+                        tick: playbackRangeStartTick,
+                        endTick: playbackRangeEndTick);
+                    return;
+                }
+                if (loopProjectOnPlaybackEnd && DocManager.Inst.Project.EndTick > 0) {
+                    Play(DocManager.Inst.Project, tick: 0);
+                    return;
+                }
+            }
+            if (hasPlaybackRange) {
+                int endTick = playbackRangeEndTick;
+                StopPlayback();
+                DocManager.Inst.ExecuteCmd(new SetPlayPosTickNotification(endTick));
+            } else {
+                StopPlayback();
             }
         }
 
@@ -312,15 +551,19 @@ namespace OpenUtau.Core {
         }
 
         // Exporting mixdown
-        public async Task RenderMixdown(UProject project, string exportPath) {
+        public async Task RenderMixdown(UProject project, string exportPath, int startTick = 0, int endTick = -1) {
             await Task.Run(() => {
                 try {
-                    RenderEngine engine = new RenderEngine(project);
-                    var projectMix = engine.RenderMixdown(DocManager.Inst.MainScheduler, ref renderCancellation, wait: true).Item1;
+                    RenderEngine engine = new RenderEngine(project, startTick, endTick);
+                    var (startMs, endMs) = ExportRangeMs(project, startTick, endTick);
+                    // A throwaway planner: the export session must not clobber a live
+                    // playback session on the shared planner.
+                    var planner = new MixPlanner();
+                    var projectMix = engine.RenderMixdown(DocManager.Inst.MainScheduler, ref exportCancellation, wait: true, applyMixFx: true, planner).Item1;
                     DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exporting to {exportPath}."));
 
                     CheckFileWritable(exportPath);
-                    WaveFileWriter.CreateWaveFile16(exportPath, new ExportAdapter(projectMix));
+                    WaveFileWriter.CreateWaveFile16(exportPath, new ExportAdapter(projectMix, startMs, endMs));
                     DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exported to {exportPath}."));
                 } catch (IOException ioe) {
                     var customEx = new MessageCustomizableException($"Failed to export {exportPath}.", $"<translate:errors.failed.export>: {exportPath}", ioe);
@@ -335,12 +578,16 @@ namespace OpenUtau.Core {
         }
 
         // Exporting each tracks
-        public async Task RenderToFiles(UProject project, string exportPath) {
+        public async Task RenderToFiles(UProject project, string exportPath, int startTick = 0, int endTick = -1) {
             await Task.Run(() => {
                 string file = "";
                 try {
-                    RenderEngine engine = new RenderEngine(project);
-                    var trackMixes = engine.RenderTracks(DocManager.Inst.MainScheduler, ref renderCancellation);
+                    RenderEngine engine = new RenderEngine(project, startTick, endTick);
+                    var (startMs, endMs) = ExportRangeMs(project, startTick, endTick);
+                    // A throwaway planner: the export session must not clobber a live
+                    // playback session on the shared planner.
+                    var planner = new MixPlanner();
+                    var trackMixes = engine.RenderTracks(DocManager.Inst.MainScheduler, ref exportCancellation, planner);
                     for (int i = 0; i < trackMixes.Count; ++i) {
                         if (trackMixes[i] == null || i >= project.tracks.Count || project.tracks[i].Muted) {
                             continue;
@@ -349,7 +596,7 @@ namespace OpenUtau.Core {
                         DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exporting to {file}."));
 
                         CheckFileWritable(file);
-                        WaveFileWriter.CreateWaveFile16(file, new ExportAdapter(trackMixes[i]).ToMono(1, 0));
+                        WaveFileWriter.CreateWaveFile16(file, new ExportAdapter(trackMixes[i], startMs, endMs).ToMono(1, 0));
                         DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exported to {file}."));
                     }
                 } catch (IOException ioe) {
@@ -364,6 +611,13 @@ namespace OpenUtau.Core {
             });
         }
 
+        private static (double startMs, double endMs) ExportRangeMs(UProject project, int startTick, int endTick) {
+            if (endTick == -1) {
+                return (0, double.PositiveInfinity);
+            }
+            return (project.timeAxis.TickPosToMsPos(startTick), project.timeAxis.TickPosToMsPos(endTick));
+        }
+
         private void CheckFileWritable(string filePath) {
             if (!File.Exists(filePath)) {
                 return;
@@ -373,10 +627,96 @@ namespace OpenUtau.Core {
             }
         }
 
+        /// <summary>
+        /// Keeps the background pre-render off the ONNX locks until the token is disposed:
+        /// the pass in flight is cancelled and a fresh one is scheduled on release.
+        /// </summary>
+        public IDisposable HoldPreRender() {
+            lock (preRenderGate) {
+                preRenderHolders++;
+                // A pass this gate cancels is owed a replacement. A paused playback session
+                // keeps its own task, and with nothing in flight there is nothing to restart.
+                if (!PlayingMaster && playbackMix == null && renderCancellation != null) {
+                    preRenderDeferred = true;
+                    CancelPreRender(renderCancellation);
+                }
+            }
+            return new PreRenderHold(this);
+        }
+
+        /// <summary>
+        /// Cancels cooperatively: the render lane checks the token between phrases and before
+        /// each inference, never inside a Run or a session teardown.
+        /// </summary>
+        static void CancelPreRender(CancellationTokenSource? cancellation) {
+            try {
+                cancellation?.Cancel();
+            } catch (ObjectDisposedException) {
+                // A newer pass already replaced and disposed this one.
+            }
+        }
+
+        void ReleasePreRender() {
+            lock (preRenderGate) {
+                if (preRenderHolders > 0) {
+                    preRenderHolders--;
+                }
+            }
+            RunDeferredPreRender();
+        }
+
+        /// <summary>
+        /// Starts the pass a hold or a notification left owed. Only a stopped transport has
+        /// nothing to protect: a live session asks for its own pass through
+        /// <see cref="PreRenderNotification"/>.
+        /// </summary>
+        void RunDeferredPreRender() {
+            lock (preRenderGate) {
+                if (preRenderHolders > 0 || !preRenderDeferred || playbackMix != null) {
+                    return;
+                }
+                preRenderDeferred = false;
+            }
+            if (Preferences.Default.PreRender) {
+                SchedulePreRender();
+            }
+        }
+
+        sealed class PreRenderHold : IDisposable {
+            PlaybackManager owner;
+
+            public PreRenderHold(PlaybackManager owner) {
+                this.owner = owner;
+            }
+
+            public void Dispose() {
+                Interlocked.Exchange(ref owner, null)?.ReleasePreRender();
+            }
+        }
+
         void SchedulePreRender() {
-            Log.Information("SchedulePreRender");
-            var engine = new RenderEngine(DocManager.Inst.Project);
-            engine.PreRenderProject(ref renderCancellation);
+            lock (preRenderGate) {
+                if (preRenderHolders > 0) {
+                    preRenderDeferred = true;
+                    return;
+                }
+                // Starting a pass swaps the cancellation source, and a paused session is still
+                // filling slots whose hashes a new pass would not match. Wait for stop or resume.
+                if (!PlayingMaster && playbackMix != null) {
+                    preRenderDeferred = true;
+                    return;
+                }
+                Log.Information("SchedulePreRender");
+                // While playing, this pass takes over from the playback pass, so it has to
+                // render from the playhead, not from the part being edited.
+                // Install the new cancellation source under the gate too, or a holder arriving
+                // in between would cancel only the old one and leave this pass running.
+                var engine = new RenderEngine(
+                    DocManager.Inst.Project,
+                    focusPart: PlayingMaster ? null : preRenderFocusPart,
+                    focusTick: PlayingMaster ? DocManager.Inst.playPosTick : preRenderFocusTick);
+                engine.PreRenderProject(ref renderCancellation, MixPlanner);
+            }
         }
 
         #region ICmdSubscriber
@@ -397,10 +737,39 @@ namespace OpenUtau.Core {
                 if (faders != null && faders.Count > _cmd!.TrackNo) {
                     faders[_cmd.TrackNo].Pan = (float)_cmd.Pan;
                 }
+            } else if (cmd is BpmCommand ||
+                cmd is TimeSignatureCommand ||
+                cmd is AddTempoChangeCommand ||
+                cmd is DelTempoChangeCommand ||
+                cmd is AddTimeSigCommand ||
+                cmd is DelTimeSigCommand) {
+                if (PlayingMaster && Metronome) {
+                    metronomeEngine.UpdateSchedule(DocManager.Inst.Project.timeAxis, DocManager.Inst.playPosTick);
+                }
             } else if (cmd is LoadProjectNotification) {
                 StopPlayback();
                 renderCancellation?.Cancel();
+                exportCancellation?.Cancel();
+                MixPlanner.Clear();
+                DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
+                preRenderFocusPart = null;
+                preRenderFocusTick = -1;
                 DocManager.Inst.ExecuteCmd(new SetPlayPosTickNotification(0));
+            } else if (cmd is LoadPartNotification loadPart) {
+                preRenderFocusPart = loadPart.part as UVoicePart;
+                preRenderFocusTick = loadPart.tick;
+            } else if (cmd is FocusNoteNotification focusNote) {
+                preRenderFocusPart = focusNote.part as UVoicePart;
+                preRenderFocusTick = focusNote.part?.position + focusNote.note.position ?? preRenderFocusTick;
+            } else if (cmd is SetPlayPosTickNotification setPlayPosTick) {
+                preRenderFocusTick = setPlayPosTick.playPosTick;
+            } else if (cmd is PreRenderNotification preRender) {
+                if (preRender.part is UVoicePart voicePart) {
+                    preRenderFocusPart = voicePart;
+                }
+                if (preRender.focusTick >= 0) {
+                    preRenderFocusTick = preRender.focusTick;
+                }
             }
             if (cmd is PreRenderNotification || cmd is LoadProjectNotification) {
                 if (Util.Preferences.Default.PreRender) {
@@ -410,5 +779,8 @@ namespace OpenUtau.Core {
         }
 
         #endregion
+    }
+    public class WaveformReadyNotification : UNotification {
+        public override string ToString() => "Waveform rendered and ready";
     }
 }
