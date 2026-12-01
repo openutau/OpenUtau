@@ -99,6 +99,8 @@
   <system:String x:Key="context.timeline.deltempo">Delete tempo change at {0}</system:String>
   <system:String x:Key="context.timeline.deltimesig">Delete time signature change</system:String>
 
+  <system:String x:Key="dawintegration.autoconnect">Connect automatically</system:String>
+  <system:String x:Key="dawintegration.autoconnect.tooltip">Connect every OpenUtau Bridge instance as soon as it appears in the DAW, without opening this window. The project has to be saved first. A plugin you disconnect here stays disconnected until it is loaded again.</system:String>
   <system:String x:Key="dawintegration.bpmmismatch">The DAW project's tempo does not match this project's tempo. The two timelines will only agree in seconds, not in bars — align the tempos to keep them in sync.</system:String>
   <system:String x:Key="dawintegration.caption">DAW Integration</system:String>
   <system:String x:Key="dawintegration.col.apiversion">API</system:String>
@@ -108,6 +110,8 @@
   <system:String x:Key="dawintegration.col.state">Connection</system:String>
   <system:String x:Key="dawintegration.compatible">Compatible</system:String>
   <system:String x:Key="dawintegration.connect">Connect</system:String>
+  <system:String x:Key="dawintegration.connectall">Connect all</system:String>
+  <system:String x:Key="dawintegration.connectall.failed">{0} plugin(s) could not be connected: {1}</system:String>
   <system:String x:Key="dawintegration.connected">Connected to {0}.</system:String>
   <system:String x:Key="dawintegration.connected.count">Connected to {0} plugin(s).</system:String>
   <system:String x:Key="dawintegration.connecting">Connecting...</system:String>
@@ -236,6 +240,10 @@ Do you want to continue by splitting at the nearest position after current playh
   <system:String x:Key="dialogs.voicecolorremapping">Voice color remapping</system:String>
   <system:String x:Key="dialogs.voicecolorremapping.caption">Applies to all notes in this track:</system:String>
   <system:String x:Key="dialogs.voicecolorremapping.error">This singer has no voice color</system:String>
+  <system:String x:Key="dialogs.projectimport.caption">Project Import</system:String>
+  <system:String x:Key="dialogs.projectimport.message">Files to import:</system:String>
+  <system:String x:Key="dialogs.projectimport.asproject">Import as New Project</system:String>
+  <system:String x:Key="dialogs.projectimport.astracks">Import as Tracks</system:String>
 
   <system:String x:Key="errors.caption">Error</system:String>
   <system:String x:Key="errors.details">Error Details</system:String>

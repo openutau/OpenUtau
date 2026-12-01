@@ -39,6 +39,9 @@ namespace OpenUtau.Core.DawIntegration {
         /// <summary>What this plugin answers <c>init</c> with. Set before connecting to test §4.</summary>
         public string ApiVersion { get; set; } = DawApiVersion.CurrentString;
 
+        /// <summary>When set, the <c>init</c> answer waits for it (the request is already received).</summary>
+        public TaskCompletionSource<bool>? HoldInit { get; set; }
+
         public string Name { get; }
         public int Port { get; }
         public string DiscoveryPath { get; }
@@ -135,6 +138,10 @@ namespace OpenUtau.Core.DawIntegration {
                 case DawMessageKind.Init:
                     Ustx = request.ReadPayload<InitRequest>().Ustx;
                     Received.Enqueue(request.Kind);
+                    if (HoldInit != null) {
+                        // Keeps the handshake open so a test can act while it is in progress.
+                        await HoldInit.Task;
+                    }
                     await request.RespondAsync(DawResult.Ok(new InitResponse { ApiVersion = ApiVersion }));
                     break;
                 case DawMessageKind.UpdatePartLayout:
