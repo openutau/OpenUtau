@@ -240,7 +240,7 @@ jobs:
         uses: AnimMouse/setup-appimage@v1
         with:
           name: linuxdeploy
-          url: https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          url: https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-${{ matrix.arch.linuxarch }}.AppImage
         if: ${{ matrix.arch.os == 'linux' }}
 
       - name: Create appimage
