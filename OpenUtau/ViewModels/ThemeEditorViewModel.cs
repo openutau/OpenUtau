@@ -128,7 +128,6 @@ namespace OpenUtau.App.ViewModels {
                     }
                     ThemeManager.LoadTheme();
                     if (loaded && IsGeneralMode) {
-                        // 通用模式下切换明暗要按主色重排调色板；详细模式保留逐项配色
                         UpdateColorsByMain();
                     }
                 });
@@ -249,7 +248,6 @@ namespace OpenUtau.App.ViewModels {
             this.WhenAnyValue(vm => vm.BlackKeyNameColor)
                 .Subscribe(v => Application.Current!.Resources["BlackKeyNameColor"] = v);
 
-            // 到这里初始值都已加载完，后续的属性变化才触发通用模式的整体重排
             loaded = true;
         }
 
