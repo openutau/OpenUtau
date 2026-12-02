@@ -135,6 +135,9 @@ namespace OpenUtau.Core.Util {
                         };
                         Default.PreferPortAudio = null;
                     }
+                    if (Default.UiScale < 0.75 || Default.UiScale > 2.0) {
+                        Default.UiScale = 1.0;
+                    }
                     Default.MigrateRealTimePitchMode();
                     Default.RecentSingers = Default.RecentSingers?
                         .Where(s => !string.IsNullOrWhiteSpace(s))
@@ -174,6 +177,9 @@ namespace OpenUtau.Core.Util {
             public bool ShowPrefs = true;
             public bool ShowTips = true;
             public string ThemeName = "Light";
+            public string UiFontPath = string.Empty;
+            public string UiFontFamily = string.Empty;
+            public bool UseUiFontForNotes = false;
             public int DegreeStyle;
             public bool UseTrackColor = false;
             public bool ClearCacheOnQuit = false;
@@ -235,6 +241,7 @@ namespace OpenUtau.Core.Util {
             public bool ShowPlaybackNoteBounce = false;
             public EditTool EditTool = new EditTool();
             public bool PlayTone = true;
+            public bool PlaySineWhenNoSinger = true;
             /// <summary>Legacy; migrated to <see cref="RealTimePitchMode"/> on load.</summary>
             public bool RealTimePitchGeneration = false;
             public int RealTimePitchMode = (int)LivePitchMode.Off;
@@ -318,10 +325,14 @@ namespace OpenUtau.Core.Util {
             public bool MixFxApplyOnExportMixdown = true;
             public List<MixFxUserPreset> MixFxUserPresets = new List<MixFxUserPreset>();
 
+            /// <summary>Connect DAW plugin instances as soon as they are advertised.</summary>
+            public bool DawAutoConnect = false;
+
             // Legacy
             [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
             public int? Theme;
             public bool? PreferPortAudio = false;
+            public double UiScale = 1.0;
 
             public void MigrateRealTimePitchMode() {
                 if (RealTimePitchGeneration && RealTimePitchMode == (int)LivePitchMode.Off) {

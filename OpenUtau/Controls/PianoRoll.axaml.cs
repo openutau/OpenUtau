@@ -38,6 +38,10 @@ namespace OpenUtau.App.Controls {
         private KeyboardPlayState? keyboardPlayState;
         private NoteEditState? editState;
         private Point valueTipPointerPosition;
+        private Control? lastNotesCanvas;    // Last known pointer position over the notes canvas, used by keyboard shortcuts
+        private Point lastNotesCanvasPoint;  
+        private NoteSplitEditState? keyboardSplitState;    // Non-null while S is held down and a keyboard split is in progress
+        private bool splitKeyHeld;    // True from the first S key-down until S is released, to ignore key auto-repeat
         private bool shouldOpenNotesContextMenu;
 
         private bool isSelectingRange;
@@ -236,23 +240,10 @@ namespace OpenUtau.App.Controls {
             });
 
             AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel | RoutingStrategies.Bubble);
+            AddHandler(KeyUpEvent, OnKeyUp, RoutingStrategies.Tunnel | RoutingStrategies.Bubble);
+            // Safety net: never leave an undo group open if focus is lost while S is held
+            AddHandler(LostFocusEvent, (s, e) => ReleaseSplitKey());
 
-            this.WhenAnyValue(x => x.ViewModel!.PlaybackViewModel!.PlayPosTick)
-                .Subscribe(tick => {
-                    var notesVm = ViewModel?.NotesViewModel;
-
-                    if (notesVm?.Part == null) return;
-                    if (tick < notesVm.Part.position || tick >= notesVm.Part.End) {
-                        var targetPart = notesVm.Project.parts
-                            .OfType<UVoicePart>()
-                            .FirstOrDefault(p => p.trackNo == notesVm.Part.trackNo && p.position <= tick && p.End > tick);
-
-                        if (targetPart != null) {
-                            DocManager.Inst.ExecuteCmd(new LoadPartNotification(targetPart, notesVm.Project, tick));
-                            AttachExpressions();
-                        }
-                    }
-                });
 
             MessageBus.Current.Listen<PianorollRefreshEvent>()
                 .Subscribe(e => {
@@ -565,6 +556,50 @@ namespace OpenUtau.App.Controls {
             dialog.ShowDialog(RootWindow);
         }
 
+        /// <summary>
+        /// Called when S is pressed. Starts a split at the pointer position, unless one
+        /// is already in progress (key auto-repeat while S is held down).
+        /// </summary>
+        private bool SplitNoteUnderPointer() {
+            if (splitKeyHeld) {
+                // S is still held: auto-repeat, swallow the key event without doing anything
+                return true;
+            }
+            splitKeyHeld = true;
+            var notesVm = ViewModel.NotesViewModel;
+            if (editState != null || notesVm.Part == null
+                || lastNotesCanvas == null || !lastNotesCanvas.IsPointerOver) {
+                return false;
+            }
+            var hit = notesVm.HitTest.HitTestNote(lastNotesCanvasPoint);
+            if (!hit.hitBody || hit.note == null) {
+                return false;
+            }
+            notesVm.DeselectNotes();
+            var state = new NoteSplitEditState(lastNotesCanvas, ViewModel, this, hit.note);
+            if (state.BeginKeyboardSplit(lastNotesCanvasPoint)) {
+                keyboardSplitState = state;       // a cut exists: follow the pointer, ignore clicks
+            } else {
+                state.EndKeyboardSplit();         // nothing was cut: close the undo group right away
+            }
+            return true;
+        }
+
+        /// <summary>Ends the ongoing keyboard split, if any (S released, focus lost...).</summary>
+        private void EndKeyboardSplit() {
+            if (keyboardSplitState == null) {
+                return;
+            }
+            keyboardSplitState.EndKeyboardSplit();
+            keyboardSplitState = null;
+        }
+
+        /// <summary>Called when S is released or focus is lost: re-arms the shortcut and ends any split.</summary>
+        private void ReleaseSplitKey() {
+            splitKeyHeld = false;
+            EndKeyboardSplit();
+        }
+
         private void OnPianoRollFocus(object sender, FocusChangedEventArgs e) {
             var input = e.Source as InputElement;
             if (input is TextBox or ComboBox or ComboBoxItem) {
@@ -703,6 +738,12 @@ namespace OpenUtau.App.Controls {
         }
 
         public void NotesCanvasPointerPressed(object sender, PointerPressedEventArgs args) {
+            // A keyboard split is in progress (S held): ignore mouse clicks so the
+            // current tool does not trigger a second action by accident
+            if (keyboardSplitState != null) {
+                args.Handled = true;
+                return;
+            }
             LyricBox?.EndEdit();
             if (ViewModel.NotesViewModel.Part == null) {
                 return;
@@ -726,6 +767,13 @@ namespace OpenUtau.App.Controls {
                     Cursor = null; 
                     return;
                 }
+            }
+            // Gestures with modifiers work on the open part, as selecting more of its notes.
+            bool pitchPointTool = ViewModel.EditTool.CurrentTool == EditTools.PitchPointTool;
+            if ((point.Properties.IsLeftButtonPressed || point.Properties.IsRightButtonPressed) && args.KeyModifiers == KeyModifiers.None
+                && ViewModel.NotesViewModel.HitTest.HitTestOtherPartNote(point.Position, pitchPointTool) is UVoicePart otherPart) {
+                // The click goes on as on the open part's notes, now in the other part.
+                OpenOtherPart(otherPart);
             }
             if (point.Properties.IsLeftButtonPressed) {
                 NotesCanvasLeftPointerPressed(control, point, args);
@@ -951,6 +999,13 @@ namespace OpenUtau.App.Controls {
                             CommandParameter = hitInfo,
                             InputGesture = new KeyGesture(Key.Delete),
                         });
+                        if (ViewModel.NotesViewModel.Selection.Count > 1) {
+                            ViewModel.NotesContextMenuItems.Add(new MenuItemViewModel() {
+                                Header = ThemeManager.GetString("context.note.merge"),
+                                Command = ReactiveCommand.Create(() => ViewModel.NotesViewModel.MergeSelectedNotes()),
+                                InputGesture = new KeyGesture(Key.U, KeyModifiers.Control),
+                            });
+                        }
                         ViewModel.NotesContextMenuItems.Add(new MenuItemViewModel() {
                             Header = ThemeManager.GetString("context.note.pasteparameters"),
                             Command = ReactiveCommand.Create(() => ViewModel.NotesViewModel.PasteSelectedParams(RootWindow)),
@@ -1018,9 +1073,16 @@ namespace OpenUtau.App.Controls {
         public void NotesCanvasPointerMoved(object sender, PointerEventArgs args) {
             var control = (Control)sender;
             var point = args.GetCurrentPoint(control);
+            lastNotesCanvas = control;
+            lastNotesCanvasPoint = point.Position;
             args.Handled = true;
             if (ValueTipCanvas != null) {
                 valueTipPointerPosition = args.GetCurrentPoint(ValueTipCanvas!).Position;
+            }
+            // Keyboard split in progress (S held): the cut follows the pointer, like the Knife tool
+            if (keyboardSplitState != null) {
+                keyboardSplitState.MoveKeyboardSplit(point.Position);
+                return;
             }
             // Edit Status update (while dragging)
             if (editState != null) {
@@ -1247,8 +1309,9 @@ namespace OpenUtau.App.Controls {
                 valueTipPointerPosition = args.GetCurrentPoint(ValueTipCanvas!).Position;
             }
             if (editState != null) {
+                // Allow straight lines to be drawn by holding down the Shift key, like in illustration software    
                 editState.ctrlShiftHeld = args.KeyModifiers != KeyModifiers.Shift && ViewModel.CurveViewModel.CurveTool == CurveTools.CurveLineTool;
-                editState.shiftHeld = args.KeyModifiers == KeyModifiers.Shift  && (ViewModel.CurveViewModel.CurveTool == CurveTools.CurveLineTool  || (editState is ExpSetValueState expSetValueState && !expSetValueState.IsCurve));
+                editState.shiftHeld = (args.KeyModifiers == KeyModifiers.Shift && (ViewModel.CurveViewModel.CurveTool == CurveTools.CurveLineTool || ViewModel.CurveViewModel.CurveTool == CurveTools.CurvePenTool));
                 UpdateEditState(args, control, point);
             } else {
                 Cursor = null;
@@ -1297,6 +1360,18 @@ namespace OpenUtau.App.Controls {
             }
         }
 
+        /// <summary>
+        /// Opens another part of the open part's track, keeping the view where it is, so a click on
+        /// that part's notes or phonemes in the piano roll goes on to edit them.
+        /// </summary>
+        void OpenOtherPart(UVoicePart part) {
+            var notesVm = ViewModel.NotesViewModel;
+            double viewStart = notesVm.Part!.position + notesVm.TickOffset;
+            DocManager.Inst.ExecuteCmd(new LoadPartNotification(part, notesVm.Project, (int)viewStart));
+            notesVm.TickOffset = notesVm.ClampTickOffset(viewStart - part.position);
+            AttachExpressions();
+        }
+
         public async void PhonemeCanvasPointerPressed(object sender, PointerPressedEventArgs args) {
             LyricBox?.EndEdit();
             if (ViewModel?.NotesViewModel?.Part == null) {
@@ -1307,6 +1382,11 @@ namespace OpenUtau.App.Controls {
             if (editState != null) {
                 return;
             }
+            if ((point.Properties.IsLeftButtonPressed || point.Properties.IsRightButtonPressed) && args.KeyModifiers == KeyModifiers.None
+                && ViewModel.NotesViewModel.HitTest.HitTestOtherPartPhoneme(point.Position) is UVoicePart otherPart) {
+                // The click goes on as on the open part's phonemes, now in the other part.
+                OpenOtherPart(otherPart);
+            }
             if (point.Properties.IsLeftButtonPressed) {
                 if (args.KeyModifiers == cmdKey) {
                     var hitAliasInfo = ViewModel.NotesViewModel.HitTest.HitTestAlias(args.GetPosition(control));
@@ -1314,6 +1394,14 @@ namespace OpenUtau.App.Controls {
                         var singer = ViewModel.NotesViewModel.Project.tracks[ViewModel.NotesViewModel.Part.trackNo].Singer;
                         if (Preferences.Default.OtoEditor == 1 && !string.IsNullOrEmpty(Preferences.Default.VLabelerPath)) {
                             Integrations.VLabelerClient.Inst.GotoOto(singer, hitAliasInfo.phoneme.oto);
+                        } else if (Preferences.Default.OtoEditor == 2 && Integrations.SetParamClient.IsAvailable
+                            && hitAliasInfo.phoneme.oto != null) {
+                            try {
+                                await Integrations.SetParamClient.OpenAsync(
+                                    ViewModel.NotesViewModel.Project, singer, hitAliasInfo.phoneme.oto);
+                            } catch (Exception e) {
+                                _ = MessageBox.ShowError(RootWindow, e);
+                            }
                         } else {
                             if (MainWindow != null) {
                                 await MainWindow.OpenSingersWindowAsync();
@@ -1563,6 +1651,12 @@ namespace OpenUtau.App.Controls {
 
             // returns true if handled
             args.Handled = OnKeyExtendedHandler(args);
+        }
+
+        void OnKeyUp(object? sender, KeyEventArgs args) {
+            if (args.Key == Key.S) {
+                ReleaseSplitKey();
+            }
         }
 
         bool OnKeyExtendedHandler(KeyEventArgs args) {
@@ -1968,7 +2062,7 @@ namespace OpenUtau.App.Controls {
                 case Key.A:
                     // scroll left
                     if (isNone) {
-                        notesVm.TickOffset = Math.Max(0, notesVm.TickOffset - snapUnit);
+                        notesVm.TickOffset = notesVm.ClampTickOffset(notesVm.TickOffset - snapUnit);
                         return true;
                     }
                     // select all
@@ -1980,7 +2074,7 @@ namespace OpenUtau.App.Controls {
                 case Key.D:
                     // scroll right
                     if (isNone) {
-                        notesVm.TickOffset = Math.Min(notesVm.TickOffset + snapUnit, notesVm.HScrollBarMax);
+                        notesVm.TickOffset = notesVm.ClampTickOffset(notesVm.TickOffset + snapUnit);
                         return true;
                     }
                     // select none
@@ -2018,6 +2112,9 @@ namespace OpenUtau.App.Controls {
                         MessageBus.Current.SendMessage(new TracksSoloEvent(notesVm.Part.trackNo, !track.Solo, false));
                         return true;
                     }
+                    if (isNone) {
+                        return SplitNoteUnderPointer();
+                    }
                     break;
                 case Key.M:
                     // mute
@@ -2054,7 +2151,7 @@ namespace OpenUtau.App.Controls {
                         if (!notesVm.Selection.IsEmpty) {
                             x = (notesVm.Selection.Head!.position - notesVm.TickOffset) / notesVm.ViewportTicks;
                             y = (ViewConstants.MaxTone - 1 - notesVm.Selection.Head.tone - notesVm.TrackOffset) / notesVm.ViewportTracks;
-                        } else if (notesVm.TickOffset != 0) {
+                        } else if (notesVm.TickOffset != notesVm.HScrollBarMin) {
                             x = 0.5;
                             y = 0.5;
                         }
@@ -2070,7 +2167,7 @@ namespace OpenUtau.App.Controls {
                         if (!notesVm.Selection.IsEmpty) {
                             x = (notesVm.Selection.Head!.position - notesVm.TickOffset) / notesVm.ViewportTicks;
                             y = (ViewConstants.MaxTone - 1 - notesVm.Selection.Head.tone - notesVm.TrackOffset) / notesVm.ViewportTracks;
-                        } else if (notesVm.TickOffset != 0) {
+                        } else if (notesVm.TickOffset != notesVm.HScrollBarMin) {
                             x = 0.5;
                             y = 0.5;
                         }

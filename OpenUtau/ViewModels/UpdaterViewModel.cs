@@ -150,7 +150,11 @@ namespace OpenUtau.App.ViewModels {
                             : PathManager.Inst.IsAppImage ? "-appimage"
                             : "";
             return release.assets
+            #if !ONNXRUNTIME_CUDA
                 .Where(a => a.name == $"appcast.{OS.GetUpdaterRid()}{suffix}.xml")
+            #else
+                .Where(a => a.name == $"appcast.{OS.GetUpdaterRid()}-cuda{suffix}.xml")
+            #endif
                 .FirstOrDefault();
         }
 
