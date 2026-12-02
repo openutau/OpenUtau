@@ -886,7 +886,7 @@ namespace OpenUtau.App.Controls {
                 return;
             }
             if (tool == EditTools.CursorTool || args.KeyModifiers == cmdKey) {
-                if (args.KeyModifiers == KeyModifiers.None) {
+                if (args.KeyModifiers == KeyModifiers.None || args.KeyModifiers == KeyModifiers.Shift) {
                     // New selection.
                     ViewModel.NotesViewModel.DeselectNotes();
                     editState = new NoteSelectionEditState(control, ViewModel, this, SelectionBox);
@@ -1280,6 +1280,36 @@ namespace OpenUtau.App.Controls {
                             ViewModel.CurveViewModel.ClearSelect();
                             break;
                     }
+                } else if (descriptor.type == UExpressionType.Numerical) {
+                    switch (ViewModel.CurveViewModel.CurveTool) {
+                        case CurveTools.CurveSelectTool:
+                            ViewModel.NotesViewModel.DeselectNotes();
+                            editState = new NoteSelectionEditState(control, ViewModel, this, SelectionBox);
+                            break;
+                        case CurveTools.CurvePenTool:
+                            ViewModel.CurveViewModel.ClearSelect();
+                            editState = new ExpSetValueState(control, ViewModel, this, descriptor);
+                            break;
+                        case CurveTools.CurveEraserTool:
+                            ViewModel.CurveViewModel.ClearSelect();
+                            editState = new ExpResetValueState(control, ViewModel, this, descriptor, MouseButton.Left);
+                            break;
+                        case CurveTools.CurveVerticalStretchTool:
+                            ViewModel.CurveViewModel.ClearSelect();
+                            editState = new PhonemeExpVerticalStretchState(control, ViewModel, this, descriptor);
+                            break;
+                        case CurveTools.CurveVerticalShiftTool:
+                            ViewModel.CurveViewModel.ClearSelect();
+                            editState = new PhonemeExpVerticalShiftState(control, ViewModel, this, descriptor);
+                            break;
+                        case CurveTools.CurveLineTool:
+                        case CurveTools.CurveHorizontalStretchTool:
+                        case CurveTools.CurveHorizontalShiftTool:
+                            break;
+                        default:
+                            editState = new ExpSetValueState(control, ViewModel, this, descriptor);
+                            break;
+                    }
                 } else {
                     editState = new ExpSetValueState(control, ViewModel, this, descriptor);
                 }
@@ -1287,6 +1317,8 @@ namespace OpenUtau.App.Controls {
             } else if (point.Properties.IsRightButtonPressed) {
                 if (descriptor.type == UExpressionType.Curve && ViewModel.CurveViewModel.CurveTool == CurveTools.CurveSelectTool) {
                     ViewModel.CurveViewModel.ClearSelect();
+                } else if (ViewModel.CurveViewModel.CurveTool == CurveTools.CurveSelectTool && descriptor.type == UExpressionType.Numerical) {
+                    ViewModel.NotesViewModel.DeselectNotes();
                 } else {
                     ViewModel.CurveViewModel.ClearSelect();
                     editState = new ExpResetValueState(control, ViewModel, this, descriptor);
@@ -1295,7 +1327,7 @@ namespace OpenUtau.App.Controls {
             }
             if (editState != null) {
                 editState.ctrlShiftHeld = args.KeyModifiers == (cmdKey | KeyModifiers.Shift);
-                editState.shiftHeld = args.KeyModifiers == KeyModifiers.Shift;
+                editState.shiftHeld = args.KeyModifiers == KeyModifiers.Shift || (ViewModel.CurveViewModel.CurveTool == CurveTools.CurveSelectTool && editState is NoteSelectionEditState);
                 editState.Begin(point.Pointer, point.Position);
                 editState.Update(point.Pointer, point.Position);
             }
@@ -1311,7 +1343,8 @@ namespace OpenUtau.App.Controls {
             if (editState != null) {
                 // Allow straight lines to be drawn by holding down the Shift key, like in illustration software    
                 editState.ctrlShiftHeld = args.KeyModifiers != KeyModifiers.Shift && ViewModel.CurveViewModel.CurveTool == CurveTools.CurveLineTool;
-                editState.shiftHeld = (args.KeyModifiers == KeyModifiers.Shift && (ViewModel.CurveViewModel.CurveTool == CurveTools.CurveLineTool || ViewModel.CurveViewModel.CurveTool == CurveTools.CurvePenTool));
+                editState.shiftHeld = (args.KeyModifiers == KeyModifiers.Shift && (ViewModel.CurveViewModel.CurveTool == CurveTools.CurveLineTool || ViewModel.CurveViewModel.CurveTool == CurveTools.CurvePenTool)) || 
+                    (ViewModel.CurveViewModel.CurveTool == CurveTools.CurveSelectTool && editState is NoteSelectionEditState);
                 UpdateEditState(args, control, point);
             } else {
                 Cursor = null;
@@ -1331,7 +1364,7 @@ namespace OpenUtau.App.Controls {
             var control = (Control)sender;
             var point = args.GetCurrentPoint(control);
             editState.ctrlShiftHeld = args.KeyModifiers == (cmdKey | KeyModifiers.Shift);
-            editState.shiftHeld = args.KeyModifiers == KeyModifiers.Shift;
+            editState.shiftHeld = args.KeyModifiers == KeyModifiers.Shift || (ViewModel.CurveViewModel.CurveTool == CurveTools.CurveSelectTool && editState is NoteSelectionEditState);
             editState.Update(point.Pointer, point.Position);
             editState.End(point.Pointer, point.Position);
             editState = null;

@@ -782,7 +782,9 @@ Warning: this option removes custom presets.</system:String>
     Left click to smoothen pitch
     Right click to reset
     Hold Ctrl to select</system:String>
-  <system:String x:Key="pianoroll.tool.selectionv2">Selection Tool (1)</system:String>
+  <system:String x:Key="pianoroll.tool.selectionv2">Selection Tool (1)
+    Left click to select
+    Hold Shift + Left click to select (Time Range Selection)</system:String>
   <system:String x:Key="pianoroll.tooltip.attack">Attack time delta</system:String>
   <system:String x:Key="pianoroll.tooltip.overlap">Overlap</system:String>
   <system:String x:Key="pianoroll.tooltip.preutter">Preutter</system:String>
