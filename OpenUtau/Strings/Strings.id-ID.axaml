@@ -102,6 +102,9 @@
 
   <system:String x:Key="dawintegration.autoconnect">Hubungkan otomatis</system:String>
   <system:String x:Key="dawintegration.autoconnect.tooltip">Hubungkan setiap instance OpenUtau Bridge begitu muncul di DAW, tanpa membuka jendela ini. Proyek harus disimpan dulu. Plugin yang diputus di sini tetap terputus sampai dimuat ulang.</system:String>
+  <system:String x:Key="dawintegration.binding.duplicate">{0} plugin memutar trek {1}, jadi suaranya lebih keras di DAW.</system:String>
+  <system:String x:Key="dawintegration.binding.missing">(trek terhapus)</system:String>
+  <system:String x:Key="dawintegration.binding.none">(tanpa trek)</system:String>
   <system:String x:Key="dawintegration.bpmmismatch">Tempo proyek DAW tidak sama dengan tempo proyek.Tiimeline keduanya hanya akan sama di detik, bukan di bar-nya — samakan tempo agar saling sinkron.</system:String>
   <system:String x:Key="dawintegration.caption">Integrasi DAW</system:String>
   <!--<system:String x:Key="dawintegration.col.apiversion">API</system:String>-->
@@ -109,6 +112,7 @@
   <!--<system:String x:Key="dawintegration.col.name">Plugin</system:String>-->
   <!--<system:String x:Key="dawintegration.col.port">Port</system:String>-->
   <system:String x:Key="dawintegration.col.state">Koneksi</system:String>
+  <system:String x:Key="dawintegration.col.track">Trek</system:String>
   <system:String x:Key="dawintegration.compatible">Kompatibel</system:String>
   <system:String x:Key="dawintegration.connect">Hubungkan</system:String>
   <system:String x:Key="dawintegration.connectall">Hubungkan semua</system:String>

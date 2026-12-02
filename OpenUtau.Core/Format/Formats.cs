@@ -184,6 +184,18 @@ namespace OpenUtau.Core.Format {
                 project.tempos.Clear();
                 project.tempos.AddRange(loaded.tempos);
             }
+            // Importing a file twice, or a copy of this project, must not duplicate track ids;
+            // the tracks already here keep theirs. The replacement ids are not in the undo
+            // history, so they mark the project modified (the notification below refreshes the
+            // title): closing without saving must prompt, or they are lost. Ids not read yet are
+            // made first, so only a replaced duplicate counts as a change: a lazily made id is
+            // saved like any other and is not one.
+            foreach (var track in project.tracks) {
+                _ = track.Id;
+            }
+            if (project.EnsureUniqueTrackIds()) {
+                project.TrackIdsModified = true;
+            }
             for (int i = initialTracks; i < project.tracks.Count; i++) {
                 project.tracks[i].AfterLoad(project);
             }

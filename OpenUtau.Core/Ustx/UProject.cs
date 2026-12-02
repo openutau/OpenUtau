@@ -71,6 +71,22 @@ namespace OpenUtau.Core.Ustx {
 
         [YamlIgnore] public string FilePath { get; set; } = string.Empty;
         [YamlIgnore] public bool Saved { get; set; } = false;
+
+        /// <summary>
+        /// Set when loading gave tracks ids the file did not have yet (a project saved before
+        /// track ids existed, or one with duplicates). Such ids only matter once something
+        /// outside the project holds on to them, so a plain open stays unmodified.
+        /// </summary>
+        [YamlIgnore] public bool TrackIdsUnsaved { get; set; }
+
+        /// <summary>
+        /// Set when track ids changed outside the undo history and have to be saved: ids from
+        /// <see cref="TrackIdsUnsaved"/> were sent to a DAW plugin, which will remember them (the
+        /// next open would make new ones and lose the binding), or importing tracks had to
+        /// replace duplicate ids. Part of <see cref="DocManager.ChangesSaved"/>; saving clears it.
+        /// Whoever sets it publishes a notification, so the window title shows the change.
+        /// </summary>
+        [YamlIgnore] public bool TrackIdsModified { get; set; }
         [YamlIgnore] public int EndTick => parts.Count == 0 ? 0 : parts.Max(p => p.End);
 
         [YamlIgnore] public readonly TimeAxis timeAxis = new TimeAxis();
@@ -185,7 +201,41 @@ namespace OpenUtau.Core.Ustx {
             waveParts = null;
         }
 
+        /// <summary>
+        /// Gives every track an id and makes the ids unique, keeping the first track's id and
+        /// replacing later duplicates (a project imported twice, or a copy of itself). Returns
+        /// whether any id changed.
+        /// </summary>
+        public bool EnsureUniqueTrackIds() {
+            bool changed = false;
+            var seen = new HashSet<string>();
+            foreach (var track in tracks) {
+                if (!track.HasId || !seen.Add(track.Id)) {
+                    string id;
+                    do {
+                        id = UTrack.NewId();
+                    } while (!seen.Add(id));
+                    track.Id = id;
+                    changed = true;
+                }
+            }
+            return changed;
+        }
+
+        /// <summary>New ids for every track, for a project started from a template: projects
+        /// made from the same template must not share track identities.</summary>
+        public void RegenerateTrackIds() {
+            foreach (var track in tracks) {
+                track.Id = UTrack.NewId();
+            }
+            // Fresh ids for a new project are not changes to an existing one.
+            TrackIdsUnsaved = false;
+        }
+
         public void AfterLoad() {
+            if (EnsureUniqueTrackIds()) {
+                TrackIdsUnsaved = true;
+            }
             foreach (var track in tracks) {
                 track.AfterLoad(this);
             }

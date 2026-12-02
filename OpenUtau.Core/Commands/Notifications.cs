@@ -115,6 +115,14 @@ namespace OpenUtau.Core {
         public override string ToString() => "Save project";
     }
 
+    /// <summary>
+    /// <see cref="UProject.TrackIdsModified"/> was set: the project has changes to save that are
+    /// not in the undo history, so views showing the saved state have to refresh.
+    /// </summary>
+    public class TrackIdsModifiedNotification : UNotification {
+        public override string ToString() => "Track ids modified";
+    }
+
     public class ValidateProjectNotification : UNotification {
         public override string ToString() => "Validate Project";
     }
