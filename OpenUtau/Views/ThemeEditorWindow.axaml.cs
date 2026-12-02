@@ -21,7 +21,7 @@ namespace OpenUtau.App.Views {
             if (DataContext is ThemeEditorViewModel vm) {
                 vm.PropertyChanged += (s, e) =>
                 {
-                    if (e.PropertyName == nameof(ThemeEditorViewModel.IsEasyMode)) {
+                    if (e.PropertyName == nameof(ThemeEditorViewModel.IsGeneralMode)) {
                         UpdateTemplate();
                     }
                 };
@@ -30,23 +30,23 @@ namespace OpenUtau.App.Views {
 
         private void UpdateTemplate() {
             if (DataContext is ThemeEditorViewModel vm && ContentControl != null) {
-                var template = vm.IsEasyMode
-                    ? this.FindResource("EasyMode") as DataTemplate
-                    : this.FindResource("AccurateMode") as DataTemplate;
+                var template = vm.IsGeneralMode
+                    ? this.FindResource("GeneralMode") as DataTemplate
+                    : this.FindResource("DetailedMode") as DataTemplate;
                 ContentControl.ContentTemplate = template;
                 ContentControl.Content = vm;
             }
         }
 
-        void SwitchToAccurateMode(object? sender, RoutedEventArgs e) {
+        void SwitchToDetailedMode(object? sender, RoutedEventArgs e) {
             if (DataContext is ThemeEditorViewModel vm) {
-                vm.IsEasyMode = false;
+                vm.IsGeneralMode = false;
             }
         }
 
-        void SwitchToEasyMode(object? sender, RoutedEventArgs e) {
+        void SwitchToGeneralMode(object? sender, RoutedEventArgs e) {
             if (DataContext is ThemeEditorViewModel vm) {
-                vm.IsEasyMode = true;
+                vm.IsGeneralMode = true;
             }
         }
 

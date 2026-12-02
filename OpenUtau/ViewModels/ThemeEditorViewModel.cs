@@ -64,9 +64,9 @@ namespace OpenUtau.App.ViewModels {
 
         [Reactive] public partial Color MainColorA { get; set; }
         [Reactive] public partial Color MainColorB { get; set; }
-        [Reactive] public partial bool IsDarkModeEasy { get; set; }
+        [Reactive] public partial bool IsDarkModeGeneral { get; set; }
 
-        [Reactive] public partial bool IsEasyMode { get; set; } = true;
+        [Reactive] public partial bool IsGeneralMode { get; set; } = true;
 
         public ThemeEditorViewModel(string customThemePath) {
             this.customThemePath = customThemePath;
@@ -122,7 +122,7 @@ namespace OpenUtau.App.ViewModels {
 
             MainColorA = Color.Parse(themeYaml.MainColorA);
             MainColorB = Color.Parse(themeYaml.MainColorB);
-            IsDarkModeEasy = themeYaml.IsDarkModeEasy;
+            IsDarkModeGeneral = themeYaml.IsDarkModeGeneral;
 
             this.WhenAnyValue(vm => vm.IsDarkMode)
                 .Subscribe(v => {
@@ -140,9 +140,9 @@ namespace OpenUtau.App.ViewModels {
                     CustomTheme.ParseTransparency(v));
 
 
-            this.WhenAnyValue(vm => vm.IsDarkModeEasy)
+            this.WhenAnyValue(vm => vm.IsDarkModeGeneral)
                 .Subscribe(v => {
-                    Application.Current!.Resources["IsDarkModeEasy"] = v;
+                    Application.Current!.Resources["IsDarkModeGeneral"] = v;
                     UpdateColorsByMain();
                 });
 
@@ -307,14 +307,14 @@ namespace OpenUtau.App.ViewModels {
 
                 MainColorA = MainColorA.ToString(),
                 MainColorB = MainColorB.ToString(),
-                IsDarkModeEasy = IsDarkModeEasy
+                IsDarkModeGeneral = IsDarkModeGeneral
             };
 
             File.WriteAllText(customThemePath, Yaml.DefaultSerializer.Serialize(themeYaml), Encoding.UTF8);
         }
 
         private void UpdateColorsByMain() {
-            if (IsDarkModeEasy) {
+            if (IsDarkModeGeneral) {
                 BackgroundColor = Color.FromUInt32(0xFF303030);
                 BackgroundColorPointerOver = Color.FromUInt32(0xFF505050);
                 BackgroundColorPressed = Color.FromUInt32(0xFF707070);
@@ -395,7 +395,7 @@ namespace OpenUtau.App.ViewModels {
                 BlackKeyColorRight = MainColorB;
                 BlackKeyNameColor = Color.FromUInt32(0xFFFFFFFF);
             }
-            IsDarkMode = IsDarkModeEasy;
+            IsDarkMode = IsDarkModeGeneral;
         }
 
         public static Color ColorMultiply(Color color, float ratio) {

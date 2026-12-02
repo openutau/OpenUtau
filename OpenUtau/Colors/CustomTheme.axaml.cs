@@ -211,7 +211,7 @@ public class CustomTheme {
 
         public string MainColorA = "#4EA6EA";
         public string MainColorB = "#FF347C";
-        public bool IsDarkModeEasy = false;
+        public bool IsDarkModeGeneral = false;
 
     }
 }

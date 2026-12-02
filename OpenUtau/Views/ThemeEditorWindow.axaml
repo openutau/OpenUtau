@@ -12,25 +12,25 @@
         Closing="WindowClosing" Topmost="True">
   <ContentControl x:Name="ContentControl"/>
   <Window.Resources>
-    <DataTemplate x:Key="EasyMode" DataType="{x:Type vm:ThemeEditorViewModel}">
+    <DataTemplate x:Key="GeneralMode" DataType="{x:Type vm:ThemeEditorViewModel}">
       <Grid RowDefinitions="*,auto" Margin="0,10,0,10">
         <ScrollViewer Grid.Row="0" Padding="10,0,10,0">
           <StackPanel Spacing="5">
             <Panel>
-                <Button Content="{DynamicResource easythemeeditor.switch}" Click="SwitchToAccurateMode"/>
+                <Button Content="{DynamicResource generalthemeeditor.switch}" Click="SwitchToDetailedMode"/>
             </Panel>
             <Separator Margin="0"/>
             <Panel>
-              <TextBlock VerticalAlignment="Center" Text="{DynamicResource easythemeeditor.isdarkmode}"/>
-              <ToggleSwitch HorizontalAlignment="Right" IsChecked="{Binding IsDarkModeEasy}"/>
+              <TextBlock VerticalAlignment="Center" Text="{DynamicResource generalthemeeditor.isdarkmode}"/>
+              <ToggleSwitch HorizontalAlignment="Right" IsChecked="{Binding IsDarkModeGeneral}"/>
             </Panel>
             <Separator Margin="0"/>
             <Panel>
-              <TextBlock VerticalAlignment="Center" Text="{DynamicResource easythemeeditor.maincolora}"/>
+              <TextBlock VerticalAlignment="Center" Text="{DynamicResource generalthemeeditor.maincolora}"/>
               <ColorPicker Color="{Binding MainColorA}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
             </Panel>
             <Panel>
-              <TextBlock VerticalAlignment="Center" Text="{DynamicResource easythemeeditor.maincolorb}"/>
+              <TextBlock VerticalAlignment="Center" Text="{DynamicResource generalthemeeditor.maincolorb}"/>
               <ColorPicker Color="{Binding MainColorB}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
             </Panel>
           </StackPanel>
@@ -41,12 +41,12 @@
         </Grid>
       </Grid>
     </DataTemplate>
-    <DataTemplate x:Key="AccurateMode" DataType="{x:Type vm:ThemeEditorViewModel}">
+    <DataTemplate x:Key="DetailedMode" DataType="{x:Type vm:ThemeEditorViewModel}">
       <Grid RowDefinitions="*,auto" Margin="0,10,0,10">
         <ScrollViewer Grid.Row="0" Padding="10,0,10,0">
           <StackPanel Spacing="5">
             <Panel>
-                <Button Content="{DynamicResource themeeditor.switch}" Click="SwitchToEasyMode"/>
+                <Button Content="{DynamicResource themeeditor.switch}" Click="SwitchToGeneralMode"/>
             </Panel>
             <Separator Margin="0"/>
             <Panel>
