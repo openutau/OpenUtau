@@ -640,6 +640,20 @@ namespace OpenUtau.App.Views {
             }
         }
 
+        async void OnMenuExportVvproj(object sender, RoutedEventArgs e) {
+            var project = DocManager.Inst.Project;
+            var file = await FilePicker.SaveFileAboutProject(
+                this, "menu.file.exportvvproj", FilePicker.VVPROJ);
+            if (!string.IsNullOrEmpty(file)) {
+                if (string.IsNullOrEmpty(Path.GetExtension(file))) {
+                    file += ".vvproj";
+                }
+                // 导出为 VOICEVOX 工程：歌手统一写成俊达萌，音频轨会被丢弃。
+                Vvproj.Save(file, project);
+                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Saved {file}."));
+            }
+        }
+
         private async Task<bool> WarnToSave(UProject project) {
             if (string.IsNullOrEmpty(project.FilePath)) {
                 await MessageBox.Show(

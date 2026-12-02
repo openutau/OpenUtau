@@ -469,6 +469,7 @@ OpenUtau 是一个开源项目, 旨在为 UTAU 用户社区提供现代的用户
   <system:String x:Key="menu.file.exportaudio">导出音频</system:String>
   <system:String x:Key="menu.file.exportds">导出DiffSinger脚本至</system:String>
   <system:String x:Key="menu.file.exportmidi">导出Midi文件</system:String>
+  <system:String x:Key="menu.file.exportvvproj">导出Vvproj文件</system:String>
   <system:String x:Key="menu.file.exportmixdown">混缩为Wav文件</system:String>
   <system:String x:Key="menu.file.exportproject">导出工程</system:String>
   <system:String x:Key="menu.file.exportust">导出Ust文件</system:String>
