@@ -22,7 +22,7 @@
             <Separator Margin="0"/>
             <Panel>
               <TextBlock VerticalAlignment="Center" Text="{DynamicResource generalthemeeditor.isdarkmode}"/>
-              <ToggleSwitch HorizontalAlignment="Right" IsChecked="{Binding IsDarkModeGeneral}"/>
+              <ToggleSwitch HorizontalAlignment="Right" IsChecked="{Binding IsDarkMode}"/>
             </Panel>
             <Panel>
               <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.transparency}"/>
@@ -37,11 +37,11 @@
             <Separator Margin="0"/>
             <Panel>
               <TextBlock VerticalAlignment="Center" Text="{DynamicResource generalthemeeditor.maincolora}"/>
-              <ColorPicker Color="{Binding MainColorA}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+              <ColorPicker Color="{Binding SystemAccentColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
             </Panel>
             <Panel>
               <TextBlock VerticalAlignment="Center" Text="{DynamicResource generalthemeeditor.maincolorb}"/>
-              <ColorPicker Color="{Binding MainColorB}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+              <ColorPicker Color="{Binding AccentColor2}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
             </Panel>
           </StackPanel>
         </ScrollViewer>
