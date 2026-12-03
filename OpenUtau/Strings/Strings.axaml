@@ -231,11 +231,6 @@ Do you want to continue by splitting at the nearest position after current playh
   <system:String x:Key="dialogs.transcribe.game.segthreshold">Boundary Threshold</system:String>
   <system:String x:Key="dialogs.transcribe.game.steps">Sampling Steps</system:String>
   <system:String x:Key="dialogs.transcribe.longchunk.message">One or more audio segments are very long and may consume large amount of memory when transcribing. This usually happens when the audio contains accompaniment. Still proceed?</system:String>
-
-  <system:String x:Key="easythemeeditor.isdarkmode">Is Dark Mode</system:String>
-  <system:String x:Key="easythemeeditor.maincolora">Main Color A</system:String>
-  <system:String x:Key="easythemeeditor.maincolorb">Main Color B</system:String>
-  <system:String x:Key="easythemeeditor.switch">Switch to Accurate Mode</system:String>
   <system:String x:Key="dialogs.transcribe.midialgorithm">Algorithm</system:String>
   <system:String x:Key="dialogs.transcribe.rmvpe">Extract pitch using RMVPE</system:String>
   <system:String x:Key="dialogs.transcribe.rmvpe.notfound">RMVPE is not installed. Install it from the Package Manager.</system:String>
@@ -421,6 +416,11 @@ Do you want to continue by splitting at the nearest position after current playh
   <system:String x:Key="exps.type.maskedcurve">Masked Curve</system:String>
   <system:String x:Key="exps.type.numerical">Numerical</system:String>
   <system:String x:Key="exps.type.options">Options</system:String>
+
+  <system:String x:Key="generalthemeeditor.isdarkmode">Is Dark Mode</system:String>
+  <system:String x:Key="generalthemeeditor.maincolora">Main Color A</system:String>
+  <system:String x:Key="generalthemeeditor.maincolorb">Main Color B</system:String>
+  <system:String x:Key="generalthemeeditor.switch">Switch to Detailed Mode</system:String>
 
   <system:String x:Key="languages.de">German</system:String>
   <system:String x:Key="languages.en">English</system:String>
@@ -836,13 +836,6 @@ Warning: this option removes custom presets.</system:String>
   <system:String x:Key="prefs.appearance.theme">Theme</system:String>
   <system:String x:Key="prefs.appearance.theme.dark">Dark</system:String>
   <system:String x:Key="prefs.appearance.theme.light">Light</system:String>
-  <system:String x:Key="prefs.appearance.customtheme.edit.title">Edit Custom Theme</system:String>
-  <system:String x:Key="prefs.appearance.customtheme.easyedit.title">Edit Custom Theme Colorsets</system:String>
-  <system:String x:Key="prefs.appearance.customtheme.delete.title">Delete Custom Theme</system:String>
-  <system:String x:Key="prefs.appearance.customtheme.delete.message">Are you sure you want to delete this theme?</system:String>
-  <system:String x:Key="prefs.appearance.customtheme.create.title">Create Custom Theme</system:String>
-  <system:String x:Key="prefs.appearance.customtheme.create.prompt">Enter Theme Name</system:String>
-  <system:String x:Key="prefs.appearance.customtheme.create.empty">Theme name cannot be empty.</system:String>
   <system:String x:Key="prefs.appearance.trackcolor">Use track color in UI</system:String>
   <system:String x:Key="prefs.appearance.uiscale">UI Scale</system:String>
   <system:String x:Key="prefs.cache">Cache</system:String>
@@ -1042,24 +1035,22 @@ The voicebank may not work on another OS.</system:String>
   <system:String x:Key="themeeditor.foregroundcolordisabled">Foreground Color Disabled</system:String>
   <system:String x:Key="themeeditor.foregroundcolorpointerover">Foreground Color Pointer Over</system:String>
   <system:String x:Key="themeeditor.foregroundcolorpressed">Foreground Color Pressed</system:String>
-  <system:String x:Key="themeeditor.isdarkmode">Is Darkmode</system:String>
+  <system:String x:Key="themeeditor.isdarkmode">Is Dark Mode</system:String>
   <system:String x:Key="themeeditor.neutralaccentcolor">Neutral Accent Color</system:String>
   <system:String x:Key="themeeditor.neutralaccentcolorpointerover">Neutral Accent Color Pointer Over</system:String>
   <system:String x:Key="themeeditor.save">Save</system:String>
-  <system:String x:Key="themeeditor.switch">Switch to Easy Modemer</system:String>
+  <system:String x:Key="themeeditor.switch">Switch to General Mode</system:String>
   <system:String x:Key="themeeditor.systemaccentcolor">System Accent Color</system:String>
-  <system:String x:Key="themeeditor.systemaccentcolordark">System Accent Color Light</system:String>
-  <system:String x:Key="themeeditor.systemaccentcolorlight">System Accent Color Dark</system:String>
+  <system:String x:Key="themeeditor.systemaccentcolordark">System Accent Color Dark</system:String>
+  <system:String x:Key="themeeditor.systemaccentcolorlight">System Accent Color Light</system:String>
   <system:String x:Key="themeeditor.trackbackgroundaltcolor">Track Background Alt Color</system:String>
+  <system:String x:Key="themeeditor.transparency">Transparency</system:String>
   <system:String x:Key="themeeditor.ticklinecolor">Tick Line Color</system:String>
   <system:String x:Key="themeeditor.title">Theme Editor</system:String>
   <system:String x:Key="themeeditor.whitekeycolorleft">White Key Color Left</system:String>
   <system:String x:Key="themeeditor.whitekeycolorright">White Key Color Right</system:String>
   <system:String x:Key="themeeditor.whitekeynamecolor">White Key Name Color</system:String>
 
-  <system:String x:Key="themeeditor.cancel">Cancel</system:String>
-  <system:String x:Key="themeeditor.save">Save</system:String>
-  <system:String x:Key="themeeditor.title">Theme Editor</system:String>
 
   <system:String x:Key="tip.aliasbox">Override Alias</system:String>
   <system:String x:Key="tip.exps">Numerical,Options Type

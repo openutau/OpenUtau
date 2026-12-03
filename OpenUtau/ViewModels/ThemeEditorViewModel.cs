@@ -20,6 +20,8 @@ namespace OpenUtau.App.ViewModels {
         private readonly string customThemePath;
 
         private readonly string Name;
+
+        private bool loaded;
         [Reactive] public partial bool IsDarkMode { get; set; }
         [Reactive] public partial string Transparency { get; set; }
         [Reactive] public partial Color BackgroundColor { get; set; }
@@ -62,11 +64,7 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial Color BlackKeyColorRight { get; set; }
         [Reactive] public partial Color BlackKeyNameColor { get; set; }
 
-        [Reactive] public Color MainColorA { get; set; }
-        [Reactive] public Color MainColorB { get; set; }
-        [Reactive] public bool IsDarkModeEasy { get; set; }
-
-        [Reactive] public bool IsEasyMode { get; set; } = true;
+        [Reactive] public partial bool IsGeneralMode { get; set; } = true;
 
         public ThemeEditorViewModel(string customThemePath) {
             this.customThemePath = customThemePath;
@@ -120,10 +118,6 @@ namespace OpenUtau.App.ViewModels {
             BlackKeyColorRight = Color.Parse(themeYaml.BlackKeyColorRight);
             BlackKeyNameColor = Color.Parse(themeYaml.BlackKeyNameColor);
 
-            MainColorA = Color.Parse(themeYaml.MainColorA);
-            MainColorB = Color.Parse(themeYaml.MainColorB);
-            IsDarkModeEasy = themeYaml.IsDarkModeEasy;
-
             this.WhenAnyValue(vm => vm.IsDarkMode)
                 .Subscribe(v => {
                     Application.Current!.Resources["IsDarkMode"] = v; 
@@ -133,18 +127,15 @@ namespace OpenUtau.App.ViewModels {
                         Application.Current.RequestedThemeVariant = ThemeVariant.Light;
                     }
                     ThemeManager.LoadTheme();
+                    if (loaded && IsGeneralMode) {
+                        UpdateColorsByMain();
+                    }
                 });
             
             this.WhenAnyValue(vm => vm.Transparency)
                 .Subscribe(v => Application.Current!.Resources["ThemeTransparencyLevelHint"] =
                     CustomTheme.ParseTransparency(v));
 
-
-            this.WhenAnyValue(vm => vm.IsDarkModeEasy)
-                .Subscribe(v => {
-                    Application.Current!.Resources["IsDarkModeEasy"] = v;
-                    UpdateColorsByMain();
-                });
 
             this.WhenAnyValue(vm => vm.BackgroundColor)
                 .Subscribe(v => Application.Current!.Resources["BackgroundColor"] = v);
@@ -180,7 +171,12 @@ namespace OpenUtau.App.ViewModels {
 
 
             this.WhenAnyValue(vm => vm.SystemAccentColor)
-                .Subscribe(v => Application.Current!.Resources["SystemAccentColor"] = v);
+                .Subscribe(v => {
+                    Application.Current!.Resources["SystemAccentColor"] = v;
+                    if (loaded && IsGeneralMode) {
+                        UpdateColorsByMain();
+                    }
+                });
 
             this.WhenAnyValue(vm => vm.SystemAccentColorLight1)
                 .Subscribe(v => Application.Current!.Resources["SystemAccentColorLight1"] = v);
@@ -199,7 +195,12 @@ namespace OpenUtau.App.ViewModels {
                 .Subscribe(v => Application.Current!.Resources["AccentColor1"] = v);
 
             this.WhenAnyValue(vm => vm.AccentColor2)
-                .Subscribe(v => Application.Current!.Resources["AccentColor2"] = v);
+                .Subscribe(v => {
+                    Application.Current!.Resources["AccentColor2"] = v;
+                    if (loaded && IsGeneralMode) {
+                        UpdateColorsByMain();
+                    }
+                });
 
             this.WhenAnyValue(vm => vm.AccentColor3)
                 .Subscribe(v => Application.Current!.Resources["AccentColor3"] = v);
@@ -246,18 +247,8 @@ namespace OpenUtau.App.ViewModels {
 
             this.WhenAnyValue(vm => vm.BlackKeyNameColor)
                 .Subscribe(v => Application.Current!.Resources["BlackKeyNameColor"] = v);
-                
-            this.WhenAnyValue(vm => vm.MainColorA)
-                .Subscribe(v => {
-                    Application.Current!.Resources["MainColorA"] = v;
-                    UpdateColorsByMain();
-                });
 
-            this.WhenAnyValue(vm => vm.MainColorB)
-                .Subscribe(v => {
-                    Application.Current!.Resources["MainColorB"] = v;
-                    UpdateColorsByMain();
-                });
+            loaded = true;
         }
 
         public void Save() {
@@ -303,18 +294,14 @@ namespace OpenUtau.App.ViewModels {
 
                 BlackKeyColorLeft = BlackKeyColorLeft.ToString(),
                 BlackKeyColorRight = BlackKeyColorRight.ToString(),
-                BlackKeyNameColor = BlackKeyNameColor.ToString(),
-
-                MainColorA = MainColorA.ToString(),
-                MainColorB = MainColorB.ToString(),
-                IsDarkModeEasy = IsDarkModeEasy
+                BlackKeyNameColor = BlackKeyNameColor.ToString()
             };
 
             File.WriteAllText(customThemePath, Yaml.DefaultSerializer.Serialize(themeYaml), Encoding.UTF8);
         }
 
         private void UpdateColorsByMain() {
-            if (IsDarkModeEasy) {
+            if (IsDarkMode) {
                 BackgroundColor = Color.FromUInt32(0xFF303030);
                 BackgroundColorPointerOver = Color.FromUInt32(0xFF505050);
                 BackgroundColorPressed = Color.FromUInt32(0xFF707070);
@@ -328,28 +315,26 @@ namespace OpenUtau.App.ViewModels {
                 BorderColor = Color.FromUInt32(0xFF707070);
                 BorderColorPointerOver = Color.FromUInt32(0xFFB0B0B0);
 
-                SystemAccentColor = MainColorA;
-                SystemAccentColorLight1 = ColorShift(MainColorA, 32);
-                SystemAccentColorDark1 = ColorMultiply(MainColorA, 0.8f);
+                SystemAccentColorLight1 = ColorShift(SystemAccentColor, 32);
+                SystemAccentColorDark1 = ColorMultiply(SystemAccentColor, 0.8f);
 
                 NeutralAccentColor = Color.FromUInt32(0xFF808080);
                 NeutralAccentColorPointerOver = Color.FromUInt32(0xFFA0A0A0);
-                AccentColor1 = MainColorA;
-                AccentColor2 = ColorShift(MainColorB, 32);
-                AccentColor3 = ColorMultiply(MainColorB, 0.8f);
+                AccentColor1 = SystemAccentColor;
+                AccentColor3 = ColorMultiply(AccentColor2, 0.8f);
 
                 TickLineColor = Color.FromUInt32(0xFF707070);
                 BarNumberColor = Color.FromUInt32(0xFFD0D0D0);
                 FinalPitchColor = Color.FromUInt32(0xFFD0D0D0);
                 TrackBackgroundAltColor = Color.FromUInt32(0xFF404040);
 
-                WhiteKeyColorLeft = ColorMultiply(MainColorB, 0.9f);
-                WhiteKeyColorRight = MainColorB; 
+                WhiteKeyColorLeft = ColorMultiply(AccentColor2, 0.9f);
+                WhiteKeyColorRight = AccentColor2; 
                 WhiteKeyNameColor = Color.FromUInt32(0xFFFFFFFF);
 
-                CenterKeyColorLeft = ColorMultiply(ColorShift(MainColorB, 152), 0.9f);
-                CenterKeyColorRight = ColorShift(MainColorB, 152);
-                CenterKeyNameColor = MainColorB;
+                CenterKeyColorLeft = ColorMultiply(ColorShift(AccentColor2, 152), 0.9f);
+                CenterKeyColorRight = ColorShift(AccentColor2, 152);
+                CenterKeyNameColor = AccentColor2;
 
                 BlackKeyColorLeft = Color.FromUInt32(0x00000000);
                 BlackKeyColorRight = Color.FromUInt32(0x00000000);
@@ -368,15 +353,13 @@ namespace OpenUtau.App.ViewModels {
                 BorderColor = Color.FromUInt32(0xFF707070);
                 BorderColorPointerOver = Color.FromUInt32(0xFFB0B0B0);
 
-                SystemAccentColor = MainColorA;
-                SystemAccentColorLight1 = ColorShift(MainColorA, 32);
-                SystemAccentColorDark1 = ColorMultiply(MainColorA, 0.8f);
+                SystemAccentColorLight1 = ColorShift(SystemAccentColor, 32);
+                SystemAccentColorDark1 = ColorMultiply(SystemAccentColor, 0.8f);
 
                 NeutralAccentColor = Color.FromUInt32(0xFFA7A7A7);
                 NeutralAccentColorPointerOver = Color.FromUInt32(0xFF909090);
-                AccentColor1 = MainColorA;
-                AccentColor2 = ColorShift(MainColorB, 32);
-                AccentColor3 = ColorMultiply(MainColorB, 0.8f);
+                AccentColor1 = SystemAccentColor;
+                AccentColor3 = ColorMultiply(AccentColor2, 0.8f);
 
                 TickLineColor = Color.FromUInt32(0xFFB0B0B0);
                 BarNumberColor = Color.FromUInt32(0xFFB0B0B0);
@@ -385,20 +368,19 @@ namespace OpenUtau.App.ViewModels {
 
                 WhiteKeyColorLeft = Color.FromUInt32(0x00000000);
                 WhiteKeyColorRight = Color.FromUInt32(0x00000000);
-                WhiteKeyNameColor = MainColorB;
+                WhiteKeyNameColor = AccentColor2;
 
-                CenterKeyColorLeft = ColorShift(MainColorB, 144);
-                CenterKeyColorRight = ColorShift(MainColorB, 152);
-                CenterKeyNameColor = MainColorB;
+                CenterKeyColorLeft = ColorShift(AccentColor2, 144);
+                CenterKeyColorRight = ColorShift(AccentColor2, 152);
+                CenterKeyNameColor = AccentColor2;
 
-                BlackKeyColorLeft = ColorShift(MainColorB, 32);
-                BlackKeyColorRight = MainColorB;
+                BlackKeyColorLeft = ColorShift(AccentColor2, 32);
+                BlackKeyColorRight = AccentColor2;
                 BlackKeyNameColor = Color.FromUInt32(0xFFFFFFFF);
             }
-            IsDarkMode = IsDarkModeEasy;
         }
 
-        public static Color ColorMultiply(Color color, float ratio) {
+        private static Color ColorMultiply(Color color, float ratio) {
             return Color.FromArgb(
                 color.A,
                 (byte)((color.R * ratio) > 255 ? 255 : color.R * ratio),
@@ -406,7 +388,7 @@ namespace OpenUtau.App.ViewModels {
                 (byte)((color.B * ratio) > 255 ? 255 : color.B * ratio)
             );
         }
-        public static Color ColorShift(Color color, int delta) {
+        private static Color ColorShift(Color color, int delta) {
             return Color.FromArgb(
                 color.A,
                 (byte)((color.R + delta) > 255 ? 255 : ((color.R + delta) < 0 ? 0 : color.R + delta)),

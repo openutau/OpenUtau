@@ -209,10 +209,6 @@ public class CustomTheme {
         public string BlackKeyColorRight = "#FF347C";
         public string BlackKeyNameColor = "#FFFFFF";
 
-        public string MainColorA = "#4EA6EA";
-        public string MainColorB = "#FF347C";
-        public bool IsDarkModeEasy = false;
-
     }
 }
 

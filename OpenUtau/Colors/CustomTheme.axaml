@@ -36,7 +36,7 @@
   <!--Keyboard Background-->
   <Color x:Key="WhiteKeyColorLeft">Transparent</Color>
   <Color x:Key="WhiteKeyColorRight">Transparent</Color>
-  <Color x:Key="WhiteKeyNameColor">#FF347c</Color>
+  <Color x:Key="WhiteKeyNameColor">#FF347C</Color>
 
   <Color x:Key="CenterKeyColorLeft">#FFDDE6</Color>
   <Color x:Key="CenterKeyColorRight">#FFCEDC</Color>
@@ -45,9 +45,4 @@
   <Color x:Key="BlackKeyColorLeft">#FF71A3</Color>
   <Color x:Key="BlackKeyColorRight">#FF347C</Color>
   <Color x:Key="BlackKeyNameColor">#FFFFFF</Color>
-    
-  <!--Easy Color Themes-->
-  <system:Boolean x:Key="IsDarkModeEasy">False</system:Boolean>
-  <Color x:Key="MainColorA">#4EA6EA</Color>
-  <Color x:Key="MainColorB">#FF347C</Color>
 </ResourceDictionary>
