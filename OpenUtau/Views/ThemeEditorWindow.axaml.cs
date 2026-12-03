@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml.Templates;
 using OpenUtau.App.ViewModels;
 using ReactiveUI;
 
@@ -16,6 +17,37 @@ namespace OpenUtau.App.Views {
         private ThemeEditorWindow(string customThemePath) {
             InitializeComponent();
             DataContext = new ThemeEditorViewModel(customThemePath);
+            UpdateTemplate();
+            if (DataContext is ThemeEditorViewModel vm) {
+                vm.PropertyChanged += (s, e) =>
+                {
+                    if (e.PropertyName == nameof(ThemeEditorViewModel.IsGeneralMode)) {
+                        UpdateTemplate();
+                    }
+                };
+            }
+        }
+
+        private void UpdateTemplate() {
+            if (DataContext is ThemeEditorViewModel vm && ContentControl != null) {
+                var template = vm.IsGeneralMode
+                    ? this.FindResource("GeneralMode") as DataTemplate
+                    : this.FindResource("DetailedMode") as DataTemplate;
+                ContentControl.ContentTemplate = template;
+                ContentControl.Content = vm;
+            }
+        }
+
+        void SwitchToDetailedMode(object? sender, RoutedEventArgs e) {
+            if (DataContext is ThemeEditorViewModel vm) {
+                vm.IsGeneralMode = false;
+            }
+        }
+
+        void SwitchToGeneralMode(object? sender, RoutedEventArgs e) {
+            if (DataContext is ThemeEditorViewModel vm) {
+                vm.IsGeneralMode = true;
+            }
         }
 
         void OnCancel(object? sender, RoutedEventArgs e) {
