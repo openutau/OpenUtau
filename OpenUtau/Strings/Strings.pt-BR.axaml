@@ -1,80 +1,257 @@
-<!--DO NOT modify this file. It is managed autometically.-->
-<!--To contribute to OpenUtau's localization, visit https://crowdin.com/project/oxygen-dioxideopenutau -->
+<!--UI strings. Entries commented out are untranslated and fall back to en-US.-->
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:system="clr-namespace:System;assembly=mscorlib"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-  <!--<system:String x:Key="context.note.clearcache">Clear cache of phrase</system:String>-->
+  <system:String x:Key="button.apply">Aplicar</system:String>
+  <system:String x:Key="button.cancel">Cancelar</system:String>
+  <system:String x:Key="button.no">Não</system:String>
+  <system:String x:Key="button.off">Desligado</system:String>
+  <!--<system:String x:Key="button.ok">Ok</system:String>-->
+  <system:String x:Key="button.on">Ligado</system:String>
+  <system:String x:Key="button.open">Abrir</system:String>
+  <system:String x:Key="button.remove">Remover</system:String>
+  <system:String x:Key="button.reset">Redefinir</system:String>
+  <system:String x:Key="button.save">Salvar</system:String>
+  <system:String x:Key="button.select">Selecionar</system:String>
+  <system:String x:Key="button.yes">Sim</system:String>
+
+  <system:String x:Key="command.batch.lyric">Edição em massa de letras</system:String>
+  <system:String x:Key="command.batch.note">Edição em massa de notas</system:String>
+  <system:String x:Key="command.batch.plugin">Aplicar edição do plugin</system:String>
+  <system:String x:Key="command.batch.reset">Redefinição em massa</system:String>
+  <system:String x:Key="command.exp.edit">Editar expressão</system:String>
+  <system:String x:Key="command.exp.paste">Colar curva de expressão</system:String>
+  <system:String x:Key="command.exp.reset">Redefinir expressão</system:String>
+  <system:String x:Key="command.expressiongraph.edit">Editar gráficos de expressão</system:String>
+  <system:String x:Key="command.expressiongraph.import">Importar gráfico de expressão</system:String>
+  <system:String x:Key="command.import.audio">Importar áudio</system:String>
+  <system:String x:Key="command.import.track">Importar faixa(s)</system:String>
+  <system:String x:Key="command.note.add">Adicionar nota</system:String>
+  <system:String x:Key="command.note.delete">Deletar nota(s)</system:String>
+  <system:String x:Key="command.note.duplicate">Duplicar nota(s)</system:String>
+  <system:String x:Key="command.note.edit">Editar nota(s)</system:String>
+  <system:String x:Key="command.note.lyric">Editar letra(s)</system:String>
+  <system:String x:Key="command.note.move">Mover nota(s)</system:String>
+  <system:String x:Key="command.note.paste">Colar nota(s)</system:String>
+  <system:String x:Key="command.note.split">Dividir nota</system:String>
+  <system:String x:Key="command.parameter.paste">Colar parâmetro(s)</system:String>
+  <system:String x:Key="command.part.add">Adicionar parte</system:String>
+  <system:String x:Key="command.part.delete">Deletar parte(s)</system:String>
+  <system:String x:Key="command.part.edit">Editar parte(s)</system:String>
+  <system:String x:Key="command.part.fadein">Editar parte fade in</system:String>
+  <system:String x:Key="command.part.fadeout">Editar parte fade out</system:String>
+  <system:String x:Key="command.part.move">Mover parte(s)</system:String>
+  <system:String x:Key="command.part.paste">Colar parte(s)</system:String>
+  <system:String x:Key="command.part.transcribe">Transcrever áudio para criar uma parte de nota</system:String>
+  <system:String x:Key="command.phoneme.edit">Editar fonema</system:String>
+  <system:String x:Key="command.phoneme.reset">Redefinir fonema</system:String>
+  <system:String x:Key="command.pitch.add">Adicionar ponto de entonação</system:String>
+  <system:String x:Key="command.pitch.delete">Deletar ponto de entonação</system:String>
+  <system:String x:Key="command.pitch.draw">Desenhar entonação</system:String>
+  <system:String x:Key="command.pitch.edit">Editar entonação</system:String>
+  <system:String x:Key="command.pitch.editpoint">Editar ponto de entonação</system:String>
+  <system:String x:Key="command.pitch.reset">Redefinir entonação</system:String>
+  <system:String x:Key="command.project.exp">Editar expressões do projeto</system:String>
+  <system:String x:Key="command.project.key">Trocar chave do projeto</system:String>
+  <system:String x:Key="command.project.tempo">Editar andamento musical</system:String>
+  <system:String x:Key="command.project.timesignature">Editar tempo musical</system:String>
+  <system:String x:Key="command.property.edit">Editar propriedade de nota(s)</system:String>
+  <system:String x:Key="command.property.reset">Redefinir propriedade de nota(s)</system:String>
+  <system:String x:Key="command.track.add">Adicionar faixa</system:String>
+  <system:String x:Key="command.track.delete">Deletar faixa</system:String>
+  <system:String x:Key="command.track.duplicate">Duplicar faixa</system:String>
+  <system:String x:Key="command.track.exp">Editar expressões da faixa</system:String>
+  <system:String x:Key="command.track.order">Editar ordem da faixa</system:String>
+  <system:String x:Key="command.track.remapvc">Remapear cor da voz</system:String>
+  <system:String x:Key="command.track.setting">Mudar configuração da faixa</system:String>
+  <system:String x:Key="command.track.singer">Mudar cantor(a) da faixa</system:String>
+  <system:String x:Key="command.vibrato.edit">Editar ‘vibrato’</system:String>
+
+  <system:String x:Key="context.note.clearcache">Limpar cache da frase</system:String>
   <system:String x:Key="context.note.copy">Copiar nota</system:String>
   <system:String x:Key="context.note.delete">Remover nota</system:String>
+  <system:String x:Key="context.note.merge">Unir notas</system:String>
   <system:String x:Key="context.note.pasteparameters">Selecionar e colar parâmetros</system:String>
+  <system:String x:Key="context.part.applypitch">Aplicar entonação de...</system:String>
   <system:String x:Key="context.part.delete">Deletar parte</system:String>
+  <system:String x:Key="context.part.extractingpitch">Extraindo entonação</system:String>
   <system:String x:Key="context.part.gotofile">Ver local do arquivo</system:String>
+  <system:String x:Key="context.part.merge">Unir partes</system:String>
+  <system:String x:Key="context.part.nopitchdetected">Nenhuma entonação detectada da parte de onda fonte.</system:String>
+  <system:String x:Key="context.part.nopitchregion">Não existe região sobreposta entre a parte de onda fonte e a parte da nota alvo.</system:String>
+  <system:String x:Key="context.part.nopitchsource">Nenhuma parte de onda disponível</system:String>
   <system:String x:Key="context.part.rename">Renomear parte</system:String>
-  <system:String x:Key="context.part.replaceaudio">Re-selecione o arquivo de áudio</system:String>
-  <system:String x:Key="context.part.transcribe">Transcreva o áudio para criar uma parte de nota</system:String>
-  <system:String x:Key="context.part.transcribing">Transcrever</system:String>
-  <system:String x:Key="context.pitch.easein">Curva J</system:String>
-  <system:String x:Key="context.pitch.easeinout">Curva S</system:String>
-  <system:String x:Key="context.pitch.easeout">Curva R</system:String>
+  <system:String x:Key="context.part.replaceaudio">Re-selecionar o arquivo de áudio</system:String>
+  <system:String x:Key="context.part.split">Dividir parte na posição atual da barra de progresso</system:String>
+  <system:String x:Key="context.part.transcribe">Transcrever o áudio para criar uma parte de nota</system:String>
+  <system:String x:Key="context.part.transcribing">Transcrevendo</system:String>
+  <system:String x:Key="context.pitch.easein">Suavizar entrada</system:String>
+  <system:String x:Key="context.pitch.easeinout">Suavizar entrada/saída</system:String>
+  <system:String x:Key="context.pitch.easeout">Suavizar saída</system:String>
   <!--<system:String x:Key="context.pitch.linear">Linear</system:String>-->
   <system:String x:Key="context.pitch.pointadd">Adicionar ponto</system:String>
   <system:String x:Key="context.pitch.pointdel">Remover ponto</system:String>
   <system:String x:Key="context.pitch.pointsnapprev">Conectar à nota anterior</system:String>
-  <system:String x:Key="context.timeline.addtempo">Adicionar mudança de tempo em {0}</system:String>
-  <system:String x:Key="context.timeline.addtimesig">Adicionar mudança de tempo</system:String>
-  <system:String x:Key="context.timeline.deltempo">Remover mudança de tempo em {0}</system:String>
-  <system:String x:Key="context.timeline.deltimesig">Remover mudança de tempo</system:String>
+  <system:String x:Key="context.pitch.shape">Curvar forma</system:String>
+  <system:String x:Key="context.pitch.smooth">Suave</system:String>
+  <system:String x:Key="context.timeline.addtempo">Adicionar mudança de andamento em {0}</system:String>
+  <system:String x:Key="context.timeline.addtimesig">Adicionar mudança de compasso</system:String>
+  <system:String x:Key="context.timeline.deltempo">Remover mudança de andamento em {0}</system:String>
+  <system:String x:Key="context.timeline.deltimesig">Remover mudança de compasso</system:String>
+
+  <system:String x:Key="dawintegration.autoconnect">Conectar automaticamente</system:String>
+  <system:String x:Key="dawintegration.autoconnect.tooltip">Conecta cada instância do OpenUtau Bridge assim que ela aparece no DAW, sem abrir esta janela. O projeto precisa estar salvo. Um plugin desconectado aqui continua desconectado até ser carregado de novo.</system:String>
+  <system:String x:Key="dawintegration.bpmmismatch">O andamento musical do projeto do DAW não condiz com o andamento deste projeto. As duas linhas do tempo irão se concordar apenas em segundos, não em compassos — alinhe os andamentos para mantê-los sincronizados.</system:String>
+  <system:String x:Key="dawintegration.caption">Integração DAW</system:String>
+  <!--<system:String x:Key="dawintegration.col.apiversion">API</system:String>-->
+  <system:String x:Key="dawintegration.col.compatibility">Estado</system:String>
+  <!--<system:String x:Key="dawintegration.col.name">Plugin</system:String>-->
+  <system:String x:Key="dawintegration.col.port">Porta</system:String>
+  <system:String x:Key="dawintegration.col.state">Conexão</system:String>
+  <system:String x:Key="dawintegration.compatible">Compatível</system:String>
+  <system:String x:Key="dawintegration.connect">Conectar</system:String>
+  <system:String x:Key="dawintegration.connectall">Conectar todos</system:String>
+  <system:String x:Key="dawintegration.connectall.failed">{0} plugin(s) não puderam ser conectados: {1}</system:String>
+  <system:String x:Key="dawintegration.connected">Conectado a {0}</system:String>
+  <system:String x:Key="dawintegration.connected.count">Conectado a {0} plugin(s).</system:String>
+  <system:String x:Key="dawintegration.connecting">Conectando...</system:String>
+  <system:String x:Key="dawintegration.disconnect">Desconectar</system:String>
+  <system:String x:Key="dawintegration.disconnected">Não conectado.</system:String>
+  <system:String x:Key="dawintegration.guide.caps.1">Automaticamente acompanha toda edição — o projeto e cada parte renderizada são enviadas ao plugin enquanto você trabalha.</system:String>
+  <system:String x:Key="dawintegration.guide.caps.2">Uma instância do plugin por faixa do DAW; escolha qual faixa do OpenUtau cada instância toca da janela do plugin ou do painel de automação do DAW.</system:String>
+  <system:String x:Key="dawintegration.guide.caps.3">Sincronia da posição atual a barra de progresso — a posição do OpenUtau acompanha o transporte do seu DAW.</system:String>
+  <system:String x:Key="dawintegration.guide.caps.4">Fácil de exportar — uma exportação (bounce) do DAW expera por partes que ainda estão renderizando, assim exportações saem iguais à reprodução de áudio.</system:String>
+  <system:String x:Key="dawintegration.guide.caps.header">O que ele pode fazer</system:String>
+  <system:String x:Key="dawintegration.guide.caption">Como usar</system:String>
+  <system:String x:Key="dawintegration.guide.download">Baixe para {0}</system:String>
+  <system:String x:Key="dawintegration.guide.install.clap">Instale CLAP</system:String>
+  <system:String x:Key="dawintegration.guide.install.clap.reinstall">Reinstale CLAP</system:String>
+  <system:String x:Key="dawintegration.guide.install.done">Instalado para {0}. Escaneie plugins no seu DAW de novo, então clique Recarregar aqui.</system:String>
+  <system:String x:Key="dawintegration.guide.install.downloading">Baixando... {0}%</system:String>
+  <system:String x:Key="dawintegration.guide.install.elevfail">A cópia elevada falhou ({0}), então o plugin foi para a pasta {1} exclusiva para cada usuário ao invés. Escaneie plugins no seu DAW de novo, então clique Recarregar aqui.</system:String>
+  <system:String x:Key="dawintegration.guide.install.extracting">Desempacotando...</system:String>
+  <system:String x:Key="dawintegration.guide.install.failed">Instalação falha: {0}</system:String>
+  <system:String x:Key="dawintegration.guide.install.fallback">O pedido de administrador foi negado, então o plugin foi para a pasta {1} exclusiva para cada usuário ao invés. Escaneie plugins no seu DAW de novo, então clique Recarregar aqui.</system:String>
+  <system:String x:Key="dawintegration.guide.install.header">Instale o plugin (detectado nesta máquina)</system:String>
+  <system:String x:Key="dawintegration.guide.install.preparing">Preparando download...</system:String>
+  <system:String x:Key="dawintegration.guide.install.vst3">Instale VST3</system:String>
+  <system:String x:Key="dawintegration.guide.install.vst3.reinstall">Reinstale VST3</system:String>
+  <system:String x:Key="dawintegration.guide.installed.no">Não instalado</system:String>
+  <system:String x:Key="dawintegration.guide.installed.ok">Instalado</system:String>
+  <system:String x:Key="dawintegration.guide.manual">Manual completo</system:String>
+  <!--<system:String x:Key="dawintegration.guide.manual.zh">使用手册（中文）</system:String>-->
+  <!--<system:String x:Key="dawintegration.guide.paths.linux">VST3: ~/.vst3
+CLAP: ~/.clap</system:String>-->
+  <!--<system:String x:Key="dawintegration.guide.paths.mac">VST3: ~/Library/Audio/Plug-Ins/VST3
+CLAP: ~/Library/Audio/Plug-Ins/CLAP</system:String>-->
+  <system:String x:Key="dawintegration.guide.paths.win">VST3: C:\Program Files\Common Files\VST3
+CLAP: C:\Program Files\Common Files\CLAP
+Sem permissões de administrador? Use %LOCALAPPDATA%\Programs\Common\VST3 (or ...\CLAP) ao invés.</system:String>
+  <system:String x:Key="dawintegration.guide.releases">Todos os lançamentos</system:String>
+  <system:String x:Key="dawintegration.guide.scope.1">A ponte funciona em um computador apenas, e seu DAW precisa carregar instrumentos VST3 ou CLAP (REAPER, Cubase, FL Studio, Studio One, Ableton Live, Bitwig, ...).</system:String>
+  <system:String x:Key="dawintegration.guide.scope.2">As linhas do tempo se alinham por tempo absoluto — dê ambos os projetos o mesmo BPM para manter os compassos alinhados.</system:String>
+  <system:String x:Key="dawintegration.guide.scope.3">OpenUtau oferece os vocais apenas: volume, panning, silêncio e efeitos em tempo real no mixer DAW.</system:String>
+  <system:String x:Key="dawintegration.guide.scope.header">Limites</system:String>
+  <system:String x:Key="dawintegration.guide.step1">1. Instale o plugin: clique um botão de instalação acima (confirme o pedido de administrador caso apareça), ou baixe-o manualmente e copie a pasta "OpenUtau Bridge.vst3" inteira na pasta de plugins do seu DAW:</system:String>
+  <system:String x:Key="dawintegration.guide.step2">2. No seu DAW, adicione uma faixa de instrumento e insira "OpenUtau Bridge" (vendedor OpenUtau). Faça isso enquanto OpenUtau ainda está fechado — o DAW vem primeiro.</system:String>
+  <system:String x:Key="dawintegration.guide.step3">3. Abra OpenUtau, salve seu projeto, então volte aqui: Recarregar, selecione o plugin, Conectar.</system:String>
+  <system:String x:Key="dawintegration.guide.steps.header">Setup (três passos)</system:String>
+  <system:String x:Key="dawintegration.guide.what">OpenUtau Bridge (ponte) é um plugin gratuito (VST3/CLAP) para o seu DAW. Ele recebe o projeto do OpenUtau e o áudio renderizado e os coloca na linha do tempo do DAW: continue escrevendo e sintonizando no OpenUtau, e mixe no seu DAW. Ele não faz som por si mesmo e não precisa de nehum setup extra dentro do OpenUtau.</system:String>
+  <system:String x:Key="dawintegration.hint">Conecte com um plugin DAW ouvindo a essa máquina. A edição permanece no OpenUtau; o plugin recebe o projeto e o áudio rederizado.</system:String>
+  <system:String x:Key="dawintegration.incompatible">Versão da API não suportada.</system:String>
+  <system:String x:Key="dawintegration.lost">Conexão perdida: {0}</system:String>
+  <system:String x:Key="dawintegration.none">Nenhum plugin DAW encontrada. Carregue o plugin OpenUtau Bridge em uma faixa de instrumento no seu DAW, então recarregue. É sua primeira vez com isso? Expanda o "Como usar" acima.</system:String>
+  <system:String x:Key="dawintegration.none.installed">O plugin de ponte foi instalado, mas nenhum instância foi encontrada rodando. corregue OpenUtau Bridge em uma faixa de instrumento no seu DAW, então clique Recarregar.</system:String>
+  <system:String x:Key="dawintegration.reconnecting">Reconectando a {0}...</system:String>
+  <system:String x:Key="dawintegration.refresh">Recarregar</system:String>
+  <system:String x:Key="dawintegration.state.connected">Conectado</system:String>
+  <system:String x:Key="dawintegration.state.connecting">Conectando</system:String>
+  <system:String x:Key="dawintegration.state.free">Não conectado</system:String>
+  <system:String x:Key="dawintegration.state.reconnecting">Reconectando</system:String>
+  <system:String x:Key="dawintegration.unsavedproject">O projeto ainda não foi salvo. Salve o projeto primeiro, então conecte o plugin DAW — um projeto não salvo não poder ser enviado para o DAW.</system:String>
 
   <system:String x:Key="debug.clear">Limpar</system:String>
   <system:String x:Key="debug.copylog">Copiar Log</system:String>
+  <system:String x:Key="debug.filter">Filtrar</system:String>
+  <system:String x:Key="debug.filter.level">Nível mais baixo visível</system:String>
+  <system:String x:Key="debug.livereload">Recarregar Pacotes em Tempo Real</system:String>
+  <system:String x:Key="debug.livereload.tooltip">Enquanto esta janela estiver aberta, recarregue fonemizadores e temas de JavaScript quando um aquivo na pasta Dependencies muda.</system:String>
+  <system:String x:Key="debug.packages">Pacotes</system:String>
+  <system:String x:Key="debug.packages.createphonemizer">Criar Novo Fonemizador</system:String>
+  <system:String x:Key="debug.packages.createphonemizer.prompt">Id do Pacote, também é o nome de sua pasta em Dependencies.</system:String>
+  <system:String x:Key="debug.packages.openlocation">Abrir Localização dos Pacotes</system:String>
   <system:String x:Key="debug.reverselogorder">Inverter Ordem de Log</system:String>
 
   <system:String x:Key="dialogs.about.caption">Sobre OpenUTAU</system:String>
   <system:String x:Key="dialogs.about.message">
-    O OpenUtau é um ambiente de edição de código aberto para a comunidade UTAU, com uma experiência de usuário moderna e suporte fonológico inteligente. Visite-nos no Github.
-  </system:String>
-  <system:String x:Key="dialogs.exitsave.caption">Fechar OpenUtau</system:String>
+O OpenUtau é um ambiente de edição de código aberto para a comunidade UTAU, com uma experiência de usuário moderna e suporte fonológico inteligente. Visite-nos no Github.</system:String>
+  <system:String x:Key="dialogs.exitsave.caption">Sair do OpenUtau</system:String>
   <system:String x:Key="dialogs.exitsave.message">O projeto atual contém alterações não salvas. Deseja salvar?</system:String>
   <system:String x:Key="dialogs.export.caption">Exportar</system:String>
-  <system:String x:Key="dialogs.export.savefirst">Salve o arquivo de projeto antes de exportar</system:String>
-  <system:String x:Key="dialogs.importtracks.caption">Importar Tracks</system:String>
-  <system:String x:Key="dialogs.importtracks.importtempo">O projeto importado contém os seguintes marcadores de tempo. Deseja usá-los?</system:String>
+  <system:String x:Key="dialogs.export.savefirst">Salve o arquivo do projeto primeiro</system:String>
+  <system:String x:Key="dialogs.exportds.caption">Exportar Scripts do DiffSinger</system:String>
+  <system:String x:Key="dialogs.exportds.curves">Curvas</system:String>
+  <system:String x:Key="dialogs.exportds.notrendered">Por favor, renderize todas as partes antes de exportar.</system:String>
+  <system:String x:Key="dialogs.exportds.pitch">Entonação (f0)</system:String>
+  <system:String x:Key="dialogs.exportds.variance">Expressões de variância</system:String>
+  <system:String x:Key="dialogs.exportds.variance.hint">Abilitar Cache do tensor do DiffSinger nas Preferências para exportar curvas de variância.</system:String>
+  <system:String x:Key="dialogs.importtracks.caption">Importar faixas</system:String>
+  <system:String x:Key="dialogs.importtracks.importtempo">O projeto importado contém os seguintes marcadores de andamento. Deseja usá-los?</system:String>
   <system:String x:Key="dialogs.installdependency.caption">Instalando dependência</system:String>
   <system:String x:Key="dialogs.installdependency.message">Instalando </system:String>
-  <system:String x:Key="dialogs.installdll.caption">Instalando phonemizer</system:String>
+  <system:String x:Key="dialogs.installdll.caption">Instalando fonemizador</system:String>
   <system:String x:Key="dialogs.installdll.message">Instalando </system:String>
-  <system:String x:Key="dialogs.messagebox.cancel">Cancelar</system:String>
+  <system:String x:Key="dialogs.merge.caption">Unindo Partes</system:String>
+  <system:String x:Key="dialogs.merge.multitracks">Partes em diferentes faixas não podem ser unidas.</system:String>
   <system:String x:Key="dialogs.messagebox.copy">Copiar erro para área de transferência</system:String>
-  <system:String x:Key="dialogs.messagebox.no">Não</system:String>
-  <!--<system:String x:Key="dialogs.messagebox.ok">Ok</system:String>-->
-  <system:String x:Key="dialogs.messagebox.yes">Sim</system:String>
   <system:String x:Key="dialogs.noresampler.caption">Sem resampler</system:String>
-  <system:String x:Key="dialogs.noresampler.message">Sem resampler! Coloque o .exe ou .dll do seu resampler favorito na pasta Resampler e selecione-o em Preferências!</system:String>
-  <system:String x:Key="dialogs.recovery">Anteriormente, o OpenUtau foi encerrado de forma anormal. Você quer recuperar os dados da última sessão?</system:String>
-  <!--<system:String x:Key="dialogs.recovery.caption">Recovery project</system:String>-->
+  <system:String x:Key="dialogs.noresampler.message">Sem resampler! Coloque o exe ou dll do seu resampler favorito na pasta Resampler e selecione-o em Preferências!</system:String>
+  <system:String x:Key="dialogs.recovery">Anteriormente, OpenUtau foi terminado de forma anormal. Clique aqui para recuperar.</system:String>
+  <system:String x:Key="dialogs.recovery.caption">Recuperar projeto</system:String>
   <system:String x:Key="dialogs.remaptimeaxis.message">Esta ferramenta mudará o andamento do projeto sem alterar as posições e durações reais (em segundos) das notas.
   Novo BPM:</system:String>
-  <system:String x:Key="dialogs.timesig.caption">Assinatura de Tempo</system:String>
+  <system:String x:Key="dialogs.splitpart.caption">Dividindo Parte</system:String>
+  <system:String x:Key="dialogs.splitpart.intheway">Existem uma ou mais nota(s) sobrepostas na posição atual. Você quer continuar dividindo no ponto mais próximo após a posição atual sem nenhum nota no caminho?</system:String>
+  <system:String x:Key="dialogs.timesig.caption">Fórmula de Compasso</system:String>
   <system:String x:Key="dialogs.tracksettings.caption">Configurações de Faixa</system:String>
   <system:String x:Key="dialogs.tracksettings.location">Local</system:String>
   <system:String x:Key="dialogs.tracksettings.renderer">Renderizador</system:String>
   <system:String x:Key="dialogs.tracksettings.setasdefault">Definir como Padrão</system:String>
+  <system:String x:Key="dialogs.transcribe.allnotfound">Nenhum modelo de transcrição instalado. Por favor, instale GAME via o Gerenciador de Pacotes ou baixe manualmente de {0}.</system:String>
+  <system:String x:Key="dialogs.transcribe.caption">Transcrever Áudio</system:String>
+  <system:String x:Key="dialogs.transcribe.game.batchduration">Máxima Duração do Lote (s)</system:String>
+  <system:String x:Key="dialogs.transcribe.game.batchsize">Tamanho do Lote</system:String>
+  <system:String x:Key="dialogs.transcribe.game.estthreshold">Marca Mínima de Partitura</system:String>
+  <system:String x:Key="dialogs.transcribe.game.language">Idioma</system:String>
+  <!--<system:String x:Key="dialogs.transcribe.game.language.universal">[universal]</system:String>-->
+  <system:String x:Key="dialogs.transcribe.game.notfound">GAME não está instalado.</system:String>
+  <system:String x:Key="dialogs.transcribe.game.options">Opções do GAME</system:String>
+  <system:String x:Key="dialogs.transcribe.game.segradius">Raio do Limite</system:String>
+  <system:String x:Key="dialogs.transcribe.game.segthreshold">Marca Mínima do Limite</system:String>
+  <system:String x:Key="dialogs.transcribe.game.steps">Passos de Sampling</system:String>
+  <system:String x:Key="dialogs.transcribe.longchunk.message">Um ou mais dos segmentos de áudio são muito longos e podem consumir grandes quantidades de memória quando forem transcritos. Isso normalmente acontece quando o aúdio tem acompanhamento. Ainda que proceder?</system:String>
+  <system:String x:Key="dialogs.transcribe.midialgorithm">Algorítimo</system:String>
+  <system:String x:Key="dialogs.transcribe.rmvpe">Extrair entonação usando RMVPE</system:String>
+  <system:String x:Key="dialogs.transcribe.rmvpe.notfound">RMVPE não está instalado. Instale-o usando o Gerenciador de Pacotes.</system:String>
+  <system:String x:Key="dialogs.transcribe.some.notfound">SOME não está instalado.</system:String>
   <system:String x:Key="dialogs.unsupportedfile.caption">Formato de arquivo não suportado</system:String>
   <system:String x:Key="dialogs.unsupportedfile.message">Formato de arquivo não suportado: </system:String>
-  <system:String x:Key="dialogs.voicecolorremapping">Remapeamento de voice color</system:String>
-  <system:String x:Key="dialogs.voicecolorremapping.caption">Aplica-se a todas as notas nesta track:</system:String>
+  <system:String x:Key="dialogs.voicecolorremapping">Remapear de cores de voz</system:String>
+  <system:String x:Key="dialogs.voicecolorremapping.caption">Aplica-se a todas as notas nesta faixa:</system:String>
+  <system:String x:Key="dialogs.voicecolorremapping.error">Este cantor não possui cor de voz</system:String>
 
   <system:String x:Key="errors.caption">Erro</system:String>
   <system:String x:Key="errors.details">Detalhes do Erro</system:String>
-  <!--<system:String x:Key="errors.diffsinger.downloadvocoder">Error loading vocoder "{0}". Please download vocoder from {1}</system:String>-->
-  <system:String x:Key="errors.diffsinger.downloadvocoder1">Erro ao carregar vocoder. </system:String>
-  <system:String x:Key="errors.diffsinger.downloadvocoder2">Faça o download do vocoder em </system:String>
-  <!--<system:String x:Key="errors.editing.autopitch.unsupported">The current voicebank doesn't support generating pitch curve. Please use a Diffsinger or Enunu voicebank.</system:String>-->
-  <system:String x:Key="errors.encryptedarchive">Arquivos criptografados não são suportados. Por favor, extraia o arquivo manualmente.</system:String>
+  <system:String x:Key="errors.diffsinger.downloadvocoder">Erro ao carregar vocoder "{0}". Faça download do vocoder em {1}</system:String>
+  <system:String x:Key="errors.diffsinger.downloadvocoder1">Erro ao carregar vocoder </system:String>
+  <system:String x:Key="errors.diffsinger.downloadvocoder2">. Faça download do vocoder em </system:String>
+  <system:String x:Key="errors.editing.autopitch.unsupported">O voicebank atual não suporta a geração de curva de tom. Use um voicebank de DIffsinger ou Enunu.</system:String>
+  <system:String x:Key="errors.encryptedarchive">Arquivos encriptados não são suportados. Por favor, abra a pasta Singer de Ferramentas > Preferências > Diretórios e extraia o arquivo manualmente para esta localização.</system:String>
   <system:String x:Key="errors.expression.abbrlong">A abreviação deve ter de 1 a 4 caracteres</system:String>
   <system:String x:Key="errors.expression.abbrset">A abreviação deve ser definida</system:String>
   <system:String x:Key="errors.expression.abbrunique">As abreviações devem ser únicas</system:String>
+  <system:String x:Key="errors.expression.customDefault">O valor padrão do projeto/faixa deve estar entre o min e máx</system:String>
   <system:String x:Key="errors.expression.default">O valor padrão deve estar entre min e máx</system:String>
   <system:String x:Key="errors.expression.flagunique">As Flags devem ser únicos</system:String>
   <system:String x:Key="errors.expression.marge">As seguintes expressões foram mescladas devido a flags duplicadas</system:String>
@@ -84,36 +261,134 @@
   <system:String x:Key="errors.failed.importaudio">Falha ao importar o áudio</system:String>
   <system:String x:Key="errors.failed.importfiles">Falha ao importar arquivos</system:String>
   <system:String x:Key="errors.failed.importmidi">Falha ao importar midi</system:String>
+  <system:String x:Key="errors.failed.importustandothers">Falha ao abrir os projetos. Ele contém uma mistura de ust e outros formatos de arquivos.</system:String>
+  <system:String x:Key="errors.failed.importustflags">As seguintes flags não definidas de dentro do projeto não foram importadas:</system:String>
   <system:String x:Key="errors.failed.installsinger">Falha ao instalar cantor</system:String>
   <system:String x:Key="errors.failed.load">Falha ao carregar</system:String>
   <system:String x:Key="errors.failed.loadprefs">Falha ao carregar prefs. Inicialize-o.</system:String>
   <system:String x:Key="errors.failed.openfile">Falha ao abrir</system:String>
   <system:String x:Key="errors.failed.openlocation">Falha ao abrir o local</system:String>
-  <!--<system:String x:Key="errors.failed.opennewerproject">Project file is newer than software! Upgrade OpenUtau!</system:String>-->
-  <!--<system:String x:Key="errors.failed.render">Failed to render.</system:String>-->
+  <system:String x:Key="errors.failed.opennewerproject">Este projeto foi criado com uma versão mais nova do OpenUtau! Faça uma atualização!</system:String>
+  <system:String x:Key="errors.failed.prerender">Falha ao rederizar em segundo-plano.</system:String>
+  <system:String x:Key="errors.failed.render">Falha ao renderizar.</system:String>
   <system:String x:Key="errors.failed.runeditingmacro">Falha ao executar a macro de edição</system:String>
   <system:String x:Key="errors.failed.save">Falha ao salvar</system:String>
   <system:String x:Key="errors.failed.savesingerconfig">Falha ao salvar o arquivo de configuração do cantor</system:String>
   <system:String x:Key="errors.failed.searchsinger">Falha ao pesquisar cantores</system:String>
-  <!--<system:String x:Key="errors.failed.synth.cutoffbeforeoffset">Oto error: cutoff before offset</system:String>-->
-  <!--<system:String x:Key="errors.failed.synth.cutoffexceedduration">Oto error: cutoff exceeds audio duration</system:String>-->
-  <system:String x:Key="errors.install.cpp">Tente instalar a versão mais recente do Visual C++ Redistributable. https://learn.microsoft.com/en-US/cpp/windows/latest-supported-vc-redist?view=msvc-170</system:String>
+  <system:String x:Key="errors.failed.synth.consonantexceedscutoff">Erro de oto: consoante excede o final</system:String>
+  <system:String x:Key="errors.failed.synth.cutoffbeforeoffset">Erro de oto: cutoff antecede offset</system:String>
+  <system:String x:Key="errors.failed.synth.cutoffexceedduration">Erro de oto: cutoff excede a duração do áudio</system:String>
+  <system:String x:Key="errors.failed.transcribe.rmvpe">Erro ao carregar o modelo RMVPE ONNX. Instale-o do Gerenciador de Pacotes ou ponha rmvpe.onnx em {0}</system:String>
+  <system:String x:Key="errors.failed.transcribe.some">Erro carregando SOME. Por favor, instale SOME de {0}</system:String>
+  <system:String x:Key="errors.install.cpp">Tente instalar a versão mais recente do Pacote Redistribuível do Visual C++. https://learn.microsoft.com/pt-br/cpp/windows/latest-supported-vc-redist?view=msvc-170</system:String>
   <system:String x:Key="errors.lyrics.regex">Caractere não permitido na expressão regular</system:String>
   <system:String x:Key="errors.lyrics.regexpreview">- erro de expressão regular -</system:String>
+  <system:String x:Key="errors.resampler.failed.message">Resampleador falhou ao criar arquivo(s) de saída. Erros de resampleador como este são normalmente causados por problemas com a configuração oto.ini. Considere gerar um relatório de erro de cantor para checar tais problemas.</system:String>
+  <system:String x:Key="errors.toast.details">(Clique aqui para detalhes)</system:String>
 
-  <!--<system:String x:Key="exesetup.installing">Installing "{0}"...</system:String>-->
-  <!--<system:String x:Key="exesetup.linux">To use exe resamplers or wavtools on Linux:
-1. Install wine from {0}
-2. Set wine path in Preferences > Advanced > Wine Path</system:String>-->
-  <!--<system:String x:Key="exesetup.mac">To use exe resamplers or wavtools on MacOS:
-1. Install wine using following commands
-2. Set wine path in Preferences > Advanced > Wine Path</system:String>-->
-  <!--<system:String x:Key="exesetup.resampler">Install as resampler</system:String>-->
-  <!--<system:String x:Key="exesetup.title">Installing Exe File</system:String>-->
-  <!--<system:String x:Key="exesetup.wavtool">Install as wavtool</system:String>-->
+  <system:String x:Key="exesetup.installing">Instalando "{0}"...</system:String>
+  <system:String x:Key="exesetup.linux">Para usar resamplers ou wavtools .exe no Linux:
+1. Instale Wine de {0}
+2. Configure o caminho para o executável do Wine em Preferências > Avançado > Caminho do Wine</system:String>
+  <system:String x:Key="exesetup.mac">Para usar resamplers ou wavtools .exe no MacOS:
+1. Instale Wine usando os seguintes comandos
+2. Configure o caminho para o executável do Wine em Preferências > Avançado > Caminho do Wine</system:String>
+  <system:String x:Key="exesetup.resampler">Instalar como resampler</system:String>
+  <system:String x:Key="exesetup.title">Instalando arquivo .exe</system:String>
+  <system:String x:Key="exesetup.wavtool">Instalar como wavtool</system:String>
+
+  <system:String x:Key="expressiongraph.category.input">Entradas</system:String>
+  <system:String x:Key="expressiongraph.category.logic">Lógica</system:String>
+  <system:String x:Key="expressiongraph.category.math">Matemática</system:String>
+  <system:String x:Key="expressiongraph.category.output">Saídas</system:String>
+  <system:String x:Key="expressiongraph.category.time">Tempo</system:String>
+  <system:String x:Key="expressiongraph.copy">copiar</system:String>
+  <system:String x:Key="expressiongraph.copynodes">Copiar</system:String>
+  <system:String x:Key="expressiongraph.cycle">Essa ligação deve fazer um loop.</system:String>
+  <system:String x:Key="expressiongraph.default">Padrão para este renderizador</system:String>
+  <system:String x:Key="expressiongraph.delete">Deletar</system:String>
+  <system:String x:Key="expressiongraph.deletenode">Deletar Nó</system:String>
+  <system:String x:Key="expressiongraph.duplicate">Duplicar</system:String>
+  <system:String x:Key="expressiongraph.duplicatenodes">Duplicar</system:String>
+  <system:String x:Key="expressiongraph.error">Não usado, porque</system:String>
+  <system:String x:Key="expressiongraph.export">Exportar...</system:String>
+  <system:String x:Key="expressiongraph.graph">gráfico</system:String>
+  <system:String x:Key="expressiongraph.help">Como usar</system:String>
+  <system:String x:Key="expressiongraph.help.add">Adicionar um nó</system:String>
+  <system:String x:Key="expressiongraph.help.add.gesture">Clique com o botão direito em um espaço em branco</system:String>
+  <system:String x:Key="expressiongraph.help.copy">Copiar / Cortar / Colar</system:String>
+  <system:String x:Key="expressiongraph.help.fit">Encaixar todos os nós</system:String>
+  <system:String x:Key="expressiongraph.help.link">Ligar</system:String>
+  <system:String x:Key="expressiongraph.help.link.gesture">Arrastar de uma saída a uma entrada</system:String>
+  <system:String x:Key="expressiongraph.help.move">Mover</system:String>
+  <system:String x:Key="expressiongraph.help.move.gesture">Arrastar o título de um nó; os nós selecionados se movem juntos</system:String>
+  <!--<system:String x:Key="expressiongraph.help.pan">Pan</system:String>-->
+  <system:String x:Key="expressiongraph.help.pan.gesture">Arrastar espaço em branco ou arrastar com o botão do meio em qualquer lugar</system:String>
+  <system:String x:Key="expressiongraph.help.select">Selecionar vários</system:String>
+  <system:String x:Key="expressiongraph.help.select.gesture">Arrastar segundo Shift em espaço em branco ou clicar segurando Shift em um título de um nó</system:String>
+  <system:String x:Key="expressiongraph.help.selectall">Selecionar todos / nenhum</system:String>
+  <system:String x:Key="expressiongraph.help.unlink">Desligar</system:String>
+  <system:String x:Key="expressiongraph.help.unlink.gesture">Arrastar uma entrada ligada e soltar</system:String>
+  <!--<system:String x:Key="expressiongraph.help.zoom">Zoom</system:String>-->
+  <system:String x:Key="expressiongraph.help.zoom.gesture">Roda do mouse</system:String>
+  <system:String x:Key="expressiongraph.hint">Clique com o botão direito do mouse para adicionar um nó. Arraste da saída de um nó para uma entrada para os ligar.</system:String>
+  <system:String x:Key="expressiongraph.hint.nograph">Clique Novo para criar um gráfico para um renderizador.</system:String>
+  <system:String x:Key="expressiongraph.import">Importar...</system:String>
+  <system:String x:Key="expressiongraph.import.added">Expressões adicionadas</system:String>
+  <system:String x:Key="expressiongraph.import.conflicts">Já definido diferentemente neste projeto, então as definições do projeto foram mantidas</system:String>
+  <system:String x:Key="expressiongraph.import.invalid">Não é um arquivo de gráfico de expressão</system:String>
+  <system:String x:Key="expressiongraph.import.newer">Este arquivo de gráfico de expressão foi salvo por uma versão mais nova do OpenUtau</system:String>
+  <system:String x:Key="expressiongraph.input">Para Dentro</system:String>
+  <system:String x:Key="expressiongraph.missing">indisponível</system:String>
+  <system:String x:Key="expressiongraph.name">Nome</system:String>
+  <system:String x:Key="expressiongraph.new">Novo</system:String>
+  <!--<system:String x:Key="expressiongraph.node.abs">Abs</system:String>-->
+  <system:String x:Key="expressiongraph.node.add">Adicionar</system:String>
+  <!--<system:String x:Key="expressiongraph.node.and">AND</system:String>-->
+  <!--<system:String x:Key="expressiongraph.node.clamp">Clamp</system:String>-->
+  <system:String x:Key="expressiongraph.node.compare">Comparar</system:String>
+  <system:String x:Key="expressiongraph.node.constant">Constante</system:String>
+  <system:String x:Key="expressiongraph.node.curve_input">Curva</system:String>
+  <system:String x:Key="expressiongraph.node.curve_output">Saída da Curva</system:String>
+  <system:String x:Key="expressiongraph.node.divide">Dividir</system:String>
+  <system:String x:Key="expressiongraph.node.if_else">Se / Senão</system:String>
+  <!--<system:String x:Key="expressiongraph.node.lfo">LFO</system:String>-->
+  <system:String x:Key="expressiongraph.node.map_range">Alcance de Mapa</system:String>
+  <system:String x:Key="expressiongraph.node.masked_curve_input">Curva Mascarada</system:String>
+  <system:String x:Key="expressiongraph.node.max">Máx</system:String>
+  <!--<system:String x:Key="expressiongraph.node.min">Min</system:String>-->
+  <system:String x:Key="expressiongraph.node.mix">Mistura</system:String>
+  <system:String x:Key="expressiongraph.node.multiply">Multiplicar</system:String>
+  <!--<system:String x:Key="expressiongraph.node.not">NOT</system:String>-->
+  <system:String x:Key="expressiongraph.node.note_envelope">Envelope de Nota</system:String>
+  <system:String x:Key="expressiongraph.node.note_position">Posição em Nota</system:String>
+  <!--<system:String x:Key="expressiongraph.node.or">OR</system:String>-->
+  <system:String x:Key="expressiongraph.node.phoneme_input">Expressão de Fonema</system:String>
+  <system:String x:Key="expressiongraph.node.phoneme_output">Saída da Expressão de Fonema</system:String>
+  <system:String x:Key="expressiongraph.node.phrase_notes">Contador de Nota Frase</system:String>
+  <system:String x:Key="expressiongraph.node.pitch_input">Entonação</system:String>
+  <system:String x:Key="expressiongraph.node.pitch_output">Saída da Entonação</system:String>
+  <system:String x:Key="expressiongraph.node.random_range">Intervalo Aleatório</system:String>
+  <system:String x:Key="expressiongraph.node.slew">Limitador de Taxa</system:String>
+  <system:String x:Key="expressiongraph.node.smooth">Suave (Ataque / Soltar)</system:String>
+  <system:String x:Key="expressiongraph.node.subtract">Subtrair</system:String>
+  <system:String x:Key="expressiongraph.node.time">Tempo do Projeto</system:String>
+  <system:String x:Key="expressiongraph.noexpression">Escolha uma expressão.</system:String>
+  <system:String x:Key="expressiongraph.output">Para Fora</system:String>
+  <system:String x:Key="expressiongraph.param.easing">Suavidade</system:String>
+  <system:String x:Key="expressiongraph.param.speed">Velocidade (unidades/s)</system:String>
+  <system:String x:Key="expressiongraph.pastenodes">Colar</system:String>
+  <system:String x:Key="expressiongraph.pitchcurve">Desenhe e carregue entonação em</system:String>
+  <system:String x:Key="expressiongraph.pitchcurve.pitd">Desvio de entonação (PITD)</system:String>
+  <system:String x:Key="expressiongraph.pitchcurve.pito">Sobreposição de entonação (PITO)</system:String>
+  <system:String x:Key="expressiongraph.renderer">Renderizador</system:String>
+  <system:String x:Key="expressiongraph.tab">Gráficos</system:String>
+  <system:String x:Key="expressiongraph.unavailable">Não disponível para o renderizador deste gráfico.</system:String>
+  <system:String x:Key="expressiongraph.unknownnode">Nó desconhecido: esta versão não pode rodá-lo.</system:String>
+  <system:String x:Key="expressiongraph.unused">Nenhuma faixa usa este gráfico.</system:String>
+  <system:String x:Key="expressiongraph.usedby">Usado por</system:String>
 
   <system:String x:Key="exps.abbr">Abreviação</system:String>
-  <system:String x:Key="exps.apply">Aplicar</system:String>
   <system:String x:Key="exps.caption">Expressões</system:String>
   <system:String x:Key="exps.defaultvalue">Padrão</system:String>
   <system:String x:Key="exps.flag">Flag</system:String>
@@ -123,18 +398,27 @@
   <!--<system:String x:Key="exps.minvalue">Min</system:String>-->
   <system:String x:Key="exps.name">Nome</system:String>
   <system:String x:Key="exps.optionvalues">Valores</system:String>
-  <system:String x:Key="exps.sepbycomma">Separe os valores por ','</system:String>
+  <system:String x:Key="exps.project">Expressões do Projeto</system:String>
+  <system:String x:Key="exps.projectdefault">Padrão do Projeto</system:String>
+  <system:String x:Key="exps.sepbycomma">Separe os valores por vírgula (,)</system:String>
+  <system:String x:Key="exps.skipoutput">Pule saída da flag quando o valor for padrão do sistema</system:String>
+  <system:String x:Key="exps.systemdefault">Padrão do Sistema</system:String>
+  <system:String x:Key="exps.tab">Expressões</system:String>
+  <system:String x:Key="exps.track">Expressões da Faixa (sobrepor)</system:String>
+  <system:String x:Key="exps.trackdefault">Padrão da Faixa</system:String>
   <system:String x:Key="exps.type">Tipo</system:String>
   <system:String x:Key="exps.type.curve">Curva</system:String>
+  <system:String x:Key="exps.type.maskedcurve">Curva Mascarada</system:String>
   <system:String x:Key="exps.type.numerical">Numérico</system:String>
   <system:String x:Key="exps.type.options">Opções</system:String>
 
   <system:String x:Key="languages.de">alemão</system:String>
   <system:String x:Key="languages.en">inglês</system:String>
   <system:String x:Key="languages.es">espanhol</system:String>
+  <system:String x:Key="languages.fi">Finlandês</system:String>
   <!--<system:String x:Key="languages.fil">Filipino</system:String>-->
   <system:String x:Key="languages.fr">francês</system:String>
-  <system:String x:Key="languages.invariant">Não traduzindo</system:String>
+  <system:String x:Key="languages.invariant">Sem traduzir</system:String>
   <system:String x:Key="languages.it">italiano</system:String>
   <system:String x:Key="languages.ja">japonês</system:String>
   <system:String x:Key="languages.ko">coreano</system:String>
@@ -143,16 +427,15 @@
   <system:String x:Key="languages.ru">russo</system:String>
   <system:String x:Key="languages.th">tailandês</system:String>
   <system:String x:Key="languages.tr">turco</system:String>
+  <system:String x:Key="languages.uk">Ucraniano</system:String>
   <system:String x:Key="languages.vi">vietnamita</system:String>
   <system:String x:Key="languages.zh">chinês</system:String>
   <system:String x:Key="languages.zh-yue">cantonês</system:String>
 
-  <system:String x:Key="lyrics.apply">Aplicar</system:String>
-  <system:String x:Key="lyrics.cancel">Cancelar</system:String>
-  <system:String x:Key="lyrics.caption">Editar Lírica</system:String>
+  <system:String x:Key="lyrics.applyselected">Aplicar apenas para notas selecionadas</system:String>
+  <system:String x:Key="lyrics.caption">Editar Letra</system:String>
   <system:String x:Key="lyrics.livepreview">Visualização ao vivo</system:String>
-  <system:String x:Key="lyrics.max">Máx</system:String>
-  <system:String x:Key="lyrics.reset">Redefinir</system:String>
+  <system:String x:Key="lyrics.nonote">Não existe uma nota!</system:String>
   <system:String x:Key="lyrics.selectnotes">Selecione as notas primeiro!</system:String>
   <system:String x:Key="lyrics.separators">Separadores</system:String>
 
@@ -162,7 +445,7 @@
   <system:String x:Key="lyricsreplace.preset.rmvnonhiragana">Remover não-hiragana</system:String>
   <system:String x:Key="lyricsreplace.preset.rmvphonetichint">Remover dica fonética</system:String>
   <system:String x:Key="lyricsreplace.preset.rmvspace">Remover espaços e anteriores</system:String>
-  <system:String x:Key="lyricsreplace.preset.rmvtone">Remover o sufixo de tom</system:String>
+  <system:String x:Key="lyricsreplace.preset.rmvtone">Remover sufixo de tom</system:String>
   <system:String x:Key="lyricsreplace.presets">Predefinições</system:String>
   <system:String x:Key="lyricsreplace.preview">Prévia</system:String>
   <system:String x:Key="lyricsreplace.regex">Expressões regulares podem ser usadas</system:String>
@@ -177,6 +460,7 @@
   <system:String x:Key="menu.edit.lockunselectednotes.pitchpoints">Pontos de Tom</system:String>
   <!--<system:String x:Key="menu.edit.lockunselectednotes.vibrato">Vibrato</system:String>-->
   <system:String x:Key="menu.edit.paste">Colar</system:String>
+  <system:String x:Key="menu.edit.pasteplainnotes">Colar como notas simples</system:String>
   <system:String x:Key="menu.edit.redo">Refazer</system:String>
   <system:String x:Key="menu.edit.selectall">Selecionar Tudo</system:String>
   <system:String x:Key="menu.edit.undo">Desfazer</system:String>
@@ -191,7 +475,7 @@
   <system:String x:Key="menu.file.exportustto">Exportar Ust para...</system:String>
   <system:String x:Key="menu.file.exportwav">Exportar Arquivos Wav</system:String>
   <system:String x:Key="menu.file.exportwavto">Exportar Wav para...</system:String>
-  <system:String x:Key="menu.file.importaudio">Importar Audio...</system:String>
+  <system:String x:Key="menu.file.importaudio">Importar Áudio...</system:String>
   <system:String x:Key="menu.file.importmidi">Importar Midi...</system:String>
   <system:String x:Key="menu.file.importmidi.drywetmidi">Importador DryWetMidi</system:String>
   <system:String x:Key="menu.file.importmidi.naudio">Importador Naudio</system:String>
@@ -202,69 +486,83 @@
   <system:String x:Key="menu.file.openas">Abrir como</system:String>
   <system:String x:Key="menu.file.openexportlocation">Abrir Local de Exportação</system:String>
   <system:String x:Key="menu.file.openprojectlocation">Abrir Local do Projeto</system:String>
-  <system:String x:Key="menu.file.openrecent">Abrir Recente</system:String>
+  <system:String x:Key="menu.file.openrecent">Abrir Recentes</system:String>
   <system:String x:Key="menu.file.save">Salvar</system:String>
   <system:String x:Key="menu.file.saveas">Salvar como...</system:String>
   <system:String x:Key="menu.file.savetemplate">Salvar Modelo...</system:String>
   <system:String x:Key="menu.help">Ajuda</system:String>
-  <system:String x:Key="menu.help.about">Sobre OpenUTAU</system:String>
-  <system:String x:Key="menu.help.checkupdate">Checar Atualização</system:String>
-  <system:String x:Key="menu.help.logslocation">Abrir Localização de Logs</system:String>
+  <system:String x:Key="menu.help.about">Sobre o OpenUtau</system:String>
+  <system:String x:Key="menu.help.checkupdate">Checar Atualizações</system:String>
+  <system:String x:Key="menu.help.logslocation">Abrir Local dos Logs</system:String>
   <system:String x:Key="menu.help.reportissue">Reportar Problemas</system:String>
   <system:String x:Key="menu.help.wiki">Documentação do OpenUtau</system:String>
   <system:String x:Key="menu.project">Projeto</system:String>
   <system:String x:Key="menu.project.expressions">Expressões...</system:String>
-  <system:String x:Key="menu.project.remaptimeaxis">Ajustar o Tempo (Preservar Timing)</system:String>
+  <system:String x:Key="menu.project.remaptimeaxis">Ajustar o Andamento (Manter Duração)</system:String>
   <system:String x:Key="menu.tools">Ferramentas</system:String>
   <system:String x:Key="menu.tools.clearcache">Limpar Cache</system:String>
-  <system:String x:Key="menu.tools.debugwindow">Janela de Debug</system:String>
-  <system:String x:Key="menu.tools.dependency.install">Instalar Dependência (.oudep)...</system:String>
+  <system:String x:Key="menu.tools.dawintegration">Integração com DAW...</system:String>
+  <system:String x:Key="menu.tools.debugwindow">Janela de Desenvolvedor</system:String>
+  <system:String x:Key="menu.tools.dependency.install">Instalar Dependências (.oudep)...</system:String>
   <system:String x:Key="menu.tools.fullscreen">Tela Cheia</system:String>
   <!--<system:String x:Key="menu.tools.layout">Layout</system:String>-->
   <!--<system:String x:Key="menu.tools.layout.hsplit11">Horizontal 1:1</system:String>-->
   <!--<system:String x:Key="menu.tools.layout.hsplit12">Horizontal 1:2</system:String>-->
   <!--<system:String x:Key="menu.tools.layout.hsplit13">Horizontal 1:3</system:String>-->
+  <system:String x:Key="menu.tools.layout.reset">Redefinir Layout</system:String>
   <!--<system:String x:Key="menu.tools.layout.vsplit11">Vertical 1:1</system:String>-->
   <!--<system:String x:Key="menu.tools.layout.vsplit12">Vertical 1:2</system:String>-->
   <!--<system:String x:Key="menu.tools.layout.vsplit13">Vertical 1:3</system:String>-->
+  <system:String x:Key="menu.tools.packages">Pacotes...</system:String>
   <system:String x:Key="menu.tools.prefs">Preferências...</system:String>
-  <system:String x:Key="menu.tools.singer.install">Instalar Cantores...</system:String>
-  <system:String x:Key="menu.tools.singer.installadv">Instalar Cantores (Avançado)...</system:String>
+  <system:String x:Key="menu.tools.singer.install">Instalar Cantor...</system:String>
+  <system:String x:Key="menu.tools.singer.installadv">Instalar Cantor (Avançado)...</system:String>
   <system:String x:Key="menu.tools.singers">Cantores...</system:String>
-  <!--<system:String x:Key="menu.tools.wavtoolresampler.install">Install Wavtool/Resampler (.exe)...</system:String>-->
-  <system:String x:Key="menu.view">Ver</system:String>
+  <system:String x:Key="menu.tools.wavtoolresampler.install">Instalar Wavtool/Resampler (.exe)...</system:String>
+  <system:String x:Key="menu.view">Exibir</system:String>
 
-  <!--<system:String x:Key="mergevoicebank.back">Back</system:String>-->
-  <!--<system:String x:Key="mergevoicebank.merge">Merge</system:String>-->
-  <!--<system:String x:Key="mergevoicebank.next">Next</system:String>-->
-  <!--<system:String x:Key="mergevoicebank.selectsinger">This tool will merge another voicebank into current voicebank as new voice colors.
-Choose the voicebank that you want to merge into current voicebank</system:String>-->
-  <!--<system:String x:Key="mergevoicebank.setfolder">Set new names for copied folders.</system:String>-->
-  <!--<system:String x:Key="mergevoicebank.setsubbank">Set new prefix and suffix for subbanks.
-Syntax: prefix,suffix</system:String>-->
-  <!--<system:String x:Key="mergevoicebank.setvoicecolor">Set new names for voice colors (shown in CLR expression).</system:String>-->
-  <!--<system:String x:Key="mergevoicebank.title">Merge voicebanks</system:String>-->
+  <system:String x:Key="mergevoicebank.back">Voltar</system:String>
+  <system:String x:Key="mergevoicebank.error">Falhas ao unir cantor.</system:String>
+  <system:String x:Key="mergevoicebank.merge">Combinar</system:String>
+  <system:String x:Key="mergevoicebank.next">Próximo</system:String>
+  <system:String x:Key="mergevoicebank.selectsinger">Esta ferramenta irá combinar outro no voiceback atual como novas cores de voz.
+Escolha o voicebank que quer combinar com o atual</system:String>
+  <system:String x:Key="mergevoicebank.setfolder">Escolha novos nomes para as pastas copiadas.</system:String>
+  <system:String x:Key="mergevoicebank.setsubbank">Escolha um novo prefixo e sufixo para sub bancos.
+Sintaxe: prefixo,sufixo</system:String>
+  <system:String x:Key="mergevoicebank.setvoicecolor">Escolha novos nomes para as cores de voz (mostrados na expressão CLR).</system:String>
+  <system:String x:Key="mergevoicebank.title">Combinar voicebanks</system:String>
 
-  <system:String x:Key="notedefaults.lyric">Lírica</system:String>
-  <!--<system:String x:Key="notedefaults.lyric.enter">When Enter</system:String>-->
-  <!--<system:String x:Key="notedefaults.lyric.knife">When Knife Tool</system:String>-->
+  <system:String x:Key="mixfx.applyonexport">Aplicar quando exportar mixdown</system:String>
+  <system:String x:Key="mixfx.caption">Polimento de Faixa</system:String>
+  <system:String x:Key="mixfx.enabled">Habilitar nesta faixa</system:String>
+  <system:String x:Key="mixfx.library">Biblioteca</system:String>
+  <system:String x:Key="mixfx.library.default">Padrão</system:String>
+  <system:String x:Key="mixfx.library.delete">Deletar</system:String>
+  <system:String x:Key="mixfx.library.placeholder">Selecionar um preset salvo...</system:String>
+  <system:String x:Key="mixfx.library.save">Salvar...</system:String>
+  <!--<system:String x:Key="mixfx.preset">Preset</system:String>-->
+  <system:String x:Key="mixfx.recommended">Aplicar Configurações Padrão</system:String>
+  <system:String x:Key="mixfx.recommended.tip">Ar Vocal + Compressão gentil + Quarto Pequeno</system:String>
+
+  <system:String x:Key="notedefaults.lyric">Letra</system:String>
+  <system:String x:Key="notedefaults.lyric.enter">Em nova nota</system:String>
+  <system:String x:Key="notedefaults.lyric.knife">Em nota cortada</system:String>
   <!--<system:String x:Key="notedefaults.portamento">Portamento</system:String>-->
   <system:String x:Key="notedefaults.portamento.length">Comprimento</system:String>
   <system:String x:Key="notedefaults.portamento.start">Início</system:String>
   <system:String x:Key="notedefaults.preset">Predefinição</system:String>
   <system:String x:Key="notedefaults.preset.namenew">Novo Nome de Predefinição</system:String>
-  <system:String x:Key="notedefaults.preset.remove">Remover</system:String>
   <system:String x:Key="notedefaults.preset.remove.tooltip">Remove a última predefinição aplicada.</system:String>
-  <system:String x:Key="notedefaults.preset.save">Salvar</system:String>
   <system:String x:Key="notedefaults.preset.save.tooltip">Salva as configurações atuais em uma nova predefinição.</system:String>
   <system:String x:Key="notedefaults.reset">Redefinir Tudo</system:String>
-  <system:String x:Key="notedefaults.reset.tooltip">Redefina todas as configurações para os valores padrão.
+  <system:String x:Key="notedefaults.reset.tooltip">Redefine todas as configurações para os valores padrão.
 Aviso: esta opção remove predefinições personalizadas.</system:String>
   <!--<system:String x:Key="notedefaults.vibrato">Vibrato</system:String>-->
   <system:String x:Key="notedefaults.vibrato.autominlength">Comprimento Mínimo</system:String>
   <system:String x:Key="notedefaults.vibrato.autotoggle">Vibrato Automático por Comprimento</system:String>
-  <system:String x:Key="notedefaults.vibrato.depth">Profundidade</system:String>
-  <system:String x:Key="notedefaults.vibrato.drift">Desvio</system:String>
+  <system:String x:Key="notedefaults.vibrato.depth">Amplitude</system:String>
+  <system:String x:Key="notedefaults.vibrato.drift">Deriva</system:String>
   <!--<system:String x:Key="notedefaults.vibrato.in">Fade In</system:String>-->
   <system:String x:Key="notedefaults.vibrato.length">Comprimento</system:String>
   <!--<system:String x:Key="notedefaults.vibrato.out">Fade Out</system:String>-->
@@ -272,42 +570,81 @@ Aviso: esta opção remove predefinições personalizadas.</system:String>
   <system:String x:Key="notedefaults.vibrato.shift">Deslocamento</system:String>
   <system:String x:Key="notedefaults.vibrato.vollink">Link de Volume</system:String>
 
-  <system:String x:Key="noteproperty">Propriedades da Nota</system:String>
-  <system:String x:Key="noteproperty.apply">Aplicar</system:String>
+  <system:String x:Key="noteproperty">Propriedades de Nota</system:String>
   <system:String x:Key="noteproperty.basic">Básico</system:String>
-  <system:String x:Key="noteproperty.cancel">Cancelar</system:String>
+  <system:String x:Key="noteproperty.parent.phonemizer">Segui Fonemizador Pai</system:String>
+  <system:String x:Key="noteproperty.phonemizer">Fonemizador</system:String>
   <system:String x:Key="noteproperty.set">Definir</system:String>
   <system:String x:Key="noteproperty.setlongnote">Definir somente em notas longas</system:String>
   <system:String x:Key="noteproperty.tone">Tom</system:String>
+  <system:String x:Key="noteproperty.tuning">Sintonizar</system:String>
   <system:String x:Key="noteproperty.vibratoenable">Ativar</system:String>
 
   <!--<system:String x:Key="oto.alias">Alias</system:String>-->
   <system:String x:Key="oto.color">Cor</system:String>
   <system:String x:Key="oto.consonant">Consoante</system:String>
-  <!--<system:String x:Key="oto.cutoff">Cutoff</system:String>-->
-  <system:String x:Key="oto.edit.consonant">Definir Consonant</system:String>
+  <system:String x:Key="oto.cutoff">Corte</system:String>
+  <system:String x:Key="oto.edit.consonant">Definir Consoante</system:String>
   <system:String x:Key="oto.edit.cutoff">Definir Cutoff</system:String>
-  <system:String x:Key="oto.edit.offset">Definir Offset</system:String>
-  <system:String x:Key="oto.edit.overlap">Definir Overlap</system:String>
-  <system:String x:Key="oto.edit.preutter">Definir Preutter</system:String>
+  <system:String x:Key="oto.edit.offset">Definir Deslocamento</system:String>
+  <system:String x:Key="oto.edit.overlap">Definir Sobreposição</system:String>
+  <system:String x:Key="oto.edit.preutter">Definir Pré-Vocalização</system:String>
   <system:String x:Key="oto.file">Arquivo</system:String>
-  <!--<system:String x:Key="oto.offset">Offset</system:String>-->
-  <!--<system:String x:Key="oto.overlap">Overlap</system:String>-->
+  <system:String x:Key="oto.offset">Deslocamento</system:String>
+  <system:String x:Key="oto.overlap">Sobreposição</system:String>
   <system:String x:Key="oto.phonetic">Fonética</system:String>
   <system:String x:Key="oto.prefix">Prefixo</system:String>
-  <!--<system:String x:Key="oto.preutter">Preutter</system:String>-->
+  <system:String x:Key="oto.preutter">Pré-Vocalização</system:String>
   <system:String x:Key="oto.set">Pasta</system:String>
   <system:String x:Key="oto.suffix">Sufixo</system:String>
+
+  <system:String x:Key="packages.caption">Pacotes</system:String>
+  <system:String x:Key="packages.col.action">Ação</system:String>
+  <system:String x:Key="packages.col.developer">Desenvolvedor</system:String>
+  <!--<system:String x:Key="packages.col.id">Id</system:String>-->
+  <system:String x:Key="packages.col.installed">Instalado</system:String>
+  <system:String x:Key="packages.col.name">Nome</system:String>
+  <system:String x:Key="packages.col.version">Versão</system:String>
+  <system:String x:Key="packages.confirm.install.caption">Instalar pacote</system:String>
+  <system:String x:Key="packages.confirm.install.message">Você quer instalar {0}?</system:String>
+  <system:String x:Key="packages.confirm.uninstall.caption">Desinstalar pacote</system:String>
+  <system:String x:Key="packages.confirm.uninstall.message">Você que desinstalar {0}?</system:String>
+  <system:String x:Key="packages.confirm.update.caption">Atualizar pacote</system:String>
+  <system:String x:Key="packages.confirm.update.message">Você quer atualizar {0} para a versão {1}?</system:String>
+  <system:String x:Key="packages.errors.missing">Pacote {0} não encontrado. Instale-o usando o Gerenciador de Pacotes.</system:String>
+  <system:String x:Key="packages.install">Instalar</system:String>
+  <system:String x:Key="packages.installed">Instalado</system:String>
+  <system:String x:Key="packages.installfromfile">Instalar de um Arquivo (.oudep)...</system:String>
+  <system:String x:Key="packages.openinstalllocation">Abrir Localização de Instalação</system:String>
+  <system:String x:Key="packages.refresh">Recarregar</system:String>
+  <system:String x:Key="packages.status.error">Erro</system:String>
+  <system:String x:Key="packages.status.fetching">Buscando registro...</system:String>
+  <system:String x:Key="packages.status.installfailed">Instalação falhou</system:String>
+  <system:String x:Key="packages.status.installfinished">Instalação terminou</system:String>
+  <system:String x:Key="packages.status.installing">Instalando {0}...</system:String>
+  <system:String x:Key="packages.status.listinginstalled">Lista instalada...</system:String>
+  <system:String x:Key="packages.status.ready">Pronto</system:String>
+  <system:String x:Key="packages.status.uninstallfailed">Desinstalação falhou</system:String>
+  <system:String x:Key="packages.status.uninstallfinished">Desinstalação terminou</system:String>
+  <system:String x:Key="packages.status.uninstalling">Desinstalando {0}...</system:String>
+  <system:String x:Key="packages.uninstall">Desinstalar</system:String>
+  <system:String x:Key="packages.unknownversion">versão desconhecida</system:String>
+  <system:String x:Key="packages.update">Atualizar</system:String>
+
+  <system:String x:Key="phoneme.show.error">Alt + Clique para ver o erro completo</system:String>
 
   <system:String x:Key="phoneticassistant.caption">Assistente Fonético</system:String>
   <system:String x:Key="phoneticassistant.copy">Copiar</system:String>
 
-  <!--<system:String x:Key="pianoroll.key">Key (for scale degree display)</system:String>-->
-  <system:String x:Key="pianoroll.menu.batch">Edição em Lote</system:String>
+  <system:String x:Key="pianoroll.key">Tonalidade (para exibição do grau da escala)</system:String>
+  <system:String x:Key="pianoroll.menu.batch">Editar Vários</system:String>
   <system:String x:Key="pianoroll.menu.batch.running">Executando edição em lote</system:String>
-  <system:String x:Key="pianoroll.menu.lyrics">Lírica</system:String>
+  <system:String x:Key="pianoroll.menu.external">Externo</system:String>
+  <system:String x:Key="pianoroll.menu.lyrics">Letra</system:String>
+  <system:String x:Key="pianoroll.menu.lyrics.addphonetichints">Adicionar Dica Fonética</system:String>
   <system:String x:Key="pianoroll.menu.lyrics.dashtoplus">Trocar "-" por "+"</system:String>
-  <system:String x:Key="pianoroll.menu.lyrics.edit">Editar Lírica</system:String>
+  <system:String x:Key="pianoroll.menu.lyrics.dashtoplustilda">Trocar "-" por "+~"</system:String>
+  <system:String x:Key="pianoroll.menu.lyrics.edit">Editar Letra</system:String>
   <system:String x:Key="pianoroll.menu.lyrics.hiraganatoromaji">Hiragana para Romaji</system:String>
   <system:String x:Key="pianoroll.menu.lyrics.insertslur">Inserir Slur</system:String>
   <system:String x:Key="pianoroll.menu.lyrics.javcvtocv">(Japonês) VCV para CV</system:String>
@@ -318,27 +655,32 @@ Aviso: esta opção remove predefinições personalizadas.</system:String>
   <system:String x:Key="pianoroll.menu.lyrics.romajitohiragana">Romaji para Hiragana</system:String>
   <system:String x:Key="pianoroll.menu.notedefaults">Padrões de Nota</system:String>
   <system:String x:Key="pianoroll.menu.notes">Nota</system:String>
-  <system:String x:Key="pianoroll.menu.notes.addbreath">Add Respiração</system:String>
+  <system:String x:Key="pianoroll.menu.notes.addbreath">Adicionar Respiração</system:String>
   <system:String x:Key="pianoroll.menu.notes.addtaildash">Adicionar Final "-"</system:String>
   <system:String x:Key="pianoroll.menu.notes.addtailrest">Adicionar Final "R"</system:String>
   <system:String x:Key="pianoroll.menu.notes.autolegato">Legato Automático</system:String>
-  <system:String x:Key="pianoroll.menu.notes.bakepitch">Converter PITD para Pitch Point</system:String>
+  <system:String x:Key="pianoroll.menu.notes.bakepitch">Converter PITD para pontos de controle de tom</system:String>
   <system:String x:Key="pianoroll.menu.notes.clear.vibratos">Limpar Vibratos</system:String>
+  <system:String x:Key="pianoroll.menu.notes.commonnotecopy">Copiar Commonnote</system:String>
+  <system:String x:Key="pianoroll.menu.notes.commonnotepaste">Colar Commonnote</system:String>
   <system:String x:Key="pianoroll.menu.notes.fixoverlap">Corrigir notas sobrepostas</system:String>
   <system:String x:Key="pianoroll.menu.notes.hanzitopinyin">Hanzi para Pinyin</system:String>
-  <system:String x:Key="pianoroll.menu.notes.lengthencrossfade">Aumentar os crossfades</system:String>
+  <system:String x:Key="pianoroll.menu.notes.lengthencrossfade">Estender crossfades</system:String>
   <system:String x:Key="pianoroll.menu.notes.loadrenderedpitch">Carregar Tom Renderizado</system:String>
   <system:String x:Key="pianoroll.menu.notes.octavedown">Mover uma oitava abaixo</system:String>
   <system:String x:Key="pianoroll.menu.notes.octaveup">Mover uma oitava acima</system:String>
-  <!--<system:String x:Key="pianoroll.menu.notes.quantize">Quantize to grid size</system:String>-->
-  <!--<system:String x:Key="pianoroll.menu.notes.refreshrealcurves">Refresh real curves</system:String>-->
+  <system:String x:Key="pianoroll.menu.notes.quantize">Quantizar para o tamanho da grade</system:String>
+  <system:String x:Key="pianoroll.menu.notes.randomizeoffset">Escolher deslocamento de fonema aleatoriamente</system:String>
+  <system:String x:Key="pianoroll.menu.notes.randomizetiming">Escolher temporização de nota aleatoriamente</system:String>
+  <system:String x:Key="pianoroll.menu.notes.randomizetuning">Escolher sintonização aleatoriamente</system:String>
+  <system:String x:Key="pianoroll.menu.notes.refreshrealcurves">Atualizar curvas reais</system:String>
   <system:String x:Key="pianoroll.menu.notes.removetaildash">Remover cauda “-”</system:String>
   <system:String x:Key="pianoroll.menu.notes.removetailrest">Remover cauda “R”</system:String>
   <system:String x:Key="pianoroll.menu.notes.reset.aliases">Redefinir aliases de fonemas</system:String>
   <system:String x:Key="pianoroll.menu.notes.reset.all">Redefinir as notas para o padrão</system:String>
   <system:String x:Key="pianoroll.menu.notes.reset.allparameters">Redefinir todos os parâmetros</system:String>
   <system:String x:Key="pianoroll.menu.notes.reset.exps">Redefinir Todas as Expressões</system:String>
-  <system:String x:Key="pianoroll.menu.notes.reset.phonemetimings">Redefinir Tempos de Fonemas</system:String>
+  <system:String x:Key="pianoroll.menu.notes.reset.phonemetimings">Redefinir temporização e envelopes de fonema</system:String>
   <system:String x:Key="pianoroll.menu.notes.reset.pitchbends">Redefinir Curvas de Tom</system:String>
   <system:String x:Key="pianoroll.menu.notes.reset.vibratos">Redefinir Vibratos</system:String>
   <system:String x:Key="pianoroll.menu.part">Parte</system:String>
@@ -351,14 +693,21 @@ Aviso: esta opção remove predefinições personalizadas.</system:String>
   <!--<system:String x:Key="pianoroll.menu.searchnote.alias">Alias</system:String>-->
   <system:String x:Key="pianoroll.menu.searchnote.all">Selecionar Tudo</system:String>
   <system:String x:Key="pianoroll.menu.searchnote.close">Fechar</system:String>
-  <system:String x:Key="pianoroll.menu.searchnote.next">Próx</system:String>
-  <!--<system:String x:Key="pianoroll.menu.searchnote.note">Note</system:String>-->
-  <system:String x:Key="pianoroll.menu.searchnote.prev">Ant</system:String>
-  <!--<system:String x:Key="pianoroll.menu.searchnote.searchalias">Search Alias</system:String>-->
-  <!--<system:String x:Key="pianoroll.snapdiv">Snap Division</system:String>-->
+  <system:String x:Key="pianoroll.menu.searchnote.next">Próximo</system:String>
+  <system:String x:Key="pianoroll.menu.searchnote.note">Nota</system:String>
+  <system:String x:Key="pianoroll.menu.searchnote.prev">Anterior</system:String>
+  <system:String x:Key="pianoroll.menu.searchnote.searchalias">Procurar Alias</system:String>
+  <system:String x:Key="pianoroll.snapdiv">Divisão do Ajuste</system:String>
+  <system:String x:Key="pianoroll.toggle.expressions">Visualizar Expressões (L)</system:String>
   <system:String x:Key="pianoroll.toggle.finalpitch">Ver Tom Final para Renderizar (R)</system:String>
-  <system:String x:Key="pianoroll.toggle.noteparams">Exibir Parâmetros da Nota (\)</system:String>
+  <system:String x:Key="pianoroll.toggle.hidepianoroll">Esconder Rolo de Piano</system:String>
+  <system:String x:Key="pianoroll.toggle.livepitch.fast">Entonação em Tempo Real (Rápido): auto-regenerar entonação do DiffSinger após edições (o mais rápido)</system:String>
+  <system:String x:Key="pianoroll.toggle.livepitch.normal">Entonação em Tempo Real (Normal): auto-regenerar entonação do DiffSinger após edições</system:String>
+  <system:String x:Key="pianoroll.toggle.mergephrases">Auto-une frases próximas (DiffSinger)</system:String>
+  <system:String x:Key="pianoroll.toggle.noteparams">Ver Parâmetros de Nota (\)</system:String>
+  <system:String x:Key="pianoroll.toggle.overwritepitch">Alternar Modo de Sobreposição de Entonação</system:String>
   <system:String x:Key="pianoroll.toggle.phoneme">Ver Fonemas (O)</system:String>
+  <system:String x:Key="pianoroll.toggle.phonemizer">Visualizar Etiquetas de Fonemizador</system:String>
   <system:String x:Key="pianoroll.toggle.pitch">Ver Curva de Tom (I)</system:String>
   <system:String x:Key="pianoroll.toggle.snap">Ativar Ajuste (P)</system:String>
   <!--<system:String x:Key="pianoroll.toggle.snap.auto">Auto</system:String>-->
@@ -366,48 +715,108 @@ Aviso: esta opção remove predefinições personalizadas.</system:String>
   <system:String x:Key="pianoroll.toggle.tips">Ver Dicas (T)</system:String>
   <system:String x:Key="pianoroll.toggle.tone">Ativar Tom de Nota (Y)</system:String>
   <system:String x:Key="pianoroll.toggle.vibrato">Ver Vibrato (U)</system:String>
-  <system:String x:Key="pianoroll.toggle.waveform">Ver Waveform (W)</system:String>
-  <system:String x:Key="pianoroll.tool.drawlinepitch">Ferramenta Reta de  Tom  (Shift + 4)
-    Clique esquerdo para desenhar (desenhar uma linha reta)
-    Clique direito para redefinir
-    Segure Ctrl para selecionar
-    Segure Alt para suavizar
-  </system:String>
-  <system:String x:Key="pianoroll.tool.drawpitch">Ferramenta Desenhar Tom (4)</system:String>
+  <system:String x:Key="pianoroll.toggle.waveform">Ver Forma de Onda (W)</system:String>
+  <system:String x:Key="pianoroll.tool.curve.cursor">Ferramenta de Cursor
+    Clique com o botão esquerdo para selecionar</system:String>
+  <system:String x:Key="pianoroll.tool.curve.eraser">Ferramenta de Apagador
+    Clique para redefinir</system:String>
+  <system:String x:Key="pianoroll.tool.curve.horizontalshift">Ferramenta de Translação Horizontal
+    Clique com o botão esquerdo para mover a curva horizontalmente
+    Clique com o botão direito para redefinir</system:String>
+  <system:String x:Key="pianoroll.tool.curve.horizontalstretch">Ferramenta de Esticamento Horizontal
+    Clique com o botão esquerdo para esticar a curva horizontalmente
+    Clique com o botão direito para redefinir</system:String>
+  <system:String x:Key="pianoroll.tool.curve.line">Ferramenta de Linha
+    Clique com o botão esquerdo para desenhar (desenhar linhas retas)
+    Segure Shift + Clique com o botão esquerdo para desenhar (desenhar linhas horizontais)
+    Clique com o botão direito para redefinir</system:String>
+  <system:String x:Key="pianoroll.tool.curve.pen">Ferramenta de Caneta
+    Clique com o botão esquerdo para desenhar
+    Segure Shift + Clique com o botão esquerdo para desenhar (desenhar linhas horizontais)
+    Clique com o botão direito para redefinir</system:String>
+  <system:String x:Key="pianoroll.tool.curve.verticalshift">Ferramenta de Translação Vertical
+    Clique com o botão esquerdo para mover a curva verticalmente
+    Clique com o botão direito para redefinir</system:String>
+  <system:String x:Key="pianoroll.tool.curve.verticalstretch">Ferramenta de Esticamento Vertical
+    Clique com o botão esquerdo para esticar a curva verticalmente
+    Clique com o botão direito para redefinir</system:String>
+  <system:String x:Key="pianoroll.tool.drawpitch">Ferramenta de Desenho de Entonação (Shift + 1)
+    Clique com o botão esquerdo para desenhar
+    Clique com o botão direito para redefinir
+    Segure Ctrl para selecionar</system:String>
   <system:String x:Key="pianoroll.tool.eraser">Ferramenta Borracha (3)</system:String>
-  <system:String x:Key="pianoroll.tool.knife">Ferramenta Faca (5)</system:String>
-  <system:String x:Key="pianoroll.tool.overwritepitch">Ferramenta Sobrescrever Tom (Ctrl + 4)
-    Clique esquerdo para desenhar (substitui o vibrato ou mod+)
-    Clique direito para redefinir
-    Segure Ctrl para selecionar
-    Segure Alt para suavizar
-  </system:String>
-  <system:String x:Key="pianoroll.tool.penplus">Ferramenta Lapis+ (Ctrl + 2)
-Botão esquerdo para desenhar
-Botão direito e arraste para apagar
-Segure Ctrl para selecionar</system:String>
-  <system:String x:Key="pianoroll.tool.penv2">Ferramenta Lapis (2)
+  <system:String x:Key="pianoroll.tool.knife">Ferramenta de Faca (4)</system:String>
+  <system:String x:Key="pianoroll.tool.penplus">Ferramenta Lápis+ (Ctrl + 2)
     Botão esquerdo para desenhar
-Segure Ctrl para selecionar</system:String>
+    Botão direito para apagar
+    Segure Ctrl para selecionar</system:String>
+  <system:String x:Key="pianoroll.tool.penv2">Ferramenta Lápis (2)
+    Botão esquerdo para desenhar
+    Segure Ctrl para selecionar</system:String>
+  <system:String x:Key="pianoroll.tool.pitchesinewave">Ferramenta Onda de Seno na Entonação (Shift + 4)
+    Arraste para desenhar onda de seno, solte para entra no modo de ajuste
+    Mova o mouse para ajustar o comprimento de onda e a amplitude, clique para aplicar
+    Clique com o botão direito para redefinir
+    Segure Ctrl para selecionar</system:String>
+  <system:String x:Key="pianoroll.tool.pitchline">Ferramenta de Linha de Entonação (Shift + 2)
+    Clique com o botão esquerdo para desenhar uma linha reta
+    Clique com o botão direito para redefinir
+    Segure Ctrl para selecionar</system:String>
+  <system:String x:Key="pianoroll.tool.pitchpoint">Ferramenta de Ponto de Entonação (5)
+    Clique com o botão esquerdo para adicionar um ponto
+    Arraste para mover apenas o ponto
+    Segure Ctrl para selecionar</system:String>
+  <system:String x:Key="pianoroll.tool.pitchscurve">Ferramenta de Curva em S na Entonação (Shift + 3)
+    Arraste para desenhar uma curva em S, solte para entrar no modo de ajuste
+    Mova o mouse para sintonizar a força da curva em S, clique para aplicar
+    Clique com o botão direito para redefinir
+    Segure Ctrl para selecionar</system:String>
+  <system:String x:Key="pianoroll.tool.pitchsmoothen">Ferramenta de Suavizar Entonação (Shift + 5)
+    Clique com o botão esquerdo para suavizar entonação
+    Clique com o botão direito para redefinir
+    Segure Ctrl para selecionar</system:String>
   <system:String x:Key="pianoroll.tool.selectionv2">Ferramenta Seleção (1)</system:String>
+  <system:String x:Key="pianoroll.tooltip.attack">Tempo de ataque delta</system:String>
+  <system:String x:Key="pianoroll.tooltip.overlap">Sobreposição</system:String>
+  <!--<system:String x:Key="pianoroll.tooltip.preutter">Preutter</system:String>-->
+  <system:String x:Key="pianoroll.tooltip.release">Delta do tempo de soltar</system:String>
 
   <system:String x:Key="prefs.advanced">Avançado</system:String>
   <!--<system:String x:Key="prefs.advanced.beta">Beta</system:String>-->
+  <system:String x:Key="prefs.advanced.defaultsnapcurve">Alinhar curvas por padrão</system:String>
   <system:String x:Key="prefs.advanced.lyricshelper">Ajudante Lírico</system:String>
   <system:String x:Key="prefs.advanced.lyricshelper.brackets">Ajudante Lírico Adiciona Colchetes</system:String>
   <system:String x:Key="prefs.advanced.rememberfiletypes">Lembrar desses tipos de arquivos em “Abrir recentes”</system:String>
-  <system:String x:Key="prefs.advanced.resamplerlogging">Resampler Log</system:String>
+  <system:String x:Key="prefs.advanced.resamplerlogging">Log do Resampler</system:String>
   <system:String x:Key="prefs.advanced.resamplerlogging.warn">Armazena a saída do resampler em arquivos de log. Esta opção atrasa a UI e a renderização.</system:String>
   <system:String x:Key="prefs.advanced.stable">Estável</system:String>
   <system:String x:Key="prefs.advanced.vlabelerpath">Caminho do vLabeler</system:String>
-  <!--<system:String x:Key="prefs.advanced.winepath">Wine Path (set to enable wine for compatibility)</system:String>-->
+  <system:String x:Key="prefs.advanced.wayland">Usar Wayland</system:String>
+  <system:String x:Key="prefs.advanced.winepath">Caminho do Wine (para compatibilidade com .exe)</system:String>
   <system:String x:Key="prefs.appearance">Aparência</system:String>
+  <system:String x:Key="prefs.appearance.customfont">Fonte da UI</system:String>
+  <system:String x:Key="prefs.appearance.customfont.family">Família da fonte</system:String>
+  <system:String x:Key="prefs.appearance.customfont.none">Padrão do sistema</system:String>
+  <system:String x:Key="prefs.appearance.customfont.notes">Use fonte da UI para texto de nota</system:String>
+  <system:String x:Key="prefs.appearance.customfont.select">Selecione uma fonte TrueType ou OpenType</system:String>
+  <system:String x:Key="prefs.appearance.customtheme.create.empty">Nome do tema não pode ser vazio.</system:String>
+  <system:String x:Key="prefs.appearance.customtheme.create.prompt">Insira Nome do Tema</system:String>
+  <system:String x:Key="prefs.appearance.customtheme.create.title">Criar Tema Customizado</system:String>
+  <system:String x:Key="prefs.appearance.customtheme.delete.message">Tem certeza que você quer deletar este tema?</system:String>
+  <system:String x:Key="prefs.appearance.customtheme.delete.title">Deletar Tema Customizado</system:String>
+  <system:String x:Key="prefs.appearance.customtheme.edit.title">Editar Tema Customizado</system:String>
   <system:String x:Key="prefs.appearance.degree">Estilo de exibição do grau de escala</system:String>
   <system:String x:Key="prefs.appearance.degree.numbered">Numerado (1 2 3 4 5 6 7)</system:String>
   <system:String x:Key="prefs.appearance.degree.off">Desligado</system:String>
-  <!--<system:String x:Key="prefs.appearance.degree.solfege">Solfège (do re mi fa sol la ti)</system:String>-->
-  <!--<system:String x:Key="prefs.appearance.diffsingerlangcodehide">Hide language prefix from phoneme editor</system:String>-->
+  <system:String x:Key="prefs.appearance.degree.solfege">Solfejo (dó ré mi fá sol lá si)</system:String>
+  <system:String x:Key="prefs.appearance.detachpianoroll">Mostrar rolo de piano em uma janela separada</system:String>
+  <system:String x:Key="prefs.appearance.diffsingerlangcodehide">Esconder prefixo de linguagem do editor de fonema</system:String>
   <system:String x:Key="prefs.appearance.lang">Idioma</system:String>
+  <system:String x:Key="prefs.appearance.notehoverglow">Brilho ao pairar sobre a nota</system:String>
+  <system:String x:Key="prefs.appearance.playbacknotebounce">Exportar (bounce) notas ao tocar</system:String>
+  <system:String x:Key="prefs.appearance.playbacknotehighlight">Destacar notas ao tocar</system:String>
+  <system:String x:Key="prefs.appearance.reduceanimations">Reduzir animações</system:String>
+  <system:String x:Key="prefs.appearance.renderbackground">Mostrar estado da renderização no fundo da faixa</system:String>
   <system:String x:Key="prefs.appearance.showghostnotes">Mostrar notas fantasma</system:String>
   <system:String x:Key="prefs.appearance.showicon">Mostrar ícone no piano roll</system:String>
   <system:String x:Key="prefs.appearance.showportrait">Mostrar retrato no piano roll</system:String>
@@ -415,66 +824,73 @@ Segure Ctrl para selecionar</system:String>
   <system:String x:Key="prefs.appearance.theme">Tema</system:String>
   <system:String x:Key="prefs.appearance.theme.dark">Escuro</system:String>
   <system:String x:Key="prefs.appearance.theme.light">Claro</system:String>
-  <system:String x:Key="prefs.appearance.trackcolor">Usar cor da track na UI</system:String>
+  <system:String x:Key="prefs.appearance.trackcolor">Usar cor da faixa na interface</system:String>
   <!--<system:String x:Key="prefs.cache">Cache</system:String>-->
   <system:String x:Key="prefs.cache.clearonquit">Limpar o cache ao sair</system:String>
   <system:String x:Key="prefs.cache.diffsingertensorcache">Cache do DiffSinger Tensor</system:String>
   <system:String x:Key="prefs.caption">Preferências</system:String>
+  <system:String x:Key="prefs.channel">Canal de Soltar</system:String>
+  <system:String x:Key="prefs.channel.alpha">Alfa</system:String>
+  <!--<system:String x:Key="prefs.channel.beta">Beta</system:String>-->
+  <system:String x:Key="prefs.channel.stable">Estável</system:String>
   <!--<system:String x:Key="prefs.diffsinger">DiffSinger</system:String>-->
   <system:String x:Key="prefs.editing">Edição</system:String>
+  <system:String x:Key="prefs.general">Geral</system:String>
+  <system:String x:Key="prefs.general.sinewhennosinger">Tocar tom de seno quando nenhum cantor estiver selecionado</system:String>
   <system:String x:Key="prefs.note.restart">Nota: reinicie o OpenUtau após alterar este item.</system:String>
-  <system:String x:Key="prefs.off">Desligar</system:String>
-  <system:String x:Key="prefs.on">Ligar</system:String>
   <system:String x:Key="prefs.otoeditor">Editor de Oto</system:String>
-  <system:String x:Key="prefs.otoeditor.select">Editor de Oto Padr</system:String>
+  <system:String x:Key="prefs.otoeditor.select">Editor de Oto Padrão</system:String>
   <system:String x:Key="prefs.otoeditor.setparampath">Caminho do setParam</system:String>
-  <system:String x:Key="prefs.paths">Diretório</system:String>
+  <system:String x:Key="prefs.paths">Diretórios</system:String>
   <system:String x:Key="prefs.paths.addlsinger">Caminho Adicional de Cantores</system:String>
   <system:String x:Key="prefs.paths.addlsinger.install">Instalar no Caminho Adicional de Cantores</system:String>
-  <!--<system:String x:Key="prefs.paths.detect">Detect</system:String>-->
+  <system:String x:Key="prefs.paths.detect">Detectar</system:String>
   <system:String x:Key="prefs.paths.loaddeepfolders">Carregar todas as pastas profundas</system:String>
-  <system:String x:Key="prefs.paths.reset">Redefinir</system:String>
-  <system:String x:Key="prefs.paths.select">Selecionar</system:String>
-  <system:String x:Key="prefs.penplus">Definir a ferramenta Pen Plus como padrão</system:String>
+  <system:String x:Key="prefs.paths.singer">Caminho dos Cantores</system:String>
+  <system:String x:Key="prefs.placeholdertext.none">(Nenhum)</system:String>
   <system:String x:Key="prefs.playback">Reprodução</system:String>
   <system:String x:Key="prefs.playback.autoscroll">Auto Rolagem</system:String>
-  <system:String x:Key="prefs.playback.autoscrollmode">Modo de Rolagem</system:String>
+  <system:String x:Key="prefs.playback.autoscrollmode">Modo de Auto Rolagem</system:String>
+  <system:String x:Key="prefs.playback.autoscrollmode.off">Desligado</system:String>
   <system:String x:Key="prefs.playback.autoscrollmode.pagescroll">Rolagem de Página</system:String>
-  <system:String x:Key="prefs.playback.autoscrollmode.stationarycursor">Cursor Estacionário</system:String>
+  <system:String x:Key="prefs.playback.autoscrollmode.stationarycursor">Cursor Fixo</system:String>
   <system:String x:Key="prefs.playback.backend">Back-end de áudio</system:String>
   <system:String x:Key="prefs.playback.backend.auto">Automático</system:String>
   <!--<system:String x:Key="prefs.playback.backend.mini">MiniAudio</system:String>-->
+  <!--<system:String x:Key="prefs.playback.backend.sdl3">SDL 3</system:String>-->
   <system:String x:Key="prefs.playback.cursorposition">Posição do Cursor</system:String>
   <system:String x:Key="prefs.playback.device">Dispositivo de Reprodução</system:String>
-  <system:String x:Key="prefs.playback.lockstarttime">Quando Parar</system:String>
-  <system:String x:Key="prefs.playback.lockstarttime.off">Fazer nada</system:String>
-  <system:String x:Key="prefs.playback.lockstarttime.on">Voltar a posição inicial</system:String>
-  <system:String x:Key="prefs.playback.lockstarttime.onlycursor">Mova apenas o cursor de volta para onde você começou a tocar</system:String>
-  <system:String x:Key="prefs.playback.test">Teste</system:String>
+  <system:String x:Key="prefs.playback.lockstarttime">Ao Pausar</system:String>
+  <system:String x:Key="prefs.playback.lockstarttime.off">Não fazer nada</system:String>
+  <system:String x:Key="prefs.playback.lockstarttime.on">Mover o cursor e a visualização de volta para onde você começou a tocar</system:String>
+  <system:String x:Key="prefs.playback.lockstarttime.onlycursor">Mover apenas o cursor de volta para onde você começou a tocar</system:String>
+  <system:String x:Key="prefs.playback.metronome">Metrônomo</system:String>
+  <system:String x:Key="prefs.playback.metronome.highfrequency">Alta Frequência do Metrônomo</system:String>
+  <system:String x:Key="prefs.playback.metronome.lowfrequency">Baixa Frequência do Metrônomo</system:String>
+  <system:String x:Key="prefs.playback.metronome.volume">Volume do Metrônomo</system:String>
+  <system:String x:Key="prefs.playback.systemdefault">Usar dispositivo padrão do sistema</system:String>
+  <system:String x:Key="prefs.playback.test">Testar</system:String>
   <system:String x:Key="prefs.rendering">Renderização</system:String>
   <system:String x:Key="prefs.rendering.defaultrenderer">Renderizador padrão (para bancos de voz clássicos)</system:String>
-  <!--<system:String x:Key="prefs.rendering.diffsingerdepth">DiffSinger Render Depth</system:String>-->
-  <!--<system:String x:Key="prefs.rendering.diffsingersteps">DiffSinger Render Steps for Acoustic</system:String>-->
-  <!--<system:String x:Key="prefs.rendering.diffsingerstepspitch">DiffSinger Render Steps for Pitch</system:String>-->
-  <!--<system:String x:Key="prefs.rendering.diffsingerstepsvariance">DiffSinger Render Steps for Variance</system:String>-->
+  <system:String x:Key="prefs.rendering.diffsingerdepth">Profundidade de Renderização</system:String>
+  <system:String x:Key="prefs.rendering.diffsingersteps">Passos de Renderização para Acústica</system:String>
+  <system:String x:Key="prefs.rendering.diffsingerstepspitch">Passos de Renderização para Tom</system:String>
+  <system:String x:Key="prefs.rendering.diffsingerstepsvariance">Passos de Renderização para Variância</system:String>
+  <system:String x:Key="prefs.rendering.diffsingervariancelocalpitchpatch">Atualização da Variância Local do DiffSinger para Edições da Entonação</system:String>
+  <system:String x:Key="prefs.rendering.gamebackend">Backend de Inferência GAME</system:String>
+  <system:String x:Key="prefs.rendering.mergephrases">Tempo de união de frases (segundos)</system:String>
   <!--<system:String x:Key="prefs.rendering.onnxgpu">GPU</system:String>-->
-  <!--<system:String x:Key="prefs.rendering.onnxrunner">Machine Learning Runner</system:String>-->
+  <system:String x:Key="prefs.rendering.onnxrunner">Executar Machine Learning com</system:String>
   <system:String x:Key="prefs.rendering.phasecomp">Compensação de Fase</system:String>
   <system:String x:Key="prefs.rendering.prerender">Pré-renderização</system:String>
   <!--<system:String x:Key="prefs.rendering.resampler">Resampler</system:String>-->
-  <system:String x:Key="prefs.rendering.resampler.morewarn">
-    Aviso: ainda não há suporte completo para moresampler. Ele poderá estar devegar e causar alto uso da CPU. Se deseja usar, por favor:
-    1. Em moreconfig.txt, edite "resampler-compatibility" de "off" para "on".
-    2. Em moreconfig.txt, edite "auto-update-llsm-mrq" para "off".
-    3. Pacientemente espere pelo moresampler gerar os arquivos llsm que faltam.
-  </system:String>
-  <system:String x:Key="prefs.rendering.resampler.note">
-    Observação: para usar resamplers externos, adicione o arquivo .dll ou .exe do resampler na pasta Resamplers no caminho de instalação do OpenUtau e escolha-o em Preferências.
-  </system:String>
+  <system:String x:Key="prefs.rendering.resampler.morewarn">Aviso: moresampler não é completamente suportado. Ele pode ser lento e causar alto uso da CPU. Se você insistir, por favor:
+  1. Defina "resampler-compatibility" para "on" em moreconfig.txt.
+  2. Defina "auto-update-llsm-mrq" para "off" em moreconfig.txt.
+  3. Pacientemente espere moresampler gerar os arquivos llsm que faltam.</system:String>
+  <system:String x:Key="prefs.rendering.resampler.note">Observação: para usar resamplers externos, adicione o arquivo .dll ou .exe do resampler na pasta Resamplers no caminho de instalação do OpenUtau e escolha-o em Preferências.</system:String>
   <system:String x:Key="prefs.rendering.skipmuted">Pular faixas mutadas</system:String>
-  <system:String x:Key="prefs.rendering.threads.cpuwarn">
-    Aviso: um número excessivo de threads de renderização pode fazer com que o OpenUtau seja executado lentamente.
-  </system:String>
+  <system:String x:Key="prefs.rendering.threads.cpuwarn">Aviso: threads de renderização demais podem fazer com que o OpenUtau fique lento.</system:String>
   <system:String x:Key="prefs.rendering.threads.numthreads">Máximo de threads de renderização</system:String>
   <!--<system:String x:Key="prefs.rendering.wavtool">Wavtool</system:String>-->
   <!--<system:String x:Key="prefs.utau">UTAU</system:String>-->
@@ -485,10 +901,44 @@ Segure Ctrl para selecionar</system:String>
   <system:String x:Key="progress.saved">Projeto salvo. {0}</system:String>
   <system:String x:Key="progress.waitingrendering">Esperando Renderização</system:String>
 
-  <system:String x:Key="singers.caption">Vozes</system:String>
+  <system:String x:Key="singererror.aliasfullwidthspaces">Apelido contém espaços de largura completa.</system:String>
+  <system:String x:Key="singererror.aliasisnfd">Apelido é NFD.</system:String>
+  <system:String x:Key="singererror.aliasmultiplespaces">Apelido contém múltiplos espaços.</system:String>
+  <system:String x:Key="singererror.aliasstartwithspace">Apelido começa ou termina com um espaço.</system:String>
+  <system:String x:Key="singererror.bitdepth">Profundidade de bit do arquivo de som não é 16bit.</system:String>
+  <system:String x:Key="singererror.consonantoutofduration">Consoante fora da duração do arquivo de som.</system:String>
+  <system:String x:Key="singererror.consonantshort">Consoante deve ser >= 0.</system:String>
+  <system:String x:Key="singererror.cutoffconsonant">Fim deve estar à direita de consoante.</system:String>
+  <system:String x:Key="singererror.cutoffoutofduration">Fim está fora da duração do arquivo de som.</system:String>
+  <system:String x:Key="singererror.cutoffoverlap">Fim deve estar à direita da sobreposição.</system:String>
+  <system:String x:Key="singererror.cutoffpreutter">Fim deve estar à direita do preutter.</system:String>
+  <system:String x:Key="singererror.duplicatealias">Existem apelidos duplicados.{0}</system:String>
+  <system:String x:Key="singererror.duplicatename">Nomes de arquivo duplicados foram encontrados quando a diferença entre maiúsculas e minúsculas foi ignorada no set do oto "{0}" : {1}.
+O banco de voz pode não funcionar em outro OS sensível a essa diferença.</system:String>
+  <system:String x:Key="singererror.failedload">Falha ao carregar banco de voz.</system:String>
+  <system:String x:Key="singererror.invalidduration">Duração inválida {0}.</system:String>
+  <system:String x:Key="singererror.invalidoto">Formato oto inválido.</system:String>
+  <system:String x:Key="singererror.mono">Arquivo de som não é canal mono.</system:String>
+  <system:String x:Key="singererror.offsetoutofduration">Deslocamento fora da duração do arquivo de som.</system:String>
+  <system:String x:Key="singererror.offsetshort">Deslocamento deve ser >= 0.</system:String>
+  <system:String x:Key="singererror.overlapoutofduration">Sobreposição fora da duração do arquivo de som.</system:String>
+  <system:String x:Key="singererror.preutteroutofduration">Preutter fora da duração do arquivo de som.</system:String>
+  <system:String x:Key="singererror.preuttershort">Preutter deve ser >= 0.</system:String>
+  <system:String x:Key="singererror.samplerate">Taxa de sample do arquivo de som não é 44100Hz.</system:String>
+  <system:String x:Key="singererror.soundmissing">Arquivo de som faltando</system:String>
+  <system:String x:Key="singererror.soundnotopened">Não pôde abrir arquivo de som </system:String>
+  <system:String x:Key="singererror.txtnotfound">character.txt não encontrado.</system:String>
+  <system:String x:Key="singererror.wavisnfd">Nome de arquivo do wav é NFD.</system:String>
+  <system:String x:Key="singererror.wrongcase">Letras maiúsculas e minúsculas erradas no nome do arquivo:
+Esperado: {0}
+Atual: {1}
+O banco de voz pode não funcionar em outro OS.</system:String>
+  <system:String x:Key="singererror.yamlnotfound">character.yaml não encontrado.</system:String>
+
+  <system:String x:Key="singers.caption">Cantores</system:String>
   <system:String x:Key="singers.editoto.editinsetparam">Editar no setParam</system:String>
   <system:String x:Key="singers.editoto.editinvlabeler">Editar no vLabeler</system:String>
-  <system:String x:Key="singers.editoto.gotosource">Vá para o Arquivo Original</system:String>
+  <system:String x:Key="singers.editoto.gotosource">Ir para o Arquivo Original</system:String>
   <system:String x:Key="singers.editoto.regenfrq">Regenerar FRQ</system:String>
   <system:String x:Key="singers.editoto.regenfrq.regenerating">Regenerando FRQ</system:String>
   <system:String x:Key="singers.editoto.reset">Redefinir Otos</system:String>
@@ -498,7 +948,8 @@ Segure Ctrl para selecionar</system:String>
   <system:String x:Key="singers.editoto.setvlabelerpath">Baixe o vLabeler (1.0.0-beta1 ou maior) em https://github.com/sdercolin/vlabeler e adicione o caminho do vLabeler nas Preferências primeiro!</system:String>
   <system:String x:Key="singers.errorreport">Gerar Relatório de Erro de Cantor</system:String>
   <system:String x:Key="singers.location">Pasta</system:String>
-  <!--<system:String x:Key="singers.merge">Merge with another voicebank</system:String>-->
+  <system:String x:Key="singers.merge">Combinar com outro voicebank</system:String>
+  <!--<system:String x:Key="singers.oto">Oto</system:String>-->
   <system:String x:Key="singers.otoview.moveleft">Mover para Esquerda</system:String>
   <system:String x:Key="singers.otoview.moveright">Mover para Direita</system:String>
   <system:String x:Key="singers.otoview.selectnext">Próximo</system:String>
@@ -506,11 +957,11 @@ Segure Ctrl para selecionar</system:String>
   <system:String x:Key="singers.otoview.showall">Mostrar Tudo</system:String>
   <system:String x:Key="singers.otoview.zoomin">Mais Zoom</system:String>
   <system:String x:Key="singers.otoview.zoomout">Menos Zoom</system:String>
-  <!--<system:String x:Key="singers.playsample">Play Sample</system:String>-->
-  <!--<system:String x:Key="singers.playselectedfile">Play Selected File</system:String>-->
+  <system:String x:Key="singers.playsample">Tocar Amostra</system:String>
+  <system:String x:Key="singers.playselectedfile">Tocar Arquivo Selecionado</system:String>
   <system:String x:Key="singers.publish">Publicar Cantor</system:String>
   <system:String x:Key="singers.publish.description">Crie um pacote zip otimizado de seu cantor para distribuição.</system:String>
-  <system:String x:Key="singers.publish.ignoretypes">Ignore esses tipos de arquivo durante o empacotamento (sintaxe do gitignore):</system:String>
+  <system:String x:Key="singers.publish.ignoretypes">Ignorar esses tipos de arquivo durante o empacotamento (sintaxe do gitignore):</system:String>
   <system:String x:Key="singers.publish.publish">Publicar</system:String>
   <system:String x:Key="singers.publish.useignore"> Ignorar tipo de arquivo</system:String>
   <system:String x:Key="singers.readme">Abrir readme.txt</system:String>
@@ -521,17 +972,14 @@ Segure Ctrl para selecionar</system:String>
   <system:String x:Key="singers.setimage">Definir Ícone</system:String>
   <system:String x:Key="singers.setportrait">Definir Retrato</system:String>
   <system:String x:Key="singers.setsingertype">Definir Tipo de Cantor</system:String>
-  <system:String x:Key="singers.subbanks.cancel">Cancelar</system:String>
   <system:String x:Key="singers.subbanks.clear">Limpar</system:String>
   <system:String x:Key="singers.subbanks.color">Cor</system:String>
   <system:String x:Key="singers.subbanks.color.add">Adicionar Cor</system:String>
   <system:String x:Key="singers.subbanks.color.remove">Remover Cor</system:String>
   <system:String x:Key="singers.subbanks.color.rename">Renomear</system:String>
-  <system:String x:Key="singers.subbanks.edit">Editar Sub Bancos</system:String>
+  <system:String x:Key="singers.subbanks.edit">Editar Sub-Bancos</system:String>
   <system:String x:Key="singers.subbanks.export">Exportar prefix.map</system:String>
   <system:String x:Key="singers.subbanks.import">Importar prefix.map</system:String>
-  <system:String x:Key="singers.subbanks.reset">Redefinir</system:String>
-  <system:String x:Key="singers.subbanks.save">Salvar</system:String>
   <system:String x:Key="singers.subbanks.selectall">Selecionar Tudo</system:String>
   <system:String x:Key="singers.subbanks.set">Aplicar</system:String>
   <system:String x:Key="singers.subbanks.tone">Tom</system:String>
@@ -542,89 +990,144 @@ Segure Ctrl para selecionar</system:String>
   <system:String x:Key="singersetup.archivefileencoding">Codificação de Arquivo</system:String>
   <system:String x:Key="singersetup.archivefileencoding.prompt">Escolha uma codificação que faça com que os nomes dos arquivos pareçam corretos.</system:String>
   <system:String x:Key="singersetup.back">Voltar</system:String>
+  <system:String x:Key="singersetup.failed">Falha ao instalar cantor.</system:String>
   <system:String x:Key="singersetup.install">Instalar</system:String>
   <system:String x:Key="singersetup.missinginfo">Adicione as seguintes configurações ao character.yaml desse banco de voz.</system:String>
   <system:String x:Key="singersetup.next">Próximo</system:String>
   <system:String x:Key="singersetup.singertype">Tipo de Cantor</system:String>
+  <system:String x:Key="singersetup.succeeded">Instalação concluída com sucesso.</system:String>
   <system:String x:Key="singersetup.textfileencoding">Codificação do Arquivo de Texto</system:String>
   <system:String x:Key="singersetup.textfileencoding.prompt">Escolha uma codificação que faça o conteúdo do arquivo parecer correto.</system:String>
+  <system:String x:Key="singersetup.title">Setup do Cantor</system:String>
+
+  <system:String x:Key="themeeditor.cancel">Cancelar</system:String>
+  <system:String x:Key="themeeditor.save">Salvar</system:String>
+  <system:String x:Key="themeeditor.title">Editor de Tema</system:String>
 
   <system:String x:Key="tip.aliasbox">Substituir Alias</system:String>
-  <!--<system:String x:Key="tip.exps">Numerical,Options Type
-    Left Button Draw: Set expressions
-    Shift + Left Button Draw: Set uniform expressions
-    Right Button Draw: Reset expressions
-Curve Type
-    Left Button Draw: Draw
-    Shift + Ctrl + Left Button Draw: Line Draw
-    Shift + Left Button Draw: Horizontal Line Draw
-    Right Button Draw: Reset Line</system:String>-->
+  <system:String x:Key="tip.exps">Numérica,Tipo de Opções
+    Desenho com o Botão Esquerdo: Definir expressões
+    Shift + Desenho com o Botão Esquerdo: Definir expressões uniformes
+    Desenho com o botão direito: Redefinir Tipo de Curva das expressões
+    Desenho com o Botão Esquerdo: Desenhar
+    Desenho com o Botão Esquerdo da Ferramenta de Linha: Desenhar Linha
+    Shift + Desenho com o Botão Esquerdo da Ferramenta de Linha: Desenhar Linha Horizontal
+    Desenho com o Botão Direito: Redefinir Linha</system:String>
   <system:String x:Key="tip.exps.notsupported">Expressão não suportada pelo renderizador</system:String>
   <system:String x:Key="tip.lyricbox.next">Tab: Próxima Nota</system:String>
   <system:String x:Key="tip.lyricbox.prev">Shift+Tab: Nota Anterior</system:String>
-  <system:String x:Key="tip.notes.basics">Ferramenta Seleção
-     Seleção em caixa: Selecione notas
-     Ctrl + Seleção em caixa: Selecione mais notas
-     Cima/Baixo: Transpõe as notas selecionadas
-     Ctrl + Cima/Baixo: Transpõe as notas selecionadas em uma oitava
-Ferramenta Caneta
-     Desenhar com o Botão Esquerdo: Adicionar nota
-     Clique com o Botão Direito: Remover nota
-     Desenhar com o Botão Direito: Remover várias notas
+  <system:String x:Key="tip.notes.basics">Ferramenta de Seleção
+    Selecionar Caixa: Selecionar notas
+    Ctrl + Selecionar Caixa: Selecionar mais notas
+    Cima/Baixo: Transpor as notas selecionadas
+    Ctrl + Cima/Baixo: Transpor as notas selecionadas por oitava
+    Ctrl + U: Unir notas selecionadas
+Ferramenta de Caneta
+    Desenho com o Botão Esquerdo: Adicionar nota
+    Clique com o Botão Direito: Remover nota
+    Desenho com o Botão Direito: Remover múltiplas notas
 Geral
-     T: Ativar dicas
-     Arrastar Nota: Mover nota
-     Arrastar Fim da Nota: Redimensionar nota
-     Alt + Arrastar Fim da Nota: Redimensionar notas vizinhas
-     Espaço: Tocar</system:String>
+    T: Alternar dicas
+    Arrastar Nota: Mover nota
+    Arrastar Fim da Nota: Mudar o tamanho da nota
+    Alt + Arrastar Fim da Notar: Mudar o tamanho das notas vizinhas
+    Espaço: Tocar</system:String>
   <system:String x:Key="tip.notes.zoomx">◀ Role aqui para aumentar o zoom horizontalmente  ▶</system:String>
   <system:String x:Key="tip.notes.zoomy">Role aqui para aumentar o zoom verticalmente ▶</system:String>
+  <system:String x:Key="tip.playback.loop">Reprodução de loop</system:String>
 
-  <system:String x:Key="tracks.duplicate">Duplicar Track</system:String>
-  <system:String x:Key="tracks.duplicatesettings">Duplicar Configuração de Track</system:String>
-  <!--<system:String x:Key="tracks.favorite">Favorites</system:String>-->
+  <system:String x:Key="tracks.clearsinger">Remover cantor desta faixa</system:String>
+  <system:String x:Key="tracks.duplicate">Duplicar Faixa</system:String>
+  <system:String x:Key="tracks.duplicatesettings">Duplicar Configuração de Faixa</system:String>
+  <system:String x:Key="tracks.expressiongraph">Gráfico de Expressão</system:String>
+  <system:String x:Key="tracks.expressiongraph.default">Padrão do renderizador</system:String>
+  <system:String x:Key="tracks.expressiongraph.none">nenhum</system:String>
+  <system:String x:Key="tracks.favorite">Favoritos</system:String>
+  <system:String x:Key="tracks.filtertype.all">Tudo</system:String>
+  <system:String x:Key="tracks.filtertype.all.tip">Mostrar todos os tipos de cantor</system:String>
+  <system:String x:Key="tracks.filtertype.only">Mostrar apenas {0} cantores</system:String>
   <system:String x:Key="tracks.installsinger">Instalar cantor</system:String>
+  <system:String x:Key="tracks.mixfx">Polimento da Faixa...</system:String>
   <system:String x:Key="tracks.more">Mais</system:String>
   <system:String x:Key="tracks.movedown">Mover pra Baixo</system:String>
   <system:String x:Key="tracks.moveup">Mover pra Cima</system:String>
   <system:String x:Key="tracks.mute">Mutar</system:String>
-  <system:String x:Key="tracks.mute.allothers">Mutar todos os outros</system:String>
-  <system:String x:Key="tracks.mute.only">Mutar apenas este</system:String>
-  <system:String x:Key="tracks.mute.unmuteall">Desmutar todos</system:String>
-  <system:String x:Key="tracks.openaddsingers">Abrir local adicional de cantor</system:String>
-  <system:String x:Key="tracks.opensingers">Abrir local de cantor</system:String>
+  <system:String x:Key="tracks.mute.allothers">Mutar todas as outras</system:String>
+  <system:String x:Key="tracks.mute.only">Mutar apenas esta</system:String>
+  <system:String x:Key="tracks.mute.unmuteall">Desmutar todas</system:String>
+  <system:String x:Key="tracks.nosinger">Não existe cantor</system:String>
+  <system:String x:Key="tracks.nosingermatch">Nenhum cantor que combine</system:String>
+  <system:String x:Key="tracks.openaddsingers">Abrir local adicional de cantores</system:String>
+  <system:String x:Key="tracks.openlocation">Abrir localização</system:String>
+  <system:String x:Key="tracks.opensingers">Abrir local de cantores</system:String>
   <system:String x:Key="tracks.remove">Remover</system:String>
-  <system:String x:Key="tracks.rename">Renomear Ttack</system:String>
-  <system:String x:Key="tracks.selectrenderer">Seleciona Renderizador</system:String>
-  <system:String x:Key="tracks.selectsinger">Selecione a Voz</system:String>
-  <!--<system:String x:Key="tracks.singerdefault">(Singer default) </system:String>-->
+  <system:String x:Key="tracks.removefromrecent">Remover de recente</system:String>
+  <system:String x:Key="tracks.rename">Renomear Faixa</system:String>
+  <system:String x:Key="tracks.searchsinger">Procurar cantores</system:String>
+  <system:String x:Key="tracks.searchterms">Procurar termos</system:String>
+  <system:String x:Key="tracks.searchterms.edit">Editar termos de pesquisa...</system:String>
+  <system:String x:Key="tracks.searchterms.prompt">Palavras extras que encontram este cantor, separadas por vírgulas.</system:String>
+  <system:String x:Key="tracks.selectrenderer">Selecionar Renderizador</system:String>
+  <system:String x:Key="tracks.selectsinger">Selecionar Cantor</system:String>
+  <system:String x:Key="tracks.singerdefault">(Padrão do cantor) </system:String>
   <!--<system:String x:Key="tracks.solo">Solo</system:String>-->
-  <system:String x:Key="tracks.solo.add">Solo adicionalmente (que não remove o solo de outras faixas)</system:String>
-  <system:String x:Key="tracks.solo.only">Solo apenas este (que remove o solo de outras faixas)</system:String>
-  <system:String x:Key="tracks.solo.unsoloall">Unsolo todos</system:String>
-  <system:String x:Key="tracks.trackcolor">Mudar cor da Track</system:String>
-  <system:String x:Key="tracks.tracksettings">Configurações da Track</system:String>
+  <system:String x:Key="tracks.solo.add">Solo nesta também (não remove o solo de outras faixas)</system:String>
+  <system:String x:Key="tracks.solo.only">Solo apenas nesta (remove solo das outras faixas)</system:String>
+  <system:String x:Key="tracks.solo.unsoloall">Remover todos os solos</system:String>
+  <system:String x:Key="tracks.trackcolor">Mudar cor da faixa</system:String>
+  <system:String x:Key="tracks.tracksettings">Configurações da Faixa</system:String>
 
   <!--<FontFamily x:Key="ui.fontfamily">Segoe UI,San Francisco,Helvetica Neue</FontFamily>-->
 
-  <system:String x:Key="updater.caption">Procurar Updates</system:String>
+  <system:String x:Key="updater.caption">Procurar Atualizações</system:String>
   <system:String x:Key="updater.description">Plataforma de síntese de canto aberta</system:String>
   <!--<system:String x:Key="updater.github">GitHub</system:String>-->
-  <system:String x:Key="updater.status.available">Update v{0} disponível!</system:String>
-  <system:String x:Key="updater.status.checking">Procurando updates...</system:String>
+  <system:String x:Key="updater.status.available">Atualização v{0} disponível!</system:String>
+  <system:String x:Key="updater.status.checking">Procurando atualizações...</system:String>
   <system:String x:Key="updater.status.notavailable">Atualizado</system:String>
-  <system:String x:Key="updater.status.unknown">Não foi possivel procurar updates</system:String>
+  <system:String x:Key="updater.status.unknown">Não foi possível procurar atualizações</system:String>
   <system:String x:Key="updater.update">Atualizar</system:String>
 
   <system:String x:Key="warning">Atenção</system:String>
   <system:String x:Key="warning.asciipath">O caminho da pasta do OpenUtau "{0}" contém caracteres não ASCII. Resamplers .exe podem não funcionar.</system:String>
   <system:String x:Key="warning.renderer">Sem configurações para este renderizador. Favor selecionar CLASSIC.</system:String>
 
-  <!--<system:String x:Key="welcome.new">New</system:String>-->
-  <!--<system:String x:Key="welcome.new.description">Create a new project</system:String>-->
-  <!--<system:String x:Key="welcome.open">Open</system:String>-->
-  <!--<system:String x:Key="welcome.open.description">Open a local project</system:String>-->
-  <!--<system:String x:Key="welcome.recent">Recent</system:String>-->
-  <!--<system:String x:Key="welcome.start">Start</system:String>-->
-  <!--<system:String x:Key="welcome.template">Template</system:String>-->
+  <system:String x:Key="warnings">Avisos</system:String>
+  <system:String x:Key="warnings.clear">Limpar tudo</system:String>
+  <system:String x:Key="warnings.dismiss">Ignorar</system:String>
+  <system:String x:Key="warnings.singers.duplicate">Duplicar pasta de banco de voz "{0}"</system:String>
+  <system:String x:Key="warnings.singers.duplicate.detail">Usando: {1}
+Ignorado: {2}
+Renomeie a pasta ignorada para carregá-la.</system:String>
+
+  <system:String x:Key="welcome.new">Novo</system:String>
+  <system:String x:Key="welcome.new.description">Criar um novo projeto</system:String>
+  <system:String x:Key="welcome.open">Abrir</system:String>
+  <system:String x:Key="welcome.open.description">Abrir um projeto local</system:String>
+  <system:String x:Key="welcome.recent">Recente</system:String>
+  <system:String x:Key="welcome.start">Início</system:String>
+  <system:String x:Key="welcome.template">Modelo</system:String>
+
+  <system:String x:Key="yamleditor.default">Padrão: {0}</system:String>
+  <system:String x:Key="yamleditor.discarded">{0} tem erros, então ele não pode ser salvo. Suas mudanças foram descartadas.</system:String>
+  <system:String x:Key="yamleditor.errors">Erros: {0}, avisos: {1}. OpenUtau não pôde carregar este arquivo; conserte os erros para salvar.</system:String>
+  <system:String x:Key="yamleditor.noproblems">Nenhum problema encontrada</system:String>
+  <system:String x:Key="yamleditor.revert">Reverter</system:String>
+  <system:String x:Key="yamleditor.save">Salvar</system:String>
+  <system:String x:Key="yamleditor.syntax">YAML não válido: {0}</system:String>
+  <system:String x:Key="yamleditor.type.bool">verdadeiro ou falso</system:String>
+  <system:String x:Key="yamleditor.type.choice">um de {0}</system:String>
+  <system:String x:Key="yamleditor.type.integer">número inteiro</system:String>
+  <system:String x:Key="yamleditor.type.list">lista de {0}</system:String>
+  <system:String x:Key="yamleditor.type.map">mapa de {0}</system:String>
+  <system:String x:Key="yamleditor.type.number">número</system:String>
+  <system:String x:Key="yamleditor.type.section">seção de chaves</system:String>
+  <system:String x:Key="yamleditor.type.text">texto</system:String>
+  <system:String x:Key="yamleditor.unknownkey">Chave desconhecida "{0}", que OpenUtau ignora. Cheque a grafia.</system:String>
+  <system:String x:Key="yamleditor.unsaved">Salvar mudanças em {0}?</system:String>
+  <system:String x:Key="yamleditor.unsaved.caption">Mudanças não salvas</system:String>
+  <system:String x:Key="yamleditor.unsaved.errors">{0} tem erros, então não pode ser salvo. Descartar suas mudanças?</system:String>
+  <system:String x:Key="yamleditor.value">Valor: {0}</system:String>
+  <system:String x:Key="yamleditor.warnings">Avisos: {0}. OpenUtau ignora essas partes; você ainda pode salvar.</system:String>
+  <system:String x:Key="yamleditor.wrongtype">Esperava {0}.</system:String>
 </ResourceDictionary>

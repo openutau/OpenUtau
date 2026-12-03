@@ -13,9 +13,9 @@ namespace OpenUtau.Core.Ustx {
         public string Phonetic { get; private set; }
         public string Set { get; private set; }
         public USubbank[] Subbanks { get; private set; }
-        public string Color { get => string.Join(", ", Subbanks.Select(x => string.IsNullOrWhiteSpace(x.Color) ? "(main)" : x.Color)); }
-        public string Prefix { get => Subbanks.First().Prefix; }
-        public string Suffix { get => Subbanks.First().Suffix; }
+        public string Color { get => Subbanks == null ? string.Empty : string.Join(", ", Subbanks.Select(x => string.IsNullOrWhiteSpace(x.Color) ? "(main)" : x.Color)); }
+        public string Prefix { get => Subbanks?.First()?.Prefix ?? string.Empty; }
+        public string Suffix { get => Subbanks?.First()?.Suffix ?? string.Empty; }
         public string File { get; private set; }
         public string DisplayFile { get; private set; }
         public double Offset {
@@ -171,19 +171,9 @@ namespace OpenUtau.Core.Ustx {
         }
 
         private static void AddToneRange(string range, SortedSet<int> set) {
-            var parts = range.Split('-');
-            if (parts.Length == 1) {
-                int tone = MusicMath.NameToTone(parts[0]);
-                if (tone > 0) {
-                    set.Add(tone);
-                }
-            } else if (parts.Length == 2) {
-                int start = MusicMath.NameToTone(parts[0]);
-                int end = MusicMath.NameToTone(parts[1]);
-                if (start > 0 && end > 0) {
-                    for (int i = start; i <= end; ++i) {
-                        set.Add(i);
-                    }
+            if (MusicMath.TryParseToneRange(range, out int start, out int end)) {
+                for (int i = start; i <= end; ++i) {
+                    set.Add(i);
                 }
             }
         }
@@ -218,6 +208,7 @@ namespace OpenUtau.Core.Ustx {
         public virtual string Id { get; }
         public virtual string Name => name;
         public virtual Dictionary<string, string> LocalizedNames { get; }
+        public virtual IList<string> SearchTerms => Array.Empty<string>();
         public virtual USingerType SingerType { get; }
         public virtual string BasePath { get; }
         public virtual string Author { get; }
@@ -303,7 +294,7 @@ namespace OpenUtau.Core.Ustx {
             return TryGetOto(phoneme, out oto);
         }
 
-        public virtual IEnumerable<UOto> GetSuggestions(string text) { return emptyOtos; }
+        public virtual Dictionary<string, UOto> GetSuggestions(string text, bool isAlias) { return new Dictionary<string, UOto>(); }
         public virtual byte[] LoadPortrait() => null;
         public virtual byte[] LoadSample() => null;
         public override string ToString() => LocalizedName;

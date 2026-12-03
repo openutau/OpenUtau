@@ -1,10 +1,9 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
 using Microsoft.ML.OnnxRuntime.Tensors;
-using Newtonsoft.Json;
 using OpenUtau.Core.Render;
 
 namespace OpenUtau.Core.DiffSinger {
@@ -23,6 +22,22 @@ namespace OpenUtau.Core.DiffSinger {
                 {Format.Ustx.VOIC, (x, y) => x + (y - 100) * 12 / 100},
                 {Format.Ustx.TENC, (x, y) => x + y / 20},
             };
+
+        /// <summary>
+        /// Applies the user delta to a predicted variance curve and clamps it to the
+        /// range the acoustic model expects. Shared by the renderer and the .ds export
+        /// so the exported conditioning matches what is actually fed to the model.
+        /// </summary>
+        public static float ApplyVarianceDelta(string abbr, float predicted, float user) {
+            float value = VarianceDeltaFunctions[abbr](predicted, user);
+            if (abbr == ENE || abbr == Format.Ustx.BREC || abbr == Format.Ustx.VOIC) {
+                return Math.Clamp(value, -96f, 0f);
+            }
+            if (abbr == Format.Ustx.TENC) {
+                return Math.Clamp(value, -10f, 10f);
+            }
+            return value;
+        }
 
         public static float GetHeadMs(double frameMs) {
             return (float)(frameMs * headFrames);
@@ -64,35 +79,238 @@ namespace OpenUtau.Core.DiffSinger {
             return result.ToArray();
         }
 
+        /// <summary>
+        /// Model segments of a phrase: head "SP", phonemes (with an "SP"
+        /// silence segment per inter-phoneme gap, since merged phrases can
+        /// bridge gaps), and tail "SP". PhoneIndex is -1 for non-phonemes.
+        /// </summary>
+        public static List<(string Phoneme, double DurationMs, int PhoneIndex)> PaddedSegments(
+            RenderPhrase phrase, double frameMs, int headFrames, int tailFrames) {
+            var result = new List<(string, double, int)> { ("SP", headFrames * frameMs, -1) };
+            for (int i = 0; i < phrase.phones.Length; ++i) {
+                if (i > 0) {
+                    double gapMs = phrase.phones[i].positionMs - phrase.phones[i - 1].endMs;
+                    if (gapMs > 0) {
+                        result.Add(("SP", gapMs, -1));
+                    }
+                }
+                result.Add((phrase.phones[i].phoneme, phrase.phones[i].durationMs, i));
+            }
+            result.Add(("SP", tailFrames * frameMs, -1));
+            return result;
+        }
+
         public static int[] PaddedPhoneDurations(RenderPhrase phrase, double frameMs, int headFrames, int tailFrames) {
             return DurationsMsToFrames(
-                phrase.phones
-                    .Select(p => p.durationMs)
-                    .Prepend(headFrames * frameMs)
-                    .Append(tailFrames * frameMs),
+                PaddedSegments(phrase, frameMs, headFrames, tailFrames).Select(s => s.DurationMs),
                 frameMs);
         }
 
+        /// <summary>
+        /// The score notes the pitch predictor and the script export cover: notes
+        /// that have at least one phoneme, plus the extension notes ("+") that
+        /// continue one of them.
+        ///
+        /// A note without phonemes has no frames in the phone layout. An error note
+        /// (or a note the phonemizer skipped, or a context note from the previous
+        /// phrase) therefore must not get a note duration: it would push every
+        /// following note later than its phonemes, which shifts the rendered pitch.
+        /// </summary>
+        public static RenderNote[] NotesForPitch(RenderPhrase phrase) {
+            var withPhonemes = phrase.phones
+                .Select(phone => phone.noteIndex)
+                .ToHashSet();
+            // UVoicePart.Validate resolves Extends to the root of the chain, so one
+            // level is enough.
+            return phrase.notes
+                .Where(note => withPhonemes.Contains(note.noteIndex)
+                    || (note.extends >= 0 && withPhonemes.Contains(note.extends)))
+                .ToArray();
+        }
+
+        /// <summary>
+        /// The pitch predictor's note timeline (note_midi, note_dur, note_rest) for
+        /// the padded frame layout that starts at <paramref name="startMs"/>.
+        /// <c>PaddedToRealNoteIndex</c> maps each entry to the index of the phrase
+        /// note it follows, for the retake frame mask.
+        /// </summary>
+        public static (int[] NoteDur, float[] NoteMidi, bool[] NoteRest, int[] PaddedToRealNoteIndex) PaddedNoteTimeline(
+            RenderPhrase phrase, double startMs, double frameMs, int totalFrames, Func<string, bool> isVowel) {
+            var included = NotesForPitch(phrase);
+            if (included.Length == 0) {
+                throw new InvalidDataException("DiffSinger pitch prediction requires at least one note.");
+            }
+            var phraseIndexByNote = new Dictionary<RenderNote, int>();
+            for (int i = 0; i < phrase.notes.Length; ++i) {
+                phraseIndexByNote[phrase.notes[i]] = i;
+            }
+            var noteDurMsList = new List<double>();
+            var noteMidiList = new List<float>();
+            var noteRestList = new List<bool>();
+            var paddedToRealNoteIndex = new List<int>();
+            // Head padding. When the first note starts before the frame origin, only
+            // its frames from startMs belong to the layout; trim that overlap from
+            // the note instead of counting it a second time.
+            double firstNoteStartMs = included[0].positionMs;
+            double firstNoteOverlapMs = Math.Max(0, startMs - firstNoteStartMs);
+            noteDurMsList.Add(Math.Max(0, firstNoteStartMs - startMs));
+            noteMidiList.Add(included[0].adjustedTone);
+            noteRestList.Add(true);
+            paddedToRealNoteIndex.Add(phraseIndexByNote[included[0]]);
+            double prevNoteEndMs = firstNoteStartMs;
+            int prevRealIndex = -1;
+            bool isFirstNote = true;
+            foreach (var note in included) {
+                int realIndex = phraseIndexByNote[note];
+                double gapMs = note.positionMs - prevNoteEndMs;
+                if (gapMs > 0) {
+                    // Insert a rest note for the gap; associate it with the previous real note
+                    noteDurMsList.Add(gapMs);
+                    noteMidiList.Add(note.adjustedTone);
+                    noteRestList.Add(true);
+                    paddedToRealNoteIndex.Add(prevRealIndex);
+                }
+                double noteMs = note.durationMs;
+                if (isFirstNote) {
+                    noteMs = Math.Max(0, noteMs - firstNoteOverlapMs);
+                    isFirstNote = false;
+                }
+                noteDurMsList.Add(noteMs);
+                noteMidiList.Add(note.adjustedTone);
+                paddedToRealNoteIndex.Add(realIndex);
+                // Slur notes follow the previous note's rest status
+                if (note.lyric.StartsWith("+")) {
+                    noteRestList.Add(noteRestList[^1]);
+                } else {
+                    var phs = phrase.phones
+                        .SkipWhile(ph => ph.end <= note.position + 1)
+                        .TakeWhile(ph => ph.position < note.end - 1)
+                        .ToArray();
+                    bool isRest = phs.Length == 0
+                        || phs.All(ph => ph.phoneme == "AP" || ph.phoneme == "SP" || !isVowel(ph.phoneme));
+                    noteRestList.Add(isRest);
+                }
+                prevNoteEndMs = note.positionMs + note.durationMs;
+                prevRealIndex = realIndex;
+            }
+            // Tail padding
+            noteDurMsList.Add(GetTailMs(frameMs));
+            noteMidiList.Add(included[^1].adjustedTone);
+            noteRestList.Add(true);
+            paddedToRealNoteIndex.Add(prevRealIndex);
+
+            // Set tone for each rest group using nearest non-rest note
+            var noteRest = noteRestList;
+            var noteMidi = noteMidiList.ToArray();
+            if (noteRest.All(rest => rest)) {
+                Array.Fill(noteMidi, 60f);
+            } else {
+                var restGroups = new List<Tuple<int, int>>();
+                for (var i = 0; i < noteRest.Count; ++i) {
+                    if (!noteRest[i]) continue;
+                    var j = i + 1;
+                    for (; j < noteRest.Count && noteRest[j]; ++j) { }
+                    restGroups.Add(new Tuple<int, int>(i, j));
+                    i = j;
+                }
+                foreach (var restGroup in restGroups) {
+                    if (restGroup.Item1 == 0) {
+                        Array.Fill(noteMidi, noteMidi[restGroup.Item2], 0, restGroup.Item2);
+                    } else if (restGroup.Item2 == noteRest.Count) {
+                        Array.Fill(noteMidi, noteMidi[restGroup.Item1 - 1], restGroup.Item1, noteRest.Count - restGroup.Item1);
+                    } else {
+                        int mid = (restGroup.Item1 + restGroup.Item2 + 1) / 2;
+                        Array.Fill(noteMidi, noteMidi[restGroup.Item1 - 1], restGroup.Item1, mid - restGroup.Item1);
+                        Array.Fill(noteMidi, noteMidi[restGroup.Item2], mid, restGroup.Item2 - mid);
+                    }
+                }
+            }
+
+            var noteDur = FitDurationSum(DurationsMsToFrames(noteDurMsList, frameMs), totalFrames);
+            return (noteDur, noteMidi, noteRest.ToArray(), paddedToRealNoteIndex.ToArray());
+        }
+
+        /// <summary>
+        /// The note arrays of the .ds export (note_seq, note_dur, note_slur) for the
+        /// same notes as the pitch predictor, in milliseconds from the script offset.
+        /// </summary>
+        public static (int[] NoteSeq, double[] NoteDurMs, int[] NoteSlur) ScriptNoteTimeline(
+            RenderPhrase phrase, double headMs, double tailMs) {
+            var notes = NotesForPitch(phrase);
+            if (notes.Length == 0) {
+                throw new InvalidDataException("DiffSinger script export requires at least one note.");
+            }
+            double offsetMs = phrase.phones[0].positionMs - headMs;
+            var noteSeq = new List<int> { 0 };
+            var noteDurMs = new List<double> { Math.Max(0, notes[0].positionMs - offsetMs) };
+            var noteSlur = new List<int> { 0 };
+            double firstNoteOverlapMs = Math.Max(0, offsetMs - notes[0].positionMs);
+            bool isFirstNote = true;
+            double prevNoteEndMs = notes[0].positionMs;
+            foreach (var note in notes) {
+                double gapMs = note.positionMs - prevNoteEndMs;
+                if (gapMs > 0) {
+                    // Insert a rest note for the gap
+                    noteSeq.Add(0);
+                    noteDurMs.Add(gapMs);
+                    noteSlur.Add(0);
+                }
+                double noteMs = note.durationMs;
+                if (isFirstNote) {
+                    noteMs = Math.Max(0, noteMs - firstNoteOverlapMs);
+                    isFirstNote = false;
+                }
+                noteSeq.Add((note.lyric == "SP" || note.lyric == "AP") ? 0 : note.tone);
+                noteDurMs.Add(noteMs);
+                noteSlur.Add(note.lyric.StartsWith("+") ? 1 : 0);
+                prevNoteEndMs = note.positionMs + note.durationMs;
+            }
+            noteSeq.Add(0);//tail padding
+            noteDurMs.Add(tailMs);
+            noteSlur.Add(0);//tail padding
+            return (noteSeq.ToArray(), noteDurMs.ToArray(), noteSlur.ToArray());
+        }
+
+        public static long[] PaddedLanguageIds(
+            RenderPhrase phrase, double frameMs, int headFrames, int tailFrames, Func<string, long> langIdByPhoneme) {
+            return PaddedSegments(phrase, frameMs, headFrames, tailFrames)
+                .Select(s => s.PhoneIndex >= 0 ? langIdByPhoneme(phrase.phones[s.PhoneIndex].phoneme) : 0L)
+                .ToArray();
+        }
+
         public static (Int64[] wordDiv, Int64[] wordDur) PaddedWordDivAndDur(
-            RenderPhrase phrase, int[] phDur, Func<string, bool> isVowel) {
-            if (phrase.phones.Length == 0) {
+            RenderPhrase phrase, int[] phDur, Func<string, bool> isVowel, double frameMs, int headFrames, int tailFrames) {
+            return WordDivAndDur(
+                PaddedSegments(phrase, frameMs, headFrames, tailFrames), phDur, isVowel);
+        }
+
+        internal static (Int64[] wordDiv, Int64[] wordDur) WordDivAndDur(
+            IReadOnlyList<(string Phoneme, double DurationMs, int PhoneIndex)> segments,
+            int[] phDur, Func<string, bool> isVowel) {
+            if (segments.Count == 0) {
                 throw new InvalidDataException("DiffSinger word mode requires at least one phoneme.");
             }
-            if (phDur.Length != phrase.phones.Length + 2) {
+            if (phDur.Length != segments.Count) {
                 throw new InvalidDataException(
-                    $"DiffSinger word mode duration length mismatch: {phDur.Length} durations for {phrase.phones.Length + 2} padded tokens.");
+                    $"DiffSinger word mode duration length mismatch: {phDur.Length} durations for {segments.Count} padded tokens.");
             }
 
-            var vowelIds = Enumerable.Range(0, phrase.phones.Length)
-                .Where(i => isVowel(phrase.phones[i].phoneme))
+            var vowelIds = Enumerable.Range(0, segments.Count)
+                .Where(i => segments[i].PhoneIndex >= 0 && isVowel(segments[i].Phoneme))
                 .ToArray();
             if (vowelIds.Length == 0) {
-                vowelIds = new int[] { phrase.phones.Length - 1 };
+                // The last real phoneme (the tail "SP" is the last segment).
+                vowelIds = new int[] { segments.Count - 2 };
             }
 
+            // Vowel indexes are in segment space (phones shifted by +1 for the
+            // head "SP"), hence no +1 on the first word. The tail SP is its own
+            // word in the .ds format, so do not merge it into the last vowel group.
+            int tailIndex = segments.Count - 1;
             var wordDiv = vowelIds.Zip(vowelIds.Skip(1), (a, b) => (Int64)(b - a))
-                .Prepend(vowelIds[0] + 1)
-                .Append(phrase.phones.Length - vowelIds[^1] + 1)
+                .Prepend((Int64)vowelIds[0])
+                .Append((Int64)(tailIndex - vowelIds[^1]))
+                .Append(1L)
                 .ToArray();
 
             if (wordDiv.Any(d => d <= 0)) {
@@ -319,7 +537,7 @@ namespace OpenUtau.Core.DiffSinger {
 
         static Dictionary<string, int> LoadPhonemesFromJson(string filePath){
             var json = File.ReadAllText(filePath, Encoding.UTF8);
-            return JsonConvert.DeserializeObject<Dictionary<string, int>>(json);
+            return Json.Deserialize<Dictionary<string, int>>(json);
         }
 
         static Dictionary<string, int> LoadPhonemesFromTxt(string filePath){
@@ -333,7 +551,7 @@ namespace OpenUtau.Core.DiffSinger {
 
         public static Dictionary<string, int> LoadLanguageIds(string filePath){
             var json = File.ReadAllText(filePath, Encoding.UTF8);
-            return JsonConvert.DeserializeObject<Dictionary<string, int>>(json);
+            return Json.Deserialize<Dictionary<string, int>>(json);
         }
 
         public static string PhonemeLanguage(string phoneme){

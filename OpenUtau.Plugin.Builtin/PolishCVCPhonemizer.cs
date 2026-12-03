@@ -12,7 +12,7 @@ namespace OpenUtau.Plugin.Builtin {
     [Phonemizer("Polish CVC Phonemizer", "PL CVC", "Heiden.BZR", language: "PL")]
     public class PolishCVCPhonemizer : SyllableBasedPhonemizer {
 
-        private readonly string[] vowels = "a A e E i o u y".Split(" ");
+        private readonly new string[] vowels = "a A e E i o u y".Split(" ");
         protected override string[] GetVowels() => vowels;
 
         protected override List<string> ProcessSyllable(Syllable syllable) {
@@ -65,6 +65,15 @@ namespace OpenUtau.Plugin.Builtin {
             }
 
             return phonemes;
+        }
+
+        // Endings has 50 ticks gap
+        protected override bool NoGap => true;
+
+        protected override double GetTransitionBasicLengthMs(string alias, int tone, PhonemeAttributes attr) {
+            double otoLength = GetTransitionBasicLengthMsByOto(alias, tone, attr);
+
+            return otoLength;
         }
     }
 }

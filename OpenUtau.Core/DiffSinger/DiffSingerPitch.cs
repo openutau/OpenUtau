@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -27,12 +27,18 @@ namespace OpenUtau.Core.DiffSinger
         DiffSingerSpeakerEmbedManager speakerEmbedManager;
         const string PEXP = DiffSingerUtils.PEXP;
 
+        public float FrameMs => frameMs;
+
         public DsPitch(string rootPath)
         {
             this.rootPath = rootPath;
-            dsConfig = Core.Yaml.DefaultDeserializer.Deserialize<DsConfig>(
-                File.ReadAllText(Path.Combine(rootPath, "dsconfig.yaml"),
-                    System.Text.Encoding.UTF8));
+            var dsconfigPath = Path.Combine(rootPath, "dsconfig.yaml");
+            try {
+                dsConfig = Core.Yaml.DefaultDeserializer.Deserialize<DsConfig>(
+                    File.ReadAllText(dsconfigPath, System.Text.Encoding.UTF8));
+            } catch (Exception e) {
+                throw new Exception($"Failed to load {dsconfigPath}", e);
+            }
             if(dsConfig.pitch == null){
                 throw new Exception("This voicebank doesn't contain a pitch model");
             }
@@ -46,7 +52,7 @@ namespace OpenUtau.Core.DiffSinger
                     languageIds = DiffSingerUtils.LoadLanguageIds(langIdPath);
                 } catch (Exception e) {
                     Log.Error(e, $"failed to load language id from {langIdPath}");
-                    return;
+                    throw new Exception($"Failed to load {langIdPath}", e);
                 }
             }
             //Load phonemes list
@@ -76,11 +82,15 @@ namespace OpenUtau.Core.DiffSinger
             if(!File.Exists(file)){
                 throw new Exception($"File not found: {file}");
             }
-            var g2pBuilder = G2pDictionary.NewBuilder().Load(File.ReadAllText(file));
-            //SP and AP should always be vowel
-            g2pBuilder.AddSymbol("SP", true);
-            g2pBuilder.AddSymbol("AP", true);
-            return g2pBuilder.Build();
+            try {
+                var g2pBuilder = G2pDictionary.NewBuilder().Load(File.ReadAllText(file));
+                //SP and AP should always be vowel
+                g2pBuilder.AddSymbol("SP", true);
+                g2pBuilder.AddSymbol("AP", true);
+                return g2pBuilder.Build();
+            } catch (Exception e) {
+                throw new Exception($"Failed to load {file}", e);
+            }
         }
 
         public DiffSingerSpeakerEmbedManager getSpeakerEmbedManager(){
@@ -99,7 +109,7 @@ namespace OpenUtau.Core.DiffSinger
             return token;
         }
         
-        public RenderPitchResult Process(RenderPhrase phrase){
+        public RenderPitchResult Process(RenderPhrase phrase, double? pitchStepsOverride = null, bool fastRealtime = false, HashSet<int>? retakeNoteIndexes = null, float[]? existingPitch = null){
             var startMs = phrase.phones[0].positionMs - DiffSingerUtils.GetHeadMs(frameMs);
             int headFrames = DiffSingerUtils.headFrames;
             int tailFrames = DiffSingerUtils.tailFrames;
@@ -112,12 +122,8 @@ namespace OpenUtau.Core.DiffSinger
             }
             //Linguistic Encoder
             var linguisticInputs = new List<NamedOnnxValue>();
-            var tokens = phrase.phones
-                .Select(p => p.phoneme)
-                .Prepend("SP")
-                .Append("SP")
-                .Select(x => (Int64)PhonemeTokenize(x))
-                .ToArray();
+            var segments = DiffSingerUtils.PaddedSegments(phrase, frameMs, headFrames, tailFrames);
+            var tokens = segments.Select(x => (Int64)PhonemeTokenize(x.Phoneme)).ToArray();
             var ph_dur = DiffSingerUtils.PaddedPhoneDurations(phrase, frameMs, headFrames, tailFrames);
             int totalFrames = ph_dur.Sum();
             linguisticInputs.Add(NamedOnnxValue.CreateFromTensor("tokens",
@@ -125,7 +131,7 @@ namespace OpenUtau.Core.DiffSinger
                 .Reshape(new int[] { 1, tokens.Length })));
             if(dsConfig.predict_dur){
                 //if predict_dur is true, use word encode mode
-                var (word_div, word_dur) = DiffSingerUtils.PaddedWordDivAndDur(phrase, ph_dur, g2p.IsVowel);
+                var (word_div, word_dur) = DiffSingerUtils.PaddedWordDivAndDur(phrase, ph_dur, g2p.IsVowel, frameMs, headFrames, tailFrames);
                 linguisticInputs.Add(NamedOnnxValue.CreateFromTensor("word_div",
                     new DenseTensor<Int64>(word_div, new int[] { word_div.Length }, false)
                     .Reshape(new int[] { 1, word_div.Length })));
@@ -140,13 +146,10 @@ namespace OpenUtau.Core.DiffSinger
             }
             //Language id
             if(dsConfig.use_lang_id){
-                var langIdByPhone = phrase.phones
-                    .Select(p => (long)languageIds.GetValueOrDefault(
-                        DiffSingerUtils.PhonemeLanguage(p.phoneme),0
-                        ))
-                    .Prepend(0)
-                    .Append(0)
-                    .ToArray();
+                var langIdByPhone = DiffSingerUtils.PaddedLanguageIds(
+                    phrase, frameMs, headFrames, tailFrames,
+                    phoneme => (long)languageIds.GetValueOrDefault(
+                        DiffSingerUtils.PhonemeLanguage(phoneme), 0));
                 var langIdTensor = new DenseTensor<Int64>(langIdByPhone, new int[] { langIdByPhone.Length }, false)
                     .Reshape(new int[] { 1, langIdByPhone.Length });
                 linguisticInputs.Add(NamedOnnxValue.CreateFromTensor("languages", langIdTensor));
@@ -159,8 +162,10 @@ namespace OpenUtau.Core.DiffSinger
             var linguisticOutputs = linguisticCache?.Load();
             if (linguisticOutputs is null) {
                 linguisticOutputs = linguisticModel.Run(linguisticInputs).Cast<NamedOnnxValue>().ToList();
-                linguisticCache?.Save(linguisticOutputs);
-                phrase.AddCacheFile(linguisticCache?.Filename);
+                if (!fastRealtime) {
+                    linguisticCache?.Save(linguisticOutputs);
+                    phrase.AddCacheFile(linguisticCache?.Filename);
+                }
             }
             Tensor<float> encoder_out = linguisticOutputs
                 .Where(o => o.Name == "encoder_out")
@@ -171,86 +176,29 @@ namespace OpenUtau.Core.DiffSinger
                 .First()
                 .AsTensor<bool>();
             
-            //Build note durations, inserting rest notes for gaps between notes
-            //that are bridged by ahead-of-time consonants in the same phrase
-            var noteDurMsList = new List<double>();
-            var noteMidiList = new List<float>();
-            var noteRestList = new List<bool>();
-            //Head padding
-            noteDurMsList.Add(Math.Max(0, phrase.notes[0].positionMs - startMs));
-            noteMidiList.Add(phrase.notes[0].adjustedTone);
-            noteRestList.Add(true);
-            double prevNoteEndMs = phrase.notes[0].positionMs;
-            foreach (var note in phrase.notes) {
-                double gapMs = note.positionMs - prevNoteEndMs;
-                if (gapMs > 0) {
-                    //Insert a rest note for the gap
-                    noteDurMsList.Add(gapMs);
-                    noteMidiList.Add(note.adjustedTone);
-                    noteRestList.Add(true);
-                }
-                noteDurMsList.Add(note.durationMs);
-                noteMidiList.Add(note.adjustedTone);
-                //Slur notes follow the previous note's rest status
-                if (note.lyric.StartsWith("+")) {
-                    noteRestList.Add(noteRestList[^1]);
-                } else {
-                    var phs = phrase.phones
-                        .SkipWhile(ph => ph.end <= note.position + 1)
-                        .TakeWhile(ph => ph.position < note.end - 1)
-                        .ToArray();
-                    bool isRest = phs.Length == 0
-                        || phs.All(ph => ph.phoneme == "AP" || ph.phoneme == "SP" || !g2p.IsVowel(ph.phoneme));
-                    noteRestList.Add(isRest);
-                }
-                prevNoteEndMs = note.positionMs + note.durationMs;
-            }
-            //Tail padding
-            noteDurMsList.Add(DiffSingerUtils.GetTailMs(frameMs));
-            noteMidiList.Add(phrase.notes[^1].adjustedTone);
-            noteRestList.Add(true);
-
-            //Set tone for each rest group using nearest non-rest note
-            var note_rest = noteRestList;
-            var note_midi = noteMidiList.ToArray();
-            if (note_rest.All(rest => rest)) {
-                Array.Fill(note_midi, 60f);
-            } else {
-                var restGroups = new List<Tuple<int, int>>();
-                for (var i = 0; i < note_rest.Count; ++i) {
-                    if (!note_rest[i]) continue;
-                    var j = i + 1;
-                    for (; j < note_rest.Count && note_rest[j]; ++j) { }
-                    restGroups.Add(new Tuple<int, int>(i, j));
-                    i = j;
-                }
-                foreach (var restGroup in restGroups) {
-                    if (restGroup.Item1 == 0) {
-                        Array.Fill(note_midi, note_midi[restGroup.Item2], 0, restGroup.Item2);
-                    } else if (restGroup.Item2 == note_rest.Count) {
-                        Array.Fill(note_midi, note_midi[restGroup.Item1 - 1], restGroup.Item1, note_rest.Count - restGroup.Item1);
-                    } else {
-                        int mid = (restGroup.Item1 + restGroup.Item2 + 1) / 2;
-                        Array.Fill(note_midi, note_midi[restGroup.Item1 - 1], restGroup.Item1, mid - restGroup.Item1);
-                        Array.Fill(note_midi, note_midi[restGroup.Item2], mid, restGroup.Item2 - mid);
-                    }
-                }
-            }
-
-            var note_dur = DiffSingerUtils.FitDurationSum(
-                    DiffSingerUtils.DurationsMsToFrames(noteDurMsList, frameMs),
-                    totalFrames)
-                .ToList();
+            //Build the note timeline for the pitch predictor. Notes without
+            //phonemes (error notes, notes the phonemizer skipped) are left out:
+            //they own no frames in the phone timeline, so keeping their duration
+            //would shift every following note in the prediction.
+            var (note_dur, note_midi, note_rest, paddedToRealNoteIndex) =
+                DiffSingerUtils.PaddedNoteTimeline(phrase, startMs, frameMs, totalFrames, g2p.IsVowel);
             var pitch = Enumerable.Repeat(60f, totalFrames).ToArray();
             var retake = Enumerable.Repeat(true, totalFrames).ToArray();
+            if (retakeNoteIndexes != null && existingPitch != null) {
+                retake = DiffSingerRetake.BuildRetakeFrameMask(
+                    note_dur, paddedToRealNoteIndex, retakeNoteIndexes, totalFrames);
+                for (int i = 0; i < totalFrames && i < existingPitch.Length; i++) {
+                    pitch[i] = existingPitch[i];
+                }
+            }
             var pitchInputs = new List<NamedOnnxValue>();
             pitchInputs.Add(NamedOnnxValue.CreateFromTensor("encoder_out", encoder_out));
             pitchInputs.Add(NamedOnnxValue.CreateFromTensor("note_midi",
                 new DenseTensor<float>(note_midi, new int[] { note_midi.Length }, false)
                 .Reshape(new int[] { 1, note_midi.Length })));
             pitchInputs.Add(NamedOnnxValue.CreateFromTensor("note_dur",
-                new DenseTensor<Int64>(note_dur.Select(x=>(Int64)x).ToArray(), new int[] { note_dur.Count }, false)
-                .Reshape(new int[] { 1, note_dur.Count })));
+                new DenseTensor<Int64>(note_dur.Select(x=>(Int64)x).ToArray(), new int[] { note_dur.Length }, false)
+                .Reshape(new int[] { 1, note_dur.Length })));
             pitchInputs.Add(NamedOnnxValue.CreateFromTensor("ph_dur",
                 new DenseTensor<Int64>(ph_dur.Select(x=>(Int64)x).ToArray(), new int[] { ph_dur.Length }, false)
                 .Reshape(new int[] { 1, ph_dur.Length })));
@@ -260,18 +208,11 @@ namespace OpenUtau.Core.DiffSinger
             pitchInputs.Add(NamedOnnxValue.CreateFromTensor("retake",
                 new DenseTensor<bool>(retake, new int[] { retake.Length }, false)
                 .Reshape(new int[] { 1, retake.Length })));
-            var steps = Preferences.Default.DiffSingerStepsPitch;
-            if (dsConfig.useContinuousAcceleration) {
-                pitchInputs.Add(NamedOnnxValue.CreateFromTensor("steps",
-                    new DenseTensor<long>(new long[] { steps }, new int[] { 1 }, false)));
+            if (pitchStepsOverride.HasValue) {
+                AddPitchSamplingInputs(pitchInputs, pitchStepsOverride.Value);
             } else {
-                // find a largest integer speedup that are less than 1000 / steps and is a factor of 1000
-                long speedup = Math.Max(1, 1000 / steps);
-                while (1000 % speedup != 0 && speedup > 1) {
-                    speedup--;
-                }
-                pitchInputs.Add(NamedOnnxValue.CreateFromTensor("speedup",
-                    new DenseTensor<long>(new long[] { speedup }, new int[] { 1 },false)));
+                var steps = Preferences.Default.DiffSingerStepsPitch;
+                AddPitchSamplingInputs(pitchInputs, steps);
             }
 
             //expressiveness
@@ -300,8 +241,8 @@ namespace OpenUtau.Core.DiffSinger
             //Melody encoder
             if(dsConfig.use_note_rest) {
                 pitchInputs.Add(NamedOnnxValue.CreateFromTensor("note_rest",
-                new DenseTensor<bool>(note_rest.ToArray(), new int[] { note_rest.Count }, false)
-                .Reshape(new int[] { 1, note_rest.Count })));
+                new DenseTensor<bool>(note_rest, new int[] { note_rest.Length }, false)
+                .Reshape(new int[] { 1, note_rest.Length })));
             }
 
             Onnx.VerifyInputNames(pitchModel, pitchInputs);
@@ -314,16 +255,68 @@ namespace OpenUtau.Core.DiffSinger
                     .Select(i=>(float)phrase.timeAxis.MsPosToTickPos(startMs + i*frameMs) - phrase.position)
                     .Append((float)phrase.duration + 1)
                     .ToArray(),
-                    tones = pitch_out.Append(pitch_out[^1]).ToArray()
+                    tones = pitch_out.Append(pitch_out[^1]).ToArray(),
+                    retakeMask = retakeNoteIndexes != null ? retake.Append(retake[^1]).ToArray() : null,
                 };
             }else{
                 return new RenderPitchResult{
                     ticks = Enumerable.Range(0,totalFrames)
                     .Select(i=>(float)phrase.timeAxis.MsPosToTickPos(startMs + i*frameMs) - phrase.position)
                     .ToArray(),
-                    tones = pitch_out
+                    tones = pitch_out,
+                    retakeMask = retakeNoteIndexes != null ? retake : null,
                 };
             }
+        }
+
+        const int DiffusionTimesteps = 1000;
+
+        /// <summary>
+        /// Maps requested sampling steps to ONNX inputs. Values below 1 use shallow depth (0.5 → depth 0.5)
+        /// when the pitch model exposes a depth input; otherwise falls back to the fastest single step.
+        /// </summary>
+        void AddPitchSamplingInputs(List<NamedOnnxValue> pitchInputs, double steps) {
+            var inputNames = pitchModel.InputNames.ToHashSet();
+            if (steps < 1.0 && inputNames.Contains("depth")) {
+                double depth = Math.Clamp(steps, 0.01, 1.0);
+                long samplingSteps = 1;
+                if (dsConfig.useContinuousAcceleration) {
+                    pitchInputs.Add(NamedOnnxValue.CreateFromTensor("depth",
+                        new DenseTensor<float>(new float[] { (float)depth }, new int[] { 1 }, false)));
+                    pitchInputs.Add(NamedOnnxValue.CreateFromTensor("steps",
+                        new DenseTensor<long>(new long[] { samplingSteps }, new int[] { 1 }, false)));
+                } else {
+                    long int64Depth = Math.Clamp((long)Math.Round(depth * DiffusionTimesteps), 1, DiffusionTimesteps);
+                    long speedup = Math.Max(1, int64Depth / samplingSteps);
+                    while (int64Depth % speedup != 0 && speedup > 1) {
+                        speedup--;
+                    }
+                    int64Depth = int64Depth / speedup * speedup;
+                    pitchInputs.Add(NamedOnnxValue.CreateFromTensor("depth",
+                        new DenseTensor<long>(new long[] { int64Depth }, new int[] { 1 }, false)));
+                    pitchInputs.Add(NamedOnnxValue.CreateFromTensor("speedup",
+                        new DenseTensor<long>(new long[] { speedup }, new int[] { 1 }, false)));
+                }
+                return;
+            }
+            if (dsConfig.useContinuousAcceleration) {
+                long intSteps = (long)Math.Max(1, Math.Round(steps));
+                pitchInputs.Add(NamedOnnxValue.CreateFromTensor("steps",
+                    new DenseTensor<long>(new long[] { intSteps }, new int[] { 1 }, false)));
+                return;
+            }
+            long fullSpeedup = ComputePitchSpeedup(steps);
+            pitchInputs.Add(NamedOnnxValue.CreateFromTensor("speedup",
+                new DenseTensor<long>(new long[] { fullSpeedup }, new int[] { 1 }, false)));
+        }
+
+        static long ComputePitchSpeedup(double steps) {
+            steps = Math.Max(0.5, steps);
+            long speedup = (long)Math.Max(1, Math.Round(DiffusionTimesteps / steps));
+            while (DiffusionTimesteps % speedup != 0 && speedup > 1) {
+                speedup--;
+            }
+            return speedup;
         }
 
         private bool disposedValue;

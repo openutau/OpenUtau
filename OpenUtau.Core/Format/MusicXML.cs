@@ -73,6 +73,22 @@ namespace OpenUtau.Core.Format
             return lyric.Syllabic[0];
         }
 
+        /// <summary>
+        /// Find the divisions in effect at the start of a part.
+        /// The first measure may be empty or have no attributes, so look for the first
+        /// attributes element that specifies divisions. Fall back to 1 (one division per quarter note).
+        /// </summary>
+        static int InitialDivisions(MusicXMLSchema.ScorePartwisePart part) {
+            foreach (var measure in part.Measure) {
+                foreach (var attributes in measure.Attributes) {
+                    if (attributes.DivisionsSpecified && attributes.Divisions > 0) {
+                        return (int)attributes.Divisions;
+                    }
+                }
+            }
+            return 1;
+        }
+
         static public UProject LoadProject(string file) {
             UProject uproject = new UProject();
             Ustx.AddDefaultExpressions(uproject);
@@ -93,7 +109,7 @@ namespace OpenUtau.Core.Format
                 upart.trackNo = utrack.TrackNo;
                 uproject.parts.Add(upart);
 
-                int divisions = (int)part.Measure[0].Attributes[0].Divisions;
+                int divisions = InitialDivisions(part);
                 int prevPosTick = 0;
                 int currPosTick = 0;
 
@@ -206,6 +222,13 @@ namespace OpenUtau.Core.Format
                                     prevPosTick = currPosTick;
                                 }
                                 break;
+                            case MusicXMLSchema.Attributes attributes: {
+                                    // Divisions may change in the middle of a part, even mid-measure.
+                                    if (attributes.DivisionsSpecified && attributes.Divisions > 0) {
+                                        divisions = (int)attributes.Divisions;
+                                    }
+                                }
+                                break;
                         }
                     }
                 }
@@ -237,7 +260,12 @@ namespace OpenUtau.Core.Format
         static public double? MeasureBPM(MusicXMLSchema.ScorePartwisePartMeasure measure)
         {
             foreach (var direction in measure.Directions) {
-                if (direction.Sound != null) { return (double)direction.Sound.Tempo; }
+                // A <sound> element may carry only other attributes, such as dynamics.
+                // Without a tempo attribute (or with tempo 0) it does not set the tempo.
+                var sound = direction.Sound;
+                if (sound != null && sound.TempoSpecified && sound.Tempo > 0) {
+                    return (double)sound.Tempo;
+                }
             }
             return null;
         }
