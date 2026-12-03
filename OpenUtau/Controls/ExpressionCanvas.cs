@@ -420,32 +420,15 @@ namespace OpenUtau.App.Controls {
             if (!track.IsHiFiUtauNoteCurve(descriptor)) {
                 return false;
             }
-            float globalOffset = SetGlobalCurveCommand.GetGlobalOffset(
-                Part!, descriptor.abbr, descriptor);
-            var overrides = Part!.phonemes
-                .Where(phoneme => !phoneme.Error && phoneme.Parent != null)
-                .Select(phoneme => (phoneme, expression: phoneme.GetExpression(project, track, descriptor.abbr)))
-                .Where(item => item.expression.Item2)
-                .ToList();
-            if (overrides.Count == 0 && Math.Abs(globalOffset) < 0.001f) {
+            var effective = Core.Pipeline.CurveSource.FromHiFiUtauNoteValues(
+                project, track, Part!, descriptor, curveXs, curveYs);
+            if (effective == null) {
                 return false;
             }
-
             int lTick = (int)Math.Floor(leftTick / UCurve.interval) * UCurve.interval;
             int rTick = (int)Math.Ceiling(rightTick / UCurve.interval) * UCurve.interval;
-            var ticks = curveXs
-                .Concat(new[] { lTick, rTick })
-                .Concat(overrides.SelectMany(item => new[] {
-                    item.phoneme.position - UCurve.interval,
-                    item.phoneme.position,
-                    item.phoneme.End - UCurve.interval,
-                    item.phoneme.End,
-                }))
-                .Where(tick => tick >= lTick && tick <= rTick)
-                .Distinct()
-                .OrderBy(tick => tick)
-                .ToList();
-            var values = ticks.Select(GetEffectiveValue).ToList();
+            var ticks = effective.Xs.Where(tick => lTick < tick && tick < rTick).Prepend(lTick).Append(rTick).ToList();
+            var values = ticks.Select(effective.Sample).ToList();
 
             var fillGeometry = new PathGeometry();
             var fillFigure = new PathFigure {
@@ -496,39 +479,6 @@ namespace OpenUtau.App.Controls {
             double ValueToY(float value) => defaultHeight - Bounds.Height *
                 (value - descriptor.defaultValue) / (descriptor.max - descriptor.min);
 
-            float GetEffectiveValue(int tick) {
-                foreach (var item in overrides) {
-                    if (item.phoneme.position <= tick && tick < item.phoneme.End) {
-                        if (!HasDrawnCurveAt(tick)) {
-                            return Math.Clamp(
-                                item.expression.Item1 + globalOffset,
-                                descriptor.min,
-                                descriptor.max);
-                        }
-                        break;
-                    }
-                }
-                return Math.Clamp(
-                    SampleCurve(tick) + globalOffset,
-                    descriptor.min,
-                    descriptor.max);
-            }
-
-            bool HasDrawnCurveAt(int tick) =>
-                curveXs.Count > 0 && curveXs[0] <= tick && tick <= curveXs[^1];
-
-            float SampleCurve(int tick) {
-                int index = curveXs.BinarySearch(tick);
-                if (index >= 0) {
-                    return curveYs[index];
-                }
-                index = ~index;
-                if (index > 0 && index < curveXs.Count) {
-                    return (float)MusicMath.Linear(
-                        curveXs[index - 1], curveXs[index], curveYs[index - 1], curveYs[index], tick);
-                }
-                return descriptor.defaultValue;
-            }
         }
 
         static IPen DrivenPen => new Pen(ThemeManager.FinalPitchBrush, 1.5, new DashStyle(new double[] { 3, 2 }, 0));

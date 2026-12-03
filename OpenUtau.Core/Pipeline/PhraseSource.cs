@@ -162,6 +162,52 @@ namespace OpenUtau.Core.Pipeline {
         internal static CurveSource Empty(string abbr, int defaultY, float min) =>
             new CurveSource(abbr, Array.Empty<int>(), Array.Empty<int>(), defaultY, min, true);
 
+        public static CurveSource? FromHiFiUtauNoteValues(UProject project, UTrack track, UVoicePart part,
+                UExpressionDescriptor descriptor, List<int> drawnXs, List<int> drawnYs) {
+            float offset = SetGlobalCurveCommand.GetGlobalOffset(part, descriptor.abbr, descriptor);
+            var overrides = part.phonemes
+                .Where(p => !p.Error && p.Parent != null && p.position < p.End)
+                .Select(p => (start: p.position, end: p.End, expression: p.GetExpression(project, track, descriptor.abbr)))
+                .Where(p => p.expression.Item2)
+                .OrderBy(p => p.start)
+                .ToArray();
+            if (overrides.Length == 0 && offset == 0) {
+                return null;
+            }
+
+            var ticks = new SortedSet<int>(drawnXs);
+            if (drawnXs.Count > 0) {
+                ticks.Add(drawnXs[0] - 1);
+                ticks.Add(drawnXs[^1] + 1);
+            }
+            foreach (var (start, end, _) in overrides) {
+                ticks.Add(start - 1);
+                ticks.Add(start);
+                ticks.Add(end - 1);
+                ticks.Add(end);
+            }
+
+            int Effective(float value) => (int)Math.Round(Math.Clamp(value + offset, descriptor.min, descriptor.max));
+            var drawn = new UCurve(descriptor) { xs = drawnXs, ys = drawnYs };
+            int phone = 0;
+            int[] xs = ticks.ToArray();
+            var ys = new int[xs.Length];
+            for (int i = 0; i < xs.Length; i++) {
+                int tick = xs[i];
+                while (phone < overrides.Length && overrides[phone].end <= tick) {
+                    phone++;
+                }
+                float value = descriptor.CustomDefaultValue;
+                if (drawnXs.Count > 0 && drawnXs[0] <= tick && tick <= drawnXs[^1]) {
+                    value = drawn.Sample(tick);
+                } else if (phone < overrides.Length && overrides[phone].start <= tick) {
+                    value = overrides[phone].expression.Item1;
+                }
+                ys[i] = Effective(value);
+            }
+            return new CurveSource(descriptor.abbr, xs, ys, Effective(descriptor.CustomDefaultValue), descriptor.min, false);
+        }
+
         public int Sample(int x) {
             int idx = Array.BinarySearch(Xs, x);
             if (idx >= 0) {
@@ -485,13 +531,21 @@ namespace OpenUtau.Core.Pipeline {
                     n.Next != null ? noteIndexByNote[n.Next] : -1,
                     n.Extends != null ? noteIndexByNote[n.Extends] : -1);
             }
-            Curves = part.curves
-                .Select(c => new CurveSource(c, (int)(c.descriptor?.defaultValue ?? 0)))
-                .ToArray();
             // The supported project curve descriptors, in document order.
             CurveDescriptors = project.expressions.Values
                 .Where(d => d.type == UExpressionType.Curve && Renderer.SupportsExpression(d))
                 .ToArray();
+            var curves = part.curves.Select(c => new CurveSource(c, (int)(c.descriptor?.defaultValue ?? 0))).ToList();
+            foreach (var descriptor in CurveDescriptors.Where(track.IsHiFiUtauNoteCurve)) {
+                var drawn = part.curves.FirstOrDefault(c => c.abbr == descriptor.abbr);
+                var effective = CurveSource.FromHiFiUtauNoteValues(project, track, part, descriptor,
+                    drawn?.xs ?? new List<int>(), drawn?.ys ?? new List<int>());
+                if (effective != null) {
+                    curves.RemoveAll(c => c.Abbr == descriptor.abbr);
+                    curves.Add(effective);
+                }
+            }
+            Curves = curves.ToArray();
             Resolution = project.resolution;
             CurveDefaults = project.expressions.Values
                 .Where(d => d.type == UExpressionType.Curve)

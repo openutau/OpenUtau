@@ -440,31 +440,6 @@ namespace OpenUtau.Core {
         }
     }
 
-    public class ShiftCurveRangeCommand : ExpCommand {
-        readonly string abbr;
-        readonly int[] oldXs, oldYs, newXs, newYs;
-        public bool HasChanges { get; }
-        public override ValidateOptions ValidateOptions => new ValidateOptions { SkipTiming = true, Part = Part, SkipPhonemizer = true, SkipPhoneme = true };
-        public ShiftCurveRangeCommand(UVoicePart part, string abbr, IEnumerable<(int start, int end, float delta)> ranges) : base(part) {
-            this.abbr = abbr;
-            var curve = part.curves.FirstOrDefault(c => c.abbr == abbr);
-            oldXs = curve?.xs.ToArray() ?? Array.Empty<int>(); oldYs = curve?.ys.ToArray() ?? Array.Empty<int>();
-            var xs = oldXs.ToList(); var ys = oldYs.ToList();
-            if (curve != null) foreach (var (start, end, delta) in ranges.OrderBy(r => r.start)) {
-                if (Math.Abs(delta) < .001f || oldXs.Length == 0 || oldXs[0] >= end || oldXs[^1] < start) continue;
-                var snapshot = new UCurve(curve.descriptor) { xs = xs.ToList(), ys = ys.ToList() };
-                int innerEnd = Math.Max(start, end - UCurve.interval);
-                foreach (var (x, y) in new[] { (start - UCurve.interval, snapshot.Sample(start - UCurve.interval)), (start, snapshot.Sample(start)), (innerEnd, snapshot.Sample(innerEnd)), (end, snapshot.Sample(end)) }) Upsert(xs, ys, x, (int)Math.Round(Math.Clamp(y + delta, curve.descriptor.min, curve.descriptor.max)));
-                for (int i = 0; i < xs.Count; i++) if (start <= xs[i] && xs[i] < end) ys[i] = (int)Math.Round(Math.Clamp(ys[i] + delta, curve.descriptor.min, curve.descriptor.max));
-            }
-            newXs = xs.ToArray(); newYs = ys.ToArray(); HasChanges = !oldXs.SequenceEqual(newXs) || !oldYs.SequenceEqual(newYs);
-        }
-        public override string ToString() => "Shift Curve";
-        public override void Execute() => SetCurve(newXs, newYs);
-        public override void Unexecute() => SetCurve(oldXs, oldYs);
-        void SetCurve(int[] xs, int[] ys) { var c = Part.curves.FirstOrDefault(c => c.abbr == abbr); if (c == null) return; c.xs.Clear(); c.xs.AddRange(xs); c.ys.Clear(); c.ys.AddRange(ys); }
-        static void Upsert(List<int> xs, List<int> ys, int x, int y) { int i = xs.BinarySearch(x); if (i >= 0) ys[i] = y; else { i = ~i; xs.Insert(i, x); ys.Insert(i, y); } }
-    }
 
     public class SetGlobalCurveCommand : ExpCommand {
         readonly UProject project; readonly string abbr; readonly int[] oldXs, oldYs, newXs, newYs; readonly float? oldGlobalValue, newGlobalValue;

@@ -117,6 +117,27 @@ namespace OpenUtau.Core.Ustx {
                 ys.RemoveRange(li, ri - li + 1);
             }
         }
+
+        // Outside the drawn span the note's own expression supplies the value.
+        public void SetExistingRange(int start, int end, int value) {
+            if (xs.Count == 0 || start >= end) {
+                return;
+            }
+            int first = Math.Max(start, xs[0]);
+            int last = Math.Min(end - 1, xs[^1]);
+            if (first > last || IsEmptyBetween(first, last, value)) {
+                return;
+            }
+            if (first > xs[0]) {
+                Insert(first - 1, Sample(first - 1));
+            }
+            if (last < xs[^1]) {
+                Insert(last + 1, Sample(last + 1));
+            }
+            DeleteBetweenExclusive(first, last);
+            Insert(first, value);
+            Insert(last, value);
+        }
         public void Simplify() {
             if (xs == null || xs.Count < 3) {
                 return;

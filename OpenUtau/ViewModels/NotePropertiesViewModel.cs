@@ -440,7 +440,6 @@ namespace OpenUtau.App.ViewModels {
             cmd is ResetExpressionsCommand ||
             cmd is SetCurveCommand ||
             cmd is MergedSetCurveCommand ||
-            cmd is ShiftCurveRangeCommand ||
             cmd is SetGlobalCurveCommand ||
             cmd is PasteCurveCommand ||
             cmd is ClearCurveCommand;
@@ -802,34 +801,32 @@ namespace OpenUtau.App.ViewModels {
                 if (!track.TryGetExpDescriptor(DocManager.Inst.Project, abbr, out UExpressionDescriptor descriptor)) {
                     return;
                 }
-                if (descriptor.CustomDefaultValue == value) {
+                if (track.IsHiFiUtauNoteCurve(descriptor)) {
+                    float globalOffset = SetGlobalCurveCommand.GetGlobalOffset(
+                        Part, descriptor.abbr, descriptor);
+                    value = value.HasValue
+                        ? Math.Clamp(value.Value - globalOffset, descriptor.min, descriptor.max)
+                        : null;
+                    var curve = Part.curves.FirstOrDefault(c => c.abbr == abbr);
+                    if (curve != null && curve.xs.Count > 0) {
+                        var edited = curve.Clone();
+                        int target = (int)Math.Round(value ?? descriptor.CustomDefaultValue);
+                        foreach (var note in selectedNotes) {
+                            var (start, end) = GetNoteExpressionRange(note);
+                            edited.SetExistingRange(start, end, target);
+                        }
+                        if (!curve.xs.SequenceEqual(edited.xs) || !curve.ys.SequenceEqual(edited.ys)) {
+                            DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(
+                                DocManager.Inst.Project, Part, abbr, curve.xs.ToArray(), curve.ys.ToArray(),
+                                edited.xs.ToArray(), edited.ys.ToArray()));
+                        }
+                    }
+                }
+                if (value == descriptor.CustomDefaultValue) {
                     value = null;
                 }
-                if (track.IsHiFiUtauNoteCurve(descriptor)) {
-                    float targetValue = value ?? descriptor.CustomDefaultValue;
-                    float globalOffset = SetGlobalCurveCommand.GetGlobalOffset(
-                        Part, descriptor.abbr, descriptor);
-                    var ranges = selectedNotes.Select(note => {
-                        var (start, end) = GetNoteExpressionRange(note);
-                        float currentValue = GetHiFiUtauBaseValue(note, descriptor, start, end);
-                        float targetBaseValue = targetValue - globalOffset;
-                        return (start, end, targetBaseValue - currentValue);
-                    });
-                    var shiftCurve = new ShiftCurveRangeCommand(Part, abbr, ranges);
-                    if (shiftCurve.HasChanges) {
-                        DocManager.Inst.ExecuteCmd(shiftCurve);
-                    }
-                }
-                float? storedValue = value;
-                if (track.IsHiFiUtauNoteCurve(descriptor) && value.HasValue) {
-                    float globalOffset = SetGlobalCurveCommand.GetGlobalOffset(
-                        Part, descriptor.abbr, descriptor);
-                    if (Math.Abs(globalOffset) > 0.001f) {
-                        storedValue = value.Value - globalOffset;
-                    }
-                }
                 DocManager.Inst.ExecuteCmd(new SetNotesSameExpressionCommand(
-                    DocManager.Inst.Project, track, Part, selectedNotes, abbr, storedValue));
+                    DocManager.Inst.Project, track, Part, selectedNotes, abbr, value));
             }
         }
         public void SetOptionalExpressionsChanges(string abbr, int? value) {
