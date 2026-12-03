@@ -737,6 +737,79 @@ namespace OpenUtau.App.Views {
         }
     }
 
+    class ExpLineState : NoteEditState {
+        private readonly ExpressionCanvas canvas;
+        private readonly UVoicePart part;
+        private readonly UExpressionDescriptor descriptor;
+        private readonly int[] originalXs;
+        private readonly int[] originalYs;
+        private readonly UCurve drawing;
+        private int startTick;
+        private int startValue;
+        private (int tick, int value)? lastEnd;
+
+        public ExpLineState(ExpressionCanvas canvas, PianoRollViewModel vm, IValueTip valueTip,
+                UExpressionDescriptor descriptor) : base(canvas, vm, valueTip) {
+            this.canvas = canvas;
+            this.descriptor = descriptor;
+            part = vm.NotesViewModel.Part!;
+            var original = part.curves.FirstOrDefault(c => c.abbr == descriptor.abbr);
+            originalXs = original?.xs.ToArray() ?? Array.Empty<int>();
+            originalYs = original?.ys.ToArray() ?? Array.Empty<int>();
+            drawing = new UCurve(descriptor);
+            if (original != null) {
+                drawing.realXs = original.realXs;
+                drawing.realYs = original.realYs;
+            }
+        }
+
+        private int TickAt(Point point) =>
+            (int)Math.Round((double)vm.NotesViewModel.PointToTick(point) / UCurve.interval) * UCurve.interval;
+
+        private int ValueAt(Point point) => (int)Math.Round(Math.Clamp(
+            descriptor.min + (descriptor.max - descriptor.min) * (1 - point.Y / canvas.Bounds.Height),
+            descriptor.min, descriptor.max));
+
+        public override void Begin(IPointer pointer, Point point) {
+            startTick = TickAt(point);
+            startValue = ValueAt(point);
+            pointer.Capture(canvas);
+            valueTip.ShowValueTip();
+        }
+
+        public override void Update(IPointer pointer, Point point) {
+            int tick = TickAt(point);
+            int value = shiftHeld ? startValue : ValueAt(point);
+            if (lastEnd == (tick, value)) {
+                return;
+            }
+            lastEnd = (tick, value);
+            var (xs, ys) = UCurve.ReplaceRange(originalXs, originalYs,
+                Math.Min(startTick, tick), Math.Max(startTick, tick),
+                new[] { (startTick, startValue), (tick, value) }, descriptor);
+            drawing.xs = xs.ToList();
+            drawing.ys = ys.ToList();
+            canvas.SetEditingCurve(drawing);
+            valueTip.UpdateValueTip(value.ToString());
+        }
+
+        public override void End(IPointer pointer, Point point) {
+            if (part == vm.NotesViewModel.Part && descriptor.abbr == vm.NotesViewModel.PrimaryKey && lastEnd.HasValue) {
+                DocManager.Inst.StartUndoGroup("command.exp.edit");
+                DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(vm.NotesViewModel.Project, part,
+                    descriptor.abbr, originalXs, originalYs, drawing.xs.ToArray(), drawing.ys.ToArray()));
+                DocManager.Inst.EndUndoGroup();
+            }
+            ClearDrawing();
+            pointer.Capture(null);
+        }
+
+        public void ClearDrawing() {
+            canvas.SetEditingCurve(null);
+            valueTip.HideValueTip();
+        }
+    }
+
     class ExpSetValueState : NoteEditState {
         public override bool UsesIntermediatePoints => true;
         private Point firstPoint;

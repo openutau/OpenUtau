@@ -78,6 +78,12 @@ namespace OpenUtau.App.Controls {
         private string key = string.Empty;
         private bool showRealCurve = true;
         private ExpDisMode displayMode = ExpDisMode.Visible;
+        private UCurve? editingCurve;
+
+        public void SetEditingCurve(UCurve? curve) {
+            editingCurve = curve;
+            InvalidateVisual();
+        }
 
         private HashSet<UNote> selectedNotes = new HashSet<UNote>();
         private CurveSelection curveSelection = new CurveSelection();
@@ -152,7 +158,9 @@ namespace OpenUtau.App.Controls {
                 return;
             }
             if (descriptor.type == UExpressionType.Curve) {
-                var curve = Part.curves.FirstOrDefault(c => c.descriptor == descriptor);
+                var curve = editingCurve?.descriptor == descriptor
+                    ? editingCurve
+                    : Part.curves.FirstOrDefault(c => c.descriptor == descriptor);
                 double defaultHeight = Math.Round(Bounds.Height - Bounds.Height * (descriptor.defaultValue - descriptor.min) / (descriptor.max - descriptor.min));
                 
                 var lPen = DisplayMode == ExpDisMode.Shadow ? ThemeManager.NeutralAccentPen : ThemeManager.AccentPen1;

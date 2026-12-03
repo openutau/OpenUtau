@@ -1267,7 +1267,7 @@ namespace OpenUtau.App.Controls {
                             break;
                         case CurveTools.CurveLineTool:
                             ViewModel.CurveViewModel.ClearSelect();
-                            editState = new ExpSetValueState(control, ViewModel, this, descriptor);
+                            editState = new ExpLineState((ExpressionCanvas)control, ViewModel, this, descriptor);
                             break;
                         case CurveTools.CurveEraserTool:
                             ViewModel.CurveViewModel.ClearSelect();
@@ -1332,6 +1332,9 @@ namespace OpenUtau.App.Controls {
                 return;
             }
             if (editState.MouseButton != args.InitialPressMouseButton) {
+                if (editState is ExpLineState) {
+                    return;
+                }
                 args.Pointer.Capture(null);
                 editState = null;
                 Cursor = null;
@@ -1346,6 +1349,14 @@ namespace OpenUtau.App.Controls {
             editState = null;
             Cursor = null;
             args.Pointer.Capture(null);
+        }
+
+        public void ExpCanvasPointerCaptureLost(object sender, PointerCaptureLostEventArgs args) {
+            if (editState is ExpLineState ruler && ruler.control == sender) {
+                ruler.ClearDrawing();
+                editState = null;
+                Cursor = null;
+            }
         }
 
         public void PhonemeCanvasDoubleTapped(object sender, TappedEventArgs args) {
