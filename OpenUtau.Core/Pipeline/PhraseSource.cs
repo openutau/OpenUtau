@@ -165,6 +165,11 @@ namespace OpenUtau.Core.Pipeline {
         public static CurveSource? FromHiFiUtauNoteValues(UProject project, UTrack track, UVoicePart part,
                 UExpressionDescriptor descriptor, List<int> drawnXs, List<int> drawnYs) {
             float offset = SetGlobalCurveCommand.GetGlobalOffset(part, descriptor.abbr, descriptor);
+            return FromHiFiUtauNoteValues(project, track, part, descriptor, drawnXs, drawnYs, offset);
+        }
+
+        internal static CurveSource? FromHiFiUtauNoteValues(UProject project, UTrack track, UVoicePart part,
+                UExpressionDescriptor descriptor, List<int> drawnXs, List<int> drawnYs, float offset) {
             var overrides = part.phonemes
                 .Where(p => !p.Error && p.Parent != null && p.position < p.End)
                 .Select(p => (start: p.position, end: p.End, expression: p.GetExpression(project, track, descriptor.abbr)))

@@ -309,6 +309,29 @@ namespace OpenUtau.Core {
         }
     }
 
+    public class HiFiUtauCurveStroke {
+        readonly Pipeline.CurveSource? baseline;
+        readonly float offset;
+
+        public HiFiUtauCurveStroke(UProject project, UVoicePart part, UExpressionDescriptor descriptor) {
+            var track = project.tracks[part.trackNo];
+            if (track.IsHiFiUtauNoteCurve(descriptor)) {
+                var drawn = part.curves.FirstOrDefault(c => c.abbr == descriptor.abbr);
+                baseline = Pipeline.CurveSource.FromHiFiUtauNoteValues(project, track, part, descriptor,
+                    drawn?.xs ?? new List<int>(), drawn?.ys ?? new List<int>(), 0);
+                offset = SetGlobalCurveCommand.GetGlobalOffset(part, descriptor.abbr, descriptor);
+            }
+        }
+
+        public int BaseValue(int value) => (int)Math.Round(value - offset);
+
+        public void Prepare(UCurve curve, int x, int lastX) {
+            if (baseline != null) {
+                curve.ExtendForStroke(x, lastX, baseline);
+            }
+        }
+    }
+
     public class SetCurveCommand : ExpCommand {
         readonly UProject project;
         readonly string abbr;
@@ -316,6 +339,7 @@ namespace OpenUtau.Core {
         readonly int y;
         readonly int lastX;
         readonly int lastY;
+        readonly HiFiUtauCurveStroke? stroke;
         int[] oldXs;
         int[] oldYs;
         public override ValidateOptions ValidateOptions
@@ -325,14 +349,16 @@ namespace OpenUtau.Core {
                 SkipPhonemizer = true,
                 SkipPhoneme = true,
             };
-        public SetCurveCommand(UProject project, UVoicePart part, string abbr, int x, int y, int lastX, int lastY) : base(part) {
+        public SetCurveCommand(UProject project, UVoicePart part, string abbr, int x, int y, int lastX, int lastY,
+                HiFiUtauCurveStroke? stroke = null) : base(part) {
             this.project = project;
             this.abbr = abbr;
             Key = abbr;
             this.x = x;
-            this.y = y;
+            this.y = stroke?.BaseValue(y) ?? y;
             this.lastX = lastX;
-            this.lastY = lastY;
+            this.lastY = stroke?.BaseValue(lastY) ?? lastY;
+            this.stroke = stroke;
             var curve = part.curves.FirstOrDefault(c => c.abbr == abbr);
             oldXs = curve?.xs.ToArray();
             oldYs = curve?.ys.ToArray();
@@ -347,6 +373,7 @@ namespace OpenUtau.Core {
                 }
                 int y1 = (int)Math.Clamp(y, descriptor.min, descriptor.max);
                 int lastY1 = (int)Math.Clamp(lastY, descriptor.min, descriptor.max);
+                stroke?.Prepare(curve, x, lastX);
                 curve.Set(x, y1, lastX, lastY1);
             }
         }

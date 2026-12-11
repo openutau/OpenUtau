@@ -77,6 +77,34 @@ namespace OpenUtau.Core.Ustx {
             ys.Insert(idx, y);
         }
 
+        // A new stroke can extend the drawn span over note values that previously
+        // came from the panel. Preserve those values up to the stroke's anchors.
+        internal void ExtendForStroke(int x, int lastX, Pipeline.CurveSource baseline) {
+            int left = (int)Math.Round((float)Math.Min(x, lastX) / interval) * interval - interval;
+            int right = (int)Math.Round((float)Math.Max(x, lastX) / interval) * interval + interval;
+            if (xs.Count == 0) {
+                CopyRange(left, right);
+            } else {
+                int first = xs[0];
+                int last = xs[^1];
+                if (left < first) {
+                    CopyRange(left, first - 1);
+                }
+                if (right > last) {
+                    CopyRange(last + 1, right);
+                }
+            }
+
+            void CopyRange(int start, int end) {
+                Insert(start, baseline.Sample(start));
+                int index = Array.BinarySearch(baseline.Xs, start);
+                for (int i = index < 0 ? ~index : index + 1; i < baseline.Xs.Length && baseline.Xs[i] < end; i++) {
+                    Insert(baseline.Xs[i], baseline.Ys[i]);
+                }
+                Insert(end, baseline.Sample(end));
+            }
+        }
+
         public void Set(int x, int y, int lastX, int lastY) {
             x = (int)Math.Round((float)x / interval) * interval;
             lastX = (int)Math.Round((float)lastX / interval) * interval;
@@ -119,24 +147,30 @@ namespace OpenUtau.Core.Ustx {
         }
 
         // Outside the drawn span the note's own expression supplies the value.
-        public void SetExistingRange(int start, int end, int value) {
-            if (xs.Count == 0 || start >= end) {
+        public void ShiftExistingRange(int start, int end, float delta) {
+            if (xs.Count == 0 || start >= end || delta == 0) {
                 return;
             }
             int first = Math.Max(start, xs[0]);
             int last = Math.Min(end - 1, xs[^1]);
-            if (first > last || IsEmptyBetween(first, last, value)) {
+            if (first > last) {
                 return;
             }
+            int firstValue = Sample(first);
+            int lastValue = Sample(last);
+            int leftValue = Sample(first - 1);
+            int rightValue = Sample(last + 1);
             if (first > xs[0]) {
-                Insert(first - 1, Sample(first - 1));
+                Insert(first - 1, leftValue);
             }
             if (last < xs[^1]) {
-                Insert(last + 1, Sample(last + 1));
+                Insert(last + 1, rightValue);
             }
-            DeleteBetweenExclusive(first, last);
-            Insert(first, value);
-            Insert(last, value);
+            Insert(first, firstValue);
+            Insert(last, lastValue);
+            for (int i = xs.BinarySearch(first); i < xs.Count && xs[i] <= last; i++) {
+                ys[i] = (int)Math.Round(Math.Clamp(ys[i] + delta, descriptor.min, descriptor.max));
+            }
         }
         public void Simplify() {
             if (xs == null || xs.Count < 3) {

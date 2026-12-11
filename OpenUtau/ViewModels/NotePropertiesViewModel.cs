@@ -804,16 +804,19 @@ namespace OpenUtau.App.ViewModels {
                 if (track.IsHiFiUtauNoteCurve(descriptor)) {
                     float globalOffset = SetGlobalCurveCommand.GetGlobalOffset(
                         Part, descriptor.abbr, descriptor);
-                    value = value.HasValue
-                        ? Math.Clamp(value.Value - globalOffset, descriptor.min, descriptor.max)
-                        : null;
+                    float target = Math.Clamp((value ?? descriptor.CustomDefaultValue) - globalOffset,
+                        descriptor.min, descriptor.max);
+                    value = value.HasValue ? target : null;
                     var curve = Part.curves.FirstOrDefault(c => c.abbr == abbr);
                     if (curve != null && curve.xs.Count > 0) {
                         var edited = curve.Clone();
-                        int target = (int)Math.Round(value ?? descriptor.CustomDefaultValue);
-                        foreach (var note in selectedNotes) {
-                            var (start, end) = GetNoteExpressionRange(note);
-                            edited.SetExistingRange(start, end, target);
+                        int previousEnd = int.MinValue;
+                        var ranges = selectedNotes.Select(note => (note, range: GetNoteExpressionRange(note)))
+                            .OrderBy(item => item.range.start);
+                        foreach (var (note, range) in ranges) {
+                            float current = GetHiFiUtauBaseValue(note, descriptor, range.start, range.end);
+                            edited.ShiftExistingRange(Math.Max(previousEnd, range.start), range.end, target - current);
+                            previousEnd = Math.Max(previousEnd, range.end);
                         }
                         if (!curve.xs.SequenceEqual(edited.xs) || !curve.ys.SequenceEqual(edited.ys)) {
                             DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(

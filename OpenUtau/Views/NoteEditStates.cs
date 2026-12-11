@@ -744,6 +744,7 @@ namespace OpenUtau.App.Views {
         private readonly int[] originalXs;
         private readonly int[] originalYs;
         private readonly UCurve drawing;
+        private readonly HiFiUtauCurveStroke stroke;
         private int startTick;
         private int startValue;
         private (int tick, int value)? lastEnd;
@@ -753,6 +754,7 @@ namespace OpenUtau.App.Views {
             this.canvas = canvas;
             this.descriptor = descriptor;
             part = vm.NotesViewModel.Part!;
+            stroke = new HiFiUtauCurveStroke(vm.NotesViewModel.Project, part, descriptor);
             var original = part.curves.FirstOrDefault(c => c.abbr == descriptor.abbr);
             originalXs = original?.xs.ToArray() ?? Array.Empty<int>();
             originalYs = original?.ys.ToArray() ?? Array.Empty<int>();
@@ -784,9 +786,12 @@ namespace OpenUtau.App.Views {
                 return;
             }
             lastEnd = (tick, value);
-            var (xs, ys) = UCurve.ReplaceRange(originalXs, originalYs,
+            drawing.xs = originalXs.ToList();
+            drawing.ys = originalYs.ToList();
+            stroke.Prepare(drawing, startTick, tick);
+            var (xs, ys) = UCurve.ReplaceRange(drawing.xs, drawing.ys,
                 Math.Min(startTick, tick), Math.Max(startTick, tick),
-                new[] { (startTick, startValue), (tick, value) }, descriptor);
+                new[] { (startTick, stroke.BaseValue(startValue)), (tick, stroke.BaseValue(value)) }, descriptor);
             drawing.xs = xs.ToList();
             drawing.ys = ys.ToList();
             canvas.SetEditingCurve(drawing);
@@ -811,6 +816,7 @@ namespace OpenUtau.App.Views {
     }
 
     class ExpSetValueState : NoteEditState {
+        private readonly HiFiUtauCurveStroke stroke;
         public override bool UsesIntermediatePoints => true;
         private Point firstPoint;
         private Point lastPoint;
@@ -829,6 +835,7 @@ namespace OpenUtau.App.Views {
             var project = notesVm.Project;
             var part = notesVm.Part;
             track = project.tracks[part!.trackNo];
+            stroke = new HiFiUtauCurveStroke(project, part, descriptor);
             this.descriptor = descriptor;
         }
         public override void Begin(IPointer pointer, Point point) {
@@ -966,12 +973,13 @@ namespace OpenUtau.App.Views {
             if (masked) {
                 DocManager.Inst.ExecuteCmd(new SetMaskedCurveCommand(notesVm.Part, notesVm.PrimaryKey, lastX, (float)lastY, x, (float)y));
             } else {
-                DocManager.Inst.ExecuteCmd(new SetCurveCommand(notesVm.Project, notesVm.Part, notesVm.PrimaryKey, x, (int)y, lastX, (int)lastY));
+                DocManager.Inst.ExecuteCmd(new SetCurveCommand(notesVm.Project, notesVm.Part, notesVm.PrimaryKey, x, (int)y, lastX, (int)lastY, stroke));
             }
         }
     }
 
     class ExpResetValueState : NoteEditState {
+        private readonly HiFiUtauCurveStroke stroke;
         public override bool UsesIntermediatePoints => true;
         private Point lastPoint;
         private UExpressionDescriptor? descriptor;
@@ -992,6 +1000,7 @@ namespace OpenUtau.App.Views {
             track = project.tracks[part!.trackNo];
             this.descriptor = descriptor;
             this.mouseButton = mouseButton;
+            stroke = new HiFiUtauCurveStroke(project, part, descriptor);
         }
         public override void Begin(IPointer pointer, Point point) {
             base.Begin(pointer, point);
@@ -1046,9 +1055,11 @@ namespace OpenUtau.App.Views {
             int lastX = notesVm.PointToTick(lastPoint);
             int x = notesVm.PointToTick(point);
             if (descriptor != null && notesVm.Part != null) {
+                int resetValue = (int)(track.IsHiFiUtauNoteCurve(descriptor)
+                    ? descriptor.CustomDefaultValue : descriptor.defaultValue);
                 DocManager.Inst.ExecuteCmd(new SetCurveCommand(
                     notesVm.Project, notesVm.Part, notesVm.PrimaryKey,
-                    x, (int)descriptor.defaultValue, lastX, (int)descriptor.defaultValue));
+                    x, resetValue, lastX, resetValue, stroke));
             }
         }
     }
