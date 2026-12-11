@@ -45,6 +45,28 @@ namespace OpenUtau.Test.Core.USTx {
                 new[] { 15, 20, 25, 39, 40, 69, 70, 75, 80, 85 }.Select(curve.Sample));
         }
 
+        [Theory]
+        [InlineData(50)]
+        [InlineData(-50)]
+        public void MovingBackFromALimitRestoresTheDrawnShape(int shift) {
+            var original = MakeCurve([0, 20, 60, 140, 180, 200], [50, 50, 90, 10, 50, 50]);
+            var curve = original.Clone();
+            var project = new UProject();
+            var track = new UTrack();
+            var part = new UVoicePart();
+            int totalShift = 0;
+            foreach (int step in new[] { shift, -shift / 2, -shift / 2 }) {
+                curve.ShiftExistingRange(10, 190, step);
+                totalShift += step;
+                var effective = CurveSource.FromHiFiUtauNoteValues(project, track, part, Descriptor, curve.xs, curve.ys);
+                for (int tick = 0; tick <= 200; tick++) {
+                    int expected = original.Sample(tick) + (tick >= 10 && tick < 190 ? totalShift : 0);
+                    Assert.Equal(System.Math.Clamp(expected, 0, 100), effective?.Sample(tick) ?? curve.Sample(tick));
+                }
+            }
+            AssertSameValues(original, curve, 0, 200);
+        }
+
         [Fact]
         public void ReplaceRangeRemovesPointsInsideRangeIncludingBoundaries() {
             // Neighbours are within UCurve.interval of the range, so no anchors are added.

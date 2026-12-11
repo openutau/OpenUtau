@@ -176,7 +176,8 @@ namespace OpenUtau.Core.Pipeline {
                 .Where(p => p.expression.Item2)
                 .OrderBy(p => p.start)
                 .ToArray();
-            if (overrides.Length == 0 && offset == 0) {
+            bool needsClipping = drawnYs.Any(y => y + offset < descriptor.min || y + offset > descriptor.max);
+            if (overrides.Length == 0 && offset == 0 && !needsClipping) {
                 return null;
             }
 
@@ -184,6 +185,13 @@ namespace OpenUtau.Core.Pipeline {
             if (drawnXs.Count > 0) {
                 ticks.Add(drawnXs[0] - 1);
                 ticks.Add(drawnXs[^1] + 1);
+            }
+            if (needsClipping) {
+                // Keep the original slope up to the tick where it crosses a limit.
+                for (int i = 1; i < drawnXs.Count; i++) {
+                    AddCrossing(i, descriptor.min - offset);
+                    AddCrossing(i, descriptor.max - offset);
+                }
             }
             foreach (var (start, end, _) in overrides) {
                 ticks.Add(start - 1);
@@ -211,6 +219,17 @@ namespace OpenUtau.Core.Pipeline {
                 ys[i] = Effective(value);
             }
             return new CurveSource(descriptor.abbr, xs, ys, Effective(descriptor.CustomDefaultValue), descriptor.min, false);
+
+            void AddCrossing(int i, float limit) {
+                int from = drawnYs[i - 1];
+                int to = drawnYs[i];
+                if (Math.Min(from, to) < limit && limit < Math.Max(from, to)) {
+                    double fraction = ((double)limit - from) / ((double)to - from);
+                    double tick = drawnXs[i - 1] + fraction * (drawnXs[i] - drawnXs[i - 1]);
+                    ticks.Add((int)Math.Floor(tick));
+                    ticks.Add((int)Math.Ceiling(tick));
+                }
+            }
         }
 
         public int Sample(int x) {

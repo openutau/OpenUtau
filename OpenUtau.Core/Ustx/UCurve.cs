@@ -148,7 +148,8 @@ namespace OpenUtau.Core.Ustx {
 
         // Outside the drawn span the note's own expression supplies the value.
         public void ShiftExistingRange(int start, int end, float delta) {
-            if (xs.Count == 0 || start >= end || delta == 0) {
+            int shift = (int)Math.Round(delta);
+            if (xs.Count == 0 || start >= end || shift == 0) {
                 return;
             }
             int first = Math.Max(start, xs[0]);
@@ -169,7 +170,8 @@ namespace OpenUtau.Core.Ustx {
             Insert(first, firstValue);
             Insert(last, lastValue);
             for (int i = xs.BinarySearch(first); i < xs.Count && xs[i] <= last; i++) {
-                ys[i] = (int)Math.Round(Math.Clamp(ys[i] + delta, descriptor.min, descriptor.max));
+                // Keep peaks and troughs recoverable when the panel is moved back from a limit.
+                ys[i] += shift;
             }
         }
         public void Simplify() {
