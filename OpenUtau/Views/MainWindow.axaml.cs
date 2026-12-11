@@ -260,6 +260,9 @@ namespace OpenUtau.App.Views {
                             DocManager.Inst.ExecuteCmd(new DelTempoChangeCommand(
                                 project, tempo.position));
                         }
+                        // Command validation rebuilds the time axis at the next frame,
+                        // but the remap needs the new axis before the undo group ends.
+                        project.timeAxis.BuildSegments(project);
                         viewModel.RemapTimeAxis(oldTimeAxis, project.timeAxis.Clone());
                         DocManager.Inst.EndUndoGroup();
                     }
