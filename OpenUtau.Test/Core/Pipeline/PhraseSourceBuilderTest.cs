@@ -114,8 +114,8 @@ namespace OpenUtau.Core.Pipeline {
         }
 
         static bool WaitUntil(Func<bool> condition, int timeoutMs) {
-            var deadline = Environment.TickCount + timeoutMs;
-            while (Environment.TickCount < deadline) {
+            var deadline = Environment.TickCount64 + timeoutMs;
+            while (Environment.TickCount64 < deadline) {
                 if (condition()) {
                     return true;
                 }

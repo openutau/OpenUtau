@@ -10,9 +10,9 @@ namespace OpenUtau.Core {
         public void Dispose() => DocManager.Inst.CommandSink = null;
 
         static bool WaitUntil(Func<bool> condition, int timeoutMs) {
-            var deadline = Environment.TickCount + timeoutMs;
+            var deadline = Environment.TickCount64 + timeoutMs;
             while (!condition()) {
-                if (Environment.TickCount > deadline) {
+                if (Environment.TickCount64 > deadline) {
                     return false;
                 }
                 Thread.Sleep(5);

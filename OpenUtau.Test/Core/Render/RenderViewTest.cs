@@ -97,6 +97,7 @@ namespace OpenUtau.Core.Render {
         public void Dispose() {
             view.ForgetAll();
             view.SetPlannerForTest(null);
+            view.SetClockOffsetForTest(0);
         }
 
         // The coalesced delivery rebuilds the cached projections; wait for it.
@@ -106,9 +107,9 @@ namespace OpenUtau.Core.Render {
         }
 
         private static void WaitFor(Func<bool> condition, int timeoutMs = 2000) {
-            var deadline = Environment.TickCount + timeoutMs;
+            var deadline = Environment.TickCount64 + timeoutMs;
             while (!condition()) {
-                if (Environment.TickCount > deadline) {
+                if (Environment.TickCount64 > deadline) {
                     throw new TimeoutException("render view delivery did not arrive");
                 }
                 Thread.Sleep(5);
@@ -166,6 +167,59 @@ namespace OpenUtau.Core.Render {
             WaitFor(() => Volatile.Read(ref seen) >= 1);
             Thread.Sleep(80); // let any (buggy) extra delivery land
             Assert.Equal(1, Volatile.Read(ref seen));
+        }
+
+        [Fact]
+        public void DeliversWhenUptimeIsPastTheInt32Boundary() {
+            // A machine up for more than 2^31 ms: the 32-bit counter this pump
+            // used to read is negative there. The old gate turned its "deliver
+            // immediately" sentinel into a deadline of 0 and then waited for the
+            // counter to climb back, so nothing was ever delivered again.
+            var offset = TestUptime.PastBoundary();
+            Assert.True(TestUptime.NegativeAsInt32(offset),
+                "test premise: the clock must sit where a 32-bit tick counter is negative");
+            view.SetClockOffsetForTest(offset);
+            try {
+                var seen = 0;
+                using var subscription = view.Observe(_ => Interlocked.Increment(ref seen));
+                // Deliveries are per cached projection: without one there is
+                // nothing to deliver, which is not what this is testing.
+                view.Current(part);
+                view.InvalidateAll();
+                WaitFor(() => Volatile.Read(ref seen) >= 1);
+            } finally {
+                view.SetClockOffsetForTest(0);
+            }
+        }
+
+        [Fact]
+        public void DeliversAfterTheClockCrossesTheBoundaryWhileIdle() {
+            // The pump retires when nothing is invalidated, so an idle period
+            // spanning the wrap leaves a mark from before it. The old gate then
+            // waited on that mark as if it were still in the future, and the
+            // stuck pump blocked every replacement for the process lifetime.
+            // resetMark: false is what a real wrap does: the clock moves, the
+            // mark does not.
+            var offset = TestUptime.JustBeforeBoundary();
+            Assert.False(TestUptime.NegativeAsInt32(offset),
+                "test premise: the clock must start where a 32-bit tick counter is positive");
+            view.SetClockOffsetForTest(offset);
+            try {
+                var seen = 0;
+                using var subscription = view.Observe(_ => Interlocked.Increment(ref seen));
+                view.Current(part);
+                view.InvalidateAll();
+                WaitFor(() => Volatile.Read(ref seen) >= 1);
+                Thread.Sleep(80); // the pump retires: the idle period spans the wrap
+                offset += 120_000;
+                view.SetClockOffsetForTest(offset, resetMark: false);
+                Assert.True(TestUptime.NegativeAsInt32(offset),
+                    "test premise: the clock must have crossed into the negative range");
+                view.InvalidateAll();
+                WaitFor(() => Volatile.Read(ref seen) >= 2);
+            } finally {
+                view.SetClockOffsetForTest(0);
+            }
         }
 
         [Fact]

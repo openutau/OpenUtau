@@ -18,7 +18,24 @@ namespace OpenUtau.Core.Render {
     /// invalidations are marshalled here through the command path.
     /// </summary>
     public sealed class RenderView : SingletonBase<RenderView> {
+        // A delivery interval, not a timestamp: it is fine as an int, and adding
+        // it to a long timestamp promotes it to long.
         const int MinIntervalMs = 16; // at most 60 Hz delivery
+
+        // Timestamps must come from a clock that cannot wrap within any
+        // realistic timeframe. Environment.TickCount is a signed 32-bit
+        // millisecond counter since boot: it turns negative after 2^31 ms
+        // (~24.9 days of uptime) on every platform, and a deadline compared
+        // against it then stays unreachable for days. TickCount64 is the
+        // monotonic 64-bit counter. See
+        // https://github.com/openutau/OpenUtau/issues/2605
+        //
+        // clockOffsetMs shifts the timebase for tests only. The source stays the
+        // same 64-bit counter throughout, so no 32-bit reading can sneak back in
+        // through a swapped clock.
+        private long clockOffsetMs;
+
+        private long ClockMs() => Environment.TickCount64 + Volatile.Read(ref clockOffsetMs);
 
         private readonly object lockObj = new object();
         private readonly Dictionary<UPart, RenderProjection> projections =
@@ -28,14 +45,40 @@ namespace OpenUtau.Core.Render {
         private MixPlanner plannerForTest;
         private Task pump = null;
         private bool dirty;
-        // -MinIntervalMs so the first delivery is immediate, not delayed.
-        private int lastDeliver = -MinIntervalMs;
+        // Null until the first delivery, which is then immediate. A negative
+        // sentinel such as -MinIntervalMs cannot be used: it only means "long
+        // ago" for a clock that is guaranteed non-negative, and it also breaks
+        // the plain delta idiom (now - last > interval is false while both are
+        // negative and far apart).
+        private long? lastDeliverMs;
         private long revision;
 
         private MixPlanner Planner => plannerForTest ?? PlaybackManager.Inst.MixPlanner;
 
         internal void SetPlannerForTest(MixPlanner planner) {
             plannerForTest = planner;
+        }
+
+        /// <summary>
+        /// Shifts the pump's clock by ms (0 restores it) so a test can run the
+        /// pump at an uptime past 2^31 ms, where the 32-bit counter this class
+        /// used to read is negative.
+        /// <para>
+        /// A real clock crossing that boundary does not reset anything, so a test
+        /// that wants to model it passes resetMark: false and keeps the mark the
+        /// pump recorded on the old timebase. Tests that are finished must reset
+        /// with the default: leaving a mark from a far-future timebase behind
+        /// would stall the next pump exactly the way the bug this replaced did.
+        /// </para>
+        /// </summary>
+        internal void SetClockOffsetForTest(long ms, bool resetMark = true) {
+            lock (lockObj) {
+                Volatile.Write(ref clockOffsetMs, ms);
+                if (resetMark) {
+                    lastDeliverMs = null;
+                }
+                Monitor.PulseAll(lockObj);
+            }
         }
 
         /// <summary>
@@ -118,8 +161,22 @@ namespace OpenUtau.Core.Render {
         private void Pump() {
             while (true) {
                 lock (lockObj) {
-                    var deadline = Math.Max(lastDeliver + MinIntervalMs, Environment.TickCount);
-                    while (Environment.TickCount < deadline) {
+                    // Every value in this gate is a long timestamp: mixing the
+                    // 64-bit clock with an int one would compile silently and
+                    // put the wraparound bug straight back.
+                    //
+                    // Clock and deadline are re-read on every pass, so the wait
+                    // is bounded only by the interval since the last delivery,
+                    // and a deadline from a previous timebase cannot hold the
+                    // pump once that timebase has moved.
+                    while (true) {
+                        var now = ClockMs();
+                        var deadline = lastDeliverMs is long last
+                            ? Math.Max(last + MinIntervalMs, now)
+                            : now;
+                        if (now >= deadline) {
+                            break;
+                        }
                         Monitor.Wait(lockObj, 10);
                     }
                     if (!dirty) {
@@ -128,7 +185,7 @@ namespace OpenUtau.Core.Render {
                         return;
                     }
                     dirty = false;
-                    lastDeliver = Environment.TickCount;
+                    lastDeliverMs = ClockMs();
                 }
                 Deliver();
             }
