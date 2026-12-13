@@ -661,7 +661,8 @@ namespace OpenUtau.App.Views {
                 if (string.IsNullOrEmpty(Path.GetExtension(file))) {
                     file += ".svp";
                 }
-                // SV1 方言：version 113，去掉 SV2 专属字段，SynthV Studio 1.x 可直接打开。
+                // SV1 dialect: version 113, without the SV2 only fields, so that
+                // SynthV Studio 1.x can open the file directly.
                 SVP.SaveSv1(file, project);
                 DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Saved {file}."));
             }

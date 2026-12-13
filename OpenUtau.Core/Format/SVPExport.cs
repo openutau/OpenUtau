@@ -14,12 +14,13 @@ namespace OpenUtau.Core.Format {
     /// <see cref="SVPImporter"/> reads: one object holding tempo/meter, the group library
     /// and the tracks, with every value expressed in blicks (705600000 per whole note).
     ///
-    /// 支持两种方言：
-    /// - <see cref="SvpFormat.Sv2"/>：version 153，SynthV Studio 2 的工程格式。会写入
-    ///   mouthOpening 曲线，导入侧正是靠这个字段把文件认成 SV2。
-    /// - <see cref="SvpFormat.Sv1"/>：version 113，SynthV Studio 1.x 的工程格式。去掉
-    ///   mouthOpening、pitchControls、musicalType、pitchTakes/timbreTakes、vocalModes
-    ///   等 SV2/1.9 之后才有的字段，保证 1.x（含 1.9.0）都能打开。
+    /// Two dialects are supported:
+    /// - <see cref="SvpFormat.Sv2"/>: version 153, the SynthV Studio 2 project format. It
+    ///   writes the mouthOpening curve, which is what the importer keys on to detect SV2.
+    /// - <see cref="SvpFormat.Sv1"/>: version 113, the SynthV Studio 1.x project format.
+    ///   Fields introduced after 1.9 (mouthOpening, pitchControls, musicalType,
+    ///   pitchTakes/timbreTakes, vocalModes, absolute blick ranges, exportPitch) are left
+    ///   out so that any 1.x build can open the file.
     /// </summary>
     internal static class SVPWriter {
         internal enum SvpFormat {
@@ -27,10 +28,11 @@ namespace OpenUtau.Core.Format {
             Sv2,
         }
 
-        // SynthV Studio 2 的工程版本号。
+        // Project version of SynthV Studio 2.
         const int kVersionSv2 = 153;
-        // SynthV Studio 1.x 的工程版本号。取 113：这是 1.x 早期就存在的版本号，
-        // 更老的工程在 SynthV 里只会被当作旧工程升级，而版本号过大反而可能被旧版拒绝。
+        // Project version of SynthV Studio 1.x. 113 is a version number that already
+        // existed early in the 1.x line: SynthV only treats it as an older project to
+        // upgrade, while a larger number may well be rejected by old builds.
         const int kVersionSv1 = 113;
         const double kBlicksPerWholeNote = 705600000.0;
         // Abbreviation of the SV2 mouth opening curve in OpenUtau projects.
@@ -86,7 +88,7 @@ namespace OpenUtau.Core.Format {
                 ["exportMixDown"] = true,
             };
             if (format == SvpFormat.Sv2) {
-                // exportPitch 是 SV2 才有的导出选项，SV1 工程里不出现。
+                // exportPitch is an SV2 only render option, so SV1 projects omit it.
                 renderConfig["exportPitch"] = false;
             }
 
@@ -194,23 +196,27 @@ namespace OpenUtau.Core.Format {
                 ["notes"] = notes,
             };
             if (format == SvpFormat.Sv2) {
-                // vocalModes（表现力/音色模式）是 1.9 之后才有的字段，SV1 工程里省略。
+                // vocalModes (expressiveness / timbre modes) appeared after 1.9, so SV1 omits it.
                 group["vocalModes"] = new JsonObject();
             }
             return group;
         }
 
         static JsonObject BuildNote(UVoicePart part, UNote note, double bpt, TimeAxis timeAxis, SvpFormat format) {
+            // Note onsets and curve points are stored relative to the group reference's
+            // blickOffset, which already carries part.position. Adding part.position here
+            // would shift every part that does not start at tick 0 twice.
             double onsetMs = timeAxis.TickPosToMsPos(part.position + note.position);
-            double noteSeconds = Math.Max(0.001, timeAxis.TickPosToMsPos(part.position + note.End) - onsetMs);
+            double noteSeconds = Math.Max(0.001,
+                (timeAxis.TickPosToMsPos(part.position + note.End) - onsetMs) / 1000.0);
 
             (string lyrics, string phonemes) = SplitLyric(note.lyric);
             var json = new JsonObject();
             if (format == SvpFormat.Sv2) {
-                // musicalType 用来区分 singing/instrumental，是 SV2 的音符属性。
+                // musicalType tells singing from instrumental notes; it is an SV2 note property.
                 json["musicalType"] = "singing";
             }
-            json["onset"] = (long)Math.Round((part.position + note.position) * bpt);
+            json["onset"] = (long)Math.Round(note.position * bpt);
             json["duration"] = (long)Math.Round(note.duration * bpt);
             json["lyrics"] = lyrics;
             json["phonemes"] = phonemes;
@@ -218,10 +224,14 @@ namespace OpenUtau.Core.Format {
             json["pitch"] = note.tone;
             json["detune"] = 0;
             json["instantMode"] = true;
-            json["attributes"] = new JsonObject { ["evenSyllableDuration"] = true };
-            json["systemAttributes"] = BuildSystemAttributes(note, noteSeconds);
+            // Pitch handles, vibrato and the other note attributes live in "attributes"
+            // (the SV1 layout, which the importer reads first); SV2 repeats them in
+            // "systemAttributes".
+            var attributes = BuildSystemAttributes(note, noteSeconds);
+            json["attributes"] = attributes;
             if (format == SvpFormat.Sv2) {
-                // AI 重录（retake）是 SV2 才写入的音符数据，SV1 里没有。
+                json["systemAttributes"] = attributes.DeepClone();
+                // AI retakes are note data only SV2 writes, SV1 has no such fields.
                 json["pitchTakes"] = DefaultTakes();
                 json["timbreTakes"] = DefaultTakes();
             }
@@ -270,6 +280,7 @@ namespace OpenUtau.Core.Format {
                 attributes["fF0Vbr"] = note.vibrato.period > 0
                     ? Math.Round(1000.0 / note.vibrato.period, 4)
                     : 5.5;
+                // tF0VbrStart is in seconds, like every other t* attribute.
                 attributes["tF0VbrStart"] = Math.Round(noteSeconds * (1.0 - note.vibrato.length / 100.0), 4);
             }
             return attributes;
@@ -305,7 +316,7 @@ namespace OpenUtau.Core.Format {
                 ["groupID"] = uuid,
             };
             if (format == SvpFormat.Sv2) {
-                // 绝对起止 blick 是 SV2 的记录方式；SV1 工程只有相对偏移。
+                // SV2 records the absolute begin/end blicks; SV1 only has the relative offset.
                 reference["blickAbsoluteBegin"] = (long)Math.Round(startTick * bpt);
                 reference["blickAbsoluteEnd"] = (long)Math.Round(endTick * bpt);
             }
@@ -325,7 +336,7 @@ namespace OpenUtau.Core.Format {
                     ["version"] = "",
                 };
             } else {
-                // SV1 的数据库信息只有名称/语言/音素表三项。
+                // The SV1 database block only has name, language and phoneset.
                 reference["database"] = new JsonObject {
                     ["name"] = singerName,
                     ["language"] = "",
@@ -347,14 +358,14 @@ namespace OpenUtau.Core.Format {
                 reference["pitchTakes"] = DefaultTakes();
                 reference["timbreTakes"] = DefaultTakes();
             } else {
-                // SV1 的 voice 只有四个基础参数，没有 vocalMode 系列。
+                // The SV1 voice block only carries the four base parameters, no vocal modes.
                 reference["voice"] = new JsonObject {
                     ["paramLoudness"] = 0.0,
                     ["paramTension"] = 0.0,
                     ["paramBreathiness"] = 0.0,
                     ["paramGender"] = 0.0,
                 };
-                // SV1 的人声轨引用里同样带着（空的）音频信息，和真实工程保持一致。
+                // Real SV1 voice references carry an (empty) audio block as well.
                 reference["audio"] = new JsonObject {
                     ["filename"] = "",
                     ["duration"] = 0.0,
@@ -389,24 +400,24 @@ namespace OpenUtau.Core.Format {
         static JsonObject BuildEmptyParameters(SvpFormat format) => BuildParameters(null, 1.0, format);
 
         static JsonObject BuildParameters(UVoicePart part, double bpt, SvpFormat format) {
-            int partPos = part?.position ?? 0;
             var parameters = new JsonObject {
                 // Semitones relative to the note pitch.
-                ["pitchDelta"] = BuildCurve(part, Ustx.PITD, 1.0, bpt, partPos),
+                ["pitchDelta"] = BuildCurve(part, Ustx.PITD, 1.0, bpt),
                 ["vibratoEnv"] = EmptyCurve(),
                 // loudness is -100..100 in SynthV, OpenUtau stores -1000..1000.
-                ["loudness"] = BuildCurve(part, Ustx.DYN, 0.1, bpt, partPos),
-                ["tension"] = BuildCurve(part, Ustx.TENC, 0.01, bpt, partPos),
-                ["breathiness"] = BuildCurve(part, Ustx.BREC, 0.01, bpt, partPos),
-                ["voicing"] = BuildCurve(part, Ustx.VOIC, 0.01, bpt, partPos),
-                ["gender"] = BuildCurve(part, Ustx.GENC, 0.01, bpt, partPos),
-                ["toneShift"] = BuildCurve(part, Ustx.SHFC, 0.01, bpt, partPos),
+                ["loudness"] = BuildCurve(part, Ustx.DYN, 0.1, bpt),
+                ["tension"] = BuildCurve(part, Ustx.TENC, 0.01, bpt),
+                ["breathiness"] = BuildCurve(part, Ustx.BREC, 0.01, bpt),
+                ["voicing"] = BuildCurve(part, Ustx.VOIC, 0.01, bpt),
+                ["gender"] = BuildCurve(part, Ustx.GENC, 0.01, bpt),
+                ["toneShift"] = BuildCurve(part, Ustx.SHFC, 0.01, bpt),
             };
             if (format == SvpFormat.Sv2) {
                 // Only SV2 has this curve, its presence is what marks the file as SV2.
-                parameters["mouthOpening"] = BuildCurve(part, MouthOpening, 0.01, bpt, partPos);
+                parameters["mouthOpening"] = BuildCurve(part, MouthOpening, 0.01, bpt);
             }
-            // SV1 完全没有 mouthOpening（口型开合）这个参数，写进去会被导入侧当成 SV2。
+            // SV1 has no mouthOpening at all: writing it would make the importer treat the
+            // file as SV2.
             return parameters;
         }
 
@@ -416,11 +427,12 @@ namespace OpenUtau.Core.Format {
         };
 
         /// <summary>
-        /// Writes an OpenUtau curve as a flat list of blick/value pairs. Curves are
-        /// sampled every few ticks, so they are simplified first: a full resolution
-        /// export of a long song otherwise reaches hundreds of thousands of points.
+        /// Writes an OpenUtau curve as a flat list of blick/value pairs. Like note onsets,
+        /// the x values are relative to the group reference's blickOffset. Curves are
+        /// sampled every few ticks, so they are simplified first: a full resolution export
+        /// of a long song otherwise reaches hundreds of thousands of points.
         /// </summary>
-        static JsonObject BuildCurve(UVoicePart part, string abbr, double scale, double bpt, int partPos) {
+        static JsonObject BuildCurve(UVoicePart part, string abbr, double scale, double bpt) {
             var curve = part?.curves?.FirstOrDefault(c => c.abbr == abbr);
             if (curve == null || curve.xs.Count <= 1 || curve.ys.All(y => y == 0)) {
                 return EmptyCurve();
@@ -430,19 +442,18 @@ namespace OpenUtau.Core.Format {
             if (curve.descriptor != null) {
                 double tolerance = Math.Min(5, (curve.descriptor.max - curve.descriptor.min) * 0.005);
                 Simplify(curve, start, end, tolerance, indices);
-                indices.Sort();
             } else {
                 // Without a descriptor fall back to a fixed stride, which keeps the
-                // shape but never blows the file up.
-                for (int i = 0; i < curve.xs.Count; i += 5) {
+                // shape but never blows the file up. start and end are already kept.
+                for (int i = start + 5; i < end; i += 5) {
                     indices.Add(i);
                 }
-                indices.Sort();
             }
+            indices.Sort();
 
             var points = new JsonArray();
             foreach (int i in indices) {
-                points.Add((long)Math.Round((partPos + curve.xs[i]) * bpt));
+                points.Add((long)Math.Round(curve.xs[i] * bpt));
                 points.Add(Math.Round(curve.ys[i] * scale, 4));
             }
             return new JsonObject {
@@ -457,7 +468,7 @@ namespace OpenUtau.Core.Format {
             int maxIndex = -1;
             for (int i = first + 1; i < last; i++) {
                 double height = PerpendicularDistance(
-                    curve.xs[first], curve.ys[first], curve.xs[last], curve.ys[last], curve.xs[i], curve.ys[i]);
+                    curve.xs[i], curve.ys[i], curve.xs[first], curve.ys[first], curve.xs[last], curve.ys[last]);
                 if (height > maxHeight) {
                     maxHeight = height;
                     maxIndex = i;
@@ -470,10 +481,13 @@ namespace OpenUtau.Core.Format {
             }
         }
 
+        /// <summary>
+        /// Distance from the point (x, y) to the line through (x1, y1) and (x2, y2).
+        /// </summary>
         static double PerpendicularDistance(int x, int y, int x1, int y1, int x2, int y2) {
-            double area = 0.5 * Math.Abs(x1 * (y2 - y) + x2 * (y - y1) + x * (y1 - y2));
-            double bottom = Math.Sqrt(Math.Pow(x1 - x2, 2) + Math.Pow(y1 - y2, 2));
-            return bottom <= 0 ? 0 : area / bottom * 2;
+            double area = Math.Abs((x2 - x1) * (y - y1) - (x - x1) * (y2 - y1));
+            double bottom = Math.Sqrt(Math.Pow(x2 - x1, 2) + Math.Pow(y2 - y1, 2));
+            return bottom <= 0 ? 0 : area / bottom;
         }
     }
 }
