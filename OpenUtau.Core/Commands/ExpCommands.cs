@@ -9,6 +9,7 @@ namespace OpenUtau.Core {
         public UVoicePart Part;
         public UNote Note;
         public string Key;
+        public override Pipeline.ImpactSet Impact => Pipeline.ImpactSet.CurvesOf(Part, Key);
         public override ValidateOptions ValidateOptions
             => new ValidateOptions {
                 SkipTiming = true,
@@ -324,19 +325,31 @@ namespace OpenUtau.Core {
                 SkipPhonemizer = true,
                 SkipPhoneme = true,
             };
-        public SetCurveCommand(UProject project, UVoicePart part, string abbr, int x, int y, int lastX, int lastY) : base(part) {
+        // The line lies outside the part, where values would have no effect.
+        readonly bool outside;
+        /// <param name="withinPart">
+        /// Cut the line to the part's ticks, as for drawing in the piano roll, which shows the track around the part.
+        /// </param>
+        public SetCurveCommand(UProject project, UVoicePart part, string abbr, int x, int y, int lastX, int lastY, bool withinPart = false) : base(part) {
             this.project = project;
             this.abbr = abbr;
+            Key = abbr;
+            double y0 = y;
+            double y1 = lastY;
+            outside = withinPart && !part.ClipToPart(ref x, ref y0, ref lastX, ref y1);
             this.x = x;
-            this.y = y;
+            this.y = (int)Math.Round(y0);
             this.lastX = lastX;
-            this.lastY = lastY;
+            this.lastY = (int)Math.Round(y1);
             var curve = part.curves.FirstOrDefault(c => c.abbr == abbr);
             oldXs = curve?.xs.ToArray();
             oldYs = curve?.ys.ToArray();
         }
         public override string ToString() => "Edit Curve";
         public override void Execute() {
+            if (outside) {
+                return;
+            }
             var curve = Part.curves.FirstOrDefault(c => c.abbr == abbr);
             if (project.expressions.TryGetValue(abbr, out var descriptor)) {
                 if (curve == null) {
@@ -384,10 +397,19 @@ namespace OpenUtau.Core {
         readonly int[] newXs;
         readonly int[] newYs;
         readonly bool setReal;
+        // Curve-only edit: same options as the SetCurveCommand it replaces in batch writes.
+        public override ValidateOptions ValidateOptions
+            => new ValidateOptions {
+                SkipTiming = true,
+                Part = Part,
+                SkipPhonemizer = true,
+                SkipPhoneme = true,
+            };
         public MergedSetCurveCommand(UProject project, UVoicePart part,
             string abbr, int[] oldXs, int[] oldYs, int[] newXs, int[] newYs, bool setReal = false) : base(part) {
             this.project = project;
             this.abbr = abbr;
+            Key = setReal ? string.Empty : abbr;
             this.oldXs = oldXs;
             this.oldYs = oldYs;
             this.newXs = newXs;
@@ -439,6 +461,7 @@ namespace OpenUtau.Core {
         public PasteCurveCommand(UProject project, UVoicePart part, string abbr, IEnumerable<int> xs, IEnumerable<int> ys) : base(part) {
             this.project = project;
             this.abbr = abbr;
+            Key = abbr;
             this.xs = xs.ToArray();
             this.ys = ys.ToArray();
             var curve = part.curves.FirstOrDefault(c => c.abbr == abbr);
@@ -448,6 +471,7 @@ namespace OpenUtau.Core {
         public PasteCurveCommand(UProject project, UVoicePart part, string abbr, int startX, int startY, int endX, int endY) : base(part) {
             this.project = project;
             this.abbr = abbr;
+            Key = abbr;
             this.xs = new int[] { startX, endX };
             this.ys = new int[] { startY, endY };
             var curve = part.curves.FirstOrDefault(c => c.abbr == abbr);
@@ -499,6 +523,7 @@ namespace OpenUtau.Core {
         readonly int[] oldYs;
         public ClearCurveCommand(UVoicePart part, string abbr) : base(part) {
             this.abbr = abbr;
+            Key = abbr;
             var curve = Part.curves.FirstOrDefault(curve => curve.abbr == abbr);
             if (curve != null) {
                 oldXs = curve.xs.ToArray();

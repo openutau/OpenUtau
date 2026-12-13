@@ -8,35 +8,28 @@ using OpenUtau.Classic;
 using OpenUtau.Core;
 using OpenUtau.Core.Ustx;
 using ReactiveUI;
-using ReactiveUI.Fody.Helpers;
+using ReactiveUI.Primitives;
+using ReactiveUI.SourceGenerators;
 
 namespace OpenUtau.App.ViewModels {
-    class VoiceColor : ReactiveObject {
-        [Reactive] public string Name { get; set; }
-        [Reactive] public ObservableCollectionExtended<VoiceColorRow> Rows { get; set; }
+    partial class VoiceColor : ReactiveObject {
+        [Reactive] public partial string Name { get; set; }
+        [Reactive] public partial ObservableCollectionExtended<VoiceColorRow> Rows { get; set; }
         public VoiceColor(string color, List<Subbank> subbanks) {
             Name = color;
             Rows = new ObservableCollectionExtended<VoiceColorRow>();
-            for (int i = 107; i >= 24; --i) {
+            for (int i = MusicMath.ToneCount - 1; i >= 0; --i) {
                 Rows.Add(new VoiceColorRow(i, string.Empty, string.Empty));
             }
             foreach (var subbank in subbanks) {
                 foreach (var range in subbank.ToneRanges) {
-                    var parts = range.Split('-');
-                    if (parts.Length == 1) {
-                        int tone = MusicMath.NameToTone(parts[0]);
-                        if (tone >= 24 && tone <= 107) {
-                            Rows[107 - tone].Prefix = subbank.Prefix;
-                            Rows[107 - tone].Suffix = subbank.Suffix;
-                        }
-                    } else if (parts.Length == 2) {
-                        int start = MusicMath.NameToTone(parts[0]);
-                        int end = MusicMath.NameToTone(parts[1]);
-                        for (int tone = start; tone <= end; ++tone) {
-                            if (tone >= 24 && tone <= 107) {
-                                Rows[107 - tone].Prefix = subbank.Prefix;
-                                Rows[107 - tone].Suffix = subbank.Suffix;
-                            }
+                    if (!MusicMath.TryParseToneRange(range, out int start, out int end)) {
+                        continue;
+                    }
+                    for (int tone = start; tone <= end; ++tone) {
+                        if (tone >= 0 && tone < MusicMath.ToneCount) {
+                            Rows[MusicMath.ToneCount - 1 - tone].Prefix = subbank.Prefix;
+                            Rows[MusicMath.ToneCount - 1 - tone].Suffix = subbank.Suffix;
                         }
                     }
                 }
@@ -47,11 +40,11 @@ namespace OpenUtau.App.ViewModels {
             string.IsNullOrEmpty(Name) ? "(main)" : Name;
     }
 
-    class VoiceColorRow : ReactiveObject {
+    partial class VoiceColorRow : ReactiveObject {
         public readonly int index;
-        [Reactive] public string Tone { get; private set; }
-        [Reactive] public string Prefix { get; set; }
-        [Reactive] public string Suffix { get; set; }
+        [Reactive] public partial string Tone { get; private set; }
+        [Reactive] public partial string Prefix { get; set; }
+        [Reactive] public partial string Suffix { get; set; }
         public VoiceColorRow(int index, string prefix, string suffix) {
             this.index = index;
             Tone = MusicMath.GetToneName(index);
@@ -60,20 +53,21 @@ namespace OpenUtau.App.ViewModels {
         }
     }
 
-    class EditSubbanksViewModel : ViewModelBase {
-        [Reactive] public ObservableCollectionExtended<VoiceColor> Colors { get; set; }
-        [Reactive] public VoiceColor? SelectedColor { get; set; }
-        [Reactive] public bool IsEditableColor { get; set; }
-        [Reactive] public ObservableCollectionExtended<VoiceColorRow>? Rows { get; set; }
-        [Reactive] public ObservableCollectionExtended<VoiceColorRow>? SelectedRows { get; set; }
-        [Reactive] public string Prefix { get; set; }
-        [Reactive] public string Suffix { get; set; }
+    partial class EditSubbanksViewModel : ViewModelBase {
+        [Reactive] public partial ObservableCollectionExtended<VoiceColor> Colors { get; set; }
+        [Reactive] public partial VoiceColor? SelectedColor { get; set; }
+        [Reactive] public partial bool IsEditableColor { get; set; }
+        [Reactive] public partial ObservableCollectionExtended<VoiceColorRow>? Rows { get; set; }
+        [Reactive] public partial ObservableCollectionExtended<VoiceColorRow>? SelectedRows { get; set; }
+        [Reactive] public partial string Prefix { get; set; }
+        [Reactive] public partial string Suffix { get; set; }
 
         public USinger? Singer { get; private set; }
 
         public EditSubbanksViewModel() {
             Colors = new ObservableCollectionExtended<VoiceColor>();
             this.WhenAnyValue(x => x.SelectedColor)
+                .OfType<VoiceColor>()
                 .Subscribe(color => {
                     Rows = color?.Rows;
                     IsEditableColor = color != null && !string.IsNullOrEmpty(color.Name);
@@ -223,7 +217,7 @@ namespace OpenUtau.App.ViewModels {
         private string[] ToneSetToRanges(SortedSet<int> toneSet) {
             var ranges = new List<string>();
             int start = -1;
-            for (int i = 24; i <= 107; ++i) {
+            for (int i = 0; i < MusicMath.ToneCount; ++i) {
                 if (start < 0) {
                     if (toneSet.Contains(i)) {
                         start = i;
@@ -239,8 +233,8 @@ namespace OpenUtau.App.ViewModels {
                     }
                 }
             }
-            if (start > 0) {
-                ranges.Add($"{MusicMath.GetToneName(start)}-{MusicMath.GetToneName(107)}");
+            if (start >= 0) {
+                ranges.Add($"{MusicMath.GetToneName(start)}-{MusicMath.GetToneName(MusicMath.ToneCount - 1)}");
             }
             return ranges.ToArray();
         }

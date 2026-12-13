@@ -19,9 +19,9 @@ namespace OpenUtau.Plugin.Builtin {
     [Phonemizer("Spanish Syllable-Based Phonemizer", "ES SYL", "Lotte V", language: "ES")]
     public class SpanishSyllableBasedPhonemizer : SyllableBasedPhonemizer {
 
-        private readonly string[] vowels = "a,e,i,o,u".Split(',');
-        private readonly string[] consonants = "b,ch,d,dz,f,g,h,hh,j,k,l,ll,m,n,nh,p,r,rr,s,sh,t,ts,w,y,z,zz,zh,I,U".Split(',');
-        private readonly Dictionary<string, string> dictionaryReplacements = ("a=a;e=e;i=i;o=o;u=u;" + "b=b;ch=ch;d=d;f=f;g=g;gn=nh;k=k;l=l;ll=j;m=m;n=n;p=p;r=r;rr=rr;s=s;t=t;w=w;x=h;y=y;z=z;I=I;U=U;B=b;D=d;G=g;Y=y").Split(';')
+        private new readonly string[] vowels = "a,e,i,o,u".Split(',');
+        private new readonly string[] consonants = "b,ch,d,dz,f,g,h,hh,j,k,l,ll,m,n,nh,p,r,rr,s,sh,t,ts,w,y,z,zz,zh,I,U".Split(',');
+        private new readonly Dictionary<string, string> dictionaryReplacements = ("a=a;e=e;i=i;o=o;u=u;" + "b=b;ch=ch;d=d;f=f;g=g;gn=nh;k=k;l=l;ll=j;m=m;n=n;p=p;r=r;rr=rr;s=s;t=t;w=w;x=h;y=y;z=z;I=I;U=U;B=b;D=d;G=g;Y=y").Split(';')
                 .Select(entry => entry.Split('='))
                 .Where(parts => parts.Length == 2)
                 .Where(parts => parts[0] != parts[1])
@@ -423,55 +423,55 @@ namespace OpenUtau.Plugin.Builtin {
             return phonemes;
         }
 
-        protected override string ValidateAlias(string alias) {
-            // Validate alias depending on method
-            if (isSeseo) {
-                foreach (var syllable in seseo) {
-                    alias = alias.Replace(syllable.Key, syllable.Value);
-                }
-            }
-            if (isSemiVowelFallback) {
-                foreach (var syllable in semiVowelFallback) {
-                    alias = alias.Replace(syllable.Key, syllable.Value);
-                }
-            }
-            if (isEñeFallback) {
-                foreach (var syllable in eñeFallback) {
-                    alias = alias.Replace(syllable.Key, syllable.Value);
+        protected override string? GetHardcodedFallback(string alias, int tone, HashSet<string> suppressedTokens) {
+            string candidate = alias;
+
+            // Helper to apply dictionary replacements with strict casing and YAML suppression checks
+            void ApplyDictionary(IEnumerable<KeyValuePair<string, string>> dict) {
+                if (dict == null) return;
+                foreach (var kvp in dict.OrderByDescending(f => f.Key.Length)) {
+                    if (suppressedTokens != null && suppressedTokens.Contains(kvp.Key)) continue;
+                    candidate = candidate.Replace(kvp.Key, kvp.Value, StringComparison.Ordinal);
                 }
             }
 
-            // Other validations
-            if (alias.Contains("I")) {
-                alias = alias.Replace("I", "i");
+            // Helper for individual replacements
+            void TryReplace(string fromToken, string toToken) {
+                if (suppressedTokens != null && suppressedTokens.Contains(fromToken)) return;
+                candidate = candidate.Replace(fromToken, toToken, StringComparison.Ordinal);
             }
-            if (alias.Contains("U")) {
-                alias = alias.Replace("U", "u");
+
+            // Validate alias depending on method
+            if (isSeseo) ApplyDictionary(seseo);
+            if (isSemiVowelFallback) ApplyDictionary(semiVowelFallback);
+            if (isEñeFallback) ApplyDictionary(eñeFallback);
+
+            TryReplace("I", "i");
+            TryReplace("U", "u");
+            TryReplace("ks", "x");
+
+            // Exact match replacements
+            if (string.Equals(candidate, "r", StringComparison.Ordinal) && (suppressedTokens == null || !suppressedTokens.Contains("r"))) {
+                candidate = "rr";
             }
-            foreach (var cc in new[] { "ks" }) {
-                alias = alias.Replace("ks", "x");
+            if (string.Equals(candidate, "ch", StringComparison.Ordinal) && (suppressedTokens == null || !suppressedTokens.Contains("ch"))) {
+                candidate = "tch";
             }
-            if (alias == "r") {
-                alias = alias.Replace("r", "rr");
+
+            if (!string.Equals(candidate, alias, StringComparison.Ordinal) && HasOto(candidate, tone)) {
+                return candidate;
             }
-            if (alias == "ch") {
-                alias = alias.Replace("ch", "tch");
-            }
-            return alias;
+
+            return null;
         }
 
-        protected override double GetTransitionBasicLengthMs(string alias = "") {
-            foreach (var c in longConsonants) {
-                if (alias.EndsWith(c)) {
-                    return base.GetTransitionBasicLengthMs() * 2.0;
-                }
-            }
-            foreach (var c in new[] { "r" }) {
-                if (alias.EndsWith(c)) {
-                    return base.GetTransitionBasicLengthMs() * 0.75;
-                }
-            }
-            return base.GetTransitionBasicLengthMs();
+        // Endings has 50 ticks gap
+        protected override bool NoGap => true;
+
+        protected override double GetTransitionBasicLengthMs(string alias, int tone, PhonemeAttributes attr) {
+            double otoLength = GetTransitionBasicLengthMsByOto(alias, tone, attr);
+
+            return otoLength;
         }
     }
 }

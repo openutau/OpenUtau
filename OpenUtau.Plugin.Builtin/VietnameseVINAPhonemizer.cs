@@ -2417,16 +2417,16 @@ namespace OpenUtau.Plugin.Builtin {
             int noteIndex = 0;
             for (int i = 0; i < phonemes.Count; i++) {
                 var attr = note.phonemeAttributes?.FirstOrDefault(attr => attr.index == i) ?? default;
-                string alt = attr.alternate?.ToString() ?? string.Empty;
-                string color = attr.voiceColor;
-                int toneShift = attr.toneShift;
+                string alt = (attr.alternate ?? GetParentAlternate())?.ToString() ?? string.Empty;
+                string color = attr.voiceColor ?? GetParentVoiceColor();
+                int toneShift = attr.toneShift ?? GetParentToneShift();
                 var phoneme1 = phonemes[i];
                 while (noteIndex < notes.Length - 1 && notes[noteIndex].position - note.position < phoneme1.position) {
                     noteIndex++;
                 }
                 int tone = (i == 0 && prevNeighbours != null && prevNeighbours.Length > 0)
                     ? prevNeighbours.Last().tone : notes[noteIndex].tone;
-                if (singer.TryGetMappedOto($"{phoneme1.phoneme}{alt}", note.tone + toneShift, color, out var oto)) {
+                if (singer.TryGetMappedOto($"{phoneme1.phoneme}{alt}", tone + toneShift, color, out var oto)) {
                     phoneme1.phoneme = oto.Alias;
                 }
                 phonemes[i] = phoneme1;

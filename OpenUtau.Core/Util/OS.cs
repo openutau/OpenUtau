@@ -8,11 +8,9 @@ namespace OpenUtau {
         public static bool IsWindows() => RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
         public static bool IsMacOS() => RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
         public static bool IsLinux() => RuntimeInformation.IsOSPlatform(OSPlatform.Linux);
-#if ANDROID
-        public static bool IsAndroid() => true;
-#else
-        public static bool IsAndroid() => false;
-#endif
+        public static bool IsAndroid() => OperatingSystem.IsAndroid();
+        public static bool IsIOS() => OperatingSystem.IsIOS();
+
 
         public static void OpenFolder(string path) {
             if (Directory.Exists(path)) {
@@ -65,7 +63,11 @@ namespace OpenUtau {
                 if (RuntimeInformation.ProcessArchitecture == Architecture.Arm64) {
                     return "win-arm64";
                 }
+#if ONNXRUNTIME_CUDA
+                return "win-x64-cuda";
+#else
                 return "win-x64";
+#endif
             } else if (IsMacOS()) {
                 if (RuntimeInformation.ProcessArchitecture == Architecture.Arm64) {
                     return "osx-arm64";
