@@ -23,20 +23,23 @@ namespace OpenUtau.Core {
     }
 
     public class AddNoteCommand : NoteCommand {
+        readonly UProject? project;
         readonly int NewPartDuration;
         readonly int OldPartDuration;
-        public AddNoteCommand(UVoicePart part, UNote note) : base(part, note) {
+        public AddNoteCommand(UVoicePart part, UNote note, UProject? project = null) : base(part, note) {
+            this.project = project;
             OldPartDuration = part.Duration;
-            int minDurTick = part.GetMinDurTickForNoteEdit(DocManager.Inst.Project, note.End);
+            int minDurTick = part.GetMinDurTickForNoteEdit(project ?? DocManager.Inst.Project, note.End);
             if (part.Duration < minDurTick) {
                 NewPartDuration = minDurTick;
             }
         }
-        public AddNoteCommand(UVoicePart part, List<UNote> notes) : base(part, notes) {
+        public AddNoteCommand(UVoicePart part, List<UNote> notes, UProject? project = null) : base(part, notes) {
+            this.project = project;
             OldPartDuration = part.Duration;
             var note = notes.LastOrDefault();
             if (note != null) {
-                int minDurTick = part.GetMinDurTickForNoteEdit(DocManager.Inst.Project, note.End);
+                int minDurTick = part.GetMinDurTickForNoteEdit(project ?? DocManager.Inst.Project, note.End);
                 if (part.Duration < minDurTick) {
                     NewPartDuration = minDurTick;
                 }
@@ -45,6 +48,21 @@ namespace OpenUtau.Core {
         public override string ToString() { return "Add note"; }
         public override void Execute() {
             lock (Part) {
+                var proj = project ?? DocManager.Inst.Project;
+                if (proj != null && proj.parts.Contains(Part)) {
+                    proj.EnsureUniqueNoteIds(Notes);
+                } else {
+                    var existingIds = new HashSet<Guid>(Part.notes.Select(n => n.Id));
+                    foreach (var note in Notes) {
+                        if (!existingIds.Add(note.Id)) {
+                            Guid next;
+                            do {
+                                next = Guid.NewGuid();
+                            } while (!existingIds.Add(next));
+                            note.Id = next;
+                        }
+                    }
+                }
                 foreach (var note in Notes) {
                     Part.notes.Add(note);
                 }
@@ -58,19 +76,32 @@ namespace OpenUtau.Core {
                 foreach (var note in Notes) {
                     Part.notes.Remove(note);
                 }
+                var proj = project ?? DocManager.Inst.Project;
+                if (proj != null && proj.parts.Contains(Part)) {
+                    proj.UntrackNoteIds(Notes);
+                }
                 Part.Duration = OldPartDuration;
             }
         }
     }
 
     public class RemoveNoteCommand : NoteCommand {
-        public RemoveNoteCommand(UVoicePart part, UNote note) : base(part, note) { }
-        public RemoveNoteCommand(UVoicePart part, List<UNote> notes) : base(part, notes) { }
+        readonly UProject? project;
+        public RemoveNoteCommand(UVoicePart part, UNote note, UProject? project = null) : base(part, note) {
+            this.project = project;
+        }
+        public RemoveNoteCommand(UVoicePart part, List<UNote> notes, UProject? project = null) : base(part, notes) {
+            this.project = project;
+        }
         public override string ToString() { return "Remove note"; }
         public override void Execute() {
             lock (Part) {
                 foreach (var note in Notes) {
                     Part.notes.Remove(note);
+                }
+                var proj = project ?? DocManager.Inst.Project;
+                if (proj != null && proj.parts.Contains(Part)) {
+                    proj.UntrackNoteIds(Notes);
                 }
             }
         }
@@ -78,6 +109,10 @@ namespace OpenUtau.Core {
             lock (Part) {
                 foreach (var note in Notes) {
                     Part.notes.Add(note);
+                }
+                var proj = project ?? DocManager.Inst.Project;
+                if (proj != null && proj.parts.Contains(Part)) {
+                    proj.TrackNoteIds(Notes);
                 }
             }
         }

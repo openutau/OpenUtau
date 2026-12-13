@@ -17,12 +17,20 @@ namespace OpenUtau.Api {
         TrieNode root;
         Dictionary<string, bool> phonemeSymbols; // (phoneme, isVowel)
         HashSet<string> glideSymbols;
+        readonly bool ignoreCase;
 
-        G2pDictionary(TrieNode root, Dictionary<string, bool> phonemeSymbols, HashSet<string> glideSymbols) {
+        G2pDictionary(TrieNode root, Dictionary<string, bool> phonemeSymbols, HashSet<string> glideSymbols, bool ignoreCase) {
             this.root = root;
             this.phonemeSymbols = phonemeSymbols;
             this.glideSymbols = glideSymbols;
+            this.ignoreCase = ignoreCase;
         }
+
+        /// <summary>
+        /// False when the dictionary was built with <see cref="Builder.IgnoreCase"/>:
+        /// entries are stored lowercased and queries are lowercased before lookup.
+        /// </summary>
+        public bool CaseSensitive => !ignoreCase;
 
         public bool IsValidSymbol(string symbol) {
             return phonemeSymbols.ContainsKey(symbol);
@@ -37,6 +45,9 @@ namespace OpenUtau.Api {
         }
 
         public string[] Query(string grapheme) {
+            if (ignoreCase) {
+                grapheme = grapheme.ToLowerInvariant();
+            }
             return QueryTrie(root, grapheme, 0);
         }
 
@@ -63,6 +74,8 @@ namespace OpenUtau.Api {
             TrieNode root;
             Dictionary<string, bool> phonemeSymbols; // (phoneme, isVowel)
             HashSet<string> glideSymbols;
+            bool ignoreCase;
+            bool hasEntries;
 
             internal Builder() {
                 root = new TrieNode();
@@ -97,9 +110,25 @@ namespace OpenUtau.Api {
             }
 
             /// <summary>
+            /// Makes the dictionary case-insensitive: entries are stored lowercased and queries
+            /// are lowercased before lookup. Must be called before adding entries.
+            /// </summary>
+            public Builder IgnoreCase() {
+                if (hasEntries) {
+                    throw new InvalidOperationException("IgnoreCase() must be called before adding entries.");
+                }
+                ignoreCase = true;
+                return this;
+            }
+
+            /// <summary>
             /// Must finish adding symbols before adding entries, otherwise symbols get ignored.
             /// </summary>
             public Builder AddEntry(string grapheme, IEnumerable<string> symbols) {
+                if (ignoreCase) {
+                    grapheme = grapheme.ToLowerInvariant();
+                }
+                hasEntries = true;
                 BuildTrie(root, grapheme, 0, symbols);
                 return this;
             }
@@ -143,7 +172,7 @@ namespace OpenUtau.Api {
             }
 
             public G2pDictionary Build() {
-                return new G2pDictionary(root, phonemeSymbols, glideSymbols);
+                return new G2pDictionary(root, phonemeSymbols, glideSymbols, ignoreCase);
             }
         }
 

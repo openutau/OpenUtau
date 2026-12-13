@@ -38,16 +38,22 @@ namespace OpenUtau.App.ViewModels {
     }
     public class TrackSelectionEvent {
         public readonly UTrack[] selectedTracks;
+        public readonly HashSet<Guid> selectedTrackIds;
         public TrackSelectionEvent(UTrack[] selectedTracks) {
             this.selectedTracks = selectedTracks;
+            this.selectedTrackIds = new HashSet<Guid>(selectedTracks.Select(t => t.Id));
         }
     }
     public class PartsSelectionEvent {
         public readonly UPart[] selectedParts;
         public readonly UPart[] tempSelectedParts;
+        public readonly HashSet<Guid> selectedPartIds;
+        public readonly HashSet<Guid> tempSelectedPartIds;
         public PartsSelectionEvent(UPart[] selectedParts, UPart[] tempSelectedParts) {
             this.selectedParts = selectedParts;
             this.tempSelectedParts = tempSelectedParts;
+            this.selectedPartIds = new HashSet<Guid>(selectedParts.Select(p => p.Id));
+            this.tempSelectedPartIds = new HashSet<Guid>(tempSelectedParts.Select(p => p.Id));
         }
     }
     public class PartRefreshEvent {
@@ -128,9 +134,15 @@ namespace OpenUtau.App.ViewModels {
         private readonly ObservableAsPropertyHelper<double> smallChangeX;
         private readonly ObservableAsPropertyHelper<double> smallChangeY;
 
-        public readonly List<UPart> SelectedParts = new List<UPart>();
-        public readonly List<UTrack> SelectedTracks = new List<UTrack>();
-        private readonly HashSet<UPart> TempSelectedParts = new HashSet<UPart>();
+        private readonly HashSet<Guid> selectedPartIds = new HashSet<Guid>();
+        private readonly HashSet<Guid> selectedTrackIds = new HashSet<Guid>();
+        private readonly HashSet<Guid> tempSelectedPartIds = new HashSet<Guid>();
+
+        public IReadOnlySet<Guid> SelectedPartIds => selectedPartIds;
+        public IReadOnlySet<Guid> SelectedTrackIds => selectedTrackIds;
+        public List<UPart> SelectedParts => Project.parts.Where(p => selectedPartIds.Contains(p.Id)).ToList();
+        public List<UTrack> SelectedTracks => Project.tracks.Where(t => selectedTrackIds.Contains(t.Id)).ToList();
+        private UPart[] ResolveTempSelectedParts() => Project.parts.Where(p => tempSelectedPartIds.Contains(p.Id)).ToArray();
 
         public TracksViewModel() {
             viewportTicks = this.WhenAnyValue(x => x.Bounds, x => x.TickWidth)
@@ -308,97 +320,98 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void DeselectParts() {
-            SelectedParts.Clear();
-            TempSelectedParts.Clear();
+            selectedPartIds.Clear();
+            tempSelectedPartIds.Clear();
             MessageBus.Current.SendMessage(
                 new PartsSelectionEvent(
-                    SelectedParts.ToArray(), TempSelectedParts.ToArray()));
+                    Array.Empty<UPart>(), Array.Empty<UPart>()));
         }
 
         public void DeselectTracks() {
-            SelectedTracks.Clear();
-            MessageBus.Current.SendMessage(new TrackSelectionEvent(SelectedTracks.ToArray()));
+            selectedTrackIds.Clear();
+            MessageBus.Current.SendMessage(new TrackSelectionEvent(Array.Empty<UTrack>()));
         }
 
         public void SelectTrack(UTrack track) {
-            if (SelectedTracks.Count == 1 && SelectedTracks[0] == track) {
+            if (selectedTrackIds.Count == 1 && selectedTrackIds.Contains(track.Id)) {
                 return;
             }
-            SelectedTracks.Clear();
-            SelectedTracks.Add(track);
+            selectedTrackIds.Clear();
+            selectedTrackIds.Add(track.Id);
             MessageBus.Current.SendMessage(new TrackSelectionEvent(SelectedTracks.ToArray()));
         }
 
         public void ToggleSelectTrack(UTrack track) {
-            if (SelectedTracks.Contains(track)) {
-                SelectedTracks.Remove(track);
-            } else {
-                SelectedTracks.Add(track);
+            if (!selectedTrackIds.Remove(track.Id)) {
+                selectedTrackIds.Add(track.Id);
             }
             MessageBus.Current.SendMessage(new TrackSelectionEvent(SelectedTracks.ToArray()));
         }
 
         public void SelectTracksUntil(UTrack track) {
-            if (SelectedTracks.Count == 0) {
+            var current = SelectedTracks;
+            if (current.Count == 0) {
                 SelectTrack(track);
                 return;
             }
-            int start = SelectedTracks.Min(selected => selected.TrackNo);
+            int start = current.Min(selected => selected.TrackNo);
             int end = track.TrackNo;
             if (start > end) {
                 (start, end) = (end, start);
             }
-            SelectedTracks.Clear();
-            SelectedTracks.AddRange(Project.tracks.Where(t => start <= t.TrackNo && t.TrackNo <= end));
+            selectedTrackIds.Clear();
+            foreach (var t in Project.tracks.Where(t => start <= t.TrackNo && t.TrackNo <= end)) {
+                selectedTrackIds.Add(t.Id);
+            }
             MessageBus.Current.SendMessage(new TrackSelectionEvent(SelectedTracks.ToArray()));
         }
 
         public void SelectPart(UPart part) {
-            TempSelectedParts.Clear();
-            SelectedParts.Add(part);
+            tempSelectedPartIds.Clear();
+            selectedPartIds.Add(part.Id);
             MessageBus.Current.SendMessage(
                 new PartsSelectionEvent(
-                    SelectedParts.ToArray(), TempSelectedParts.ToArray()));
+                    SelectedParts.ToArray(), Array.Empty<UPart>()));
         }
 
         public void SelectAllParts() {
             var project = DocManager.Inst.Project;
             DeselectParts();
-            SelectedParts.AddRange(project.parts);
+            foreach (var part in project.parts) {
+                selectedPartIds.Add(part.Id);
+            }
             MessageBus.Current.SendMessage(
                 new PartsSelectionEvent(
-                    SelectedParts.ToArray(), TempSelectedParts.ToArray()));
+                    SelectedParts.ToArray(), Array.Empty<UPart>()));
         }
 
         public void TempSelectParts(int x0, int x1, int y0, int y1) {
             var project = DocManager.Inst.Project;
-            TempSelectedParts.Clear();
+            tempSelectedPartIds.Clear();
             foreach (var part in project.parts) {
                 if (part.End > x0 && part.position < x1 && part.trackNo >= y0 && part.trackNo < y1) {
-                    TempSelectedParts.Add(part);
+                    tempSelectedPartIds.Add(part.Id);
                 }
             }
             MessageBus.Current.SendMessage(
                 new PartsSelectionEvent(
-                    SelectedParts.ToArray(), TempSelectedParts.ToArray()));
+                    SelectedParts.ToArray(), ResolveTempSelectedParts()));
         }
 
         public void CommitTempSelectParts() {
-            var newSelection = SelectedParts.Union(TempSelectedParts).ToList();
-            SelectedParts.Clear();
-            SelectedParts.AddRange(newSelection);
-            TempSelectedParts.Clear();
+            selectedPartIds.UnionWith(tempSelectedPartIds);
+            tempSelectedPartIds.Clear();
             MessageBus.Current.SendMessage(
                 new PartsSelectionEvent(
-                    SelectedParts.ToArray(), TempSelectedParts.ToArray()));
+                    SelectedParts.ToArray(), Array.Empty<UPart>()));
         }
 
         public void DeleteSelectedParts() {
-            if (SelectedParts.Count <= 0) {
+            var selectedParts = SelectedParts;
+            if (selectedParts.Count <= 0) {
                 return;
             }
             DocManager.Inst.StartUndoGroup("command.part.delete");
-            var selectedParts = SelectedParts.ToArray();
             foreach (var part in selectedParts) {
                 DocManager.Inst.ExecuteCmd(new RemovePartCommand(Project, part));
             }
@@ -407,17 +420,18 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void CopyParts() {
-            if (SelectedParts.Count > 0) {
-                DocManager.Inst.PartsClipboard = SelectedParts.Select(part => part.Clone()).ToList();
+            var selectedParts = SelectedParts;
+            if (selectedParts.Count > 0) {
+                DocManager.Inst.PartsClipboard = selectedParts.Select(part => part.Clone()).ToList();
             }
         }
 
         public void CutParts() {
-            if (SelectedParts.Count > 0) {
-                DocManager.Inst.PartsClipboard = SelectedParts.Select(part => part.Clone()).ToList();
+            var toRemove = SelectedParts;
+            if (toRemove.Count > 0) {
+                DocManager.Inst.PartsClipboard = toRemove.Select(part => part.Clone()).ToList();
                 DocManager.Inst.StartUndoGroup("command.part.delete");
-                var toRemove = new List<UPart>(SelectedParts);
-                SelectedParts.Clear();
+                selectedPartIds.Clear();
                 foreach (var part in toRemove) {
                     DocManager.Inst.ExecuteCmd(new RemovePartCommand(Project, part));
                 }
@@ -452,10 +466,12 @@ namespace OpenUtau.App.ViewModels {
             }
             DocManager.Inst.EndUndoGroup();
             DeselectParts();
-            SelectedParts.AddRange(parts);
+            foreach (var part in parts) {
+                selectedPartIds.Add(part.Id);
+            }
             MessageBus.Current.SendMessage(
                 new PartsSelectionEvent(
-                    SelectedParts.ToArray(), TempSelectedParts.ToArray()));
+                    SelectedParts.ToArray(), Array.Empty<UPart>()));
         }
 
 
@@ -493,21 +509,23 @@ namespace OpenUtau.App.ViewModels {
                         Parts.Add(partCommand.part);
                     } else {
                         Parts.Remove(partCommand.part);
-                        SelectedParts.Remove(partCommand.part);
+                        selectedPartIds.Remove(partCommand.part.Id);
                     }
                 } else if (partCommand is RemovePartCommand) {
                     if (!isUndo) {
                         Parts.Remove(partCommand.part);
-                        SelectedParts.Remove(partCommand.part);
+                        selectedPartIds.Remove(partCommand.part.Id);
                     } else {
                         Parts.Add(partCommand.part);
                     }
                 } else if (partCommand is ReplacePartCommand replacePart) {
                     if (!isUndo) {
                         Parts.Remove(replacePart.part);
+                        selectedPartIds.Remove(replacePart.part.Id);
                         Parts.Add(replacePart.newPart);
                     } else {
                         Parts.Remove(replacePart.newPart);
+                        selectedPartIds.Remove(replacePart.newPart.Id);
                         Parts.Add(replacePart.part);
                     }
                 }
@@ -519,11 +537,12 @@ namespace OpenUtau.App.ViewModels {
                         Tracks.Add(addTrack.track);
                     } else {
                         Tracks.Remove(addTrack.track);
+                        selectedTrackIds.Remove(addTrack.track.Id);
                     }
                 } else if (cmd is RemoveTrackCommand removeTrack) {
                     if (!isUndo) {
                         Tracks.Remove(removeTrack.track);
-                        SelectedTracks.Remove(removeTrack.track);
+                        selectedTrackIds.Remove(removeTrack.track.Id);
                     } else {
                         Tracks.Add(removeTrack.track);
                     }
@@ -537,10 +556,12 @@ namespace OpenUtau.App.ViewModels {
                     Parts.AddRange(loadProjectNotif.project.parts);
                     Tracks.Clear();
                     Tracks.AddRange(loadProjectNotif.project.tracks);
-                    SelectedTracks.Clear();
+                    selectedPartIds.Clear();
+                    tempSelectedPartIds.Clear();
+                    selectedTrackIds.Clear();
                     PianoRollOpenPart = null;
                     MessageBus.Current.SendMessage(new TracksRefreshEvent());
-                    MessageBus.Current.SendMessage(new TrackSelectionEvent(SelectedTracks.ToArray()));
+                    MessageBus.Current.SendMessage(new TrackSelectionEvent(Array.Empty<UTrack>()));
                 } else if (cmd is SetPlayPosTickNotification setPlayPosTick) {
                     SetPlayPos(setPlayPosTick.playPosTick, setPlayPosTick.waitingRendering);
                     if (!setPlayPosTick.pause || Preferences.Default.LockStartTime == 1) {
@@ -549,7 +570,7 @@ namespace OpenUtau.App.ViewModels {
                 } else if (cmd is SetRangeSelectionNotification) {
                     UpdateHighlight();
                 } else if (cmd is LoadPartNotification loadPartNotif) {
-                    if (SelectedParts.Count != 1 || SelectedParts.First() != loadPartNotif.part) {
+                    if (selectedPartIds.Count != 1 || !selectedPartIds.Contains(loadPartNotif.part.Id)) {
                         DeselectParts();
                         SelectPart(loadPartNotif.part);
                     }

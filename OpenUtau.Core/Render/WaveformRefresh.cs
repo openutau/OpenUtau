@@ -16,7 +16,7 @@ namespace OpenUtau.Core.Render {
         static Task pump = null;
         static bool dirty;
         // -ThrottleMs so the very first post is immediate, not delayed by a window.
-        static int lastPost = -ThrottleMs;
+        static long lastPost = -ThrottleMs;
 
         /// <summary>Call from a render thread when a phrase's PCM has been published.</summary>
         public static void Request() {
@@ -36,8 +36,8 @@ namespace OpenUtau.Core.Render {
                 lock (Lock) {
                     // Post as soon as the throttle window after the last post has
                     // elapsed; requests arriving in the meantime merge into it.
-                    var deadline = Math.Max(lastPost + ThrottleMs, Environment.TickCount);
-                    while (Environment.TickCount < deadline) {
+                    var deadline = Math.Max(lastPost + ThrottleMs, Environment.TickCount64);
+                    while (Environment.TickCount64 < deadline) {
                         Monitor.Wait(Lock, 10);
                     }
                     if (!dirty) {
@@ -46,7 +46,7 @@ namespace OpenUtau.Core.Render {
                         return;
                     }
                     dirty = false;
-                    lastPost = Environment.TickCount;
+                    lastPost = Environment.TickCount64;
                 }
                 DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
             }

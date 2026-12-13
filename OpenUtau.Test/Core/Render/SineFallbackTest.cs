@@ -83,6 +83,7 @@ namespace OpenUtau.Core {
             var project = CreateProject(out var track, out var part);
             var note1 = MakeNote(0, 480, 60);
             var note2 = MakeNote(480, 240, 60);
+            note2.lyric = "+~";
             note2.Extends = note1;
             note1.Next = note2;
             note2.Prev = note1;
@@ -93,6 +94,48 @@ namespace OpenUtau.Core {
 
             var phrase = Assert.Single(phrases);
             Assert.Equal(720, phrase.duration);
+        }
+
+        [Fact]
+        public void PlusStartsNewPhraseAndSlurStaysInIt() {
+            var project = CreateProject(out var track, out var part);
+            var head = MakeNote(0, 480, 60);
+            var plus = MakeNote(480, 480, 64);
+            plus.lyric = "+";
+            var slur = MakeNote(960, 480, 67);
+            slur.lyric = "+*";
+            Link(head, plus);
+            Link(plus, slur);
+            plus.Extends = head;
+            slur.Extends = head;
+            part.notes.Add(head);
+            part.notes.Add(plus);
+            part.notes.Add(slur);
+
+            var phrases = RenderPhrase.FromPart(project, track, part);
+
+            Assert.Equal(2, phrases.Count);
+            Assert.Equal(480, phrases[0].duration);
+            Assert.Equal(960, phrases[1].duration);
+            Assert.Equal(60 * 100, phrases[0].pitches[0], 0);
+            Assert.Equal(60 * 100, phrases[0].pitches[phrases[0].pitches.Length - 2], 0);
+            Assert.Equal(64 * 100, phrases[1].pitches[0], 0);
+            Assert.Equal(67 * 100, phrases[1].pitches.Last(), 0);
+        }
+
+        [Fact]
+        public void SlurWithoutTouchingNoteGetsItsOwnPhrase() {
+            var project = CreateProject(out var track, out var part);
+            var first = MakeNote(0, 480, 60);
+            var slur = MakeNote(960, 480, 64);
+            slur.lyric = "+~";
+            Link(first, slur);
+            part.notes.Add(first);
+            part.notes.Add(slur);
+
+            var phrases = RenderPhrase.FromPart(project, track, part);
+
+            Assert.Equal(2, phrases.Count);
         }
 
         [Fact]
@@ -109,6 +152,47 @@ namespace OpenUtau.Core {
             var phrase = Assert.Single(phrases);
             Assert.Equal(60 * 100 + 100, phrase.pitches[0], 0);
             Assert.True(Math.Abs(phrase.pitches.Last() - (60 * 100 + 200)) < 1);
+        }
+
+        static float Peak(float[] samples, int from, int to) {
+            float peak = 0;
+            for (int i = from; i < to; i++) {
+                peak = Math.Max(peak, Math.Abs(samples[i]));
+            }
+            return peak;
+        }
+
+        [Fact]
+        public void ToneFadesOutGraduallyAtTheTail() {
+            var project = CreateProject(out var track, out var part);
+            part.notes.Add(MakeNote(0, 960, 60));
+            var phrase = RenderPhrase.FromPart(project, track, part).Single();
+            var layout = SineRenderer.Instance.Layout(phrase);
+            int total = (int)Math.Ceiling(layout.estimatedLengthMs / 1000.0 * 44100);
+
+            var samples = SineRenderer.Instance.Synthesize(phrase, layout, total);
+
+            int ms = 44100 / 1000;
+            float middle = Peak(samples, total / 2, total / 2 + 20 * ms);
+            float early = Peak(samples, total - 80 * ms, total - 60 * ms);
+            float late = Peak(samples, total - 20 * ms, total);
+            Assert.True(middle > 0.2f);
+            Assert.True(early < middle);
+            Assert.True(late < early);
+            Assert.True(late < 0.1f);
+        }
+
+        [Fact]
+        public void ShortToneStillReachesFullAmplitudeBeforeReleasing() {
+            var project = CreateProject(out var track, out var part);
+            part.notes.Add(MakeNote(0, 60, 60));
+            var phrase = RenderPhrase.FromPart(project, track, part).Single();
+            var layout = SineRenderer.Instance.Layout(phrase);
+            int total = (int)Math.Ceiling(layout.estimatedLengthMs / 1000.0 * 44100);
+
+            var samples = SineRenderer.Instance.Synthesize(phrase, layout, total);
+
+            Assert.True(Peak(samples, 0, total) > 0.1f);
         }
 
         [Fact]
