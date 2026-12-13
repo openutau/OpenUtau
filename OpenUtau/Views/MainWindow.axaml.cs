@@ -699,14 +699,15 @@ namespace OpenUtau.App.Views {
             var dialog = await Task.Run(() => lifetime.Windows.FirstOrDefault(w => w is SingersDialog));
             try {
                 if (dialog == null) {
+                    USinger? singer = null;
+                    var selectedPart = viewModel.TracksViewModel.SelectedParts.FirstOrDefault();
+                    if (selectedPart != null && selectedPart.trackNo >= 0 && selectedPart.trackNo < viewModel.TracksViewModel.Tracks.Count) {
+                        singer = TrackSingerIfFound(viewModel.TracksViewModel.Tracks[selectedPart.trackNo]);
+                    }
+                    if (singer == null && viewModel.TracksViewModel.Tracks.Count > 0) {
+                        singer = TrackSingerIfFound(viewModel.TracksViewModel.Tracks.First());
+                    }
                     SingersViewModel vm = await Task.Run<SingersViewModel>(() => {
-                        USinger? singer = null;
-                        if (viewModel.TracksViewModel.SelectedParts.Count > 0) {
-                            singer = TrackSingerIfFound(viewModel.TracksViewModel.Tracks[viewModel.TracksViewModel.SelectedParts.First().trackNo]);
-                        }
-                        if (singer == null && viewModel.TracksViewModel.Tracks.Count > 0) {
-                            singer = TrackSingerIfFound(viewModel.TracksViewModel.Tracks.First());
-                        }
                         var vm = new SingersViewModel();
 
                         if (singer != null) {
@@ -1050,20 +1051,44 @@ namespace OpenUtau.App.Views {
                 args.Handled = true;
                 switch (args.Key) {
                     // solo
-                    case Key.S:
-                        if (viewModel.TracksViewModel.SelectedParts.Count > 0) {
-                            var part = viewModel.TracksViewModel.SelectedParts.First();
-                            var track = DocManager.Inst.Project.tracks[part.trackNo];
-                            MessageBus.Current.SendMessage(new TracksSoloEvent(part.trackNo, !track.Solo, false));
+                    case Key.S: {
+                        var tracks = DocManager.Inst.Project.tracks;
+                        var trackNos = viewModel.TracksViewModel.SelectedParts
+                            .Select(p => p.trackNo)
+                            .Where(n => n >= 0 && n < tracks.Count)
+                            .Distinct()
+                            .ToList();
+                        if (trackNos.Count > 0) {
+                            if (trackNos.All(n => tracks[n].Solo)) {
+                                foreach (int trackNo in trackNos) {
+                                    MessageBus.Current.SendMessage(new TracksSoloEvent(trackNo, false, false));
+                                }
+                            } else {
+                                for (int i = 0; i < trackNos.Count; i++) {
+                                    MessageBus.Current.SendMessage(new TracksSoloEvent(trackNos[i], true, i > 0));
+                                }
+                            }
                         }
                         break;
+                    }
                     // mute
-                    case Key.M:
-                        if (viewModel.TracksViewModel.SelectedParts.Count > 0) {
-                            var part = viewModel.TracksViewModel.SelectedParts.First();
-                            MessageBus.Current.SendMessage(new TracksMuteEvent(part.trackNo, false));
+                    case Key.M: {
+                        var tracks = DocManager.Inst.Project.tracks;
+                        var trackNos = viewModel.TracksViewModel.SelectedParts
+                            .Select(p => p.trackNo)
+                            .Where(n => n >= 0 && n < tracks.Count)
+                            .Distinct()
+                            .ToList();
+                        if (trackNos.Count > 0) {
+                            bool allMuted = trackNos.All(n => tracks[n].Mute);
+                            foreach (int trackNo in trackNos) {
+                                if (allMuted || !tracks[trackNo].Mute) {
+                                    MessageBus.Current.SendMessage(new TracksMuteEvent(trackNo, false));
+                                }
+                            }
                         }
                         break;
+                    }
                     default:
                         args.Handled = false;
                         break;

@@ -168,7 +168,7 @@ namespace OpenUtau.App.Controls {
         private PolylineGeometry polylineGeometry = new PolylineGeometry();
         private Points points = new Points();
 
-        private HashSet<UNote> selectedNotes = new HashSet<UNote>();
+        private HashSet<Guid> selectedNoteIds = new HashSet<Guid>();
         private Geometry pointGeometry;
 
         private bool showGhostNotes = true;
@@ -191,9 +191,9 @@ namespace OpenUtau.App.Controls {
             OpenUtau.Core.Render.RenderView.Inst.Observe(_ => InvalidateVisual());
             MessageBus.Current.Listen<NotesSelectionEvent>()
                 .Subscribe(e => {
-                    selectedNotes.Clear();
-                    selectedNotes.UnionWith(e.selectedNotes);
-                    selectedNotes.UnionWith(e.tempSelectedNotes);
+                    selectedNoteIds.Clear();
+                    selectedNoteIds.UnionWith(e.selectedNoteIds);
+                    selectedNoteIds.UnionWith(e.tempSelectedNoteIds);
                     InvalidateVisual();
                 });
             MessageBus.Current.Listen<PartRefreshEvent>()
@@ -608,10 +608,10 @@ namespace OpenUtau.App.Controls {
                 }
             }
             // apply the transparent/greyed-out brush if an error was found
-            var brush = selectedNotes.Contains(note)
+            var brush = selectedNoteIds.Contains(note.Id)
                 ? (hasError ? ThemeManager.AccentBrush3Semi : ThemeManager.AccentBrush2)
                 : (hasError ? ThemeManager.NeutralAccentBrushSemi : ThemeManager.AccentBrush1);
-            if (!selectedNotes.Contains(note)) {
+            if (!selectedNoteIds.Contains(note.Id)) {
                 float highlight = ShowPlaybackNoteHighlight
                     ? (note == activePlaybackNote ? activeHighlight : note == fadingPlaybackNote ? fadingHighlight : 0)
                     : 0;
@@ -642,7 +642,7 @@ namespace OpenUtau.App.Controls {
                 
                 if (isTransition) {
                     // Badge Background utilizes the same hasError flag
-                    var badgeBrush = selectedNotes.Contains(note)
+                    var badgeBrush = selectedNoteIds.Contains(note.Id)
                         ? (hasError ? ThemeManager.AccentBrush3Semi : ThemeManager.AccentBrush2)
                         : (hasError ? ThemeManager.NeutralAccentBrushSemi : ThemeManager.AccentBrush1);
 

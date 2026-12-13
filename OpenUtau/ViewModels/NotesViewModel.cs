@@ -28,9 +28,13 @@ namespace OpenUtau.App.ViewModels {
     public class NotesSelectionEvent {
         public readonly UNote[] selectedNotes;
         public readonly UNote[] tempSelectedNotes;
+        public readonly HashSet<Guid> selectedNoteIds;
+        public readonly HashSet<Guid> tempSelectedNoteIds;
         public NotesSelectionEvent(NoteSelectionViewModel selection) {
             selectedNotes = selection.ToArray();
-            tempSelectedNotes = selection.TempSelectedNotes.ToArray();
+            tempSelectedNotes = selection.GetTempSelectedNotes();
+            selectedNoteIds = new HashSet<Guid>(selection.SelectedIds);
+            tempSelectedNoteIds = new HashSet<Guid>(selection.TempSelectedIds);
         }
     }
 
@@ -121,7 +125,7 @@ namespace OpenUtau.App.ViewModels {
         private readonly ObservableAsPropertyHelper<double> smallChangeX;
         private readonly ObservableAsPropertyHelper<double> smallChangeY;
 
-        public readonly NoteSelectionViewModel Selection = new NoteSelectionViewModel();
+        public readonly NoteSelectionViewModel Selection;
         public UNote? SelectableNote;
 
         internal NotesViewModelHitTest HitTest;
@@ -134,6 +138,7 @@ namespace OpenUtau.App.ViewModels {
         private int userKey => Project.key;
 
         public NotesViewModel() {
+            Selection = new NoteSelectionViewModel(() => Part);
             SnapDivs = new List<MenuItemViewModel>();
             SetSnapUnitCommand = ReactiveCommand.Create<int>(div => {
                 userSnapDiv = div;
@@ -819,11 +824,7 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void CleanupSelectedNotes() {
-            if (Part == null) {
-                return;
-            }
-            var toCleanup = Selection.Except(Part.notes).ToList();
-            Selection.Remove(toCleanup);
+            Selection.Cleanup();
         }
 
         public void InsertNote() {

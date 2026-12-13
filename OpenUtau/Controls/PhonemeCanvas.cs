@@ -67,7 +67,7 @@ namespace OpenUtau.App.Controls {
         private UVoicePart? part;
         private bool showPhoneme = true;
 
-        private HashSet<UNote> selectedNotes = new HashSet<UNote>();
+        private HashSet<Guid> selectedNoteIds = new HashSet<Guid>();
         private Geometry pointGeometry;
         private UPhoneme? mouseoverPhoneme;
 
@@ -78,9 +78,9 @@ namespace OpenUtau.App.Controls {
                 .Subscribe(_ => InvalidateVisual());
             MessageBus.Current.Listen<NotesSelectionEvent>()
                 .Subscribe(e => {
-                    selectedNotes.Clear();
-                    selectedNotes.UnionWith(e.selectedNotes);
-                    selectedNotes.UnionWith(e.tempSelectedNotes);
+                    selectedNoteIds.Clear();
+                    selectedNoteIds.UnionWith(e.selectedNoteIds);
+                    selectedNoteIds.UnionWith(e.tempSelectedNoteIds);
                     InvalidateVisual();
                 });
             MessageBus.Current.Listen<PhonemeMouseoverEvent>()
@@ -147,8 +147,8 @@ namespace OpenUtau.App.Controls {
                 if (!phoneme.Error) {
                     if (!supportsEnvelope) {
                         double xRight = Math.Round(viewModel.TickToneToPoint(phoneme.End, 0).X) + 0.5;
-                        var penBar = selectedNotes.Contains(phoneme.Parent) ? ThemeManager.AccentPen2 : ThemeManager.AccentPen1;
-                        var brushBar = selectedNotes.Contains(phoneme.Parent) ? ThemeManager.AccentBrush2Semi : ThemeManager.AccentBrush1Semi;
+                        var penBar = selectedNoteIds.Contains(phoneme.Parent.Id) ? ThemeManager.AccentPen2 : ThemeManager.AccentPen1;
+                        var brushBar = selectedNoteIds.Contains(phoneme.Parent.Id) ? ThemeManager.AccentBrush2Semi : ThemeManager.AccentBrush1Semi;
                         context.DrawRectangle(brushBar, penBar, new Rect(x, y, xRight - x, height+1));
                     } else {
                         double x0 = viewModel.TickToneToPoint(timeAxis.MsPosToTickPos(posMs + phoneme.envelope.data[0].X) - part.position, 0).X;
@@ -162,8 +162,8 @@ namespace OpenUtau.App.Controls {
                         double x4 = viewModel.TickToneToPoint(timeAxis.MsPosToTickPos(posMs + phoneme.envelope.data[4].X) - part.position, 0).X;
                         double y4 = (1 - phoneme.envelope.data[4].Y / 100) * height;
 
-                        var pen = selectedNotes.Contains(phoneme.Parent) ? ThemeManager.AccentPen2 : ThemeManager.AccentPen1;
-                        var brush = selectedNotes.Contains(phoneme.Parent) ? ThemeManager.AccentBrush2Semi : ThemeManager.AccentBrush1Semi;
+                        var pen = selectedNoteIds.Contains(phoneme.Parent.Id) ? ThemeManager.AccentPen2 : ThemeManager.AccentPen1;
+                        var brush = selectedNoteIds.Contains(phoneme.Parent.Id) ? ThemeManager.AccentBrush2Semi : ThemeManager.AccentBrush1Semi;
 
                         var point0 = new Point(x0, y + y0);
                         var point1 = new Point(x1, y + y1);

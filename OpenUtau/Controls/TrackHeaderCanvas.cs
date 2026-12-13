@@ -49,13 +49,13 @@ namespace OpenUtau.App.Controls {
         private double trackOffset;
         private ObservableCollection<UTrack> _items = new ObservableCollection<UTrack>();
 
-        private Dictionary<UTrack, TrackHeader> trackHeaders = new Dictionary<UTrack, TrackHeader>();
+        private Dictionary<Guid, TrackHeader> trackHeaders = new Dictionary<Guid, TrackHeader>();
         private TrackAdder? trackAdder;
 
         public TrackHeaderCanvas() {
             MessageBus.Current.Listen<TracksRefreshEvent>()
                 .Subscribe(_ => {
-                    foreach (var (track, header) in trackHeaders) {
+                    foreach (var (_, header) in trackHeaders) {
                         if (header.ViewModel == null) {
                             continue;
                         }
@@ -68,22 +68,23 @@ namespace OpenUtau.App.Controls {
                 });
             MessageBus.Current.Listen<TracksSoloEvent>()
                 .Subscribe(e => {
-                    foreach (var (track, header) in trackHeaders) {
+                    foreach (var (_, header) in trackHeaders) {
                         if (header.ViewModel != null) {
+                            int trackNo = header.ViewModel.TrackNo - 1;
                             if (e.solo) {
-                                if (track.TrackNo == e.trackNo) {
+                                if (trackNo == e.trackNo) {
                                     header.ViewModel.Solo = true;
                                 } else if (!e.additionally) {
                                     header.ViewModel.Solo = false;
                                 }
                             } else {
-                                if (track.TrackNo == e.trackNo || e.trackNo == -1) {
+                                if (trackNo == e.trackNo || e.trackNo == -1) {
                                     header.ViewModel.Solo = false;
                                 }
                             }
                         }
                     }
-                    foreach (var (track, header) in trackHeaders) {
+                    foreach (var (_, header) in trackHeaders) {
                         if (header.ViewModel != null) {
                             header.ViewModel.JudgeMuted();
                             header.ViewModel.ManuallyRaise();
@@ -92,11 +93,12 @@ namespace OpenUtau.App.Controls {
                 });
             MessageBus.Current.Listen<TracksMuteEvent>()
                 .Subscribe(e => {
-                    foreach (var (track, header) in trackHeaders) {
+                    foreach (var (_, header) in trackHeaders) {
                         if (header.ViewModel != null) {
-                            if(e.trackNo == -1) {
+                            int trackNo = header.ViewModel.TrackNo - 1;
+                            if (e.trackNo == -1) {
                                 header.ViewModel.ToggleMuteWithBool(e.allmute);
-                            } else if (track.TrackNo == e.trackNo) {
+                            } else if (trackNo == e.trackNo) {
                                 header.ViewModel.ToggleMute();
                             }
                         }
@@ -104,18 +106,17 @@ namespace OpenUtau.App.Controls {
                 });
             MessageBus.Current.Listen<MixFxChangedNotification>()
                 .Subscribe(e => {
-                    foreach (var (track, header) in trackHeaders) {
-                        if (header.ViewModel != null && track.TrackNo == e.trackNo) {
+                    foreach (var (_, header) in trackHeaders) {
+                        if (header.ViewModel != null && header.ViewModel.TrackNo - 1 == e.trackNo) {
                             header.ViewModel.ManuallyRaise();
                         }
                     }
                 });
             MessageBus.Current.Listen<TrackSelectionEvent>()
                 .Subscribe(e => {
-                    var selectedTracks = new HashSet<UTrack>(e.selectedTracks);
-                    foreach (var (track, header) in trackHeaders) {
+                    foreach (var (trackId, header) in trackHeaders) {
                         if (header.ViewModel != null) {
-                            header.ViewModel.IsSelected = selectedTracks.Contains(track);
+                            header.ViewModel.IsSelected = e.selectedTrackIds.Contains(trackId);
                         }
                     }
                 });
@@ -181,8 +182,8 @@ namespace OpenUtau.App.Controls {
                     }
                     break;
                 case NotifyCollectionChangedAction.Reset:
-                    foreach (var (track, _) in trackHeaders) {
-                        Remove(track);
+                    foreach (var trackId in trackHeaders.Keys.ToArray()) {
+                        Remove(trackId);
                     }
                     break;
             }
@@ -191,7 +192,7 @@ namespace OpenUtau.App.Controls {
         void Add(UTrack track) {
             var vm = new TrackHeaderViewModel(track);
             if (DataContext is TracksViewModel tracksViewModel) {
-                vm.IsSelected = tracksViewModel.SelectedTracks.Contains(track);
+                vm.IsSelected = tracksViewModel.SelectedTrackIds.Contains(track.Id);
             }
             var header = new TrackHeader() {
                 DataContext = vm,
@@ -199,16 +200,20 @@ namespace OpenUtau.App.Controls {
             };
             header.Bind(track, this);
             Children.Add(header);
-            trackHeaders.Add(track, header);
+            trackHeaders.Add(track.Id, header);
             if (trackAdder != null) {
                 trackAdder.TrackNo = trackHeaders.Count;
             }
         }
 
-        void Remove(UTrack track) {
-            var header = trackHeaders[track];
+        void Remove(UTrack track) => Remove(track.Id);
+
+        void Remove(Guid trackId) {
+            if (!trackHeaders.TryGetValue(trackId, out var header)) {
+                return;
+            }
             header.Dispose();
-            trackHeaders.Remove(track);
+            trackHeaders.Remove(trackId);
             Children.Remove(header);
             if (trackAdder != null) {
                 trackAdder.TrackNo = trackHeaders.Count;
