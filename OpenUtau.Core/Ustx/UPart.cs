@@ -12,15 +12,17 @@ using YamlDotNet.Serialization;
 
 namespace OpenUtau.Core.Ustx {
     public abstract class UPart {
+        private Guid id = Guid.NewGuid();
+        /// <summary>Stable UUID for this part, saved in the .ustx file.</summary>
+        [YamlMember(Order = -1)]
+        public Guid Id {
+            get => id;
+            set => id = value == Guid.Empty ? Guid.NewGuid() : value;
+        }
         public string name = "New Part";
         public string comment = string.Empty;
         public int trackNo;
         public int position = 0;
-
-        /// <summary>
-        /// Stable identity that survives clone / cut-paste / reload.
-        /// </summary>
-        [YamlIgnore] public Pipeline.PartId Id { get; internal set; } = Pipeline.PartId.New();
 
         [YamlIgnore] public virtual string DisplayName { get; }
         [YamlIgnore] public virtual int Duration { set; get; }
@@ -426,7 +428,6 @@ namespace OpenUtau.Core.Ustx {
 
         public override UPart Clone() {
             return new UVoicePart() {
-                Id = Id,
                 name = name,
                 comment = comment,
                 trackNo = trackNo,
@@ -492,7 +493,6 @@ namespace OpenUtau.Core.Ustx {
 
         public override UPart Clone() {
             var part = new UWavePart() {
-                Id = Id,
                 _filePath = _filePath,
                 relativePath = relativePath,
                 skip = skip,

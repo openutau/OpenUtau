@@ -11,6 +11,14 @@ namespace OpenUtau.Core.Ustx {
     public class UNote : IComparable {
         static readonly Regex phoneticHintPattern = new Regex(@"\[(.*)\]");
 
+        private Guid id = Guid.NewGuid();
+        /// <summary>Stable UUID for this note, saved in the .ustx file.</summary>
+        [YamlMember(Order = -1)]
+        public Guid Id {
+            get => id;
+            set => id = value == Guid.Empty ? Guid.NewGuid() : value;
+        }
+
         /// <summary>
         /// Position of the note in ticks, relative to the beginning of the part.
         /// </summary>

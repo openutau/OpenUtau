@@ -229,12 +229,12 @@ namespace OpenUtau.Core.Pipeline {
     public class DocumentSnapshotStoreTest {
         const int TrackNo = 9999;
         readonly DocumentSnapshotStore store = DocumentSnapshotStore.Inst;
-        readonly PartId partId = PartId.New();
-        readonly PartId otherPartId = PartId.New();
+        readonly Guid partId = Guid.NewGuid();
+        readonly Guid otherPartId = Guid.NewGuid();
 
         UVoicePart MakePart() {
             var part = new UVoicePart { trackNo = TrackNo };
-            part.Id = PartId.New();
+            part.Id = Guid.NewGuid();
             return part;
         }
 

@@ -400,7 +400,7 @@ namespace OpenUtau.Core.Pipeline {
     /// (<see cref="UVoicePart.renderPhrases"/>) filled from the result.
     /// </summary>
     public sealed class PhraseSource {
-        public readonly PartId PartId;
+        public readonly Guid PartId;
         public readonly DocRevision Revision;
         /// <summary>Monotonic per-part build generation; stale results are dropped.</summary>
         public readonly long Generation;
@@ -446,7 +446,7 @@ namespace OpenUtau.Core.Pipeline {
         internal readonly Lazy<int[][]> PhraseNoteIndex;
 
         internal PhraseSource(
-                PartId partId, DocRevision revision, long generation,
+                Guid partId, DocRevision revision, long generation,
                 UProject project, UTrack track, UVoicePart part,
                 List<UPhoneme> phonemes, (int Start, int End)[] groups) {
             PartId = partId;
