@@ -48,8 +48,30 @@ namespace OpenUtau.App.ViewModels {
         /// </summary>
         public UNote? Head => IsReversed ? FirstOrDefault() : LastOrDefault();
 
-        public int Count => ResolveSelected().Count;
-        public bool IsEmpty => Count == 0;
+        /// <summary>
+        /// Number of selected notes present in the current part. Counts in place, without
+        /// building a list.
+        /// </summary>
+        public int Count {
+            get {
+                var part = partProvider();
+                if (part == null || _selectedIds.Count == 0) {
+                    return 0;
+                }
+                int count = 0;
+                foreach (var note in part.notes) {
+                    if (_selectedIds.Contains(note.Id)) {
+                        count++;
+                    }
+                }
+                return count;
+            }
+        }
+
+        /// <summary>
+        /// True if no selected note is present in the current part. Stops at the first match.
+        /// </summary>
+        public bool IsEmpty => FirstOrDefault() == null;
 
         public bool Contains(Guid id) => _selectedIds.Contains(id);
         public bool Contains(UNote? note) => note != null && _selectedIds.Contains(note.Id);
