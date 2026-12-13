@@ -196,6 +196,7 @@ namespace OpenUtau.Core.G2p.Data {
         internal static byte[] g2p_th {
             get {
                 object obj = ResourceManager.GetObject("g2p-th", resourceCulture);
+                return ((byte[])(obj));
             }
         }
 
