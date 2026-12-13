@@ -640,7 +640,7 @@ namespace OpenUtau.App.Views {
             }
         }
 
-async void OnMenuExportSvp(object sender, RoutedEventArgs e) {
+        async void OnMenuExportSvp(object sender, RoutedEventArgs e) {
             var project = DocManager.Inst.Project;
             var file = await FilePicker.SaveFileAboutProject(
                 this, "menu.file.exportsvp", FilePicker.SVP);
