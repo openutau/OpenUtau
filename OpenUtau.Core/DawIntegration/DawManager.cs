@@ -290,8 +290,8 @@ namespace OpenUtau.Core.DawIntegration {
             public DawTransport? Transport;
             public bool ClosingLocally;
             public bool Reconnecting;
-            /// <summary>The init answer's minor (§4.2). Defaults to this build's own, so a
-            /// connection that has not finished its handshake is treated as fully capable.</summary>
+            /// <summary>The init answer's minor (§4.2). Only meaningful once <see cref="Ready"/>:
+            /// until then the connection is left out of every broadcast and minor calculation.</summary>
             public int NegotiatedMinor = DawApiVersion.Current.Minor;
             /// <summary>From the plugin's last <c>bindingChanged</c> (v1.3). Cleared on every
             /// (re)connect: the plugin re-sends it after each init.</summary>
@@ -766,9 +766,14 @@ namespace OpenUtau.Core.DawIntegration {
         /// </summary>
         public void OnNext(UCommand cmd, bool isUndo) {
             // Counted before the connection check: a handshake compares this count with the one
-            // it serialized its init baseline at, to catch edits it would otherwise miss.
+            // it serialized its init baseline at, to catch edits it would otherwise miss. This
+            // stream is only subscribed while some connection is live, so an edit made during
+            // the very first handshake is not counted; it reaches the plugin with the next edit.
             if (cmd is not UNotification || cmd is LoadProjectNotification) {
                 Interlocked.Increment(ref documentEdits);
+            }
+            if (cmd is SaveProjectNotification || cmd is LoadProjectNotification) {
+                Interlocked.Increment(ref documentSaves);
             }
             if (!IsConnected) {
                 return;
@@ -973,26 +978,61 @@ namespace OpenUtau.Core.DawIntegration {
             }
         }
 
-        private Task<UpdateTracksNotification> BuildTracksAsync(int minor) {
+        /// <summary>
+        /// Whether ids are in the project's saved file; see <see cref="MarkTrackIdsUnsaved"/>.
+        /// Injectable for tests.
+        /// </summary>
+        public Func<string, IReadOnlyCollection<string>, bool?> TrackIdsSaved { get; set; }
+            = new DawSavedIdsCheck().AllSaved;
+
+        /// <summary>
+        /// Saves and project loads seen on the command stream. A check of the saved file that
+        /// raced one of them may have read the file as it was before: its answer is dropped.
+        /// </summary>
+        private long documentSaves;
+
+        /// <summary>Unknown answers from <see cref="TrackIdsSaved"/> in a row.</summary>
+        private int unknownSavedChecks;
+
+        /// <summary>
+        /// How many times in a row an unknown answer (a file that could not be read, say while
+        /// an antivirus or a sync client held it) re-arms the track stream to ask again.
+        /// </summary>
+        private const int MaxUnknownSavedChecks = 3;
+
+        /// <summary>
+        /// Called on the document thread when a 1.3 plugin is about to remember track ids the
+        /// saved file does not have: a project saved before ids existed gets new ones at every
+        /// open, and imported tracks get theirs before the next save. Unless the project is saved,
+        /// the next open makes new ids and every binding points at a missing track (§6.3), so the
+        /// project has to count as modified. The default sets <see cref="DocManager.Recovered"/>,
+        /// which <see cref="DocManager.ChangesSaved"/> already honours and a save clears. It is
+        /// outside the undo history, so adding a track and undoing the addition still leaves the
+        /// project modified until it is saved. Without a
+        /// document thread (tests) there is no open document, so it does nothing there. Returns
+        /// whether anything changed, so the window title is refreshed only then. Injectable so
+        /// tests can observe it.
+        /// </summary>
+        public Func<bool> MarkTrackIdsUnsaved { get; set; } = () => {
+            if (DocManager.Inst.MainScheduler == null || DocManager.Inst.Recovered) {
+                return false;
+            }
+            DocManager.Inst.Recovered = true;
+            return true;
+        };
+
+        private async Task<UpdateTracksNotification> BuildTracksAsync(int minor) {
             bool emitV12Fields = minor >= 2;
             bool remembered;
             lock (stateLock) {
                 remembered = connections.Any(c => IsReady(c) && c.NegotiatedMinor >= 3);
             }
-            return OnDocumentThreadAsync(() => {
+            var (payload, project, filePath, saves) = await OnDocumentThreadAsync(() => {
                 var project = ProjectSource();
-                if (project.TrackIdsUnsaved && remembered && !project.TrackIdsModified) {
-                    // The ids were made up when an older project was opened. A plugin is about
-                    // to remember them, so they have to be saved, or the next open makes new ones
-                    // and every binding is lost: the project now counts as modified.
-                    project.TrackIdsModified = true;
-                    // Not an undoable edit, so nothing else would refresh the title's marker.
-                    PublishCommand(new TrackIdsModifiedNotification());
-                }
-                return new UpdateTracksNotification {
+                var built = new UpdateTracksNotification {
                     Tracks = project.tracks
                         .Select(track => new DawTrackInfo {
-                            Id = track.Id,
+                            Id = DawTrackIds.Of(track),
                             Name = track.TrackName,
                             Volume = track.Volume,
                             Pan = track.Pan,
@@ -1007,7 +1047,40 @@ namespace OpenUtau.Core.DawIntegration {
                         })
                         .ToList(),
                 };
+                return (built, project, project.FilePath, Interlocked.Read(ref documentSaves));
             });
+            // A project without a .ustx file has nothing its ids could diverge from: an untitled
+            // project is not synced to plugins, and one imported from another format is unsaved
+            // already.
+            if (remembered && !string.IsNullOrEmpty(filePath)
+                && filePath.EndsWith(".ustx", StringComparison.OrdinalIgnoreCase)) {
+                var ids = payload.Tracks.Select(t => t.Id).ToList();
+                // On the thread pool: this may read the whole saved file, and the caller may be
+                // on the UI thread (Connect in the dialog).
+                bool? saved = await Task.Run(() => TrackIdsSaved(filePath, ids));
+                if (saved == null) {
+                    // Unknown: mark nothing, but ask again soon rather than at the next track
+                    // edit, which may never come before the project is closed.
+                    if (Interlocked.Increment(ref unknownSavedChecks) <= MaxUnknownSavedChecks) {
+                        scheduler.Touch(DawSyncKind.Tracks, NowUtc());
+                    }
+                } else {
+                    Interlocked.Exchange(ref unknownSavedChecks, 0);
+                }
+                if (saved == false) {
+                    await OnDocumentThreadAsync(() => {
+                        // Skipped if a save or another project came in between: the file read
+                        // may predate the save, and a save clears the mark it would set again.
+                        if (ReferenceEquals(ProjectSource(), project) && project.FilePath == filePath
+                            && Interlocked.Read(ref documentSaves) == saves
+                            && MarkTrackIdsUnsaved()) {
+                            PublishCommand(new DawTrackIdsUnsavedNotification());
+                        }
+                        return true;
+                    });
+                }
+            }
+            return payload;
         }
 
         private Task<UpdateProjectInfoNotification> BuildProjectInfoAsync() {
@@ -1043,7 +1116,7 @@ namespace OpenUtau.Core.DawIntegration {
                         Part = part,
                         TrackNo = part.trackNo,
                         TrackId = part.trackNo >= 0 && part.trackNo < project.tracks.Count
-                            ? project.tracks[part.trackNo].Id
+                            ? DawTrackIds.Of(project.tracks[part.trackNo])
                             : string.Empty,
                         StartMs = project.timeAxis.TickPosToMsPos(part.position),
                         EndMs = project.timeAxis.TickPosToMsPos(part.End),
@@ -1257,7 +1330,7 @@ namespace OpenUtau.Core.DawIntegration {
         /// <exception cref="DawProtocolException">The plugin speaks a minor below 3, refused, or
         /// accepted but did not report the binding within <see cref="BindConfirmTimeout"/>.</exception>
         public async Task BindTrackAsync(int port, string trackId, CancellationToken cancellation = default) {
-            bool known = await OnDocumentThreadAsync(() => ProjectSource().tracks.Any(t => t.Id == trackId));
+            bool known = await OnDocumentThreadAsync(() => ProjectSource().tracks.Any(t => DawTrackIds.Of(t) == trackId));
             if (!known) {
                 throw new InvalidOperationException($"No track has the id '{trackId}'.");
             }

@@ -222,8 +222,9 @@ namespace OpenUtau.Core.DawIntegration {
     /// <summary>One entry of <c>updateTracks</c>, in OpenUtau's internal scale (<c>UTrack.Volume</c> dB, <c>UTrack.Pan</c>).</summary>
     public class DawTrackInfo {
         /// <summary>
-        /// v1.3: the track's stable <see cref="Ustx.UTrack.Id"/>. A plugin binds to this rather
-        /// than to the track's position, so reordering tracks never changes what it plays.
+        /// v1.3: the track's stable <see cref="Ustx.UTrack.Id"/>, in the form of
+        /// <see cref="DawTrackIds.Of"/>. A plugin binds to this rather than to the track's
+        /// position, so reordering tracks never changes what it plays.
         /// Always sent, whatever minor was negotiated: one payload goes to every connection,
         /// and gating it would strip the id from 1.3 plugins whenever a 1.2 plugin is
         /// connected too. Older plugins ignore unknown fields (§10).

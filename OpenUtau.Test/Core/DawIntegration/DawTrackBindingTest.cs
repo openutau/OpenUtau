@@ -17,11 +17,15 @@ namespace OpenUtau.Core.DawIntegration {
         private readonly UProject project;
         private readonly DawManager manager;
         private DawTestPlugin? plugin;
+        /// <summary>How often the manager marked the project as having unsaved track ids.</summary>
+        private int marks;
 
         public DawTrackBindingTest() {
             directory = Path.Combine(Path.GetTempPath(), "OpenUtauDawTest", Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            // No file is written unless a test saves: as for a project whose ids are not saved.
             project = new UProject {
-                FilePath = Path.Combine(Path.GetTempPath(), "track-binding-test.ustx"),
+                FilePath = Path.Combine(directory, "track-binding-test.ustx"),
             };
             project.tracks.Clear();
             project.tracks.Add(new UTrack("Lead") { TrackNo = 0 });
@@ -29,7 +33,26 @@ namespace OpenUtau.Core.DawIntegration {
             manager = new DawManager(null, null, null) {
                 UseTimerPump = false,
                 ProjectSource = () => project,
+                // Like DocManager.Recovered: changes only the first time until a save.
+                MarkTrackIdsUnsaved = () => Interlocked.Increment(ref marks) == 1,
             };
+        }
+
+        /// <summary>Writes the project's file as <c>Ustx.Save</c> would.</summary>
+        private void Save() {
+            File.WriteAllText(project.FilePath, DawUstx.Serialize(project));
+        }
+
+        /// <summary>
+        /// Writes the project's file as a build from before track ids existed would have: the
+        /// same document without any of the ids.
+        /// </summary>
+        private void SaveWithoutIds() {
+            string ustx = DawUstx.Serialize(project);
+            foreach (var track in project.tracks) {
+                ustx = ustx.Replace(DawTrackIds.Of(track), string.Empty);
+            }
+            File.WriteAllText(project.FilePath, ustx);
         }
 
         public void Dispose() {
@@ -64,7 +87,7 @@ namespace OpenUtau.Core.DawIntegration {
         public async Task TracksCarryTheirIds() {
             var connected = await ConnectAsync();
 
-            Assert.Equal(project.tracks.Select(t => t.Id), connected.Tracks.Select(t => t.Id));
+            Assert.Equal(project.tracks.Select(DawTrackIds.Of), connected.Tracks.Select(t => t.Id));
             Assert.Equal(3, Info.NegotiatedMinor);
         }
 
@@ -74,7 +97,7 @@ namespace OpenUtau.Core.DawIntegration {
             // from 1.3 plugins whenever a 1.2 plugin is connected as well.
             var connected = await ConnectAsync("1.2");
 
-            Assert.Equal(project.tracks.Select(t => t.Id), connected.Tracks.Select(t => t.Id));
+            Assert.Equal(project.tracks.Select(DawTrackIds.Of), connected.Tracks.Select(t => t.Id));
             Assert.Equal(2, Info.NegotiatedMinor);
         }
 
@@ -85,10 +108,10 @@ namespace OpenUtau.Core.DawIntegration {
             int changes = 0;
             manager.ConnectionsChanged += () => Interlocked.Increment(ref changes);
 
-            await connected.SendBindingChangedAsync(project.tracks[1].Id, "Vocals");
+            await connected.SendBindingChangedAsync(DawTrackIds.Of(project.tracks[1]), "Vocals");
             await WaitUntil(() => Info.BoundTrackId != null, "the binding");
 
-            Assert.Equal(project.tracks[1].Id, Info.BoundTrackId);
+            Assert.Equal(DawTrackIds.Of(project.tracks[1]), Info.BoundTrackId);
             Assert.Equal("Vocals", Info.HostTrackName);
             // The event fires just after the state is stored, so wait for it too.
             await WaitUntil(() => Volatile.Read(ref changes) > 0, "ConnectionsChanged");
@@ -101,7 +124,7 @@ namespace OpenUtau.Core.DawIntegration {
         [Fact]
         public async Task BindTrackAsksThePluginAndItsReportFollows() {
             var connected = await ConnectAsync();
-            string harmony = project.tracks[1].Id;
+            string harmony = DawTrackIds.Of(project.tracks[1]);
 
             await manager.BindTrackAsync(connected.Port, harmony);
 
@@ -114,7 +137,7 @@ namespace OpenUtau.Core.DawIntegration {
         public async Task BindTrackAcceptsAReportThatArrivesBeforeTheAnswer() {
             var connected = await ConnectAsync();
             connected.BindTrackReply = DawTestPlugin.BindReply.ReportFirst;
-            string harmony = project.tracks[1].Id;
+            string harmony = DawTrackIds.Of(project.tracks[1]);
 
             await manager.BindTrackAsync(connected.Port, harmony);
 
@@ -127,7 +150,7 @@ namespace OpenUtau.Core.DawIntegration {
             connected.BindTrackReply = DawTestPlugin.BindReply.Refuse;
 
             var error = await Assert.ThrowsAsync<DawProtocolException>(
-                () => manager.BindTrackAsync(connected.Port, project.tracks[1].Id));
+                () => manager.BindTrackAsync(connected.Port, DawTrackIds.Of(project.tracks[1])));
 
             Assert.Contains("refused", error.Message);
             Assert.Null(Info.BoundTrackId);
@@ -141,7 +164,7 @@ namespace OpenUtau.Core.DawIntegration {
             manager.BindConfirmTimeout = TimeSpan.FromMilliseconds(200);
 
             var error = await Assert.ThrowsAsync<DawProtocolException>(
-                () => manager.BindTrackAsync(connected.Port, project.tracks[1].Id));
+                () => manager.BindTrackAsync(connected.Port, DawTrackIds.Of(project.tracks[1])));
 
             Assert.Contains("did not report", error.Message);
             Assert.Null(Info.BoundTrackId);
@@ -163,22 +186,22 @@ namespace OpenUtau.Core.DawIntegration {
             await older.WaitForCountAsync(DawMessageKind.UpdateTracks, 2);
             await newer.WaitForCountAsync(DawMessageKind.UpdateTracks, 2);
             foreach (var peer in new[] { older, newer }) {
-                Assert.Equal(project.tracks.Select(t => t.Id), peer.Tracks.Select(t => t.Id));
+                Assert.Equal(project.tracks.Select(DawTrackIds.Of), peer.Tracks.Select(t => t.Id));
                 // A field omitted on the wire reads back as its default, the empty string,
                 // so a real value is what proves the field was sent.
                 Assert.Equal("DIFFSINGER", peer.Tracks[0].Engine);
             }
 
             // bindTrack is only for the peer that negotiated 1.3; the older one is never sent it.
-            await manager.BindTrackAsync(newer.Port, project.tracks[1].Id);
+            await manager.BindTrackAsync(newer.Port, DawTrackIds.Of(project.tracks[1]));
             await Assert.ThrowsAsync<DawProtocolException>(
-                () => manager.BindTrackAsync(older.Port, project.tracks[1].Id));
+                () => manager.BindTrackAsync(older.Port, DawTrackIds.Of(project.tracks[1])));
             Assert.DoesNotContain(DawMessageKind.BindTrack, older.Received);
 
             var infos = manager.Connections;
             Assert.Equal(2, infos.Single(i => i.Port == older.Port).NegotiatedMinor);
             Assert.Null(infos.Single(i => i.Port == older.Port).BoundTrackId);
-            Assert.Equal(project.tracks[1].Id, infos.Single(i => i.Port == newer.Port).BoundTrackId);
+            Assert.Equal(DawTrackIds.Of(project.tracks[1]), infos.Single(i => i.Port == newer.Port).BoundTrackId);
         }
 
         [Fact]
@@ -196,7 +219,7 @@ namespace OpenUtau.Core.DawIntegration {
             await newer.WaitForCountAsync(DawMessageKind.UpdateTracks, 2);
 
             foreach (var peer in new[] { oldest, newer }) {
-                Assert.Equal(project.tracks.Select(t => t.Id), peer.Tracks.Select(t => t.Id));
+                Assert.Equal(project.tracks.Select(DawTrackIds.Of), peer.Tracks.Select(t => t.Id));
                 // Omitted on the wire, so it reads back as the default instead of the value.
                 Assert.Equal(string.Empty, peer.Tracks[0].Engine);
             }
@@ -272,6 +295,7 @@ namespace OpenUtau.Core.DawIntegration {
         public async Task ADroppedNewerPeerNoLongerCountsAsRememberingIds() {
             using var older = DawTestPlugin.Start("Older", directory, "1.2");
             using var newer = DawTestPlugin.Start("Newer", directory);
+            Save();
             await manager.ConnectAsync(older.Advertisement);
             await manager.ConnectAsync(newer.Advertisement);
             // The newer peer dies and cannot come back; its connection waits on the ladder.
@@ -281,12 +305,12 @@ namespace OpenUtau.Core.DawIntegration {
                 == DawConnectionState.Reconnecting, "the newer peer to drop");
 
             // As after opening a project saved before track ids existed.
-            project.TrackIdsUnsaved = true;
+            SaveWithoutIds();
             await manager.SyncAsync(DawSyncKind.Tracks);
             await older.WaitForCountAsync(DawMessageKind.UpdateTracks, 2);
 
             // Only the 1.2 peer received the ids, and it forgets them.
-            Assert.False(project.TrackIdsModified);
+            Assert.Equal(0, marks);
         }
 
         [Fact]
@@ -295,7 +319,7 @@ namespace OpenUtau.Core.DawIntegration {
             connected.BindTrackReply = DawTestPlugin.BindReply.NeverReport;
             manager.BindConfirmTimeout = TimeSpan.FromSeconds(30);
 
-            var binding = manager.BindTrackAsync(connected.Port, project.tracks[1].Id);
+            var binding = manager.BindTrackAsync(connected.Port, DawTrackIds.Of(project.tracks[1]));
             await connected.WaitForAsync(DawMessageKind.BindTrack);
             await WaitUntil(() => connected.BoundTrackId != null, "the plugin to answer");
             connected.StopListening();
@@ -306,18 +330,17 @@ namespace OpenUtau.Core.DawIntegration {
         }
 
         [Fact]
-        public async Task SharingMadeUpIdsPublishesOneTitleRefresh() {
+        public async Task SharingUnsavedIdsPublishesOneTitleRefresh() {
             var published = new System.Collections.Concurrent.ConcurrentQueue<UCommand>();
             manager.PublishCommand = published.Enqueue;
-            project.Saved = true;
-            project.TrackIdsUnsaved = true;
+            SaveWithoutIds();
 
             await ConnectAsync();
             await manager.SyncAsync(DawSyncKind.Tracks);
 
-            // Once, when the flag is first set; later track syncs find it already set.
-            Assert.Single(published.OfType<TrackIdsModifiedNotification>());
-            Assert.True(project.TrackIdsModified);
+            // Every track sync finds the ids missing, but only the first mark changes anything.
+            Assert.True(marks >= 2);
+            Assert.Single(published.OfType<DawTrackIdsUnsavedNotification>());
         }
 
         [Fact]
@@ -325,7 +348,7 @@ namespace OpenUtau.Core.DawIntegration {
             var connected = await ConnectAsync("1.2");
 
             await Assert.ThrowsAsync<DawProtocolException>(
-                () => manager.BindTrackAsync(connected.Port, project.tracks[0].Id));
+                () => manager.BindTrackAsync(connected.Port, DawTrackIds.Of(project.tracks[0])));
             Assert.DoesNotContain(DawMessageKind.BindTrack, connected.Received);
         }
 
@@ -334,47 +357,214 @@ namespace OpenUtau.Core.DawIntegration {
             var connected = await ConnectAsync();
 
             await Assert.ThrowsAsync<InvalidOperationException>(
-                () => manager.BindTrackAsync(connected.Port, "tnosuchtrack"));
+                () => manager.BindTrackAsync(connected.Port, Guid.NewGuid().ToString("D")));
             Assert.DoesNotContain(DawMessageKind.BindTrack, connected.Received);
         }
 
         [Fact]
-        public async Task IdsMadeUpOnLoadMarkTheProjectModifiedOnceSent() {
-            // As after opening a project saved before track ids existed.
-            project.Saved = true;
-            project.TrackIdsUnsaved = true;
+        public async Task IdsMissingFromTheSavedFileMarkTheProjectModifiedOnceSent() {
+            // As after opening a project saved before track ids existed: every open makes new ids.
+            SaveWithoutIds();
 
             await ConnectAsync();
 
-            Assert.True(project.TrackIdsModified);
-            // Saved means "has a file", which is still true; only the changes are unsaved.
-            Assert.True(project.Saved);
+            Assert.True(marks >= 1);
         }
 
         [Fact]
-        public async Task AnOlderPluginDoesNotMakeMadeUpIdsWorthSaving() {
+        public async Task AProjectWithoutAFileOnDiskCountsAsUnsaved() {
+            await ConnectAsync();
+
+            Assert.True(marks >= 1);
+        }
+
+        [Fact]
+        public async Task AnOlderPluginDoesNotMakeUnsavedIdsWorthSaving() {
             // A 1.2 plugin binds by position and forgets the ids it is sent.
-            project.TrackIdsUnsaved = true;
+            SaveWithoutIds();
 
             await ConnectAsync("1.2");
 
-            Assert.False(project.TrackIdsModified);
-            Assert.True(project.TrackIdsUnsaved);
+            Assert.Equal(0, marks);
         }
 
         [Fact]
         public async Task ASavedProjectStaysUnmodified() {
-            project.Saved = true;
+            Save();
+
+            await ConnectAsync();
+            await manager.SyncAsync(DawSyncKind.Tracks);
+
+            Assert.Equal(0, marks);
+        }
+
+        [Fact]
+        public async Task ATrackAddedSinceTheSaveMarksTheProjectModified() {
+            // As after importing tracks: their ids are only in memory until the next save.
+            Save();
+            var connected = await ConnectAsync();
+            project.tracks.Add(new UTrack("Imported") { TrackNo = 2 });
+
+            await manager.SyncAsync(DawSyncKind.Tracks);
+            await connected.WaitForCountAsync(DawMessageKind.UpdateTracks, 2);
+
+            Assert.True(marks >= 1);
+        }
+
+        [Fact]
+        public async Task SavingTheIdsStopsTheMarks() {
+            SaveWithoutIds();
+            var connected = await ConnectAsync();
+            Assert.True(marks >= 1);
+
+            // The file is read again once it changes.
+            Save();
+            int before = marks;
+            await manager.SyncAsync(DawSyncKind.Tracks);
+            await connected.WaitForCountAsync(DawMessageKind.UpdateTracks, 2);
+
+            Assert.Equal(before, marks);
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("imported.vsqx")]
+        public async Task AProjectWithoutAUstxFileIsNotChecked(string fileName) {
+            Save();
+            var connected = await ConnectAsync();
+            int checks = 0;
+            manager.TrackIdsSaved = (path, ids) => {
+                Interlocked.Increment(ref checks);
+                return false;
+            };
+            // As after File > New, or opening another format, while connected: only the track
+            // stream still goes out.
+            project.FilePath = fileName == string.Empty ? string.Empty : Path.Combine(directory, fileName);
+
+            await manager.SyncAsync(DawSyncKind.Tracks);
+            await connected.WaitForCountAsync(DawMessageKind.UpdateTracks, 2);
+
+            Assert.Equal(0, checks);
+            Assert.Equal(0, marks);
+        }
+
+        [Fact]
+        public async Task AFileThatCannotBeReadMarksNothingAndIsAskedAgain() {
+            var now = DateTime.UtcNow;
+            manager.NowUtc = () => now;
+            int checks = 0;
+            // Unreadable once (held by an antivirus, say), then readable and without the ids.
+            manager.TrackIdsSaved = (path, ids) => Interlocked.Increment(ref checks) == 1 ? null : false;
+
+            var connected = await ConnectAsync();
+            Assert.Equal(0, marks);
+
+            // Not left until the next track edit: the track stream was re-armed.
+            now += TimeSpan.FromSeconds(5);
+            await manager.PumpOnceAsync();
+            await connected.WaitForCountAsync(DawMessageKind.UpdateTracks, 2);
+
+            Assert.Equal(2, checks);
+            Assert.True(marks >= 1);
+        }
+
+        [Fact]
+        public async Task AFileThatStaysUnreadableIsAskedAgainOnlyAFewTimes() {
+            var now = DateTime.UtcNow;
+            manager.NowUtc = () => now;
+            int checks = 0;
+            manager.TrackIdsSaved = (path, ids) => {
+                Interlocked.Increment(ref checks);
+                return null;
+            };
+
+            await ConnectAsync();
+            for (int i = 0; i < 10; i++) {
+                now += TimeSpan.FromSeconds(5);
+                await manager.PumpOnceAsync();
+            }
+
+            // The handshake's check plus three retries.
+            Assert.Equal(4, checks);
+            Assert.Equal(0, marks);
+        }
+
+        [Fact]
+        public async Task ACheckThatRacedAProjectSwitchMarksNothing() {
+            var other = new UProject { FilePath = project.FilePath };
+            manager.TrackIdsSaved = (path, ids) => {
+                manager.ProjectSource = () => other;
+                return false;
+            };
 
             await ConnectAsync();
 
-            Assert.False(project.TrackIdsModified);
+            Assert.Equal(0, marks);
+        }
+
+        [Fact]
+        public async Task ACheckThatRacedASaveAsMarksNothing() {
+            manager.TrackIdsSaved = (path, ids) => {
+                project.FilePath = Path.Combine(directory, "saved-as.ustx");
+                return false;
+            };
+
+            await ConnectAsync();
+
+            Assert.Equal(0, marks);
+        }
+
+        [Fact]
+        public async Task ACheckThatRacedASaveMarksNothing() {
+            // The file was read just before the user saved: by the time the mark would be set,
+            // the save has put the ids in the file and cleared the mark.
+            manager.TrackIdsSaved = (path, ids) => {
+                manager.OnNext(new SaveProjectNotification(path), false);
+                return false;
+            };
+
+            await ConnectAsync();
+
+            Assert.Equal(0, marks);
+        }
+
+        [Fact]
+        public void TheSavedFileNamesEachTrackIdInItsWireForm() {
+            // The check looks the wire ids up in the file's text, so both must spell them alike.
+            Save();
+            string ustx = File.ReadAllText(project.FilePath);
+            Assert.All(project.tracks, track => Assert.Contains(DawTrackIds.Of(track), ustx));
+            Assert.True(new DawSavedIdsCheck().AllSaved(
+                project.FilePath, project.tracks.Select(DawTrackIds.Of).ToList()));
+            Assert.False(new DawSavedIdsCheck().AllSaved(
+                project.FilePath, new[] { Guid.NewGuid().ToString("D") }));
+            Assert.False(new DawSavedIdsCheck().AllSaved(
+                Path.Combine(directory, "missing.ustx"), new[] { DawTrackIds.Of(project.tracks[0]) }));
+        }
+
+        [Fact]
+        public void TheSavedIdsCheckRereadsTheFileOnceItChanges() {
+            var check = new DawSavedIdsCheck();
+            var ids = project.tracks.Select(DawTrackIds.Of).ToList();
+            SaveWithoutIds();
+            Assert.False(check.AllSaved(project.FilePath, ids));
+
+            Save();
+
+            Assert.True(check.AllSaved(project.FilePath, ids));
+        }
+
+        [Fact]
+        public void TheSavedIdsCheckAnswersUnknownWhenTheFileCannotBeRead() {
+            // Any failure, not only an IOException: here the path itself is rejected.
+            Assert.Null(new DawSavedIdsCheck().AllSaved(
+                project.FilePath + "\0", new[] { DawTrackIds.Of(project.tracks[0]) }));
         }
 
         [Fact]
         public async Task ABindingIsForgottenWhenThePluginReconnects() {
             var connected = await ConnectAsync();
-            await connected.SendBindingChangedAsync(project.tracks[0].Id);
+            await connected.SendBindingChangedAsync(DawTrackIds.Of(project.tracks[0]));
             await WaitUntil(() => Info.BoundTrackId != null, "the binding");
 
             // The reconnect ladder reuses the connection; the plugin on the other end may be

@@ -192,7 +192,7 @@ namespace OpenUtau.Core.DawIntegration {
             Assert.Collection(plugin.Tracks,
                 track => {
                     // v1.3: the stable id a plugin binds to.
-                    Assert.Equal(project.tracks[0].Id, track.Id);
+                    Assert.Equal(DawTrackIds.Of(project.tracks[0]), track.Id);
                     Assert.Equal("Lead", track.Name);
                     Assert.Equal(-3d, track.Volume);
                     Assert.Equal(-20d, track.Pan);
@@ -201,7 +201,7 @@ namespace OpenUtau.Core.DawIntegration {
                     Assert.Equal("DIFFSINGER", track.Engine);
                 },
                 track => {
-                    Assert.Equal(project.tracks[1].Id, track.Id);
+                    Assert.Equal(DawTrackIds.Of(project.tracks[1]), track.Id);
                     Assert.Equal("Harmony", track.Name);
                     Assert.Equal(0d, track.Volume);
                     Assert.Equal(15d, track.Pan);
@@ -214,13 +214,13 @@ namespace OpenUtau.Core.DawIntegration {
             Assert.Collection(plugin.Layout,
                 part => {
                     Assert.Equal(0, part.TrackNo);
-                    Assert.Equal(project.tracks[0].Id, part.TrackId);
+                    Assert.Equal(DawTrackIds.Of(project.tracks[0]), part.TrackId);
                     Assert.Equal(0d, part.StartMs, 3);
                     Assert.Equal(500d, part.EndMs, 3);
                 },
                 part => {
                     Assert.Equal(1, part.TrackNo);
-                    Assert.Equal(project.tracks[1].Id, part.TrackId);
+                    Assert.Equal(DawTrackIds.Of(project.tracks[1]), part.TrackId);
                     Assert.Equal(500d, part.StartMs, 3);
                     Assert.Equal(1500d, part.EndMs, 3);
                 });
@@ -265,8 +265,8 @@ namespace OpenUtau.Core.DawIntegration {
         public async Task AReorderKeepsIdsAndPartTrackIdsAligned() {
             var openutau = NewManager();
             await openutau.ConnectAsync(plugin.Advertisement);
-            string leadId = project.tracks[0].Id;
-            string harmonyId = project.tracks[1].Id;
+            string leadId = DawTrackIds.Of(project.tracks[0]);
+            string harmonyId = DawTrackIds.Of(project.tracks[1]);
             var leadPart = project.parts[0];
             var harmonyPart = project.parts[1];
 
@@ -282,9 +282,9 @@ namespace OpenUtau.Core.DawIntegration {
                 await plugin.WaitForCountAsync(DawMessageKind.UpdateTracks, tracksBefore + 1);
                 await plugin.WaitForCountAsync(DawMessageKind.UpdatePartLayout, layoutsBefore + 1);
 
-                Assert.Equal(project.tracks.Select(t => t.Id), plugin.Tracks.Select(t => t.Id));
+                Assert.Equal(project.tracks.Select(DawTrackIds.Of), plugin.Tracks.Select(t => t.Id));
                 Assert.Equal(project.tracks.Select(t => t.TrackName), plugin.Tracks.Select(t => t.Name));
-                Assert.All(plugin.Layout, part => Assert.Equal(project.tracks[part.TrackNo].Id, part.TrackId));
+                Assert.All(plugin.Layout, part => Assert.Equal(DawTrackIds.Of(project.tracks[part.TrackNo]), part.TrackId));
                 // Pinned to the ids taken before any move, not recomputed from the project:
                 // each part keeps naming the track it was created on.
                 var leadEntry = Assert.Single(plugin.Layout, part => part.TrackNo == leadPart.trackNo);

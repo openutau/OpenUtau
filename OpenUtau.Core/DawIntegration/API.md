@@ -215,8 +215,8 @@ are opaque correlation strings.
 ```json
 {
   "parts": [
-    { "trackNo": 0, "trackId": "tq3kz7m2xa5", "startMs": 1200.0, "endMs": 8400.0,
-      "audioHash": "13507256038857166760" }
+    { "trackNo": 0, "trackId": "3f2b8c1e-6a47-4d2f-9b0e-7c5d1a2e4f60",
+      "startMs": 1200.0, "endMs": 8400.0, "audioHash": "13507256038857166760" }
   ]
 }
 ```
@@ -243,8 +243,8 @@ are opaque correlation strings.
 
 ```json
 { "tracks": [
-    { "id": "tq3kz7m2xa5", "name": "Singer 1", "volume": 0.0, "pan": 0.0, "muted": false,
-      "singer": "Kikyo", "engine": "DIFFSINGER" }
+    { "id": "3f2b8c1e-6a47-4d2f-9b0e-7c5d1a2e4f60", "name": "Singer 1",
+      "volume": 0.0, "pan": 0.0, "muted": false, "singer": "Kikyo", "engine": "DIFFSINGER" }
 ] }
 ```
 
@@ -282,7 +282,7 @@ Notes:
 #### `bindTrack` (request) — since 1.3
 
 ```json
-{ "trackId": "tq3kz7m2xa5" }
+{ "trackId": "3f2b8c1e-6a47-4d2f-9b0e-7c5d1a2e4f60" }
 ```
 
 - Binds the instance to the track with this id (§6.3), exactly as if the user had picked
@@ -375,7 +375,7 @@ audio 13507256038857166760 3528000\n<3528000 raw bytes>
 #### `bindingChanged` (notification) — since 1.3
 
 ```json
-{ "trackId": "tq3kz7m2xa5", "hostTrackName": "Lead Vocal" }
+{ "trackId": "3f2b8c1e-6a47-4d2f-9b0e-7c5d1a2e4f60", "hostTrackName": "Lead Vocal" }
 ```
 
 | Field | Type | Meaning |
@@ -398,15 +398,21 @@ Every OpenUtau track has a stable **id**: a string that identifies the track in 
 and is saved in the `.ustx` file. Unlike its position, the id survives reordering, so a
 plugin bound by id keeps playing the same track when tracks are moved, added or removed.
 
-- **Format.** Opaque to plugins: compare ids as exact strings. The reference client makes
-  them as `t` followed by 10 characters of `a–z2–7`; plugins **MUST NOT** depend on that.
+- **Format.** Opaque to plugins: compare ids as exact strings. The reference client sends
+  the track's UUID, as saved in the `.ustx` file, in its 36-character hyphenated form;
+  plugins **MUST NOT** depend on that.
 - **Lifetime.** An id stays with its track across save/load, reordering, renaming and
   undo/redo of a removal. Duplicating a track, importing tracks that would collide, or
   starting a project from a template gives the new tracks new ids.
-- **Projects saved before ids existed** get ids when opened. OpenUtau marks such a project
-  modified as soon as it sends those ids while a 1.3 peer is connected, since that peer
-  will remember them, so closing prompts to save; a plain open without such a peer stays
-  unmodified.
+- **Ids not yet saved.** A project saved before ids existed gets new ids every time it is
+  opened, and imported tracks have theirs only in memory until the next save. When
+  OpenUtau sends a 1.3 peer track ids that the project's saved file does not contain, it
+  marks the project modified, since that peer will remember them, so closing prompts to
+  save; a plain open, or one with only older peers connected, stays unmodified. A file that
+  cannot be read at that moment marks nothing, and OpenUtau sends the track list again
+  shortly to ask once more. The mark
+  is not part of the undo history: undoing the addition of a track that was sent leaves the
+  project modified until it is saved.
 - **Missing track.** A bound id may name a track the project no longer has (the track was
   deleted, or the instance was bound before `updateTracks` named it). The instance then
   plays **nothing** — it **MUST NOT** fall back to another track — and **SHOULD** keep the
@@ -565,9 +571,9 @@ A conforming plugin:
   getAudio → playbackStarted` (plus the 1.1 `playhead`/`bpm`) against the real manager
   through a real discovery directory. The 1.3 additions are covered by
   `DawTrackBindingTest` (ids on the wire, `bindingChanged`, `bindTrack` success, refusal
-  and confirmation timeout, mixed 1.2/1.3 peers, no broadcast before `init`) and by the
-  conformance suite's reorder test (`id` and `trackId` stay aligned across move, undo and
-  redo).
+  and confirmation timeout, mixed 1.2/1.3 peers, no broadcast before `init`, ids missing
+  from the saved file marking the project modified) and by the conformance suite's
+  reorder test (`id` and `trackId` stay aligned across move, undo and redo).
 - **Plugin side:** an independent test client that replays recorded transcripts —
   including binary frames — against the plugin and asserts responses. Once the two sides
   share no code, the transcript harness is the only honest contract test, and plugin
