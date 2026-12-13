@@ -17,6 +17,14 @@ namespace OpenUtau.Api {
         protected InferenceSession Session { get; set; }
         protected Dictionary<string, string[]> PredCache { get; set; }
 
+        /// <summary>
+        /// Whether graphemes keep their case. When false (default), dictionary entries are
+        /// lowercased at load and queries are lowercased before dictionary lookup and prediction.
+        /// Override to true only for packs whose dictionary distinguishes case.
+        /// Fixed per pack, since a pack's dictionary and prediction cache are shared.
+        /// </summary>
+        public virtual bool CaseSensitive => false;
+
         protected Tuple<IG2p, InferenceSession> LoadPack(
             byte[] data,
             Func<string, string> prepGrapheme = null,
@@ -27,6 +35,9 @@ namespace OpenUtau.Api {
             string[] phonesTxt = Zip.ExtractText(data, "phones.txt");
             byte[] g2pData = Zip.ExtractBytes(data, "g2p.onnx");
             var builder = G2pDictionary.NewBuilder();
+            if (!CaseSensitive) {
+                builder.IgnoreCase();
+            }
             phonesTxt.Select(line => line.Trim())
                 .Select(line => line.Split())
                 .Where(parts => parts.Length == 2)
@@ -67,6 +78,9 @@ namespace OpenUtau.Api {
         public string[] Query(string grapheme) {
             if (grapheme.Length == 0 || kAllPunct.IsMatch(grapheme)) {
                 return null;
+            }
+            if (!CaseSensitive) {
+                grapheme = grapheme.ToLowerInvariant();
             }
             var phonemes = Dict.Query(grapheme);
             if (phonemes == null && !PredCache.TryGetValue(grapheme, out phonemes)) {
