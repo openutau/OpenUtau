@@ -176,8 +176,8 @@ namespace OpenUtau.Core.Ustx {
             }
             return curve.abbr != Format.Ustx.DYN && curve.abbr != Format.Ustx.PITD && curve.abbr != Format.Ustx.TENC &&
                 curve.abbr != Format.Ustx.BREC && curve.abbr != Format.Ustx.GENC && curve.abbr != Format.Ustx.VOIC &&
-                curve.abbr != Format.Ustx.SHFC && curve.abbr != Format.Ustx.CLR && curve.abbr != Format.Ustx.CLRY &&
-                curve.abbr != Format.Ustx.XSY && curve.abbr != Format.Ustx.GRWC && curve.abbr != "opec";
+                curve.abbr != Format.Ustx.SHFC && curve.abbr != Format.Ustx.CLR &&
+                curve.abbr != Format.Ustx.GRWC && curve.abbr != "opec";
         }
 
         public void OnSingerRefreshed() {
