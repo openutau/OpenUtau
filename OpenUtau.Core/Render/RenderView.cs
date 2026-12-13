@@ -29,7 +29,7 @@ namespace OpenUtau.Core.Render {
         private Task pump = null;
         private bool dirty;
         // -MinIntervalMs so the first delivery is immediate, not delayed.
-        private int lastDeliver = -MinIntervalMs;
+        private long lastDeliver = -MinIntervalMs;
         private long revision;
 
         private MixPlanner Planner => plannerForTest ?? PlaybackManager.Inst.MixPlanner;
@@ -118,8 +118,8 @@ namespace OpenUtau.Core.Render {
         private void Pump() {
             while (true) {
                 lock (lockObj) {
-                    var deadline = Math.Max(lastDeliver + MinIntervalMs, Environment.TickCount);
-                    while (Environment.TickCount < deadline) {
+                    var deadline = Math.Max(lastDeliver + MinIntervalMs, Environment.TickCount64);
+                    while (Environment.TickCount64 < deadline) {
                         Monitor.Wait(lockObj, 10);
                     }
                     if (!dirty) {
@@ -128,7 +128,7 @@ namespace OpenUtau.Core.Render {
                         return;
                     }
                     dirty = false;
-                    lastDeliver = Environment.TickCount;
+                    lastDeliver = Environment.TickCount64;
                 }
                 Deliver();
             }

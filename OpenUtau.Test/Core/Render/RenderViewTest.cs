@@ -106,9 +106,9 @@ namespace OpenUtau.Core.Render {
         }
 
         private static void WaitFor(Func<bool> condition, int timeoutMs = 2000) {
-            var deadline = Environment.TickCount + timeoutMs;
+            var deadline = Environment.TickCount64 + timeoutMs;
             while (!condition()) {
-                if (Environment.TickCount > deadline) {
+                if (Environment.TickCount64 > deadline) {
                     throw new TimeoutException("render view delivery did not arrive");
                 }
                 Thread.Sleep(5);
