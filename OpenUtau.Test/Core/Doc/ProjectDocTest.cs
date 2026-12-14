@@ -38,6 +38,7 @@ namespace OpenUtau.Core.Doc.Tests {
                 key = 2,
             };
             project.RegisterExpression(new UExpressionDescriptor("dynamics", "dyn", -240, 120, 0));
+            project.RegisterExpression(new UExpressionDescriptor("voice color", "clr", false, Array.Empty<string>()));
             project.tracks.Add(new UTrack("Track2") { Volume = -3.5, Pan = 15, Mute = true });
 
             var part1 = new UVoicePart {
@@ -62,6 +63,8 @@ namespace OpenUtau.Core.Doc.Tests {
             n2.duration = 480;
             n2.tone = 62;
             n2.lyric = "i";
+            n2.pitch.AddPoint(new PitchPoint(-40, 0));
+            n2.pitch.AddPoint(new PitchPoint(40, 0));
 
             part1.notes.Add(n1);
             part1.notes.Add(n2);
@@ -86,6 +89,8 @@ namespace OpenUtau.Core.Doc.Tests {
             n3.duration = 480;
             n3.tone = 64;
             n3.lyric = "u";
+            n3.pitch.AddPoint(new PitchPoint(-40, 0));
+            n3.pitch.AddPoint(new PitchPoint(40, 0));
             part2.notes.Add(n3);
 
             var wavePart = new UWavePart {
@@ -267,6 +272,36 @@ namespace OpenUtau.Core.Doc.Tests {
             // Original doc's index remains untouched.
             Assert.True(doc1.TryGetPart(origPart.Id, out var found1Again));
             Assert.Equal("Verse", found1Again.Name);
+        }
+
+        [Fact]
+        public async Task AutoSaveFromProjectDocRoundTripsThroughUstxOnIoLane() {
+            var ct = TestContext.Current.CancellationToken;
+            await using var session = ProjectSession.CreateForTest();
+            var project = CreateSampleProject();
+            var pub = session.DocStore.PublishFromMutable(project);
+
+            string tmpDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "OpenUtau_DocAutoSaveTest_" + Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(tmpDir);
+            string filePath = System.IO.Path.Combine(tmpDir, "test-autosave.ustx");
+            try {
+                await session.Lanes.RunAsync(Format.Ustx.SaveProjectWorkUnit.Shared, (filePath, pub.Doc), ct);
+
+                Assert.True(System.IO.File.Exists(filePath));
+                var reloaded = Format.Ustx.Load(filePath);
+                Assert.Equal(project.Id, reloaded.Id);
+                Assert.Equal(project.name, reloaded.name);
+                Assert.Equal(project.tracks.Count, reloaded.tracks.Count);
+                Assert.Equal(project.parts.Count, reloaded.parts.Count);
+                var reloadedVp = Assert.IsType<UVoicePart>(reloaded.parts.First(p => p.Id == project.parts[0].Id));
+                Assert.Equal(2, reloadedVp.notes.Count);
+                Assert.Equal("a", reloadedVp.notes.First().lyric);
+                Assert.Single(reloadedVp.curves);
+                Assert.Single(reloadedVp.maskedCurves);
+                Assert.NotNull(reloaded.expressions["clr"].options);
+            } finally {
+                try { System.IO.Directory.Delete(tmpDir, recursive: true); } catch { }
+            }
         }
 
         [Fact]

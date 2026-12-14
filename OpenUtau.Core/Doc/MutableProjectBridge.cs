@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Runtime.InteropServices;
 using OpenUtau.Core.ExpressionGraph;
 using OpenUtau.Core.Ustx;
@@ -566,7 +567,7 @@ namespace OpenUtau.Core.Doc {
             return new ExpressionDescriptorDoc(
                 d.name ?? string.Empty, d.abbr ?? string.Empty, d.type,
                 d.min, d.max, d.defaultValue, d.CustomDefaultValue,
-                d.isFlag, d.flag ?? string.Empty, opts, d.skipOutputIfDefault);
+                d.isFlag, d.flag, opts, d.skipOutputIfDefault);
         }
 
         private static bool ExpressionDescriptorEquals(ExpressionDescriptorDoc doc, UExpressionDescriptor? d) {
@@ -574,7 +575,7 @@ namespace OpenUtau.Core.Doc {
                 doc.Name != (d.name ?? string.Empty) || doc.Abbr != (d.abbr ?? string.Empty) ||
                 doc.Type != d.type || doc.Min != d.min || doc.Max != d.max ||
                 doc.DefaultValue != d.defaultValue || doc.CustomDefaultValue != d.CustomDefaultValue ||
-                doc.IsFlag != d.isFlag || doc.Flag != (d.flag ?? string.Empty) ||
+                doc.IsFlag != d.isFlag || doc.Flag != d.flag ||
                 doc.SkipOutputIfDefault != d.skipOutputIfDefault) {
                 return false;
             }
@@ -590,16 +591,18 @@ namespace OpenUtau.Core.Doc {
             return true;
         }
 
-        private static ImmutableDictionary<string, ExpressionDescriptorDoc> ProjectExpressions(
+        private static ImmutableArray<KeyValuePair<string, ExpressionDescriptorDoc>> ProjectExpressions(
                 Dictionary<string, UExpressionDescriptor>? source,
-                ImmutableDictionary<string, ExpressionDescriptorDoc>? previous,
+                ImmutableArray<KeyValuePair<string, ExpressionDescriptorDoc>>? previous,
                 out bool same) {
             int count = source?.Count ?? 0;
-            if (previous != null && previous.Count == count) {
+            if (previous.HasValue && previous.Value.Length == count) {
                 bool allSame = true;
                 if (source != null) {
+                    int idx = 0;
                     foreach (var kv in source) {
-                        if (!previous.TryGetValue(kv.Key, out var prevDesc) || !ExpressionDescriptorEquals(prevDesc, kv.Value)) {
+                        var prev = previous.Value[idx++];
+                        if (prev.Key != kv.Key || !ExpressionDescriptorEquals(prev.Value, kv.Value)) {
                             allSame = false;
                             break;
                         }
@@ -607,20 +610,27 @@ namespace OpenUtau.Core.Doc {
                 }
                 if (allSame) {
                     same = true;
-                    return previous;
+                    return previous.Value;
                 }
             }
             same = false;
             if (source == null || source.Count == 0) {
-                return ImmutableDictionary<string, ExpressionDescriptorDoc>.Empty;
+                return ImmutableArray<KeyValuePair<string, ExpressionDescriptorDoc>>.Empty;
             }
-            var builder = ImmutableDictionary.CreateBuilder<string, ExpressionDescriptorDoc>();
+            Dictionary<string, ExpressionDescriptorDoc>? prevMap = null;
+            if (previous.HasValue && previous.Value.Length > 0) {
+                prevMap = new Dictionary<string, ExpressionDescriptorDoc>(previous.Value.Length);
+                for (int i = 0; i < previous.Value.Length; i++) {
+                    prevMap[previous.Value[i].Key] = previous.Value[i].Value;
+                }
+            }
+            var builder = ImmutableArray.CreateBuilder<KeyValuePair<string, ExpressionDescriptorDoc>>(count);
             foreach (var kv in source) {
                 ExpressionDescriptorDoc? prevDesc = null;
-                previous?.TryGetValue(kv.Key, out prevDesc);
-                builder[kv.Key] = FromMutable(kv.Value, prevDesc);
+                prevMap?.TryGetValue(kv.Key, out prevDesc);
+                builder.Add(new KeyValuePair<string, ExpressionDescriptorDoc>(kv.Key, FromMutable(kv.Value, prevDesc)));
             }
-            return builder.ToImmutable();
+            return builder.MoveToImmutable();
         }
 
         private static ImmutableArray<ExpressionGraphDoc> ProjectExpressionGraphs(
@@ -725,6 +735,232 @@ namespace OpenUtau.Core.Doc {
                 }
             }
             return true;
+        }
+
+        private static UExpressionGraph ToMutable(ExpressionGraphDoc doc) {
+            return new UExpressionGraph {
+                id = doc.Id,
+                name = doc.Name,
+                renderer = doc.Renderer,
+                preferredPitchCurve = doc.PreferredPitchCurve,
+                nodes = doc.Nodes.Select(n => new UGraphNode {
+                    id = n.Id,
+                    type = n.Type,
+                    parameters = new Dictionary<string, string>(n.Parameters),
+                    x = n.X,
+                    y = n.Y,
+                }).ToList(),
+                links = doc.Links.Select(l => new UGraphLink {
+                    from = l.From,
+                    fromPort = l.FromPort,
+                    to = l.To,
+                    toPort = l.ToPort,
+                }).ToList(),
+            };
+        }
+
+        /// <summary>
+        /// Materializes an isolated mutable <see cref="UProject"/> from an immutable
+        /// <see cref="ProjectDoc"/> for serialization (Save / AutoSave / CrashSave)
+        /// without touching the live project instance.
+        /// </summary>
+        public static UProject ToMutable(ProjectDoc doc) {
+            ArgumentNullException.ThrowIfNull(doc);
+
+            var project = new UProject {
+                Id = doc.Id,
+                name = doc.Name,
+                comment = doc.Comment,
+                outputDir = doc.OutputDir,
+                cacheDir = doc.CacheDir,
+                FilePath = doc.FilePath,
+                Saved = doc.Saved,
+                key = doc.Key,
+                expPrimary = doc.ExpPrimary,
+                expSecondary = doc.ExpSecondary,
+                expSelectors = doc.ExpSelectors.Length > 0 ? doc.ExpSelectors.ToArray() : Array.Empty<string>(),
+                expressions = new Dictionary<string, UExpressionDescriptor>(doc.Expressions.Length),
+                expressionGraphs = doc.ExpressionGraphs.Length > 0
+                    ? doc.ExpressionGraphs.Select(ToMutable).ToList()
+                    : null,
+                defaultExpressionGraphs = doc.DefaultExpressionGraphs.Count > 0
+                    ? new Dictionary<string, string>(doc.DefaultExpressionGraphs)
+                    : null,
+                timeSignatures = doc.TimeAxis.TimeSignatures
+                    .Select(ts => new UTimeSignature(ts.BarPosition, ts.BeatPerBar, ts.BeatUnit))
+                    .ToList(),
+                tempos = doc.TimeAxis.Tempos
+                    .Select(t => new UTempo(t.Position, t.Bpm))
+                    .ToList(),
+                tracks = new List<UTrack>(doc.Tracks.Length),
+                parts = new List<UPart>(doc.Parts.Length),
+            };
+
+            foreach (var kv in doc.Expressions) {
+                project.expressions[kv.Key] = ToMutable(kv.Value);
+            }
+
+            foreach (var trackDoc in doc.Tracks) {
+                var track = new UTrack {
+                    Id = trackDoc.Id,
+                    TrackNo = trackDoc.TrackNo,
+                    TrackName = trackDoc.TrackName,
+                    TrackColor = trackDoc.TrackColor,
+                    singer = trackDoc.SingerId,
+                    phonemizer = trackDoc.PhonemizerName,
+                    RendererSettings = new URenderSettings {
+                        renderer = trackDoc.RendererSettings.Renderer,
+                        resampler = trackDoc.RendererSettings.Resampler,
+                        wavtool = trackDoc.RendererSettings.Wavtool,
+                    },
+                    Mute = trackDoc.Mute,
+                    Solo = trackDoc.Solo,
+                    Muted = trackDoc.Muted,
+                    Volume = trackDoc.Volume,
+                    Pan = trackDoc.Pan,
+                    MixFx = trackDoc.MixFx == null ? null : new UMixFx {
+                        Enabled = trackDoc.MixFx.Enabled,
+                        EqEnabled = trackDoc.MixFx.EqEnabled,
+                        CompEnabled = trackDoc.MixFx.CompEnabled,
+                        ReverbEnabled = trackDoc.MixFx.ReverbEnabled,
+                        EqPreset = trackDoc.MixFx.EqPreset,
+                        CompPreset = trackDoc.MixFx.CompPreset,
+                        ReverbPreset = trackDoc.MixFx.ReverbPreset,
+                        EqLowDb = trackDoc.MixFx.EqLowDb,
+                        EqMidFreq = trackDoc.MixFx.EqMidFreq,
+                        EqMidDb = trackDoc.MixFx.EqMidDb,
+                        EqHighDb = trackDoc.MixFx.EqHighDb,
+                        CompThresholdDb = trackDoc.MixFx.CompThresholdDb,
+                        CompRatio = trackDoc.MixFx.CompRatio,
+                        CompMakeupDb = trackDoc.MixFx.CompMakeupDb,
+                        ReverbSize = trackDoc.MixFx.ReverbSize,
+                        ReverbDamp = trackDoc.MixFx.ReverbDamp,
+                        ReverbWet = trackDoc.MixFx.ReverbWet,
+                        ReverbPreDelayMs = trackDoc.MixFx.ReverbPreDelayMs,
+                    },
+                    TrackExpressions = trackDoc.TrackExpressions.Select(ToMutable).ToList(),
+                    ExpressionGraph = trackDoc.ExpressionGraph,
+                    VoiceColorNames = trackDoc.VoiceColorNames.Length > 0
+                        ? trackDoc.VoiceColorNames.ToArray()
+                        : new[] { "" },
+                };
+                project.tracks.Add(track);
+            }
+
+            foreach (var partDoc in doc.Parts) {
+                if (partDoc is VoicePartDoc vp) {
+                    var voicePart = new UVoicePart {
+                        Id = vp.Id,
+                        name = vp.Name,
+                        comment = vp.Comment,
+                        trackNo = vp.TrackNo,
+                        position = vp.Position,
+                        Duration = vp.Duration,
+                    };
+                    foreach (var n in vp.Notes) {
+                        var note = new UNote {
+                            Id = n.Id,
+                            position = n.Position,
+                            duration = n.Duration,
+                            tone = n.Tone,
+                            tuning = n.Tuning,
+                            lyric = n.Lyric,
+                            PhonemizerOverride = n.PhonemizerOverride,
+                            pitch = new UPitch {
+                                snapFirst = n.Pitch.SnapFirst,
+                                data = n.Pitch.Data.Select(p => new PitchPoint(p.X, p.Y, p.Shape)).ToList(),
+                            },
+                            vibrato = new UVibrato {
+                                length = n.Vibrato.Length,
+                                period = n.Vibrato.Period,
+                                depth = n.Vibrato.Depth,
+                                @in = n.Vibrato.In,
+                                @out = n.Vibrato.Out,
+                                shift = n.Vibrato.Shift,
+                                drift = n.Vibrato.Drift,
+                                volLink = n.Vibrato.VolLink,
+                            },
+                            phonemeExpressions = n.PhonemeExpressions
+                                .OrderBy(e => e.Index)
+                                .ThenBy(e => e.Abbr)
+                                .Select(e => new UExpression { index = e.Index, abbr = e.Abbr, value = e.Value })
+                                .ToList(),
+                            phonemeOverrides = n.PhonemeOverrides
+                                .Select(o => new UPhonemeOverride {
+                                    index = o.Index,
+                                    phoneme = o.Phoneme,
+                                    offset = o.Offset,
+                                    preutterDelta = o.PreutterDelta,
+                                    overlapDelta = o.OverlapDelta,
+                                    attackTimeDelta = o.AttackTimeDelta,
+                                    releaseTimeDelta = o.ReleaseTimeDelta,
+                                })
+                                .ToList(),
+                        };
+                        voicePart.notes.Add(note);
+                    }
+                    foreach (var c in vp.Curves) {
+                        voicePart.curves.Add(new UCurve(c.Abbr) {
+                            xs = c.Xs.ToList(),
+                            ys = c.Ys.ToList(),
+                        });
+                    }
+                    foreach (var mc in vp.MaskedCurves) {
+                        voicePart.maskedCurves.Add(new UMaskedCurve(mc.Abbr) {
+                            runs = mc.Runs.Select(r => new UMaskedRun { x = r.X, ys = r.Ys.ToArray() }).ToList(),
+                        });
+                    }
+                    project.parts.Add(voicePart);
+                } else if (partDoc is WavePartDoc wp) {
+                    var wavePart = new UWavePart {
+                        Id = wp.Id,
+                        name = wp.Name,
+                        comment = wp.Comment,
+                        trackNo = wp.TrackNo,
+                        position = wp.Position,
+                        relativePath = wp.RelativePath,
+                        fileDurationMs = wp.FileDurationMs,
+                        skip = wp.Skip,
+                        trim = wp.Trim,
+                        fadein = wp.FadeIn,
+                        fadeout = wp.FadeOut,
+                    };
+                    if (!string.IsNullOrEmpty(wp.FilePath)) {
+                        wavePart.FilePath = wp.FilePath;
+                    }
+                    project.parts.Add(wavePart);
+                }
+            }
+
+            project.voiceParts = project.parts
+                .OfType<UVoicePart>()
+                .OrderBy(p => p.trackNo)
+                .ThenBy(p => p.position)
+                .ToList();
+            project.waveParts = project.parts
+                .OfType<UWavePart>()
+                .OrderBy(p => p.trackNo)
+                .ThenBy(p => p.position)
+                .ToList();
+            project.timeAxis.BuildSegments(project);
+            return project;
+        }
+
+        private static UExpressionDescriptor ToMutable(ExpressionDescriptorDoc d) {
+            return new UExpressionDescriptor {
+                name = d.Name,
+                abbr = d.Abbr,
+                type = d.Type,
+                min = d.Min,
+                max = d.Max,
+                defaultValue = d.DefaultValue,
+                CustomDefaultValue = d.CustomDefaultValue,
+                isFlag = d.IsFlag,
+                flag = d.Flag,
+                options = d.Options.Length > 0 ? d.Options.ToArray()
+                    : d.Type == UExpressionType.Options ? Array.Empty<string>() : null,
+                skipOutputIfDefault = d.SkipOutputIfDefault,
+            };
         }
 
         private static ImmutableDictionary<string, string> ProjectStringDict(

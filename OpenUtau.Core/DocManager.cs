@@ -257,66 +257,128 @@ namespace OpenUtau.Core {
         }
 
 
+        private readonly Lazy<Execution.KeyedCoalescer<string>> autoSaveCoalescer =
+            new Lazy<Execution.KeyedCoalescer<string>>(
+                () => new Execution.KeyedCoalescer<string>(Execution.AppSession.Current.Lanes.Save));
+
+        private static string ResolveBackupPath(Doc.ProjectDoc doc, string suffix, out string filename) {
+            bool untitled = string.IsNullOrEmpty(doc.FilePath);
+            if (untitled) {
+                Directory.CreateDirectory(PathManager.Inst.BackupsPath);
+            }
+            string dir = untitled
+                ? PathManager.Inst.BackupsPath
+                : Path.GetDirectoryName(doc.FilePath);
+            filename = untitled
+                ? "Untitled"
+                : Path.GetFileNameWithoutExtension(doc.FilePath);
+            return Path.Join(dir, filename + suffix);
+        }
+
+        public async Task<bool> SaveProjectAsync(string? path = null) {
+            Execution.ThreadGuard.AssertUi();
+            string targetPath = string.IsNullOrEmpty(path) ? Project.FilePath : path;
+            if (string.IsNullOrEmpty(targetPath)) {
+                return false;
+            }
+            var capturedUndo = undoQueue.Count > 0 ? undoQueue.Last() : null;
+            var published = Execution.AppSession.Current.DocStore.PublishFromMutable(Project);
+            var docToSave = published.Doc.FilePath == targetPath
+                ? published.Doc
+                : published.Doc with { FilePath = targetPath };
+            try {
+                await Execution.AppSession.Current.Lanes.RunAsync(Format.Ustx.SaveProjectWorkUnit.Shared, (targetPath, docToSave)).ConfigureAwait(false);
+            } catch (Exception ex) {
+                var e = new MessageCustomizableException($"Failed to save ustx: {targetPath}", $"<translate:errors.failed.save>: {targetPath}", ex);
+                ExecuteCmd(new ErrorMessageNotification(e));
+                return false;
+            }
+
+            await Execution.AppSession.Current.Lanes.Ui.RunAsync(() => {
+                Execution.ThreadGuard.AssertUi();
+                Project.FilePath = targetPath;
+                Project.Saved = true;
+                Recovered = false;
+                if (capturedUndo != null) {
+                    savedPoint = capturedUndo;
+                    autosavedPoint = capturedUndo;
+                }
+                Preferences.Default.RecoveryPath = string.Empty;
+                Preferences.Save();
+                PublishProjectDoc();
+                Publish(new SaveProjectNotification(targetPath));
+            }).ConfigureAwait(false);
+            return true;
+        }
+
         private void CrashSave() {
             try {
-                if (Project == null) {
-                    Log.Warning("Crash save project is null.");
-                    return;
+                var doc = Execution.AppSession.Current.DocStore.Doc;
+                if (doc.Id == Guid.Empty) {
+                    if (Project == null) {
+                        Log.Warning("Crash save project is null.");
+                        return;
+                    }
+                    doc = Doc.MutableProjectBridge.FromMutable(Project);
                 }
-                bool untitled = string.IsNullOrEmpty(Project.FilePath);
-                if (untitled) {
-                    Directory.CreateDirectory(PathManager.Inst.BackupsPath);
-                }
-                string dir = untitled
-                    ? PathManager.Inst.BackupsPath
-                    : Path.GetDirectoryName(Project.FilePath);
-                string filename = untitled
-                    ? "Untitled"
-                    : Path.GetFileNameWithoutExtension(Project.FilePath);
-                string backup = Path.Join(dir, filename + "-backup.ustx");
+                string backup = ResolveBackupPath(doc, "-backup.ustx", out _);
                 Log.Information($"Saving backup {backup}.");
-                Format.Ustx.AutoSave(backup, Project);
+                Format.Ustx.Save(backup, doc);
+                Preferences.Default.RecoveryPath = backup;
+                Preferences.Save();
                 Log.Information($"Saved backup {backup}.");
             } catch (Exception e) {
                 Log.Error(e, "Save backup failed.");
             }
         }
-        
+
         /// <returns>Returns translatable key for progress bar, or empty string.</returns>
         public string AutoSave() {
-            if (Project == null) {
+            if (Project == null || undoQueue.LastOrDefault() == autosavedPoint) {
                 return string.Empty;
             }
-            if (undoQueue.LastOrDefault() == autosavedPoint) {
-                Log.Information("Autosave skipped.");
-                return string.Empty;
-            }
+            Doc.PublishedDoc published;
+            string backup;
+            UCommandGroup? capturedUndo;
             try {
-                bool untitled = string.IsNullOrEmpty(Project.FilePath);
-                if (untitled) {
-                    Directory.CreateDirectory(PathManager.Inst.BackupsPath);
+                published = Execution.AppSession.Current.DocStore.Current;
+                if (published.Doc.Id != Project.Id) {
+                    published = Execution.AppSession.Current.DocStore.PublishFromMutable(Project);
                 }
-                string dir = untitled
-                    ? PathManager.Inst.BackupsPath
-                    : Path.GetDirectoryName(Project.FilePath);
-                string filename = untitled
-                    ? "Untitled"
-                    : Path.GetFileNameWithoutExtension(Project.FilePath);
-
+                backup = ResolveBackupPath(published.Doc, "-autosave.ustx", out string filename);
                 if (filename.EndsWith("-autosave")) {
                     Log.Information("Editing autosave file, not autosaving.");
                     return "errors.failed.autosave.isautosavefile";
                 }
-
-                string backup = Path.Join(dir, filename + "-autosave.ustx");
-                Log.Information($"Autosave {backup}.");
-                Format.Ustx.AutoSave(backup, Project);
-                Log.Information($"Autosaved {backup}.");
-                autosavedPoint = undoQueue.LastOrDefault();
+                capturedUndo = undoQueue.LastOrDefault();
             } catch (Exception e) {
-                Log.Error(e, "Autosave failed.");
+                Log.Error(e, "Failed to prepare autosave.");
                 return string.Empty;
             }
+
+            var doc = published.Doc;
+            var capturedProjectId = doc.Id;
+            _ = autoSaveCoalescer.Value.EnqueueAsync("autosave", published.Version, async ct => {
+                try {
+                    Log.Information($"Autosave {backup}.");
+                    await Execution.AppSession.Current.Lanes.RunAsync(Format.Ustx.SaveProjectWorkUnit.Shared, (backup, doc), ct).ConfigureAwait(false);
+                    if (Execution.AppSession.Current.DocStore.Doc.Id != capturedProjectId) {
+                        return;
+                    }
+                    Preferences.Default.RecoveryPath = backup;
+                    Preferences.Save();
+                    Log.Information($"Autosaved {backup}.");
+                    await Execution.AppSession.Current.Lanes.Ui.RunAsync(() => {
+                        if (Project?.Id == capturedProjectId) {
+                            autosavedPoint = capturedUndo;
+                        }
+                    }).ConfigureAwait(false);
+                } catch (OperationCanceledException) {
+                    throw;
+                } catch (Exception e) {
+                    Log.Error(e, $"Failed to autosave: {backup}");
+                }
+            });
             return string.Empty;
         }
 
@@ -345,14 +407,8 @@ namespace OpenUtau.Core {
             Execution.ThreadGuard.AssertUi();
             if (cmd is UNotification) {
                 if (cmd is SaveProjectNotification saveProjectNotif) {
-                    if (undoQueue.Count > 0) {
-                        savedPoint = undoQueue.Last();
-                    }
-                    if (string.IsNullOrEmpty(saveProjectNotif.Path)) {
-                        Format.Ustx.Save(Project.FilePath, Project);
-                    } else {
-                        Format.Ustx.Save(saveProjectNotif.Path, Project);
-                    }
+                    _ = SaveProjectAsync(saveProjectNotif.Path);
+                    return;
                 } else if (cmd is LoadProjectNotification notification) {
                     undoQueue.Clear();
                     redoQueue.Clear();
@@ -360,6 +416,9 @@ namespace OpenUtau.Core {
                     pendingValidate = null;
                     savedPoint = null;
                     autosavedPoint = null;
+                    if (autoSaveCoalescer.IsValueCreated) {
+                        autoSaveCoalescer.Value.CancelAll();
+                    }
                     Project = notification.project;
                     playPosTick = 0;
                     rangeStartTick = 0;

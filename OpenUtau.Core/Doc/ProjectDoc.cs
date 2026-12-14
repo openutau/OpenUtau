@@ -22,7 +22,7 @@ namespace OpenUtau.Core.Doc {
             int ExpPrimary,
             int ExpSecondary,
             ImmutableArray<string> ExpSelectors,
-            ImmutableDictionary<string, ExpressionDescriptorDoc> Expressions,
+            ImmutableArray<KeyValuePair<string, ExpressionDescriptorDoc>> Expressions,
             ImmutableArray<ExpressionGraphDoc> ExpressionGraphs,
             ImmutableDictionary<string, string> DefaultExpressionGraphs,
             TimeAxisDoc TimeAxis,
@@ -50,7 +50,7 @@ namespace OpenUtau.Core.Doc {
             ExpPrimary: 0,
             ExpSecondary: 1,
             ExpSelectors: ImmutableArray<string>.Empty,
-            Expressions: ImmutableDictionary<string, ExpressionDescriptorDoc>.Empty,
+            Expressions: ImmutableArray<KeyValuePair<string, ExpressionDescriptorDoc>>.Empty,
             ExpressionGraphs: ImmutableArray<ExpressionGraphDoc>.Empty,
             DefaultExpressionGraphs: ImmutableDictionary<string, string>.Empty,
             TimeAxis: TimeAxisDoc.Default,
@@ -319,7 +319,7 @@ namespace OpenUtau.Core.Doc {
         float DefaultValue,
         float CustomDefaultValue,
         bool IsFlag,
-        string Flag,
+        string? Flag,
         ImmutableArray<string> Options,
         bool SkipOutputIfDefault);
 
