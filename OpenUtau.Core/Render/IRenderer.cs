@@ -98,7 +98,8 @@ namespace OpenUtau.Core.Render {
         int TrackNo,
         CancellationTokenSource Cancellation,
         bool IsPreRender,
-        RenderPhraseEvents? Events = null);
+        RenderPhraseEvents? Events = null,
+        int CpuBatchConcurrency = 1);
 
     /// <summary>
     /// Interface of phrase-based renderer.
@@ -108,13 +109,15 @@ namespace OpenUtau.Core.Render {
         WorkLaneId IWorkUnit<RenderPhraseWorkInput, RenderResult>.Lane =>
             SingerType == USingerType.Classic ? WorkLaneId.CpuRender : WorkLaneId.Inference;
 
-        async ValueTask<RenderResult> IWorkUnit<RenderPhraseWorkInput, RenderResult>.RunAsync(
+        ValueTask<RenderResult> IWorkUnit<RenderPhraseWorkInput, RenderResult>.RunAsync(
                 RenderPhraseWorkInput input,
                 CancellationToken ct) {
             ThreadGuard.AssertLane(((IWorkUnit<RenderPhraseWorkInput, RenderResult>)this).Lane);
             ct.ThrowIfCancellationRequested();
-            return await Render(input.Phrase, input.Progress, input.TrackNo, input.Cancellation, input.IsPreRender, input.Events)
-                .ConfigureAwait(false);
+            using (RenderEngine.EnterCpuBatchConcurrency(input.CpuBatchConcurrency)) {
+                return ValueTask.FromResult(
+                    Render(input.Phrase, input.Progress, input.TrackNo, input.Cancellation, input.IsPreRender, input.Events));
+            }
         }
 
         bool SupportsRenderPitch => false;
@@ -151,7 +154,7 @@ namespace OpenUtau.Core.Render {
             return gapMs < headMs + tailMs;
         }
 
-        Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender = false, RenderPhraseEvents? renderEvents = null);
+        RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender = false, RenderPhraseEvents? renderEvents = null);
         RenderPitchResult LoadRenderedPitch(RenderPhrase phrase);
         RenderPitchResult LoadRenderedPitch(RenderPhrase phrase, HashSet<int> selectedNotePositions) { return LoadRenderedPitch(phrase); }
         List<RenderRealCurveResult> LoadRenderedRealCurves(RenderPhrase phrase) { return new List<RenderRealCurveResult>(0);}

@@ -53,9 +53,8 @@ namespace OpenUtau.Core.Vogen {
             };
         }
 
-        public Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender = false, RenderPhraseEvents? renderEvents = null) {
-            var task = Task.Run(() => {
-                lock (lockObj) {
+        public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender = false, RenderPhraseEvents? renderEvents = null) {
+            lock (lockObj) {
                     if (cancellation.IsCancellationRequested) {
                         return new RenderResult();
                     }
@@ -83,8 +82,6 @@ namespace OpenUtau.Core.Vogen {
                     progress.Complete(phrase.phones.Length, progressInfo);
                     return result;
                 }
-            });
-            return task;
         }
 
         float[] InvokeVogen(RenderPhrase phrase) {

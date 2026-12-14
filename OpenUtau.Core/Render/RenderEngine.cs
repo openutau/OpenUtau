@@ -113,6 +113,22 @@ namespace OpenUtau.Core.Render {
         static readonly System.Collections.Concurrent.ConcurrentDictionary<string, float[]> XsyBlendCache =
             new System.Collections.Concurrent.ConcurrentDictionary<string, float[]>();
 
+        [ThreadStatic]
+        private static int currentCpuBatchConcurrency;
+        internal static int CurrentCpuBatchConcurrency => Math.Max(1, currentCpuBatchConcurrency);
+
+        internal static BatchConcurrencyScope EnterCpuBatchConcurrency(int concurrency) {
+            int previous = currentCpuBatchConcurrency;
+            currentCpuBatchConcurrency = Math.Max(1, concurrency);
+            return new BatchConcurrencyScope(previous);
+        }
+
+        internal readonly struct BatchConcurrencyScope : IDisposable {
+            private readonly int previous;
+            public BatchConcurrencyScope(int previous) => this.previous = previous;
+            public void Dispose() => currentCpuBatchConcurrency = previous;
+        }
+
         public RenderEngine(
             UProject project,
             int startTick = 0,
@@ -128,20 +144,24 @@ namespace OpenUtau.Core.Render {
             this.focusTick = focusTick;
         }
 
+        internal static CancellationTokenSource SwapCancellation(ref CancellationTokenSource? slot) {
+            var next = new CancellationTokenSource();
+            var prev = Interlocked.Exchange(ref slot, next);
+            if (prev != null) {
+                prev.Cancel();
+                prev.Dispose();
+            }
+            return next;
+        }
+
         /// <summary>
         /// For playback or export. The track tree is built over <paramref name="planner"/>'s
         /// per-track slot sources and the render pass publishes each finished phrase into
         /// the planner. Export passes its own throwaway planner so a long export does not
         /// clobber the live playback session.
         /// </summary>
-        public Tuple<WaveMix, List<Fader>> RenderMixdown(
-                ref CancellationTokenSource cancellation, bool wait, bool applyMixFx, MixPlanner planner) {
-            var newCancellation = new CancellationTokenSource();
-            var oldCancellation = Interlocked.Exchange(ref cancellation, newCancellation);
-            if (oldCancellation != null) {
-                oldCancellation.Cancel();
-                oldCancellation.Dispose();
-            }
+        public async Task<(WaveMix Mix, List<Fader> Faders)> RenderMixdownAsync(
+                CancellationTokenSource cancellation, bool wait, bool applyMixFx, MixPlanner planner) {
             double startMs = project.timeAxis.TickPosToMsPos(startTick);
             double endMs = endTick == -1 ? double.PositiveInfinity : project.timeAxis.TickPosToMsPos(endTick);
             var faders = new List<Fader>();
@@ -208,17 +228,17 @@ namespace OpenUtau.Core.Render {
                     : MixFxSource.WrapLive(fader, track);
                 trackOutputs.Add(trackOut);
             }
-            var task = RenderRequestsAsync(requests, newCancellation, playing: !wait, planner);
+            var task = RenderRequestsAsync(requests, cancellation, playing: !wait, planner);
             if (wait) {
-                task.GetAwaiter().GetResult();
+                await task.ConfigureAwait(false);
             } else {
-                _ = HandleRenderFaultAsync(task, newCancellation.Token);
+                _ = HandleRenderFaultAsync(task, cancellation.Token);
             }
             // Build the final mix.  All tracks (FX-wrapped or dry) sum into
             // a single WaveMix.  Bypass-as-pointer-identity in WrapWith keeps
             // disabled tracks zero-cost on export.
             var resultMix = new WaveMix(trackOutputs);
-            return Tuple.Create(resultMix, faders);
+            return (resultMix, faders);
         }
 
         private static async Task HandleRenderFaultAsync(Task renderTask, CancellationToken passCt) {
@@ -249,13 +269,7 @@ namespace OpenUtau.Core.Render {
         }
 
         // for export
-        public List<SlotMixSource> RenderTracks(ref CancellationTokenSource cancellation, MixPlanner planner) {
-            var newCancellation = new CancellationTokenSource();
-            var oldCancellation = Interlocked.Exchange(ref cancellation, newCancellation);
-            if (oldCancellation != null) {
-                oldCancellation.Cancel();
-                oldCancellation.Dispose();
-            }
+        public async Task<List<SlotMixSource>> RenderTracksAsync(CancellationTokenSource cancellation, MixPlanner planner) {
             var trackMixes = new List<SlotMixSource>();
             var requests = PrepareRequests();
             if (requests.Length == 0) {
@@ -270,28 +284,22 @@ namespace OpenUtau.Core.Render {
                 }
             }
             planner.BeginSession(specs);
-            Enumerable.Range(0, requests.Max(req => req.trackNo) + 1)
-                .Select(trackNo => requests.Where(req => req.trackNo == trackNo).ToArray())
-                .ToList()
-                .ForEach(trackRequests => {
-                    if (trackRequests.Length == 0) {
-                        trackMixes.Add(null);
-                    } else {
-                        RenderRequestsAsync(trackRequests, newCancellation, false, planner).GetAwaiter().GetResult();
-                        trackMixes.Add(planner.GetTrackSource(trackRequests[0].trackNo));
-                    }
-                });
+            int maxTrackNo = requests.Max(req => req.trackNo);
+            for (int t = 0; t <= maxTrackNo; t++) {
+                var trackRequests = requests.Where(req => req.trackNo == t).ToArray();
+                if (trackRequests.Length == 0) {
+                    trackMixes.Add(null);
+                } else {
+                    await RenderRequestsAsync(trackRequests, cancellation, false, planner).ConfigureAwait(false);
+                    trackMixes.Add(planner.GetTrackSource(trackRequests[0].trackNo));
+                }
+            }
             return trackMixes;
         }
 
         // for pre render
         public void PreRenderProject(ref CancellationTokenSource cancellation, MixPlanner planner) {
-            var newCancellation = new CancellationTokenSource();
-            var oldCancellation = Interlocked.Exchange(ref cancellation, newCancellation);
-            if (oldCancellation != null) {
-                oldCancellation.Cancel();
-                oldCancellation.Dispose();
-            }
+            var newCancellation = SwapCancellation(ref cancellation);
             _ = PreRenderProjectAsync(newCancellation, planner);
         }
 
@@ -393,112 +401,203 @@ namespace OpenUtau.Core.Render {
                 : null;
             var lanes = AppSession.Current.Lanes;
             var ct = cancellation.Token;
-            foreach (var tuple in tupleArray) {
-                if (ct.IsCancellationRequested) {
-                    break;
-                }
-                var phrase = tuple.phrase;
-                var request = tuple.request;
-                RealCurveUpdate[]? publishedUpdates = null;
-                var renderEvents = phrase.renderer.SupportsRealCurve
-                    ? new RenderPhraseEvents(realCurves => {
-                        publishedUpdates = PublishRealCurveUpdates(request.part, phrase, realCurves);
-                    })
-                    : null;
-
-                bool useXsy = phrase.xsy != null && phrase.xsy.Any(x => x > 0);
-                if (!useXsy) {
-                    RenderResult renderResult;
-                    try {
-                        renderResult = await lanes.RunAsync(
-                            phrase.renderer,
-                            new RenderPhraseWorkInput(phrase, progress, request.trackNo, cancellation, true, renderEvents),
-                            ct).ConfigureAwait(false);
-                    } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
-                        break;
-                    }
-                    if (ct.IsCancellationRequested) {
-                        break;
-                    }
-                    planner.RegisterPcm(request.part, phrase.hash, tuple.offsetMs, tuple.estimatedLengthMs, 1, renderResult.samples);
+            var cpuTuples = new List<(RenderPhrase phrase, double offsetMs, double estimatedLengthMs, RenderPartRequest request)>();
+            var inferenceTuples = new List<(RenderPhrase phrase, double offsetMs, double estimatedLengthMs, RenderPartRequest request)>();
+            for (int i = 0; i < tupleArray.Length; i++) {
+                var lane = ((IWorkUnit<RenderPhraseWorkInput, RenderResult>)tupleArray[i].phrase.renderer).Lane;
+                if (lane == WorkLaneId.Inference) {
+                    inferenceTuples.Add(tupleArray[i]);
                 } else {
-                    string xsyKey = $"{phrase.hash:x16}|" +
-                        string.Join(",", phrase.phones.Select(p => $"{p.oto2?.Set}:{p.oto2?.Alias}"));
-                    if (!XsyBlendCache.TryGetValue(xsyKey, out var blended)) {
-                        RenderResult resultA;
-                        RenderResult resultB;
-                        try {
-                            resultA = await lanes.RunAsync(
-                                phrase.renderer,
-                                new RenderPhraseWorkInput(phrase, progress, request.trackNo, cancellation, true, renderEvents),
-                                ct).ConfigureAwait(false);
-                            if (ct.IsCancellationRequested) {
-                                break;
-                            }
-                            // The secondary render runs on a separate phrase with oto2
-                            // substituted, so the live phrase is never mutated.
-                            var variant = RenderPhrase.BuildXsyVariant(phrase);
-                            resultB = await lanes.RunAsync(
-                                phrase.renderer,
-                                new RenderPhraseWorkInput(variant, progress, request.trackNo, cancellation, true),
-                                ct).ConfigureAwait(false);
-                        } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
-                            break;
-                        }
-                        if (ct.IsCancellationRequested) {
-                            break;
-                        }
-                        float[] samplesA = resultA.samples;
-                        float[] samplesB = resultB.samples;
-
-                        const int fftSize = 2048;
-                        const int hopSize = 512;
-                        int totalSamples = Math.Max(samplesA.Length, samplesB.Length);
-                        int frameCount = Math.Max(1, (totalSamples - fftSize) / hopSize + 1);
-                        float[] frameRatios = new float[frameCount];
-                        int pitchStart = phrase.position - phrase.leading;
-                        for (int f = 0; f < frameCount; f++) {
-                            double timeMs = phrase.positionMs - phrase.leadingMs
-                                + (double)(f * hopSize) / 44100.0 * 1000.0;
-                            double tick = project.timeAxis.MsPosToTickPos(timeMs);
-                            int curveIndex = (int)Math.Max(0, (tick - pitchStart) / 5);
-                            if (phrase.xsy.Length > 0) {
-                                frameRatios[f] = curveIndex < phrase.xsy.Length
-                                    ? Math.Clamp(phrase.xsy[curveIndex] / 100f, 0f, 1f)
-                                    : Math.Clamp(phrase.xsy.Last() / 100f, 0f, 1f);
-                            }
-                        }
-                        blended = CrossSynthDSP.StftBlend(samplesA, samplesB, frameRatios);
-                        if (XsyBlendCache.Count > 1024) {
-                            XsyBlendCache.Clear();
-                        }
-                        XsyBlendCache[xsyKey] = blended;
-                    }
-                    planner.RegisterPcm(request.part, phrase.hash, tuple.offsetMs, tuple.estimatedLengthMs, 1, blended);
-                }
-                // Progressive waveform: coalesced to a ~10 Hz repaint rate.
-                WaveformRefresh.Request();
-                if (publishedUpdates == null) {
-                    publishedUpdates = PublishRealCurveUpdates(request.part, phrase);
-                }
-                if (coverageRanges != null && publishedUpdates != null) {
-                    AccumulateCoverage(coverageRanges, request.part, publishedUpdates);
-                }
-                DocManager.Inst.ExecuteCmd(new PhraseRenderStateNotification(request.part, phrase, true));
-                if (++request.completedPhrases == request.phrases.Length) {
-                    planner.MarkPartComplete(request.part, request.phrases.Select(p => p.hash));
-                    if (coverageRanges != null &&
-                        phrase.renderer.SupportsRealCurve &&
-                        coverageRanges.TryGetValue(request.part, out var ranges) &&
-                        ranges.Count > 0) {
-                        DocManager.Inst.ExecuteCmd(new RealCurveCoverageNotification(request.part, ranges));
-                    }
-                    DocManager.Inst.ExecuteCmd(new PartRenderedNotification(request.part));
+                    cpuTuples.Add(tupleArray[i]);
                 }
             }
+
+            using var passCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            Exception? firstError = null;
+            var workerTasks = new List<Task>();
+
+            void RecordFailure(Exception ex) {
+                if (Interlocked.CompareExchange(ref firstError, ex, null) == null) {
+                    try {
+                        passCts.Cancel();
+                    } catch (ObjectDisposedException) { }
+                }
+            }
+
+            if (cpuTuples.Count > 0) {
+                int cpuConcurrency = Math.Min(cpuTuples.Count, Math.Max(1, lanes.CpuRender.MaxConcurrency));
+                int nextCpuIndex = -1;
+                for (int w = 0; w < cpuConcurrency; w++) {
+                    workerTasks.Add(RunBatchWorkerAsync(cpuTuples, cpuConcurrency));
+                }
+
+                async Task RunBatchWorkerAsync(
+                        List<(RenderPhrase phrase, double offsetMs, double estimatedLengthMs, RenderPartRequest request)> batch,
+                        int batchConcurrency) {
+                    while (!passCts.Token.IsCancellationRequested) {
+                        int idx = Interlocked.Increment(ref nextCpuIndex);
+                        if (idx >= batch.Count) {
+                            break;
+                        }
+                        try {
+                            await RenderSinglePhraseAsync(
+                                batch[idx], progress, passCts, passCts.Token, planner, coverageRanges, lanes, batchConcurrency)
+                                .ConfigureAwait(false);
+                        } catch (OperationCanceledException) when (passCts.Token.IsCancellationRequested) {
+                            break;
+                        } catch (Exception ex) {
+                            RecordFailure(ex);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (inferenceTuples.Count > 0) {
+                workerTasks.Add(RunInferenceWorkerAsync());
+
+                async Task RunInferenceWorkerAsync() {
+                    for (int i = 0; i < inferenceTuples.Count && !passCts.Token.IsCancellationRequested; i++) {
+                        try {
+                            await RenderSinglePhraseAsync(
+                                inferenceTuples[i], progress, passCts, passCts.Token, planner, coverageRanges, lanes)
+                                .ConfigureAwait(false);
+                        } catch (OperationCanceledException) when (passCts.Token.IsCancellationRequested) {
+                            break;
+                        } catch (Exception ex) {
+                            RecordFailure(ex);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            await Task.WhenAll(workerTasks).ConfigureAwait(false);
             progress.Clear();
             // Immediate final refresh once the pass is done.
             DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
+            if (firstError != null) {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(firstError).Throw();
+            }
+        }
+
+        private async Task RenderSinglePhraseAsync(
+                (RenderPhrase phrase, double offsetMs, double estimatedLengthMs, RenderPartRequest request) tuple,
+                Progress progress,
+                CancellationTokenSource cancellation,
+                CancellationToken ct,
+                MixPlanner planner,
+                Dictionary<UVoicePart, List<(int start, int end)>>? coverageRanges,
+                WorkLanes lanes,
+                int cpuBatchConcurrency = 1) {
+            if (ct.IsCancellationRequested) {
+                return;
+            }
+            var phrase = tuple.phrase;
+            var request = tuple.request;
+            RealCurveUpdate[]? publishedUpdates = null;
+            var renderEvents = phrase.renderer.SupportsRealCurve
+                ? new RenderPhraseEvents(realCurves => {
+                    publishedUpdates = PublishRealCurveUpdates(request.part, phrase, realCurves);
+                })
+                : null;
+
+            bool useXsy = phrase.xsy != null && phrase.xsy.Any(x => x > 0);
+            if (!useXsy) {
+                RenderResult renderResult;
+                try {
+                    renderResult = await lanes.RunAsync(
+                        phrase.renderer,
+                        new RenderPhraseWorkInput(phrase, progress, request.trackNo, cancellation, true, renderEvents, cpuBatchConcurrency),
+                        ct).ConfigureAwait(false);
+                } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+                    return;
+                }
+                if (ct.IsCancellationRequested) {
+                    return;
+                }
+                planner.RegisterPcm(request.part, phrase.hash, tuple.offsetMs, tuple.estimatedLengthMs, 1, renderResult.samples);
+            } else {
+                string xsyKey = $"{phrase.hash:x16}|" +
+                    string.Join(",", phrase.phones.Select(p => $"{p.oto2?.Set}:{p.oto2?.Alias}"));
+                if (!XsyBlendCache.TryGetValue(xsyKey, out var blended)) {
+                    RenderResult resultA;
+                    RenderResult resultB;
+                    try {
+                        resultA = await lanes.RunAsync(
+                            phrase.renderer,
+                            new RenderPhraseWorkInput(phrase, progress, request.trackNo, cancellation, true, renderEvents, cpuBatchConcurrency),
+                            ct).ConfigureAwait(false);
+                        if (ct.IsCancellationRequested) {
+                            return;
+                        }
+                        // The secondary render runs on a separate phrase with oto2
+                        // substituted, so the live phrase is never mutated.
+                        var variant = RenderPhrase.BuildXsyVariant(phrase);
+                        resultB = await lanes.RunAsync(
+                            phrase.renderer,
+                            new RenderPhraseWorkInput(variant, progress, request.trackNo, cancellation, true, CpuBatchConcurrency: cpuBatchConcurrency),
+                            ct).ConfigureAwait(false);
+                    } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+                        return;
+                    }
+                    if (ct.IsCancellationRequested) {
+                        return;
+                    }
+                    float[] samplesA = resultA.samples;
+                    float[] samplesB = resultB.samples;
+
+                    const int fftSize = 2048;
+                    const int hopSize = 512;
+                    int totalSamples = Math.Max(samplesA.Length, samplesB.Length);
+                    int frameCount = Math.Max(1, (totalSamples - fftSize) / hopSize + 1);
+                    float[] frameRatios = new float[frameCount];
+                    int pitchStart = phrase.position - phrase.leading;
+                    for (int f = 0; f < frameCount; f++) {
+                        double timeMs = phrase.positionMs - phrase.leadingMs
+                            + (double)(f * hopSize) / 44100.0 * 1000.0;
+                        double tick = project.timeAxis.MsPosToTickPos(timeMs);
+                        int curveIndex = (int)Math.Max(0, (tick - pitchStart) / 5);
+                        if (phrase.xsy.Length > 0) {
+                            frameRatios[f] = curveIndex < phrase.xsy.Length
+                                ? Math.Clamp(phrase.xsy[curveIndex] / 100f, 0f, 1f)
+                                : Math.Clamp(phrase.xsy.Last() / 100f, 0f, 1f);
+                        }
+                    }
+                    blended = CrossSynthDSP.StftBlend(samplesA, samplesB, frameRatios);
+                    if (XsyBlendCache.Count > 1024) {
+                        XsyBlendCache.Clear();
+                    }
+                    XsyBlendCache[xsyKey] = blended;
+                }
+                planner.RegisterPcm(request.part, phrase.hash, tuple.offsetMs, tuple.estimatedLengthMs, 1, blended);
+            }
+            // Progressive waveform: coalesced to a ~10 Hz repaint rate.
+            WaveformRefresh.Request();
+            if (publishedUpdates == null) {
+                publishedUpdates = PublishRealCurveUpdates(request.part, phrase);
+            }
+            if (coverageRanges != null && publishedUpdates != null) {
+                lock (coverageRanges) {
+                    AccumulateCoverage(coverageRanges, request.part, publishedUpdates);
+                }
+            }
+            DocManager.Inst.ExecuteCmd(new PhraseRenderStateNotification(request.part, phrase, true));
+            if (Interlocked.Increment(ref request.completedPhrases) == request.phrases.Length) {
+                planner.MarkPartComplete(request.part, request.phrases.Select(p => p.hash));
+                if (coverageRanges != null && phrase.renderer.SupportsRealCurve) {
+                    List<(int start, int end)>? ranges = null;
+                    lock (coverageRanges) {
+                        if (coverageRanges.TryGetValue(request.part, out var found) && found.Count > 0) {
+                            ranges = new List<(int start, int end)>(found);
+                        }
+                    }
+                    if (ranges != null) {
+                        DocManager.Inst.ExecuteCmd(new RealCurveCoverageNotification(request.part, ranges));
+                    }
+                }
+                DocManager.Inst.ExecuteCmd(new PartRenderedNotification(request.part));
+            }
         }
 
         private RealCurveUpdate[]? PublishRealCurveUpdates(UVoicePart part, RenderPhrase phrase) {

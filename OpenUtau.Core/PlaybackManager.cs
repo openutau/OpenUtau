@@ -466,33 +466,37 @@ namespace OpenUtau.Core {
         }
 
         private void Render(UProject project, int tick, int endTick, int trackNo) {
-            Task.Run(() => {
-                try {
-                    Execution.AppSession.Current.Lanes.Ui.TryPost(() =>
-                        DocManager.Inst.ExecuteCmd(new WaveformReadyNotification()));
+            _ = RenderAsync(project, tick, endTick, trackNo);
+        }
 
-                    RenderEngine engine = new RenderEngine(project, startTick: tick, endTick: endTick, trackNo: trackNo);
-                    var result = engine.RenderMixdown(ref renderCancellation, wait: false, applyMixFx: true, planner: MixPlanner);
-                    playbackMix = new PlaybackMix(result.Item1, metronomeEngine);
-                    var playbackAdapter = new MasterAdapter(playbackMix);
-                    // Hold mode: wait for pending phrases (today's behaviour), except
-                    // in loop mode where a pending phrase must not stall the clock.
-                    // Failed phrases never hold in either mode.
-                    playbackAdapter.HoldWhenUnready = !LoopPlayback;
-                    playbackAdapter.SetPosition((int)(project.timeAxis.TickPosToMsPos(tick) * 44100 / 1000) * 2);
-                    faders = result.Item2;
-                    StartPlayback(project.timeAxis.TickPosToMsPos(tick), playbackAdapter);
+        private async Task RenderAsync(UProject project, int tick, int endTick, int trackNo) {
+            try {
+                Execution.AppSession.Current.Lanes.Ui.TryPost(() =>
+                    DocManager.Inst.ExecuteCmd(new WaveformReadyNotification()));
 
-                    Execution.AppSession.Current.Lanes.Ui.TryPost(() =>
-                        DocManager.Inst.ExecuteCmd(new WaveformReadyNotification()));
-                } catch (Exception e) {
-                    Log.Error(e, "Failed to render.");
-                    StopPlayback();
-                    var customEx = new MessageCustomizableException("Failed to render.", "<translate:errors.failed.render>", e);
-                    Execution.AppSession.Current.Lanes.Ui.TryPost(() =>
-                        DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx)));
-                }
-            });
+                var cts = RenderEngine.SwapCancellation(ref renderCancellation);
+                RenderEngine engine = new RenderEngine(project, startTick: tick, endTick: endTick, trackNo: trackNo);
+                var (mix, trackFaders) = await Task.Run(() =>
+                    engine.RenderMixdownAsync(cts, wait: false, applyMixFx: true, planner: MixPlanner)).ConfigureAwait(false);
+                playbackMix = new PlaybackMix(mix, metronomeEngine);
+                var playbackAdapter = new MasterAdapter(playbackMix);
+                // Hold mode: wait for pending phrases (today's behaviour), except
+                // in loop mode where a pending phrase must not stall the clock.
+                // Failed phrases never hold in either mode.
+                playbackAdapter.HoldWhenUnready = !LoopPlayback;
+                playbackAdapter.SetPosition((int)(project.timeAxis.TickPosToMsPos(tick) * 44100 / 1000) * 2);
+                faders = trackFaders;
+                StartPlayback(project.timeAxis.TickPosToMsPos(tick), playbackAdapter);
+
+                Execution.AppSession.Current.Lanes.Ui.TryPost(() =>
+                    DocManager.Inst.ExecuteCmd(new WaveformReadyNotification()));
+            } catch (Exception e) {
+                Log.Error(e, "Failed to render.");
+                StopPlayback();
+                var customEx = new MessageCustomizableException("Failed to render.", "<translate:errors.failed.render>", e);
+                Execution.AppSession.Current.Lanes.Ui.TryPost(() =>
+                    DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx)));
+            }
         }
 
         public void UpdatePlayPos() {
@@ -549,63 +553,69 @@ namespace OpenUtau.Core {
 
         // Exporting mixdown
         public async Task RenderMixdown(UProject project, string exportPath, int startTick = 0, int endTick = -1) {
-            await Task.Run(() => {
-                try {
-                    RenderEngine engine = new RenderEngine(project, startTick, endTick);
-                    var (startMs, endMs) = ExportRangeMs(project, startTick, endTick);
-                    // A throwaway planner: the export session must not clobber a live
-                    // playback session on the shared planner.
-                    var planner = new MixPlanner();
-                    var projectMix = engine.RenderMixdown(ref exportCancellation, wait: true, applyMixFx: true, planner).Item1;
-                    DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exporting to {exportPath}."));
+            try {
+                var cts = RenderEngine.SwapCancellation(ref exportCancellation);
+                RenderEngine engine = new RenderEngine(project, startTick, endTick);
+                var (startMs, endMs) = ExportRangeMs(project, startTick, endTick);
+                // A throwaway planner: the export session must not clobber a live
+                // playback session on the shared planner.
+                var planner = new MixPlanner();
+                var (projectMix, _) = await Task.Run(() =>
+                    engine.RenderMixdownAsync(cts, wait: true, applyMixFx: true, planner)).ConfigureAwait(false);
+                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exporting to {exportPath}."));
 
+                await Execution.AppSession.Current.Lanes.Io.RunAsync(() => {
                     CheckFileWritable(exportPath);
                     WaveFileWriter.CreateWaveFile16(exportPath, new ExportAdapter(projectMix, startMs, endMs));
-                    DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exported to {exportPath}."));
-                } catch (IOException ioe) {
-                    var customEx = new MessageCustomizableException($"Failed to export {exportPath}.", $"<translate:errors.failed.export>: {exportPath}", ioe);
-                    DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
-                    DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Failed to export {exportPath}."));
-                } catch (Exception e) {
-                    var customEx = new MessageCustomizableException("Failed to render.", $"<translate:errors.failed.render>: {exportPath}", e);
-                    DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
-                    DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Failed to render."));
-                }
-            });
+                }).ConfigureAwait(false);
+                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exported to {exportPath}."));
+            } catch (IOException ioe) {
+                var customEx = new MessageCustomizableException($"Failed to export {exportPath}.", $"<translate:errors.failed.export>: {exportPath}", ioe);
+                DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
+                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Failed to export {exportPath}."));
+            } catch (Exception e) {
+                var customEx = new MessageCustomizableException("Failed to render.", $"<translate:errors.failed.render>: {exportPath}", e);
+                DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
+                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Failed to render."));
+            }
         }
 
         // Exporting each tracks
         public async Task RenderToFiles(UProject project, string exportPath, int startTick = 0, int endTick = -1) {
-            await Task.Run(() => {
-                string file = "";
-                try {
-                    RenderEngine engine = new RenderEngine(project, startTick, endTick);
-                    var (startMs, endMs) = ExportRangeMs(project, startTick, endTick);
-                    // A throwaway planner: the export session must not clobber a live
-                    // playback session on the shared planner.
-                    var planner = new MixPlanner();
-                    var trackMixes = engine.RenderTracks(ref exportCancellation, planner);
-                    for (int i = 0; i < trackMixes.Count; ++i) {
-                        if (trackMixes[i] == null || i >= project.tracks.Count || project.tracks[i].Muted) {
-                            continue;
-                        }
-                        file = PathManager.Inst.GetExportPath(exportPath, project.tracks[i]);
-                        DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exporting to {file}."));
-
-                        CheckFileWritable(file);
-                        WaveFileWriter.CreateWaveFile16(file, new ExportAdapter(trackMixes[i], startMs, endMs).ToMono(1, 0));
-                        DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exported to {file}."));
+            string file = "";
+            try {
+                var cts = RenderEngine.SwapCancellation(ref exportCancellation);
+                RenderEngine engine = new RenderEngine(project, startTick, endTick);
+                var (startMs, endMs) = ExportRangeMs(project, startTick, endTick);
+                // A throwaway planner: the export session must not clobber a live
+                // playback session on the shared planner.
+                var planner = new MixPlanner();
+                var trackMixes = await Task.Run(() =>
+                    engine.RenderTracksAsync(cts, planner)).ConfigureAwait(false);
+                for (int i = 0; i < trackMixes.Count; ++i) {
+                    if (trackMixes[i] == null || i >= project.tracks.Count || project.tracks[i].Muted) {
+                        continue;
                     }
-                } catch (IOException ioe) {
-                    var customEx = new MessageCustomizableException($"Failed to export {file}.", $"<translate:errors.failed.export>: {file}", ioe);
-                    DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
-                    DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Failed to export {file}."));
-                } catch (Exception e) {
-                    var customEx = new MessageCustomizableException("Failed to render.", "<translate:errors.failed.render>", e);
-                    DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
-                    DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Failed to render."));
+                    file = PathManager.Inst.GetExportPath(exportPath, project.tracks[i]);
+                    var trackMix = trackMixes[i];
+                    var trackFile = file;
+                    DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exporting to {trackFile}."));
+
+                    await Execution.AppSession.Current.Lanes.Io.RunAsync(() => {
+                        CheckFileWritable(trackFile);
+                        WaveFileWriter.CreateWaveFile16(trackFile, new ExportAdapter(trackMix, startMs, endMs).ToMono(1, 0));
+                    }).ConfigureAwait(false);
+                    DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exported to {trackFile}."));
                 }
-            });
+            } catch (IOException ioe) {
+                var customEx = new MessageCustomizableException($"Failed to export {file}.", $"<translate:errors.failed.export>: {file}", ioe);
+                DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
+                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Failed to export {file}."));
+            } catch (Exception e) {
+                var customEx = new MessageCustomizableException("Failed to render.", "<translate:errors.failed.render>", e);
+                DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
+                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Failed to render."));
+            }
         }
 
         private static (double startMs, double endMs) ExportRangeMs(UProject project, int startTick, int endTick) {

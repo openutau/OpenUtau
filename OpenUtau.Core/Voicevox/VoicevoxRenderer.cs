@@ -54,9 +54,8 @@ namespace OpenUtau.Core.Voicevox {
             return VoicevoxUtils.ComputeLayout(span.startMs, span.endMs, phrase.leadingMs);
         }
 
-        public Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender, RenderPhraseEvents? renderEvents = null) {
-            var task = Task.Run(() => {
-                lock (lockObj) {
+        public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender, RenderPhraseEvents? renderEvents = null) {
+            lock (lockObj) {
                     var singer = phrase.singer as VoicevoxSinger;
                     var config = singer?.voicevoxConfig;
                     if (config == null || singer == null) {
@@ -155,8 +154,6 @@ namespace OpenUtau.Core.Voicevox {
                     }
                     return result;
                 }
-            });
-            return task;
         }
 
         //Match the phonemes in the synthesis parameters to the scores in the score to update F0 and volume  

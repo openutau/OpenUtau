@@ -99,9 +99,8 @@ namespace OpenUtau.Core.DiffSinger {
                 && IRenderer.GapOverlapsPadding(this, track, prev, next);
         }
 
-        public Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender, RenderPhraseEvents? renderEvents = null) {
-            var task = Task.Run(() => {
-                lock (lockObj) {
+        public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender, RenderPhraseEvents? renderEvents = null) {
+            lock (lockObj) {
                     // The static lock serializes DiffSinger renders; the DirectML scope additionally
                     // keeps them from overlapping pitch/variance work or session disposal.
                     using var dmlScope = Onnx.EnterDmlScope();
@@ -148,8 +147,6 @@ namespace OpenUtau.Core.DiffSinger {
                     progress.Complete(phrase.phones.Length, progressInfo);
                     return result;
                 }
-            });
-            return task;
         }
         /*result format: 
         result.samples: Rendered audio, float[]
