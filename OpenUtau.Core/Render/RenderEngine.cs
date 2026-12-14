@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using OpenUtau.Core.Execution;
 using OpenUtau.Core.SignalChain;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
@@ -16,11 +17,17 @@ namespace OpenUtau.Core.Render {
 
         // Coalesced dispatch: at most one UI post is in flight; pings that
         // arrive while it is running only update the pending values.
-        Task pending = null;
+        bool dispatchInFlight = false;
         double pendingProgress;
         string pendingInfo = string.Empty;
 
-        internal bool DispatchInFlight => pending != null && !pending.IsCompleted;
+        internal bool DispatchInFlight {
+            get {
+                lock (this) {
+                    return dispatchInFlight;
+                }
+            }
+        }
 
         public Progress(int total) {
             this.total = total;
@@ -39,7 +46,7 @@ namespace OpenUtau.Core.Render {
             lock (this) {
                 pendingProgress = progress;
                 pendingInfo = info;
-                if (pending == null || pending.IsCompleted) {
+                if (!dispatchInFlight) {
                     StartPending();
                 }
             }
@@ -47,9 +54,14 @@ namespace OpenUtau.Core.Render {
 
         // Under lock.
         private void StartPending() {
-            pending = new Task(Dispatch);
-            // MainScheduler is null only in test hosts without a UI thread.
-            pending.Start(DocManager.Inst.MainScheduler ?? TaskScheduler.Default);
+            dispatchInFlight = true;
+            if (DocManager.Inst.PostOnUIThread != null) {
+                if (!AppSession.Current.Lanes.Ui.TryPost(Dispatch)) {
+                    dispatchInFlight = false;
+                }
+            } else {
+                _ = Task.Run(Dispatch);
+            }
         }
 
         private void Dispatch() {
@@ -59,14 +71,19 @@ namespace OpenUtau.Core.Render {
                 progress = pendingProgress;
                 info = pendingInfo;
             }
-            DocManager.Inst.ExecuteCmd(new ProgressBarNotification(progress, info));
-            lock (this) {
-                // A newer update piled up while dispatching: this task's work is
-                // done, hand the slot to a follow-up. The restart decision lives
-                // here — inside the task — so no update can be lost in the
-                // window between task completion and the next notify.
-                if (progress != pendingProgress || info != pendingInfo) {
-                    StartPending();
+            try {
+                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(progress, info));
+            } finally {
+                lock (this) {
+                    // A newer update piled up while dispatching: this task's work is
+                    // done, hand the slot to a follow-up. The restart decision lives
+                    // here — inside the task — so no update can be lost in the
+                    // window between task completion and the next notify.
+                    if (progress != pendingProgress || info != pendingInfo) {
+                        StartPending();
+                    } else {
+                        dispatchInFlight = false;
+                    }
                 }
             }
         }
@@ -118,7 +135,7 @@ namespace OpenUtau.Core.Render {
         /// clobber the live playback session.
         /// </summary>
         public Tuple<WaveMix, List<Fader>> RenderMixdown(
-                TaskScheduler uiScheduler, ref CancellationTokenSource cancellation, bool wait, bool applyMixFx, MixPlanner planner) {
+                ref CancellationTokenSource cancellation, bool wait, bool applyMixFx, MixPlanner planner) {
             var newCancellation = new CancellationTokenSource();
             var oldCancellation = Interlocked.Exchange(ref cancellation, newCancellation);
             if (oldCancellation != null) {
@@ -191,31 +208,11 @@ namespace OpenUtau.Core.Render {
                     : MixFxSource.WrapLive(fader, track);
                 trackOutputs.Add(trackOut);
             }
-            var task = Task.Run(() => {
-                RenderRequests(requests, newCancellation, playing: !wait, planner);
-            });
-            task.ContinueWith(task => {
-                if (task.IsFaulted && !wait) {
-                    Log.Error(task.Exception.Flatten(), "Failed to render.");
-                    PlaybackManager.Inst.StopPlayback();
-                    var flatEx = task.Exception.Flatten();
-                    var innerEx = flatEx.InnerExceptions.ToList();
-                    if (innerEx.Count == 1 && innerEx[0] is MessageCustomizableException mce) {
-                        DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(mce));
-                    } else if (innerEx.Any(e => e is DllNotFoundException)) {
-                        DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(
-                            new MessageCustomizableException("Failed to render.", "<translate:errors.failed.render>: <translate:errors.install.cpp>", flatEx)));
-                    } else if (innerEx.Any(e => e is ResamplerFailedException)) {
-                        DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(
-                            new MessageCustomizableException("Failed to render.", "<translate:errors.resampler.failed.message>", flatEx)));
-                    } else {
-                        DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(
-                            new MessageCustomizableException("Failed to render.", "<translate:errors.failed.render>", flatEx)));
-                    }
-                }
-            }, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, uiScheduler);
+            var task = RenderRequestsAsync(requests, newCancellation, playing: !wait, planner);
             if (wait) {
-                task.Wait();
+                task.GetAwaiter().GetResult();
+            } else {
+                _ = HandleRenderFaultAsync(task, newCancellation.Token);
             }
             // Build the final mix.  All tracks (FX-wrapped or dry) sum into
             // a single WaveMix.  Bypass-as-pointer-identity in WrapWith keeps
@@ -224,8 +221,35 @@ namespace OpenUtau.Core.Render {
             return Tuple.Create(resultMix, faders);
         }
 
+        private static async Task HandleRenderFaultAsync(Task renderTask, CancellationToken passCt) {
+            try {
+                await renderTask.ConfigureAwait(false);
+            } catch (OperationCanceledException) when (passCt.IsCancellationRequested) {
+                // Normal cancellation when superseded or stopped.
+            } catch (Exception ex) {
+                Log.Error(ex, "Failed to render.");
+                await AppSession.Current.Lanes.Ui.RunAsync(() => {
+                    PlaybackManager.Inst.StopPlayback();
+                    var flatEx = ex is AggregateException ae ? ae.Flatten() : null;
+                    var innerEx = flatEx != null ? flatEx.InnerExceptions.ToList() : new List<Exception> { ex };
+                    if (innerEx.Count == 1 && innerEx[0] is MessageCustomizableException mce) {
+                        DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(mce));
+                    } else if (innerEx.Any(e => e is DllNotFoundException)) {
+                        DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(
+                            new MessageCustomizableException("Failed to render.", "<translate:errors.failed.render>: <translate:errors.install.cpp>", flatEx ?? ex)));
+                    } else if (innerEx.Any(e => e is ResamplerFailedException)) {
+                        DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(
+                            new MessageCustomizableException("Failed to render.", "<translate:errors.resampler.failed.message>", flatEx ?? ex)));
+                    } else {
+                        DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(
+                            new MessageCustomizableException("Failed to render.", "<translate:errors.failed.render>", flatEx ?? ex)));
+                    }
+                }).ConfigureAwait(false);
+            }
+        }
+
         // for export
-        public List<SlotMixSource> RenderTracks(TaskScheduler uiScheduler, ref CancellationTokenSource cancellation, MixPlanner planner) {
+        public List<SlotMixSource> RenderTracks(ref CancellationTokenSource cancellation, MixPlanner planner) {
             var newCancellation = new CancellationTokenSource();
             var oldCancellation = Interlocked.Exchange(ref cancellation, newCancellation);
             if (oldCancellation != null) {
@@ -253,7 +277,7 @@ namespace OpenUtau.Core.Render {
                     if (trackRequests.Length == 0) {
                         trackMixes.Add(null);
                     } else {
-                        RenderRequests(trackRequests, newCancellation, false, planner);
+                        RenderRequestsAsync(trackRequests, newCancellation, false, planner).GetAwaiter().GetResult();
                         trackMixes.Add(planner.GetTrackSource(trackRequests[0].trackNo));
                     }
                 });
@@ -268,25 +292,31 @@ namespace OpenUtau.Core.Render {
                 oldCancellation.Cancel();
                 oldCancellation.Dispose();
             }
-            Task.Run(() => {
-                try {
-                    Thread.Sleep(200);
-                    if (newCancellation.Token.IsCancellationRequested) {
-                        return;
-                    }
-                    RenderRequests(PrepareRequests(), newCancellation, false, planner);
-                } catch (Exception e) {
-                    if (!newCancellation.IsCancellationRequested) {
-                        Log.Error(e, "Failed to pre-render.");
-                        // During playback this pass is what feeds the session, so a
-                        // failure ends playback just like a failed playback pass.
-                        if (PlaybackManager.Inst.PlayingMaster) {
-                            PlaybackManager.Inst.StopPlayback();
-                        }
-                        DocManager.Inst.ExecuteCmd(new ToastNotification("Pianoroll", "Failed to pre-render.", "errors.failed.prerender", e));
-                    }
+            _ = PreRenderProjectAsync(newCancellation, planner);
+        }
+
+        private async Task PreRenderProjectAsync(CancellationTokenSource newCancellation, MixPlanner planner) {
+            var ct = newCancellation.Token;
+            try {
+                await Task.Delay(200, ct).ConfigureAwait(false);
+                if (ct.IsCancellationRequested) {
+                    return;
                 }
-            });
+                var requests = PrepareRequests();
+                await RenderRequestsAsync(requests, newCancellation, false, planner).ConfigureAwait(false);
+            } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+                // Superseded by a newer pre-render pass.
+            } catch (Exception e) {
+                if (!ct.IsCancellationRequested) {
+                    Log.Error(e, "Failed to pre-render.");
+                    // During playback this pass is what feeds the session, so a
+                    // failure ends playback just like a failed playback pass.
+                    if (PlaybackManager.Inst.PlayingMaster) {
+                        PlaybackManager.Inst.StopPlayback();
+                    }
+                    DocManager.Inst.ExecuteCmd(new ToastNotification("Pianoroll", "Failed to pre-render.", "errors.failed.prerender", e));
+                }
+            }
         }
 
         private RenderPartRequest[] PrepareRequests() {
@@ -327,7 +357,7 @@ namespace OpenUtau.Core.Render {
             return requests;
         }
 
-        private void RenderRequests(
+        private async Task RenderRequestsAsync(
             RenderPartRequest[] requests,
             CancellationTokenSource cancellation,
             bool playing,
@@ -361,8 +391,10 @@ namespace OpenUtau.Core.Render {
             var coverageRanges = maintainCoverage
                 ? new Dictionary<UVoicePart, List<(int start, int end)>>()
                 : null;
+            var lanes = AppSession.Current.Lanes;
+            var ct = cancellation.Token;
             foreach (var tuple in tupleArray) {
-                if (cancellation.IsCancellationRequested) {
+                if (ct.IsCancellationRequested) {
                     break;
                 }
                 var phrase = tuple.phrase;
@@ -376,31 +408,48 @@ namespace OpenUtau.Core.Render {
 
                 bool useXsy = phrase.xsy != null && phrase.xsy.Any(x => x > 0);
                 if (!useXsy) {
-                    var task = phrase.renderer.Render(phrase, progress, request.trackNo, cancellation, true, renderEvents);
-                    task.Wait();
-                    if (cancellation.IsCancellationRequested) {
+                    RenderResult renderResult;
+                    try {
+                        renderResult = await lanes.RunAsync(
+                            phrase.renderer,
+                            new RenderPhraseWorkInput(phrase, progress, request.trackNo, cancellation, true, renderEvents),
+                            ct).ConfigureAwait(false);
+                    } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
                         break;
                     }
-                    planner.RegisterPcm(request.part, phrase.hash, tuple.offsetMs, tuple.estimatedLengthMs, 1, task.Result.samples);
+                    if (ct.IsCancellationRequested) {
+                        break;
+                    }
+                    planner.RegisterPcm(request.part, phrase.hash, tuple.offsetMs, tuple.estimatedLengthMs, 1, renderResult.samples);
                 } else {
                     string xsyKey = $"{phrase.hash:x16}|" +
                         string.Join(",", phrase.phones.Select(p => $"{p.oto2?.Set}:{p.oto2?.Alias}"));
                     if (!XsyBlendCache.TryGetValue(xsyKey, out var blended)) {
-                        var taskA = phrase.renderer.Render(phrase, progress, request.trackNo, cancellation, true, renderEvents);
-                        taskA.Wait();
-                        if (cancellation.IsCancellationRequested) {
+                        RenderResult resultA;
+                        RenderResult resultB;
+                        try {
+                            resultA = await lanes.RunAsync(
+                                phrase.renderer,
+                                new RenderPhraseWorkInput(phrase, progress, request.trackNo, cancellation, true, renderEvents),
+                                ct).ConfigureAwait(false);
+                            if (ct.IsCancellationRequested) {
+                                break;
+                            }
+                            // The secondary render runs on a separate phrase with oto2
+                            // substituted, so the live phrase is never mutated.
+                            var variant = RenderPhrase.BuildXsyVariant(phrase);
+                            resultB = await lanes.RunAsync(
+                                phrase.renderer,
+                                new RenderPhraseWorkInput(variant, progress, request.trackNo, cancellation, true),
+                                ct).ConfigureAwait(false);
+                        } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
                             break;
                         }
-                        float[] samplesA = taskA.Result.samples;
-                        // The secondary render runs on a separate phrase with oto2
-                        // substituted, so the live phrase is never mutated.
-                        var variant = RenderPhrase.BuildXsyVariant(phrase);
-                        var taskB = phrase.renderer.Render(variant, progress, request.trackNo, cancellation, true);
-                        taskB.Wait();
-                        if (cancellation.IsCancellationRequested) {
+                        if (ct.IsCancellationRequested) {
                             break;
                         }
-                        float[] samplesB = taskB.Result.samples;
+                        float[] samplesA = resultA.samples;
+                        float[] samplesB = resultB.samples;
 
                         const int fftSize = 2048;
                         const int hopSize = 512;

@@ -468,12 +468,11 @@ namespace OpenUtau.Core {
         private void Render(UProject project, int tick, int endTick, int trackNo) {
             Task.Run(() => {
                 try {
-                    Task.Factory.StartNew(() => {
-                        DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
-                    }, CancellationToken.None, TaskCreationOptions.None, DocManager.Inst.MainScheduler);
+                    Execution.AppSession.Current.Lanes.Ui.TryPost(() =>
+                        DocManager.Inst.ExecuteCmd(new WaveformReadyNotification()));
 
                     RenderEngine engine = new RenderEngine(project, startTick: tick, endTick: endTick, trackNo: trackNo);
-                    var result = engine.RenderMixdown(DocManager.Inst.MainScheduler, ref renderCancellation, wait: false, applyMixFx: true, planner: MixPlanner);
+                    var result = engine.RenderMixdown(ref renderCancellation, wait: false, applyMixFx: true, planner: MixPlanner);
                     playbackMix = new PlaybackMix(result.Item1, metronomeEngine);
                     var playbackAdapter = new MasterAdapter(playbackMix);
                     // Hold mode: wait for pending phrases (today's behaviour), except
@@ -484,16 +483,14 @@ namespace OpenUtau.Core {
                     faders = result.Item2;
                     StartPlayback(project.timeAxis.TickPosToMsPos(tick), playbackAdapter);
 
-                    Task.Factory.StartNew(() => {
-                        DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
-                    }, CancellationToken.None, TaskCreationOptions.None, DocManager.Inst.MainScheduler);
+                    Execution.AppSession.Current.Lanes.Ui.TryPost(() =>
+                        DocManager.Inst.ExecuteCmd(new WaveformReadyNotification()));
                 } catch (Exception e) {
                     Log.Error(e, "Failed to render.");
                     StopPlayback();
                     var customEx = new MessageCustomizableException("Failed to render.", "<translate:errors.failed.render>", e);
-                    Task.Factory.StartNew(() => {
-                        DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
-                    }, CancellationToken.None, TaskCreationOptions.None, DocManager.Inst.MainScheduler);
+                    Execution.AppSession.Current.Lanes.Ui.TryPost(() =>
+                        DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx)));
                 }
             });
         }
@@ -559,7 +556,7 @@ namespace OpenUtau.Core {
                     // A throwaway planner: the export session must not clobber a live
                     // playback session on the shared planner.
                     var planner = new MixPlanner();
-                    var projectMix = engine.RenderMixdown(DocManager.Inst.MainScheduler, ref exportCancellation, wait: true, applyMixFx: true, planner).Item1;
+                    var projectMix = engine.RenderMixdown(ref exportCancellation, wait: true, applyMixFx: true, planner).Item1;
                     DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exporting to {exportPath}."));
 
                     CheckFileWritable(exportPath);
@@ -587,7 +584,7 @@ namespace OpenUtau.Core {
                     // A throwaway planner: the export session must not clobber a live
                     // playback session on the shared planner.
                     var planner = new MixPlanner();
-                    var trackMixes = engine.RenderTracks(DocManager.Inst.MainScheduler, ref exportCancellation, planner);
+                    var trackMixes = engine.RenderTracks(ref exportCancellation, planner);
                     for (int i = 0; i < trackMixes.Count; ++i) {
                         if (trackMixes[i] == null || i >= project.tracks.Count || project.tracks[i].Muted) {
                             continue;

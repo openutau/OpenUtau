@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using OpenUtau.Core;
+using OpenUtau.Core.Execution;
 using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.Core.Render {
@@ -91,11 +92,31 @@ namespace OpenUtau.Core.Render {
         }
     }
 
+    public readonly record struct RenderPhraseWorkInput(
+        RenderPhrase Phrase,
+        Progress Progress,
+        int TrackNo,
+        CancellationTokenSource Cancellation,
+        bool IsPreRender,
+        RenderPhraseEvents? Events = null);
+
     /// <summary>
     /// Interface of phrase-based renderer.
     /// </summary>
-    public interface IRenderer {
+    public interface IRenderer : IWorkUnit<RenderPhraseWorkInput, RenderResult> {
         USingerType SingerType { get; }
+        WorkLaneId IWorkUnit<RenderPhraseWorkInput, RenderResult>.Lane =>
+            SingerType == USingerType.Classic ? WorkLaneId.CpuRender : WorkLaneId.Inference;
+
+        async ValueTask<RenderResult> IWorkUnit<RenderPhraseWorkInput, RenderResult>.RunAsync(
+                RenderPhraseWorkInput input,
+                CancellationToken ct) {
+            ThreadGuard.AssertLane(((IWorkUnit<RenderPhraseWorkInput, RenderResult>)this).Lane);
+            ct.ThrowIfCancellationRequested();
+            return await Render(input.Phrase, input.Progress, input.TrackNo, input.Cancellation, input.IsPreRender, input.Events)
+                .ConfigureAwait(false);
+        }
+
         bool SupportsRenderPitch => false;
         bool SupportsRealCurve => false;
         bool SupportsPhonemeEnvelope => true;
