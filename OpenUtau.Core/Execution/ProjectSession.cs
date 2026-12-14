@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using OpenUtau.Core.WorkGraph;
@@ -15,7 +16,10 @@ namespace OpenUtau.Core.Execution {
     /// </summary>
     public sealed class ProjectSession : IDisposable, IAsyncDisposable {
         private long stateVersion;
+        private long phraseGeneration;
         private int disposed;
+        private readonly object waitLock = new object();
+        private readonly List<(long AfterVersion, TaskCompletionSource<long> Tcs)> stateWaiters = new();
 
         public Guid Id { get; } = Guid.NewGuid();
         public WorkLanes Lanes { get; }
@@ -61,7 +65,25 @@ namespace OpenUtau.Core.Execution {
 
         internal long NextStateVersion() => Interlocked.Increment(ref stateVersion);
 
+        internal long NextPhraseGeneration() => Interlocked.Increment(ref phraseGeneration);
+
         internal void EmitStateChanged(long version) {
+            List<TaskCompletionSource<long>>? toComplete = null;
+            lock (waitLock) {
+                for (int i = stateWaiters.Count - 1; i >= 0; i--) {
+                    if (version > stateWaiters[i].AfterVersion) {
+                        toComplete ??= new List<TaskCompletionSource<long>>();
+                        toComplete.Add(stateWaiters[i].Tcs);
+                        stateWaiters.RemoveAt(i);
+                    }
+                }
+            }
+            if (toComplete != null) {
+                for (int i = 0; i < toComplete.Count; i++) {
+                    toComplete[i].TrySetResult(version);
+                }
+            }
+
             var handlers = StateChanged;
             if (handlers != null) {
                 foreach (Action<long> handler in handlers.GetInvocationList()) {
@@ -74,6 +96,55 @@ namespace OpenUtau.Core.Execution {
             }
         }
 
+        /// <summary>
+        /// Coroutine-friendly waiter that resolves as soon as <see cref="StateVersion"/>
+        /// exceeds <paramref name="afterVersion"/>. Returns synchronously without allocating
+        /// when a newer version has already been published.
+        /// </summary>
+        public ValueTask<long> WaitForStateChangeAsync(long afterVersion, CancellationToken ct = default) {
+            long current = Volatile.Read(ref stateVersion);
+            if (current > afterVersion) {
+                return ValueTask.FromResult(current);
+            }
+            if (ct.IsCancellationRequested) {
+                return ValueTask.FromCanceled<long>(ct);
+            }
+
+            TaskCompletionSource<long> tcs;
+            lock (waitLock) {
+                current = Volatile.Read(ref stateVersion);
+                if (current > afterVersion) {
+                    return ValueTask.FromResult(current);
+                }
+                if (Volatile.Read(ref disposed) != 0) {
+                    return ValueTask.FromCanceled<long>(new CancellationToken(canceled: true));
+                }
+                tcs = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+                stateWaiters.Add((afterVersion, tcs));
+            }
+
+            if (ct.CanBeCanceled) {
+                return new ValueTask<long>(WaitWithCancellationAsync(tcs, ct));
+            }
+            return new ValueTask<long>(tcs.Task);
+        }
+
+        private async Task<long> WaitWithCancellationAsync(TaskCompletionSource<long> tcs, CancellationToken ct) {
+            using var reg = ct.Register(static state => {
+                var (self, target, token) = ((ProjectSession, TaskCompletionSource<long>, CancellationToken))state!;
+                lock (self.waitLock) {
+                    for (int i = self.stateWaiters.Count - 1; i >= 0; i--) {
+                        if (ReferenceEquals(self.stateWaiters[i].Tcs, target)) {
+                            self.stateWaiters.RemoveAt(i);
+                            break;
+                        }
+                    }
+                }
+                target.TrySetCanceled(token);
+            }, (this, tcs, ct));
+            return await tcs.Task.ConfigureAwait(false);
+        }
+
         public long NotifyStateChanged() {
             long version = NextStateVersion();
             EmitStateChanged(version);
@@ -84,6 +155,7 @@ namespace OpenUtau.Core.Execution {
             if (Interlocked.Exchange(ref disposed, 1) != 0) {
                 return;
             }
+            CancelStateWaiters();
             StateChanged = null;
             WorkGraph.Dispose();
             Lanes.Dispose();
@@ -93,9 +165,24 @@ namespace OpenUtau.Core.Execution {
             if (Interlocked.Exchange(ref disposed, 1) != 0) {
                 return;
             }
+            CancelStateWaiters();
             StateChanged = null;
             WorkGraph.Dispose();
             await Lanes.DisposeAsync().ConfigureAwait(false);
+        }
+
+        private void CancelStateWaiters() {
+            List<TaskCompletionSource<long>> toCancel;
+            lock (waitLock) {
+                toCancel = new List<TaskCompletionSource<long>>(stateWaiters.Count);
+                for (int i = 0; i < stateWaiters.Count; i++) {
+                    toCancel.Add(stateWaiters[i].Tcs);
+                }
+                stateWaiters.Clear();
+            }
+            for (int i = 0; i < toCancel.Count; i++) {
+                toCancel[i].TrySetCanceled();
+            }
         }
     }
 }

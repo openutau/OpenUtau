@@ -248,6 +248,71 @@ namespace OpenUtau.Core.Execution.Tests {
             Assert.Equal(0, sessionB.StateVersion);
         }
 
+        [Fact]
+        public async Task WaitForStateChangeAsyncResolvesOnNotifyAndCancelsOnDispose() {
+            var ct = TestContext.Current.CancellationToken;
+            var session = ProjectSession.CreateForTest();
+
+            // Waiting for the next change wakes up when NotifyStateChanged fires.
+            var waitTask = session.WaitForStateChangeAsync(0, ct).AsTask();
+            Assert.False(waitTask.IsCompleted);
+            session.NotifyStateChanged();
+            Assert.Equal(1, await waitTask);
+
+            // Already ahead of afterVersion -> completes synchronously.
+            var immediate = session.WaitForStateChangeAsync(0, ct);
+            Assert.True(immediate.IsCompletedSuccessfully);
+            Assert.Equal(1, await immediate);
+
+            // Waiting for a future version > current does not wake up on lower versions.
+            var futureWait = session.WaitForStateChangeAsync(2, ct).AsTask();
+            session.NotifyStateChanged(); // version = 2 (still <= 2)
+            Assert.False(futureWait.IsCompleted);
+            session.NotifyStateChanged(); // version = 3 (> 2)
+            Assert.Equal(3, await futureWait);
+
+            // Waiting when session is disposed cancels cleanly.
+            var disposedWait = session.WaitForStateChangeAsync(3, ct).AsTask();
+            await session.DisposeAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => disposedWait);
+        }
+
+        [Fact]
+        public async Task DedicatedThreadLaneKeepsSingleThreadAffinityAcrossAwait() {
+            var ct = TestContext.Current.CancellationToken;
+            await using var lanes = WorkLanes.CreateForTest();
+
+            int active = 0;
+            int maxActive = 0;
+            int threadBefore = 0;
+            int threadAfter = 0;
+            int secondItemThread = 0;
+
+            var t1 = lanes.DocWorker.RunAsync(async token => {
+                Assert.True(ThreadGuard.IsOnLane(WorkLaneId.DocWorker));
+                int cur = Interlocked.Increment(ref active);
+                InterlockedMax(ref maxActive, cur);
+                threadBefore = Environment.CurrentManagedThreadId;
+                await Task.Delay(25, token);
+                Assert.True(ThreadGuard.IsOnLane(WorkLaneId.DocWorker));
+                threadAfter = Environment.CurrentManagedThreadId;
+                Interlocked.Decrement(ref active);
+            }, ct).AsTask();
+
+            var t2 = lanes.DocWorker.RunAsync(() => {
+                Assert.True(ThreadGuard.IsOnLane(WorkLaneId.DocWorker));
+                int cur = Interlocked.Increment(ref active);
+                InterlockedMax(ref maxActive, cur);
+                secondItemThread = Environment.CurrentManagedThreadId;
+                Interlocked.Decrement(ref active);
+            }, ct).AsTask();
+
+            await Task.WhenAll(t1, t2);
+            Assert.Equal(1, maxActive);
+            Assert.Equal(threadBefore, threadAfter);
+            Assert.Equal(threadBefore, secondItemThread);
+        }
+
         private static void InterlockedMax(ref int location, int value) {
             int initial;
             do {
