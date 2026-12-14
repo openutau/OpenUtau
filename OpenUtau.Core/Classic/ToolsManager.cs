@@ -104,7 +104,7 @@ namespace OpenUtau.Classic {
             wavtools.Clear();
             wavtoolsMap.Clear();
             wavtools.Add(new SharpWavtool(true));
-            wavtools.Add(new CoalesceWavtool());
+            wavtools.Add(new SharpWavtoolCoalesce());
             wavtools.Add(new SharpWavtool(false));
             var builtInNames = wavtools.Select(w => w.ToString()).ToHashSet();
             string basePath = PathManager.Inst.WavtoolsPath;

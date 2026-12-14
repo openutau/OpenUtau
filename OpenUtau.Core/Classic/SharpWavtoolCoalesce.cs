@@ -5,12 +5,13 @@ using System.Linq;
 using System.Numerics;
 using System.Threading;
 using NAudio.Wave;
+using NWaves.Transforms;
 using OpenUtau.Core;
 using OpenUtau.Core.Format;
 using OpenUtau.Core.Render;
 
 namespace OpenUtau.Classic {
-    class CoalesceWavtool : IWavtool {
+    class SharpWavtoolCoalesce : IWavtool {
         public const string nameCoalesce = "coalesce";
 
         private const int SampleRate = 44100;
@@ -28,6 +29,9 @@ namespace OpenUtau.Classic {
         private static float[] cachedMelColSums;
         private static float[] cachedHannWindow;
 
+        [ThreadStatic]
+        private static RealFft threadRealFft;
+
         class Segment {
             public float[] rawSamples;
             public float[] envCurve;
@@ -35,6 +39,7 @@ namespace OpenUtau.Classic {
             public int lastActiveSample;
             public double posMs;
             public int posSamples;
+            public int origSkipSamples;
             public int skipSamples;
             public IList<Vector2> envelope;
         }
@@ -79,7 +84,8 @@ namespace OpenUtau.Classic {
 
                 segment.posMs = item.phone.positionMs - item.phone.leadingMs - (phrase.positionMs - phrase.leadingMs);
                 segment.posSamples = (int)Math.Round(segment.posMs * SampleRate / 1000.0);
-                segment.skipSamples = (int)Math.Round(item.skipOver * SampleRate / 1000.0);
+                segment.origSkipSamples = (int)Math.Round(item.skipOver * SampleRate / 1000.0);
+                segment.skipSamples = segment.origSkipSamples;
                 segment.envelope = item.EnvelopeMsToSamples();
 
                 segment.envCurve = BuildEnvelopeCurve(
@@ -95,10 +101,9 @@ namespace OpenUtau.Classic {
                 return new float[0];
             }
 
-            // Allocate phrase output buffer with full headroom for negative skipSamples phase shifts
             int totalLength = 0;
             foreach (var seg in segments) {
-                int minPossibleSkip = Math.Min(0, seg.skipSamples);
+                int minPossibleSkip = Math.Min(0, seg.origSkipSamples);
                 int maxEnd = seg.posSamples + seg.rawSamples.Length - minPossibleSkip;
                 if (maxEnd > totalLength) {
                     totalLength = maxEnd;
@@ -108,6 +113,7 @@ namespace OpenUtau.Classic {
             var phraseSamples = new float[Math.Max(0, totalLength)];
             int phraseWrittenEnd = 0;
             int prevActiveEnd = 0;
+            int prevXfadeEnd = 0;
 
             for (int idx = 0; idx < segments.Count; idx++) {
                 if (cancellation.IsCancellationRequested) {
@@ -115,8 +121,8 @@ namespace OpenUtau.Classic {
                 }
 
                 var seg = segments[idx];
-                int startI = Math.Max(0, Math.Max(-seg.skipSamples, -seg.posSamples));
-                int endI = Math.Max(startI, seg.rawSamples.Length - seg.skipSamples);
+                int startI = Math.Max(0, Math.Max(-seg.origSkipSamples, -seg.posSamples));
+                int endI = Math.Max(startI, seg.rawSamples.Length - seg.origSkipSamples);
                 int s0 = seg.posSamples + startI;
                 int s1 = Math.Min(phraseSamples.Length, seg.posSamples + endI);
                 int stepLen = s1 - s0;
@@ -139,37 +145,37 @@ namespace OpenUtau.Classic {
                 int ovEnd = Math.Min(phraseWrittenEnd, Math.Min(s1, Math.Min(prevActiveEnd, segActiveEnd)));
                 int existOvrLen = Math.Max(0, ovEnd - ovStart);
 
-                // Voicing-gated zero-drift read-pointer phase lock:
-                // Shifts ONLY seg.skipSamples (never seg.posSamples), preserving exact timeline placement.
+                // 1. Voicing-gated zero-drift glottal-pulse read-pointer phase lock:
+                // Shifts ONLY seg.skipSamples (never seg.posSamples or seg.origSkipSamples),
+                // preserving exact consonant timing and envelope ramps while aligning pitch cycles.
                 if (existOvrLen > 0) {
-                    int srcStp = ovStart - seg.posSamples + seg.skipSamples;
+                    int srcStp = ovStart - seg.posSamples + seg.origSkipSamples;
                     int lag = ComputeVoicingGatedPhaseLag(
                         phraseSamples, ovStart, existOvrLen,
                         seg.rawSamples, srcStp, SampleRate);
 
                     if (lag != 0) {
-                        int minLag = -seg.skipSamples;
-                        int maxLag = Math.Max(0, seg.rawSamples.Length - seg.skipSamples - 1);
+                        int minLag = -seg.origSkipSamples;
+                        int maxLag = Math.Max(0, seg.rawSamples.Length - seg.origSkipSamples - 1);
                         int appliedLag = Math.Clamp(lag, minLag, maxLag);
-                        seg.skipSamples += appliedLag;
+                        seg.skipSamples = seg.origSkipSamples + appliedLag;
 
-                        // Recompute valid read end after shifting source read pointer
-                        endI = Math.Max(startI, seg.rawSamples.Length - seg.skipSamples);
+                        int maxEffectiveSkip = Math.Max(seg.origSkipSamples, seg.skipSamples);
+                        endI = Math.Max(startI, seg.rawSamples.Length - maxEffectiveSkip);
                         s1 = Math.Min(phraseSamples.Length, seg.posSamples + endI);
                         stepLen = s1 - s0;
                         if (stepLen <= 0) {
                             continue;
                         }
-                        GetActiveEnvelopeSpan(seg, out segActiveStart, out segActiveEnd);
-                        ovStart = Math.Max(s0, segActiveStart);
                         ovEnd = Math.Min(phraseWrittenEnd, Math.Min(s1, Math.Min(prevActiveEnd, segActiveEnd)));
                     }
                 }
 
-                // Render incoming segment with UTAU envelope + 0.5 ms raised-cosine edge de-click
+                // 2. Render incoming segment with timeline-anchored UTAU envelope + 0.5 ms edge de-click
                 float[] noteBuf = RenderNoteWithEdgeDeclick(seg, startI, stepLen);
 
-                int rawOriginInPhrase = seg.posSamples - seg.skipSamples;
+                // 3. Resolve crossfade ramp [p1 .. p1 + p2] in invariant phrase coordinates
+                int rawOriginInPhrase = seg.posSamples - seg.origSkipSamples;
                 int xfStart = ovStart;
                 int xfEnd = ovStart;
                 float y0 = 0f;
@@ -181,25 +187,30 @@ namespace OpenUtau.Classic {
                     y1 = seg.envelope[1].Y;
                 }
 
-                // Zero-phase Mel-band spectral envelope morphing on voiced crossfades >= 256 samples (~5.8 ms)
-                if (xfEnd - xfStart >= 256 && y0 < 0.6f * Math.Max(y1, 1e-6f)) {
-                    ApplyZeroPhaseMelBlend(phraseSamples, xfStart, noteBuf, xfStart - s0, xfEnd - xfStart, SampleRate);
+                // 4. Zero-phase Parseval-normalized Mel-band formant morphing on voiced crossfades
+                bool overlapsPrevXfade = xfStart < prevXfadeEnd;
+                if (!overlapsPrevXfade && xfEnd - xfStart >= 256 && y0 < 0.6f * Math.Max(y1, 1e-6f)) {
+                    ApplyZeroPhaseFormantMorph(
+                        phraseSamples, xfStart, noteBuf, xfStart - s0, xfEnd - xfStart, SampleRate);
                 }
 
-                // Correlation-adaptive dip-free crossfade sum
+                // 5. Block-local correlation-adaptive constant-power crossfade sum
                 MixNoteWithAdaptiveCrossfade(
                     phraseSamples, s0, noteBuf, stepLen,
                     xfStart, xfEnd, y0, y1);
 
                 phraseWrittenEnd = Math.Max(phraseWrittenEnd, s1);
                 prevActiveEnd = segActiveEnd;
+                if (xfEnd > xfStart) {
+                    prevXfadeEnd = Math.Max(prevXfadeEnd, xfEnd);
+                }
             }
 
             if (phraseWrittenEnd < phraseSamples.Length) {
                 Array.Resize(ref phraseSamples, phraseWrittenEnd);
             }
 
-            // Threshold-transparent C1 soft-knee limiter (bit-exact identity for |x| <= 0.95)
+            // 6. Threshold-transparent C1 soft-knee limiter (bit-exact identity for |x| <= 0.95)
             for (int i = 0; i < phraseSamples.Length; i++) {
                 phraseSamples[i] = TransparentSoftClip(phraseSamples[i]);
             }
@@ -208,7 +219,7 @@ namespace OpenUtau.Classic {
         }
 
         private static void GetActiveEnvelopeSpan(Segment seg, out int startInPhrase, out int endInPhrase) {
-            int origin = seg.posSamples - seg.skipSamples;
+            int origin = seg.posSamples - seg.origSkipSamples;
             startInPhrase = Math.Max(0, origin + seg.firstActiveSample);
             endInPhrase = Math.Max(startInPhrase, origin + seg.lastActiveSample);
         }
@@ -278,10 +289,6 @@ namespace OpenUtau.Classic {
             return curve;
         }
 
-        /// <summary>
-        /// Renders incoming segment samples with UTAU envelope and 0.5 ms raised-cosine Edge De-Click
-        /// when p2 == 0, p3 == 0, or audio truncates mid-envelope.
-        /// </summary>
         private static float[] RenderNoteWithEdgeDeclick(Segment seg, int startI, int stepLen) {
             var outBuf = new float[stepLen];
             int rawLen = seg.rawSamples.Length;
@@ -290,8 +297,9 @@ namespace OpenUtau.Classic {
 
             for (int k = 0; k < stepLen; k++) {
                 int srcIdx = seg.skipSamples + startI + k;
-                if (srcIdx >= 0 && srcIdx < rawLen) {
-                    float g = seg.envCurve[srcIdx];
+                int envIdx = seg.origSkipSamples + startI + k;
+                if (srcIdx >= 0 && srcIdx < rawLen && envIdx >= 0 && envIdx < rawLen) {
+                    float g = seg.envCurve[envIdx];
                     outBuf[k] = seg.rawSamples[srcIdx] * g;
                     if (g > 1e-4f) {
                         if (k < activeStart) {
@@ -311,10 +319,11 @@ namespace OpenUtau.Classic {
             bool hardRelease = seg.envelope == null || seg.envelope.Count < 2 ||
                 (seg.envelope[seg.envelope.Count - 1].X - seg.envelope[seg.envelope.Count - 2].X) <= 1.0f;
 
+            int lastEnvIdx = seg.origSkipSamples + startI + activeEnd - 1;
             int lastSrcIdx = seg.skipSamples + startI + activeEnd - 1;
-            bool truncatedMidEnvelope = lastSrcIdx >= rawLen - 1 &&
-                lastSrcIdx >= 0 && lastSrcIdx < rawLen &&
-                seg.envCurve[lastSrcIdx] > 1e-4f;
+            bool truncatedMidEnvelope = (lastSrcIdx >= rawLen - 1 || lastEnvIdx >= rawLen - 1) &&
+                lastEnvIdx >= 0 && lastEnvIdx < rawLen &&
+                seg.envCurve[lastEnvIdx] > 1e-4f;
 
             int activeSpan = activeEnd - activeStart;
             int declickLen = Math.Min(Math.Clamp((int)Math.Round(0.0005 * SampleRate), 4, 128), activeSpan / 2);
@@ -339,10 +348,6 @@ namespace OpenUtau.Classic {
             return outBuf;
         }
 
-        /// <summary>
-        /// Melos-style 2-stage coarse/fine Normalized Autocorrelation (NACF) pitch period and voicing detector
-        /// with ZCR sibilant gating and McLeod/YIN first-strong-peak selection.
-        /// </summary>
         private static bool EstimateFundamentalPeriodAndVoicing(
             float[] buffer,
             int offset,
@@ -381,7 +386,6 @@ namespace OpenUtau.Classic {
                 return false;
             }
 
-            // Reject unvoiced sibilants / fricatives (`s`, `sh`, `f`, `ch`) via zero-crossing rate
             double zcr = (double)crossings / (length - 1);
             double maxVoicedZcr = Math.Clamp(0.25 * 44100.0 / srF, 0.12, 0.35);
             if (zcr > maxVoicedZcr) {
@@ -433,7 +437,6 @@ namespace OpenUtau.Classic {
                 return false;
             }
 
-            // McLeod/YIN first strong peak picker so we lock onto T0 rather than 2*T0 subharmonics
             double peakThresh = Math.Max(globalMax * 0.85, minVoicing * 0.92);
             int chosenCoarse = globalArgmax;
             bool passedDip = idx == 0 || coarseR[0] < peakThresh;
@@ -475,9 +478,25 @@ namespace OpenUtau.Classic {
             return false;
         }
 
-        /// <summary>
-        /// Melos-style voicing-gated zero-drift read-pointer phase offset (in samples).
-        /// </summary>
+        private static void ZeroPhaseLowPass600Hz(double[] buf, int sampleRate) {
+            if (buf == null || buf.Length < 2 || sampleRate <= 0) {
+                return;
+            }
+            double dt = 1.0 / sampleRate;
+            double rc = 1.0 / (2.0 * Math.PI * 600.0);
+            double alpha = dt / (rc + dt);
+
+            double y = buf[0];
+            for (int i = 1; i < buf.Length; i++) {
+                y += alpha * (buf[i] - y);
+                buf[i] = y;
+            }
+            for (int i = buf.Length - 2; i >= 0; i--) {
+                y += alpha * (buf[i] - y);
+                buf[i] = y;
+            }
+        }
+
         private static int ComputeVoicingGatedPhaseLag(
             float[] phraseSamples,
             int ovStart,
@@ -500,12 +519,12 @@ namespace OpenUtau.Classic {
                 return 0;
             }
 
-            // 4-quarter envelope stationarity gate: reject plosives / stop closures / glottal bursts
+            // 1. Stationarity gate on the second half (vowel body) to reject plosive closures/bursts
             int qLen = analysisLen / 4;
             if (qLen >= 8) {
                 double qMin = double.PositiveInfinity;
                 double qMax = 0.0;
-                for (int q = 0; q < 4; q++) {
+                for (int q = 1; q < 4; q++) {
                     double eq = 0.0;
                     int qOff = stpSamples + q * qLen;
                     for (int k = 0; k < qLen; k++) {
@@ -515,17 +534,17 @@ namespace OpenUtau.Classic {
                     if (eq < qMin) qMin = eq;
                     if (eq > qMax) qMax = eq;
                 }
-                if (qMax > 1e-8 && qMin < 0.05 * qMax) {
+                if (qMax > 1e-8 && qMin < 0.12 * qMax) {
                     return 0;
                 }
             }
 
-            // Voicing gate on Note 1 (front 75% before release tail) and Note 2
+            // 2. Voicing gate on Note 1 and Note 2
             int prevVoicingLen = Math.Min(analysisLen, Math.Max(minPeriod * 2, (analysisLen * 3) / 4));
             if (!EstimateFundamentalPeriodAndVoicing(phraseSamples, ovStart, prevVoicingLen, sampleRate, 0.55, out _)) {
                 return 0;
             }
-            if (!EstimateFundamentalPeriodAndVoicing(inSamples, stpSamples, analysisLen, sampleRate, 0.65, out int t0Next)) {
+            if (!EstimateFundamentalPeriodAndVoicing(inSamples, stpSamples, analysisLen, sampleRate, 0.62, out int t0Next)) {
                 return 0;
             }
 
@@ -534,11 +553,10 @@ namespace OpenUtau.Classic {
                 return 0;
             }
 
-            int maxSymCap = Math.Max(1, (int)Math.Round(0.010 * srF));
-            int maxPosCap = Math.Max(maxSymCap, (int)Math.Round(0.015 * srF));
+            int maxSymCap = Math.Max(1, (int)Math.Round(0.008 * srF));
+            int maxPosCap = Math.Max(maxSymCap, (int)Math.Round(0.010 * srF));
             int halfBound = Math.Min(halfT0, maxSymCap);
 
-            // Guarantee stpSamples + lag >= 0 without inserting leading silence
             int lagMin = Math.Max(-halfBound, -stpSamples);
             int negDeficit = Math.Max(0, halfBound + lagMin);
             int availPos = inSamples.Length - stpSamples - analysisLen;
@@ -547,43 +565,53 @@ namespace OpenUtau.Classic {
                 return 0;
             }
 
-            // Center cross-correlation window around the crossfade midpoint
+            // 3. Zero-phase 600 Hz glottal-pulse cross-correlation around the crossfade midpoint
             int maxWLen = Math.Max(1536, (int)Math.Round(0.035 * srF));
             int wLen = Math.Min(analysisLen, Math.Clamp((analysisLen * 5) / 7, minPeriod * 2, maxWLen));
             int wStart = Math.Max(0, analysisLen / 2 - wLen / 2);
             int wEnd = Math.Min(analysisLen, wStart + wLen);
             wLen = wEnd - wStart;
 
+            var aPulse = new double[wLen];
+            for (int i = 0; i < wLen; i++) {
+                aPulse[i] = phraseSamples[ovStart + wStart + i];
+            }
+            ZeroPhaseLowPass600Hz(aPulse, sampleRate);
+
             double aMean = 0.0;
             for (int i = 0; i < wLen; i++) {
-                aMean += phraseSamples[ovStart + wStart + i];
+                aMean += aPulse[i];
             }
             aMean /= wLen;
 
-            var aCentered = new double[wLen];
             double ea = 0.0;
             for (int i = 0; i < wLen; i++) {
-                double c = phraseSamples[ovStart + wStart + i] - aMean;
-                aCentered[i] = c;
-                ea += c * c;
+                aPulse[i] -= aMean;
+                ea += aPulse[i] * aPulse[i];
             }
             if (ea <= 1e-12) {
                 return 0;
             }
 
+            var bPulse = new double[wLen];
             double EvalLagNcc(int lag) {
                 int baseIdx = stpSamples + lag + wStart;
+                for (int i = 0; i < wLen; i++) {
+                    bPulse[i] = inSamples[baseIdx + i];
+                }
+                ZeroPhaseLowPass600Hz(bPulse, sampleRate);
+
                 double bMean = 0.0;
                 for (int i = 0; i < wLen; i++) {
-                    bMean += inSamples[baseIdx + i];
+                    bMean += bPulse[i];
                 }
                 bMean /= wLen;
 
                 double dot = 0.0;
                 double eb = 0.0;
                 for (int i = 0; i < wLen; i++) {
-                    double bc = inSamples[baseIdx + i] - bMean;
-                    dot += aCentered[i] * bc;
+                    double bc = bPulse[i] - bMean;
+                    dot += aPulse[i] * bc;
                     eb += bc * bc;
                 }
                 double denom = Math.Sqrt(ea * eb);
@@ -592,7 +620,7 @@ namespace OpenUtau.Classic {
 
             double corrZero = (0 >= lagMin && 0 <= lagMax) ? EvalLagNcc(0) : -1.0;
             double t0F = Math.Max(1, t0Next);
-            double ScoreOf(int lag, double r) => r - 0.015 * (Math.Abs(lag) / t0F);
+            double ScoreOf(int lag, double r) => r - 0.012 * (Math.Abs(lag) / t0F);
 
             int lagStride = Math.Max(2, sampleRate / 22050);
             int bestCoarseLag = Math.Clamp(0, lagMin, lagMax);
@@ -623,7 +651,7 @@ namespace OpenUtau.Classic {
                 }
             }
 
-            if (bestCorr > 0.35 && (bestCorr - corrZero) > 0.05) {
+            if (bestCorr > 0.40 && (bestCorr - corrZero) > 0.015) {
                 return bestLag;
             }
             return 0;
@@ -693,11 +721,11 @@ namespace OpenUtau.Classic {
         }
 
         /// <summary>
-        /// Zero-phase Mel-band spectral envelope morphing across [0 .. length).
-        /// Smoothly interpolates log-Mel formants from Note 1 (a) to Note 2 (b) while preserving
-        /// 100% of the time-domain phase alignment established by ComputeVoicingGatedPhaseLag.
+        /// Zero-phase Parseval-normalized Mel-band spectral envelope morphing.
+        /// Preserves 100% of bin phase and exact per-frame RMS energy while smoothly
+        /// interpolating vocal-tract formants between Note 1 and Note 2.
         /// </summary>
-        private static void ApplyZeroPhaseMelBlend(
+        private static void ApplyZeroPhaseFormantMorph(
             float[] bufA,
             int offsetA,
             float[] bufB,
@@ -707,31 +735,15 @@ namespace OpenUtau.Classic {
             if (length < MelFftSize / 2) {
                 return;
             }
+            if (offsetA < 0 || offsetA + length > bufA.Length ||
+                offsetB < 0 || offsetB + length > bufB.Length) {
+                return;
+            }
 
-            // Gate behind stationarity + voicing so consonants and plosives stay crisp
             int minPeriod = Math.Max(4, (int)Math.Round(sampleRate / 1100.0));
             int checkLen = Math.Min(length, (int)Math.Round(0.080 * sampleRate));
             if (checkLen < minPeriod * 2) {
                 return;
-            }
-
-            int qLen = checkLen / 4;
-            if (qLen >= 8) {
-                double qMin = double.PositiveInfinity;
-                double qMax = 0.0;
-                for (int q = 0; q < 4; q++) {
-                    double eq = 0.0;
-                    int qOff = offsetB + q * qLen;
-                    for (int k = 0; k < qLen; k++) {
-                        double v = bufB[qOff + k];
-                        eq += v * v;
-                    }
-                    if (eq < qMin) qMin = eq;
-                    if (eq > qMax) qMax = eq;
-                }
-                if (qMax > 1e-8 && qMin < 0.05 * qMax) {
-                    return;
-                }
             }
 
             if (!EstimateFundamentalPeriodAndVoicing(bufA, offsetA, checkLen, sampleRate, 0.50, out _) ||
@@ -740,16 +752,19 @@ namespace OpenUtau.Classic {
             }
 
             EnsureMelFilterbank(sampleRate);
+            var realFft = threadRealFft ??= new RealFft(MelFftSize);
             int numBins = MelFftSize / 2 + 1;
 
             var accA = new float[length];
             var accB = new float[length];
             var wAcc = new float[length];
 
-            var reA = new float[MelFftSize];
-            var imA = new float[MelFftSize];
-            var reB = new float[MelFftSize];
-            var imB = new float[MelFftSize];
+            var frameA = new float[MelFftSize];
+            var frameB = new float[MelFftSize];
+            var reA = new float[numBins];
+            var imA = new float[numBins];
+            var reB = new float[numBins];
+            var imB = new float[numBins];
 
             var magA = new float[numBins];
             var magB = new float[numBins];
@@ -760,35 +775,39 @@ namespace OpenUtau.Classic {
             var envB = new float[numBins];
             var envBlend = new float[numBins];
 
-            const float MinGain = 0.25f; // -12 dB floor
-            const float MaxGain = 3.00f; // +9.5 dB ceiling
+            const float MinGain = 0.55f; // -5.2 dB floor
+            const float MaxGain = 1.55f; // +3.8 dB ceiling
             const float Eps = 1e-6f;
 
-            // Step frames across [-MelFftSize/2 .. length) so edges have full OLA coverage
             for (int frameStart = -MelFftSize / 2; frameStart < length; frameStart += MelHopSize) {
-                Array.Clear(reA, 0, MelFftSize);
-                Array.Clear(imA, 0, MelFftSize);
-                Array.Clear(reB, 0, MelFftSize);
-                Array.Clear(imB, 0, MelFftSize);
+                Array.Clear(frameA, 0, MelFftSize);
+                Array.Clear(frameB, 0, MelFftSize);
 
                 for (int n = 0; n < MelFftSize; n++) {
                     int idx = frameStart + n;
                     float w = cachedHannWindow[n];
                     if (idx >= 0 && idx < length) {
-                        reA[n] = bufA[offsetA + idx] * w;
-                        reB[n] = bufB[offsetB + idx] * w;
+                        frameA[n] = bufA[offsetA + idx] * w;
+                        frameB[n] = bufB[offsetB + idx] * w;
                     }
                 }
 
-                FftRadix2(reA, imA, inverse: false);
-                FftRadix2(reB, imB, inverse: false);
+                realFft.Direct(frameA, reA, imA);
+                realFft.Direct(frameB, reB, imB);
 
+                float eBeforeA = 0f;
+                float eBeforeB = 0f;
                 for (int k = 0; k < numBins; k++) {
-                    magA[k] = MathF.Sqrt(reA[k] * reA[k] + imA[k] * imA[k]);
-                    magB[k] = MathF.Sqrt(reB[k] * reB[k] + imB[k] * imB[k]);
+                    float mSqA = reA[k] * reA[k] + imA[k] * imA[k];
+                    float mSqB = reB[k] * reB[k] + imB[k] * imB[k];
+                    eBeforeA += mSqA;
+                    eBeforeB += mSqB;
+                    magA[k] = MathF.Sqrt(mSqA);
+                    magB[k] = MathF.Sqrt(mSqB);
                 }
 
-                // Project onto Mel bands
+                float meanA = 0f;
+                float meanB = 0f;
                 for (int m = 0; m < MelBandCount; m++) {
                     float sumA = 0f;
                     float sumB = 0f;
@@ -803,22 +822,40 @@ namespace OpenUtau.Classic {
                     float norm = MathF.Max(cachedMelRowSums[m], Eps);
                     melA[m] = sumA / norm;
                     melB[m] = sumB / norm;
+                    meanA += melA[m];
+                    meanB += melB[m];
+                }
+                meanA /= MelBandCount;
+                meanB /= MelBandCount;
+
+                if (meanA < 1e-4f || meanB < 1e-4f || eBeforeA <= 1e-12f || eBeforeB <= 1e-12f) {
+                    for (int n = 0; n < MelFftSize; n++) {
+                        int idx = frameStart + n;
+                        if (idx >= 0 && idx < length) {
+                            float w = cachedHannWindow[n];
+                            accA[idx] += frameA[n] * w;
+                            accB[idx] += frameB[n] * w;
+                            wAcc[idx] += w * w;
+                        }
+                    }
+                    continue;
                 }
 
-                // Frame center crossfade progress alpha in [0, 1]
+                for (int m = 0; m < MelBandCount; m++) {
+                    melA[m] /= meanA;
+                    melB[m] /= meanB;
+                }
+
                 float frameCenter = frameStart + MelFftSize * 0.5f;
                 float alpha = Math.Clamp(frameCenter / length, 0f, 1f);
-                // Smooth cosine progression so formant velocity eases in/out at crossfade endpoints
                 float smoothAlpha = 0.5f * (1f - MathF.Cos(MathF.PI * alpha));
 
-                // Interpolate in log-Mel domain
                 for (int m = 0; m < MelBandCount; m++) {
                     float logA = MathF.Log(melA[m] + Eps);
                     float logB = MathF.Log(melB[m] + Eps);
                     melBlend[m] = MathF.Exp((1f - smoothAlpha) * logA + smoothAlpha * logB);
                 }
 
-                // Reconstruct smooth per-bin envelopes (with edge-band clamping outside [minHz, maxHz])
                 for (int k = 0; k < numBins; k++) {
                     float colNorm = cachedMelColSums[k];
                     if (colNorm > Eps) {
@@ -842,7 +879,8 @@ namespace OpenUtau.Classic {
                     }
                 }
 
-                // Apply zero-phase real transfer ratios to positive & conjugate mirror bins
+                float eAfterA = 0f;
+                float eAfterB = 0f;
                 for (int k = 0; k < numBins; k++) {
                     float hA = Math.Clamp((envBlend[k] + Eps) / (envA[k] + Eps), MinGain, MaxGain);
                     float hB = Math.Clamp((envBlend[k] + Eps) / (envB[k] + Eps), MinGain, MaxGain);
@@ -852,34 +890,38 @@ namespace OpenUtau.Classic {
                     reB[k] *= hB;
                     imB[k] *= hB;
 
-                    if (k > 0 && k < MelFftSize / 2) {
-                        int mirror = MelFftSize - k;
-                        reA[mirror] = reA[k];
-                        imA[mirror] = -imA[k];
-                        reB[mirror] = reB[k];
-                        imB[mirror] = -imB[k];
-                    }
+                    eAfterA += reA[k] * reA[k] + imA[k] * imA[k];
+                    eAfterB += reB[k] * reB[k] + imB[k] * imB[k];
                 }
                 imA[0] = 0f;
-                imA[MelFftSize / 2] = 0f;
+                imA[numBins - 1] = 0f;
                 imB[0] = 0f;
-                imB[MelFftSize / 2] = 0f;
+                imB[numBins - 1] = 0f;
 
-                FftRadix2(reA, imA, inverse: true);
-                FftRadix2(reB, imB, inverse: true);
+                // Parseval energy normalization: guarantees 0.0 dB frame loudness change
+                float normA = eAfterA > 1e-12f ? MathF.Sqrt(eBeforeA / eAfterA) : 1f;
+                float normB = eAfterB > 1e-12f ? MathF.Sqrt(eBeforeB / eAfterB) : 1f;
+                for (int k = 0; k < numBins; k++) {
+                    reA[k] *= normA;
+                    imA[k] *= normA;
+                    reB[k] *= normB;
+                    imB[k] *= normB;
+                }
+
+                realFft.InverseNorm(reA, imA, frameA);
+                realFft.InverseNorm(reB, imB, frameB);
 
                 for (int n = 0; n < MelFftSize; n++) {
                     int idx = frameStart + n;
                     if (idx >= 0 && idx < length) {
                         float w = cachedHannWindow[n];
-                        accA[idx] += reA[n] * w;
-                        accB[idx] += reB[n] * w;
+                        accA[idx] += frameA[n] * w;
+                        accB[idx] += frameB[n] * w;
                         wAcc[idx] += w * w;
                     }
                 }
             }
 
-            // Normalize OLA output by exact accumulated window energy
             for (int i = 0; i < length; i++) {
                 float wNorm = wAcc[i];
                 if (wNorm > Eps) {
@@ -889,65 +931,11 @@ namespace OpenUtau.Classic {
             }
         }
 
-        private static void FftRadix2(float[] re, float[] im, bool inverse) {
-            int n = re.Length;
-            int j = 0;
-            for (int i = 1; i < n; i++) {
-                int bit = n >> 1;
-                while ((j & bit) != 0) {
-                    j ^= bit;
-                    bit >>= 1;
-                }
-                j ^= bit;
-                if (i < j) {
-                    (re[i], re[j]) = (re[j], re[i]);
-                    (im[i], im[j]) = (im[j], im[i]);
-                }
-            }
-
-            double sign = inverse ? 1.0 : -1.0;
-            for (int len = 2; len <= n; len <<= 1) {
-                double ang = sign * 2.0 * Math.PI / len;
-                float wLenRe = (float)Math.Cos(ang);
-                float wLenIm = (float)Math.Sin(ang);
-                int halfLen = len >> 1;
-
-                for (int i = 0; i < n; i += len) {
-                    float wRe = 1f;
-                    float wIm = 0f;
-                    for (int k = 0; k < halfLen; k++) {
-                        int uIdx = i + k;
-                        int vIdx = uIdx + halfLen;
-                        float uRe = re[uIdx];
-                        float uIm = im[uIdx];
-                        float vRe = re[vIdx] * wRe - im[vIdx] * wIm;
-                        float vIm = re[vIdx] * wIm + im[vIdx] * wRe;
-
-                        re[uIdx] = uRe + vRe;
-                        im[uIdx] = uIm + vIm;
-                        re[vIdx] = uRe - vRe;
-                        im[vIdx] = uIm - vIm;
-
-                        float nextWRe = wRe * wLenRe - wIm * wLenIm;
-                        wIm = wRe * wLenIm + wIm * wLenRe;
-                        wRe = nextWRe;
-                    }
-                }
-            }
-
-            if (inverse) {
-                float invN = 1f / n;
-                for (int i = 0; i < n; i++) {
-                    re[i] *= invN;
-                    im[i] *= invN;
-                }
-            }
-        }
-
         /// <summary>
-        /// Melos-style Correlation-Adaptive Dip-Free Crossfade:
-        /// Preserves g1 + g2 = 1 for coherent phase-locked vowels while lifting uncorrelated
-        /// pitch-jump / noise transitions to eliminate the -3 dB midpoint dip.
+        /// Block-local Correlation-Adaptive Constant-Power Crossfade:
+        /// Evaluates waveform coherence in ~8 ms blocks across the crossfade so coherent
+        /// phase-aligned vowels sum at 1.0x unity while pitch-drifting or breath transitions
+        /// receive smooth constant-power compensation with zero midpoint dip and 1.0x boundary unity.
         /// </summary>
         private static void MixNoteWithAdaptiveCrossfade(
             float[] phraseSamples,
@@ -972,70 +960,93 @@ namespace OpenUtau.Classic {
 
             if (xfadeLen >= 16 && y0 < 0.6f * Math.Max(y1, 1e-6f)) {
                 int half = xfadeLen / 2;
-                double eAFirst = 0.0;
-                double eASecond = 0.0;
+                double eA = 0.0;
                 double eBFirst = 0.0;
                 double eBSecond = 0.0;
-                double wDot = 0.0;
-                double wEa = 0.0;
-                double wEb = 0.0;
-                double invN = 1.0 / xfadeLen;
 
                 for (int k = 0; k < xfadeLen; k++) {
                     int idx = xfStart + k;
                     double a = phraseSamples[s0 + idx];
                     double b = noteBuf[idx];
-                    double a2 = a * a;
-                    double b2 = b * b;
-
+                    eA += a * a;
                     if (k < half) {
-                        eAFirst += a2;
-                        eBFirst += b2;
+                        eBFirst += b * b;
                     } else {
-                        eASecond += a2;
-                        eBSecond += b2;
+                        eBSecond += b * b;
                     }
-
-                    double alpha = (k + 0.5) * invN;
-                    double wa = alpha * a;
-                    double wb = (1.0 - alpha) * b;
-                    wDot += wa * wb;
-                    wEa += wa * wa;
-                    wEb += wb * wb;
                 }
 
-                double eA = eAFirst + eASecond;
                 double eB = eBFirst + eBSecond;
-                double maxDecayRatio = xfadeLen < 128 ? 0.55 : 0.45;
-                bool hasOpposingFades =
-                    eASecond <= maxDecayRatio * eAFirst &&
-                    eBFirst <= maxDecayRatio * eBSecond;
+                if (eA > 1e-10 && eB > 1e-10 && eBFirst <= 0.75 * eBSecond) {
+                    int blockSize = Math.Max(32, SampleRate / 125); // ~8 ms blocks
+                    int numBlocks = Math.Clamp(xfadeLen / blockSize, 1, 24);
+                    var blockCoh = new double[numBlocks];
+                    var blockCenter = new double[numBlocks];
 
-                if (hasOpposingFades && eA > 1e-10 && eB > 1e-10) {
-                    double rA = Math.Sqrt(eA * invN);
-                    double rB = Math.Sqrt(eB * invN);
-                    double balance = (2.0 * rA * rB) / (rA * rA + rB * rB);
+                    for (int blk = 0; blk < numBlocks; blk++) {
+                        int bStart = (blk * xfadeLen) / numBlocks;
+                        int bEnd = ((blk + 1) * xfadeLen) / numBlocks;
+                        int bLen = Math.Max(1, bEnd - bStart);
+                        blockCenter[blk] = 0.5 * (bStart + bEnd - 1);
 
-                    double denom = Math.Sqrt(wEa * wEb);
-                    double rhoPlus = denom <= 1e-14 ? 1.0 : Math.Clamp(wDot / denom, 0.0, 1.0);
-                    double uncorrStrength = Math.Clamp(balance * (1.0 - rhoPlus), 0.0, 1.0);
-
-                    if (uncorrStrength > 1e-4) {
-                        for (int i = 0; i < xfStart; i++) {
-                            phraseSamples[s0 + i] += noteBuf[i];
-                        }
-                        for (int k = 0; k < xfadeLen; k++) {
+                        double bEa = 0.0;
+                        double bEb = 0.0;
+                        double bDot = 0.0;
+                        for (int k = bStart; k < bEnd; k++) {
                             int idx = xfStart + k;
-                            double alpha = k * invN;
-                            double d = Math.Max(0.5, 1.0 - 2.0 * alpha * (1.0 - alpha) * uncorrStrength);
-                            float comp = (float)(1.0 / Math.Sqrt(d));
-                            phraseSamples[s0 + idx] = (phraseSamples[s0 + idx] + noteBuf[idx]) * comp;
+                            double a = phraseSamples[s0 + idx];
+                            double b = noteBuf[idx];
+                            bEa += a * a;
+                            bEb += b * b;
+                            bDot += a * b;
                         }
-                        for (int i = xfEnd; i < safeStepLen; i++) {
-                            phraseSamples[s0 + i] += noteBuf[i];
+
+                        if (bEa > 1e-12 && bEb > 1e-12) {
+                            double rmsA = Math.Sqrt(bEa / bLen);
+                            double rmsB = Math.Sqrt(bEb / bLen);
+                            double balance = (2.0 * rmsA * rmsB) / (rmsA * rmsA + rmsB * rmsB);
+                            double rho = Math.Clamp(bDot / Math.Sqrt(bEa * bEb), -0.20, 1.0);
+                            double uncorr = Math.Clamp(balance * (1.0 - rho), 0.0, 1.2);
+                            blockCoh[blk] = 1.0 - uncorr;
+                        } else {
+                            blockCoh[blk] = 1.0;
                         }
-                        return;
                     }
+
+                    for (int i = 0; i < xfStart; i++) {
+                        phraseSamples[s0 + i] += noteBuf[i];
+                    }
+
+                    double invN = 1.0 / xfadeLen;
+                    int curBlk = 0;
+                    for (int k = 0; k < xfadeLen; k++) {
+                        while (curBlk + 1 < numBlocks && k > blockCenter[curBlk + 1]) {
+                            curBlk++;
+                        }
+
+                        double coh;
+                        if (numBlocks == 1 || k <= blockCenter[0]) {
+                            coh = blockCoh[0];
+                        } else if (k >= blockCenter[numBlocks - 1]) {
+                            coh = blockCoh[numBlocks - 1];
+                        } else {
+                            double span = Math.Max(1.0, blockCenter[curBlk + 1] - blockCenter[curBlk]);
+                            double frac = Math.Clamp((k - blockCenter[curBlk]) / span, 0.0, 1.0);
+                            coh = blockCoh[curBlk] + frac * (blockCoh[curBlk + 1] - blockCoh[curBlk]);
+                        }
+
+                        int idx = xfStart + k;
+                        double alpha = k * invN;
+                        double oneMinusAlpha = 1.0 - alpha;
+                        double d = Math.Max(0.45, oneMinusAlpha * oneMinusAlpha + alpha * alpha + 2.0 * alpha * oneMinusAlpha * coh);
+                        float comp = (float)(1.0 / Math.Sqrt(d));
+                        phraseSamples[s0 + idx] = (phraseSamples[s0 + idx] + noteBuf[idx]) * comp;
+                    }
+
+                    for (int i = xfEnd; i < safeStepLen; i++) {
+                        phraseSamples[s0 + i] += noteBuf[i];
+                    }
+                    return;
                 }
             }
 

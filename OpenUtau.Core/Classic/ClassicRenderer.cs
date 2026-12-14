@@ -57,7 +57,7 @@ namespace OpenUtau.Classic {
         public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender, RenderPhraseEvents? renderEvents = null) {
             if (phrase.wavtool == SharpWavtool.nameConvergence ||
                 phrase.wavtool == SharpWavtool.nameSimple ||
-                phrase.wavtool == CoalesceWavtool.nameCoalesce) {
+                phrase.wavtool == SharpWavtoolCoalesce.nameCoalesce) {
                 return RenderInternal(phrase, progress, trackNo, cancellation, isPreRender);
             } else {
                 return RenderExternal(phrase, progress, trackNo, cancellation, isPreRender);
