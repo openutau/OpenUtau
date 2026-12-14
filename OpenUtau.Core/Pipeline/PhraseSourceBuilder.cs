@@ -1,9 +1,7 @@
 using System;
-using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using OpenUtau.Core.Execution;
 using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
 using Serilog;
@@ -64,75 +62,40 @@ namespace OpenUtau.Core.Pipeline {
     /// </summary>
     public sealed class PhraseSourceBuilder : IDisposable {
         private readonly TaskScheduler mainScheduler;
-        private readonly CancellationTokenSource shutdown = new CancellationTokenSource();
-        private readonly BlockingCollection<Request> requests = new BlockingCollection<Request>();
-        private readonly object busyLock = new object();
-        private readonly Thread thread;
-
-        private sealed class Request {
-            public PhraseSource Source;
-            public UVoicePart Part;
-        }
+        private readonly KeyedCoalescer<Guid> coalescer;
+        private int disposed;
 
         /// <summary>
         /// The active worker, or null when the caller builds inline (test
         /// hosts).
         /// </summary>
-        public static PhraseSourceBuilder Current { get; private set; }
+        public static PhraseSourceBuilder? Current { get; private set; }
 
-        public PhraseSourceBuilder(TaskScheduler mainScheduler) {
+        public PhraseSourceBuilder(TaskScheduler mainScheduler, IWorkLane? docWorker = null) {
             this.mainScheduler = mainScheduler;
+            coalescer = new KeyedCoalescer<Guid>(docWorker ?? AppSession.Current.Lanes.DocWorker);
             Current = this;
-            thread = new Thread(BuilderLoop) {
-                IsBackground = true,
-                Name = "PhraseSourceBuilder",
-            };
-            thread.Start();
         }
 
         public bool Push(PhraseSource source, UVoicePart part) {
-            if (shutdown.IsCancellationRequested) {
+            if (Volatile.Read(ref disposed) != 0) {
                 return false;
             }
-            try {
-                requests.Add(new Request { Source = source, Part = part });
-                return true;
-            } catch (InvalidOperationException) {
-                return false;
-            }
+            _ = coalescer.EnqueueAsync(source.PartId, source.Generation, ct => {
+                ThreadGuard.AssertDocWorker();
+                ct.ThrowIfCancellationRequested();
+                SendResult(Build(source, part));
+                return ValueTask.CompletedTask;
+            });
+            return true;
         }
 
-        private void BuilderLoop() {
-            var latest = new Dictionary<UVoicePart, Request>();
-            while (!shutdown.IsCancellationRequested) {
-                lock (busyLock) {
-                    while (requests.TryTake(out var request)) {
-                        // Coalesce to the latest snapshot per part; a newer
-                        // snapshot supersedes the older one before it starts.
-                        latest[request.Part] = request;
-                    }
-                    if (latest.Count > 0) {
-                        var batch = latest.Values.ToArray();
-                        latest.Clear();
-                        foreach (var request in batch) {
-                            SendResult(Build(request));
-                        }
-                    }
-                    try {
-                        var request = requests.Take(shutdown.Token);
-                        latest[request.Part] = request;
-                    } catch (OperationCanceledException) {
-                    }
-                }
-            }
-        }
-
-        private (PhraseSource Source, UVoicePart Part, RenderPhrase[] Phrases)? Build(Request request) {
+        private (PhraseSource Source, UVoicePart Part, RenderPhrase[] Phrases)? Build(PhraseSource source, UVoicePart part) {
             try {
-                var phrases = request.Source.BuildPhrases();
-                return (request.Source, request.Part, phrases);
+                var phrases = source.BuildPhrases();
+                return (source, part, phrases);
             } catch (Exception e) {
-                Log.Error(e, "Failed to build phrase source {part}", request.Source.PartId);
+                Log.Error(e, "Failed to build phrase source {part}", source.PartId);
                 return null;
             }
         }
@@ -150,10 +113,12 @@ namespace OpenUtau.Core.Pipeline {
             }, null, CancellationToken.None, TaskCreationOptions.None, mainScheduler);
         }
 
-        /// <summary>Waits for the worker to drain; used by tests.</summary>
+        /// <summary>Cancels queued builds and detaches this worker; used by tests.</summary>
         public void Dispose() {
-            shutdown.Cancel();
-            requests.CompleteAdding();
+            if (Interlocked.Exchange(ref disposed, 1) != 0) {
+                return;
+            }
+            coalescer.Dispose();
             if (Current == this) {
                 Current = null;
             }

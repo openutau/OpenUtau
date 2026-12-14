@@ -1,10 +1,10 @@
 ﻿using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using OpenUtau.Core;
+using OpenUtau.Core.Execution;
 using OpenUtau.Core.Ustx;
 using Serilog;
 
@@ -29,47 +29,26 @@ namespace OpenUtau.Api {
 
     internal class PhonemizerRunner : IDisposable {
         private readonly TaskScheduler mainScheduler;
-        private readonly CancellationTokenSource shutdown = new CancellationTokenSource();
-        private readonly BlockingCollection<PhonemizerRequest> requests = new BlockingCollection<PhonemizerRequest>();
-        private readonly object busyLock = new object();
-        private Thread thread;
+        private readonly IWorkLane docWorker;
+        private readonly KeyedCoalescer<Guid> coalescer;
+        private bool disposed;
 
-        public PhonemizerRunner(TaskScheduler mainScheduler) {
+        public PhonemizerRunner(TaskScheduler mainScheduler, IWorkLane? docWorker = null) {
             this.mainScheduler = mainScheduler;
-            thread = new Thread(PhonemizerLoop) {
-                IsBackground = true,
-                Priority = ThreadPriority.AboveNormal,
-            };
-            thread.Start();
+            this.docWorker = docWorker ?? AppSession.Current.Lanes.DocWorker;
+            coalescer = new KeyedCoalescer<Guid>(this.docWorker);
         }
 
         public void Push(PhonemizerRequest request) {
-            requests.Add(request);
-        }
-
-        void PhonemizerLoop() {
-            var parts = new HashSet<UVoicePart>();
-            var toRun = new List<PhonemizerRequest>();
-            while (!shutdown.IsCancellationRequested) {
-                lock (busyLock) {
-                    while (requests.TryTake(out var request)) {
-                        toRun.Add(request);
-                    }
-                    foreach (var request in toRun) {
-                        parts.Add(request.part);
-                    }
-                    for (int i = toRun.Count - 1; i >= 0; i--) {
-                        if (parts.Remove(toRun[i].part)) {
-                            SendResponse(Phonemize(toRun[i]));
-                        }
-                    }
-                    parts.Clear();
-                    toRun.Clear();
-                    try {
-                        toRun.Add(requests.Take(shutdown.Token));
-                    } catch (OperationCanceledException) { }
-                }
+            if (Volatile.Read(ref disposed)) {
+                return;
             }
+            _ = coalescer.EnqueueAsync(request.part.Id, ct => {
+                ThreadGuard.AssertDocWorker();
+                ct.ThrowIfCancellationRequested();
+                SendResponse(Phonemize(request));
+                return ValueTask.CompletedTask;
+            });
         }
 
         /// <summary>
@@ -234,31 +213,22 @@ namespace OpenUtau.Api {
         }
 
         /// <summary>
-        /// Wait already queued phonemizer requests to finish.
+        /// Wait for already queued phonemizer requests to finish.
         /// Should only be used in command line mode.
         /// </summary>
         public void WaitFinish() {
-            while (true) {
-                lock (busyLock) {
-                    if (requests.Count == 0) {
-                        return;
-                    }
-                }
+            if (Volatile.Read(ref disposed)) {
+                return;
             }
+            docWorker.RunAsync(() => { }).AsTask().GetAwaiter().GetResult();
         }
 
         public void Dispose() {
-            if (shutdown.IsCancellationRequested) {
+            if (Volatile.Read(ref disposed)) {
                 return;
             }
-            shutdown.Cancel();
-            if (thread != null) {
-                while (thread.IsAlive) {
-                    Thread.Sleep(100);
-                }
-                thread = null;
-            }
-            requests.Dispose();
+            Volatile.Write(ref disposed, true);
+            coalescer.Dispose();
         }
     }
 }

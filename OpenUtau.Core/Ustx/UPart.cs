@@ -356,7 +356,7 @@ namespace OpenUtau.Core.Ustx {
                 }
                 return;
             }
-            long generation = ++phraseGeneration;
+            long generation = phraseGeneration = Execution.AppSession.Current.NextPhraseGeneration();
             var source = Pipeline.PhraseSource.FromPart(project, track, this, generation);
             if (source == null) {
                 lock (this) {
