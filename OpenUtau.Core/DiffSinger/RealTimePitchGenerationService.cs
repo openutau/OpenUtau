@@ -131,22 +131,29 @@ namespace OpenUtau.Core.DiffSinger {
                 debounceTokens[part] = cts;
             }
             var token = cts.Token;
-            _ = Task.Run(async () => {
-                try {
-                    await Task.Delay(delayMs, token).ConfigureAwait(false);
-                } catch (TaskCanceledException) {
-                    return;
+            _ = SchedulePartAsync(part, cts, token, delayMs);
+        }
+
+        async Task SchedulePartAsync(UVoicePart part, CancellationTokenSource cts, CancellationToken token, int delayMs) {
+            try {
+                await Task.Delay(delayMs, token).ConfigureAwait(false);
+            } catch (OperationCanceledException) {
+                return;
+            }
+            if (token.IsCancellationRequested) {
+                return;
+            }
+            lock (scheduleLock) {
+                if (debounceTokens.TryGetValue(part, out var current) && current == cts) {
+                    debounceTokens.Remove(part);
                 }
-                if (token.IsCancellationRequested) {
-                    return;
-                }
-                lock (scheduleLock) {
-                    if (debounceTokens.TryGetValue(part, out var current) && current == cts) {
-                        debounceTokens.Remove(part);
-                    }
-                }
-                RunForPart(part, token);
-            });
+            }
+            try {
+                await Execution.AppSession.Current.Lanes.Inference
+                    .RunAsync(() => RunForPart(part, token), token)
+                    .ConfigureAwait(false);
+            } catch (OperationCanceledException) {
+            }
         }
 
         void RunForPart(UVoicePart part, CancellationToken cancellationToken) {

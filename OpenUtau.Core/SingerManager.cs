@@ -80,13 +80,18 @@ namespace OpenUtau.Core {
                 oldCancellation.Cancel();
                 oldCancellation.Dispose();
             }
-            Task.Run(() => {
-                Thread.Sleep(200);
-                if (newCancellation.IsCancellationRequested) {
+            _ = ScheduleReloadAsync(newCancellation.Token);
+        }
+
+        private async Task ScheduleReloadAsync(CancellationToken ct) {
+            try {
+                await Task.Delay(200, ct).ConfigureAwait(false);
+                if (ct.IsCancellationRequested) {
                     return;
                 }
-                Refresh();
-            });
+                await Execution.AppSession.Current.Lanes.Io.RunAsync(Refresh, ct).ConfigureAwait(false);
+            } catch (OperationCanceledException) {
+            }
         }
 
         private void Refresh() {
@@ -96,9 +101,9 @@ namespace OpenUtau.Core {
             }
             foreach (var singer in singers) {
                 Log.Information($"Reloading {singer.Id}");
-                new Task(() => {
+                Execution.AppSession.Current.Lanes.Ui.TryPost(() => {
                     DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Reloading {singer.Id}"));
-                }).Start(DocManager.Inst.MainScheduler);
+                });
                 int retries = 5;
                 while (retries > 0) {
                     retries--;
@@ -115,10 +120,10 @@ namespace OpenUtau.Core {
                     }
                 }
                 Log.Information($"Reloaded {singer.Id}");
-                new Task(() => {
+                Execution.AppSession.Current.Lanes.Ui.TryPost(() => {
                     DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Reloaded {singer.Id}"));
                     DocManager.Inst.ExecuteCmd(new OtoChangedNotification(external: true));
-                }).Start(DocManager.Inst.MainScheduler);
+                });
             }
         }
 

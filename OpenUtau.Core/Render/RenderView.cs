@@ -29,7 +29,7 @@ namespace OpenUtau.Core.Render {
         private readonly List<Action<RenderProjection>> observers =
             new List<Action<RenderProjection>>();
         private MixPlanner plannerForTest;
-        private Task pump = null;
+        private bool pumpRunning;
         private bool dirty;
         // -MinIntervalMs so the first delivery is immediate, not delayed.
         private long lastDeliver = -MinIntervalMs;
@@ -80,15 +80,17 @@ namespace OpenUtau.Core.Render {
         /// </summary>
         public void InvalidateAll() {
             ThreadGuard.AssertUi();
-            Task start = null;
+            bool start = false;
             lock (lockObj) {
                 dirty = true;
-                if (pump == null || pump.IsCompleted) {
-                    pump = new Task(Pump);
-                    start = pump;
+                if (!pumpRunning) {
+                    pumpRunning = true;
+                    start = true;
                 }
             }
-            start?.Start(TaskScheduler.Default);
+            if (start) {
+                _ = PumpAsync();
+            }
         }
 
         // ==================== internals ====================
@@ -118,34 +120,40 @@ namespace OpenUtau.Core.Render {
             return new RenderProjection(part, ++revision, views, ready);
         }
 
-        private void Pump() {
-            while (true) {
-                lock (lockObj) {
-                    var deadline = Math.Max(lastDeliver + MinIntervalMs, Environment.TickCount64);
-                    while (Environment.TickCount64 < deadline) {
-                        Monitor.Wait(lockObj, 10);
+        private async Task PumpAsync() {
+            await Task.Yield();
+            bool cleared = false;
+            try {
+                while (true) {
+                    long waitMs;
+                    lock (lockObj) {
+                        waitMs = lastDeliver + MinIntervalMs - Environment.TickCount64;
                     }
-                    if (!dirty) {
-                        // Nothing was invalidated in time: the pump retires.
-                        pump = null;
-                        return;
+                    if (waitMs > 0) {
+                        await Task.Delay((int)waitMs).ConfigureAwait(false);
                     }
-                    dirty = false;
-                    lastDeliver = Environment.TickCount64;
+                    lock (lockObj) {
+                        if (!dirty) {
+                            // Nothing was invalidated in time: the pump retires.
+                            pumpRunning = false;
+                            cleared = true;
+                            return;
+                        }
+                        dirty = false;
+                        lastDeliver = Environment.TickCount64;
+                    }
+                    try {
+                        await AppSession.Current.Lanes.Ui.RunAsync(DoDeliver).ConfigureAwait(false);
+                    } catch (Exception e) {
+                        Serilog.Log.Error(e, "Failed to deliver RenderView projection.");
+                    }
                 }
-                Deliver();
-            }
-        }
-
-        // Deliver reads the document: it must run on the UI thread. Test hosts
-        // without a scheduler run it inline.
-        private void Deliver() {
-            var scheduler = DocManager.Inst.MainScheduler;
-            if (scheduler != null && TaskScheduler.Current != scheduler) {
-                Task.Factory.StartNew(
-                    _ => DoDeliver(), null, CancellationToken.None, TaskCreationOptions.None, scheduler);
-            } else {
-                DoDeliver();
+            } finally {
+                if (!cleared) {
+                    lock (lockObj) {
+                        pumpRunning = false;
+                    }
+                }
             }
         }
 

@@ -12,10 +12,10 @@ namespace OpenUtau.Core.Vogen {
                 return;
             }
             File.Copy(filePath, destName);
-            new Task(() => {
+            Execution.AppSession.Current.Lanes.Ui.TryPost(() => {
                 DocManager.Inst.ExecuteCmd(new SingersChangedNotification());
                 DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Installed {fileName}"));
-            }).Start(DocManager.Inst.MainScheduler);
+            });
         }
     }
 }

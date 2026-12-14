@@ -16,10 +16,10 @@ namespace Classic {
             string destName = Path.Combine(destPath, fileName);
             File.Copy(filePath, destName, true);
 
-            new Task(() => {
+            OpenUtau.Core.Execution.AppSession.Current.Lanes.Ui.TryPost(() => {
                 DocManager.Inst.ExecuteCmd(new SingersChangedNotification());
                 DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Installed {fileName}"));
-            }).Start(DocManager.Inst.MainScheduler);
+            });
         }
     }
 }
