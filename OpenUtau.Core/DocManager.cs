@@ -65,7 +65,8 @@ namespace OpenUtau.Core {
         }
 
         private void PublishProjectDoc() {
-            var singers = Execution.AppSession.Current.Singers;
+            var session = Execution.AppSession.Current;
+            var singers = session.Singers;
             foreach (var track in Project.tracks) {
                 if (track.Singer != null &&
                         (!singers.TryGet(track.Singer.Id, out var existing) ||
@@ -74,7 +75,11 @@ namespace OpenUtau.Core {
                     singers.Publish(track.Singer);
                 }
             }
-            Execution.AppSession.Current.DocStore.PublishFromMutable(Project);
+            var previousParts = session.DocStore.Doc.Parts;
+            var published = session.DocStore.PublishFromMutable(Project);
+            if (published.Doc.Parts != previousParts && previousParts.Length > 0) {
+                session.WorkGraph.PruneMissingParts(published.Doc);
+            }
         }
 
         private void RefreshSingerSnapshots() {
@@ -426,6 +431,7 @@ namespace OpenUtau.Core {
                     SingerManager.Inst.ReleaseSingersNotInUse(Project);
                     RenderView.Inst.ForgetAll();
                     Pipeline.DocumentSnapshotStore.Inst.ForgetAll();
+                    Execution.AppSession.Current.WorkGraph.ClearAll();
                     BumpRevision();
                     RefreshSingerSnapshots();
                     PublishProjectDoc();

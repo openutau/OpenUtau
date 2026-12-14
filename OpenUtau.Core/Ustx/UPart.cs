@@ -526,23 +526,30 @@ namespace OpenUtau.Core.Ustx {
             var key = new WorkGraph.WavePartKey(FilePath ?? string.Empty, skip, trim, fadein, fadeout, fileDurationMs);
             Peaks = Execution.AppSession.Current.Lanes.Io.RunAsync(() => {
                 Execution.ThreadGuard.AssertLane(Execution.WorkLaneId.Io);
-                var stopwatch = Stopwatch.StartNew();
-                var audio = Format.Wave.LoadStereoSamples(FilePath);
-                lock (loadLockObj) {
-                    sampleRate = audio.SampleRate;
-                    Samples = audio.Samples;
+                try {
+                    var stopwatch = Stopwatch.StartNew();
+                    var audio = Format.Wave.LoadStereoSamples(FilePath);
+                    lock (loadLockObj) {
+                        sampleRate = audio.SampleRate;
+                        Samples = audio.Samples;
+                    }
+                    stopwatch.Stop();
+                    Log.Information($"Loaded {FilePath} {stopwatch.Elapsed}");
+
+                    stopwatch.Restart();
+                    var peaks = new Format.WavePeaks(audio.Samples, audio.Channels, audio.SampleRate);
+                    stopwatch.Stop();
+                    Log.Information($"Built peaks {FilePath} {stopwatch.Elapsed}");
+
+                    Execution.AppSession.Current.WorkGraph.PublishWaveData(
+                        new WorkGraph.WavePartData(Id, key, audio.SampleRate, audio.Channels, audio.Samples, peaks, missing: false));
+                    return peaks;
+                } catch (Exception e) {
+                    Log.Error(e, $"Failed to load wave part {FilePath}");
+                    Execution.AppSession.Current.WorkGraph.PublishWaveData(
+                        new WorkGraph.WavePartData(Id, key, 0, 0, ReadOnlyMemory<float>.Empty, null, missing: true));
+                    return (Format.WavePeaks)null;
                 }
-                stopwatch.Stop();
-                Log.Information($"Loaded {FilePath} {stopwatch.Elapsed}");
-
-                stopwatch.Restart();
-                var peaks = new Format.WavePeaks(audio.Samples, audio.Channels, audio.SampleRate);
-                stopwatch.Stop();
-                Log.Information($"Built peaks {FilePath} {stopwatch.Elapsed}");
-
-                Execution.AppSession.Current.WorkGraph.PublishWaveData(
-                    new WorkGraph.WavePartData(Id, key, audio.SampleRate, audio.Channels, audio.Samples, peaks, missing: false));
-                return peaks;
             }).AsTask();
         }
 
