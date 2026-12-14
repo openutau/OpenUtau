@@ -91,7 +91,7 @@ namespace OpenUtau.Classic {
                     progress.Complete(1, $"Track {trackNo + 1}: {item.resampler} \"{item.phone.phoneme}\"");
                 });
                 var result = Layout(phrase);
-                var wavtool = new SharpWavtool(true);
+                var wavtool = new SharpWavtool(phrase.wavtool == SharpWavtool.nameConvergence);
                 result.samples = wavtool.Concatenate(resamplerItems, string.Empty, cancellation);
                 if (result.samples != null) {
                     Renderers.ApplyDynamics(phrase, result);
