@@ -103,7 +103,7 @@ namespace OpenUtau.Core.Pipeline {
         readonly UProject previousProject;
 
         public PhraseSourceBuilderTest() {
-            builder = new PhraseSourceBuilder(TaskScheduler.Default);
+            builder = new PhraseSourceBuilder();
             var (project, _, _) = BuildFixture();
             previousProject = DocManager.Inst.TakeProjectForTest(project);
         }

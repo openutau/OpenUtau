@@ -144,16 +144,6 @@ namespace OpenUtau.Core.Render {
             this.focusTick = focusTick;
         }
 
-        internal static CancellationTokenSource SwapCancellation(ref CancellationTokenSource? slot) {
-            var next = new CancellationTokenSource();
-            var prev = Interlocked.Exchange(ref slot, next);
-            if (prev != null) {
-                prev.Cancel();
-                prev.Dispose();
-            }
-            return next;
-        }
-
         /// <summary>
         /// For playback or export. The track tree is built over <paramref name="planner"/>'s
         /// per-track slot sources and the render pass publishes each finished phrase into
@@ -299,7 +289,7 @@ namespace OpenUtau.Core.Render {
 
         // for pre render
         public void PreRenderProject(ref CancellationTokenSource cancellation, MixPlanner planner) {
-            var newCancellation = SwapCancellation(ref cancellation);
+            var newCancellation = WorkLanes.SwapCancellation(ref cancellation);
             _ = PreRenderProjectAsync(newCancellation, planner);
         }
 
@@ -307,9 +297,6 @@ namespace OpenUtau.Core.Render {
             var ct = newCancellation.Token;
             try {
                 await Task.Delay(200, ct).ConfigureAwait(false);
-                if (ct.IsCancellationRequested) {
-                    return;
-                }
                 var requests = PrepareRequests();
                 await RenderRequestsAsync(requests, newCancellation, false, planner).ConfigureAwait(false);
             } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
@@ -377,7 +364,7 @@ namespace OpenUtau.Core.Render {
             foreach (var req in requests) {
                 // Account for first load, which has no RenderPhrases.
                 if (req.phrases.Length > 0) {
-                    DocManager.Inst.PostOnUIThread(() => DocManager.Inst.ExecuteCmd(new RebuildPhraseBlocksNotification(req.part)));
+                    DocManager.Inst.Post(new RebuildPhraseBlocksNotification(req.part));
                 }
                 for (int i = 0; i < req.phrases.Length; ++i) {
                     tuples.Add((req.phrases[i], req.phraseOffsetMs[i], req.phraseEstimatedLengthMs[i], req));
@@ -424,24 +411,26 @@ namespace OpenUtau.Core.Render {
                 }
             }
 
-            if (cpuTuples.Count > 0) {
-                int cpuConcurrency = Math.Min(cpuTuples.Count, Math.Max(1, lanes.CpuRender.MaxConcurrency));
-                int nextCpuIndex = -1;
-                for (int w = 0; w < cpuConcurrency; w++) {
-                    workerTasks.Add(RunBatchWorkerAsync(cpuTuples, cpuConcurrency));
+            void StartWorkers(
+                    List<(RenderPhrase phrase, double offsetMs, double estimatedLengthMs, RenderPartRequest request)> batch,
+                    int workerCount) {
+                if (batch.Count == 0) {
+                    return;
+                }
+                int nextIndex = -1;
+                for (int w = 0; w < workerCount; w++) {
+                    workerTasks.Add(RunWorkerAsync());
                 }
 
-                async Task RunBatchWorkerAsync(
-                        List<(RenderPhrase phrase, double offsetMs, double estimatedLengthMs, RenderPartRequest request)> batch,
-                        int batchConcurrency) {
+                async Task RunWorkerAsync() {
                     while (!passCts.Token.IsCancellationRequested) {
-                        int idx = Interlocked.Increment(ref nextCpuIndex);
+                        int idx = Interlocked.Increment(ref nextIndex);
                         if (idx >= batch.Count) {
                             break;
                         }
                         try {
                             await RenderSinglePhraseAsync(
-                                batch[idx], progress, passCts, passCts.Token, planner, coverageRanges, lanes, batchConcurrency)
+                                batch[idx], progress, passCts, passCts.Token, planner, coverageRanges, lanes, workerCount)
                                 .ConfigureAwait(false);
                         } catch (OperationCanceledException) when (passCts.Token.IsCancellationRequested) {
                             break;
@@ -453,29 +442,13 @@ namespace OpenUtau.Core.Render {
                 }
             }
 
-            if (inferenceTuples.Count > 0) {
-                workerTasks.Add(RunInferenceWorkerAsync());
-
-                async Task RunInferenceWorkerAsync() {
-                    for (int i = 0; i < inferenceTuples.Count && !passCts.Token.IsCancellationRequested; i++) {
-                        try {
-                            await RenderSinglePhraseAsync(
-                                inferenceTuples[i], progress, passCts, passCts.Token, planner, coverageRanges, lanes)
-                                .ConfigureAwait(false);
-                        } catch (OperationCanceledException) when (passCts.Token.IsCancellationRequested) {
-                            break;
-                        } catch (Exception ex) {
-                            RecordFailure(ex);
-                            break;
-                        }
-                    }
-                }
-            }
+            StartWorkers(cpuTuples, Math.Min(cpuTuples.Count, Math.Max(1, lanes.CpuRender.MaxConcurrency)));
+            StartWorkers(inferenceTuples, 1);
 
             await Task.WhenAll(workerTasks).ConfigureAwait(false);
             progress.Clear();
             // Immediate final refresh once the pass is done.
-            DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
+            DocManager.Inst.Post(new WaveformReadyNotification());
             if (firstError != null) {
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(firstError).Throw();
             }
@@ -502,14 +475,18 @@ namespace OpenUtau.Core.Render {
                 })
                 : null;
 
+            ValueTask<RenderResult> RenderPhraseAsync(RenderPhrase target, RenderPhraseEvents? events = null) {
+                return lanes.RunAsync(
+                    target.renderer,
+                    new RenderPhraseWorkInput(target, progress, request.trackNo, cancellation, true, events, cpuBatchConcurrency),
+                    ct);
+            }
+
             bool useXsy = phrase.xsy != null && phrase.xsy.Any(x => x > 0);
             if (!useXsy) {
                 RenderResult renderResult;
                 try {
-                    renderResult = await lanes.RunAsync(
-                        phrase.renderer,
-                        new RenderPhraseWorkInput(phrase, progress, request.trackNo, cancellation, true, renderEvents, cpuBatchConcurrency),
-                        ct).ConfigureAwait(false);
+                    renderResult = await RenderPhraseAsync(phrase, renderEvents).ConfigureAwait(false);
                 } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
                     return;
                 }
@@ -524,20 +501,14 @@ namespace OpenUtau.Core.Render {
                     RenderResult resultA;
                     RenderResult resultB;
                     try {
-                        resultA = await lanes.RunAsync(
-                            phrase.renderer,
-                            new RenderPhraseWorkInput(phrase, progress, request.trackNo, cancellation, true, renderEvents, cpuBatchConcurrency),
-                            ct).ConfigureAwait(false);
+                        resultA = await RenderPhraseAsync(phrase, renderEvents).ConfigureAwait(false);
                         if (ct.IsCancellationRequested) {
                             return;
                         }
                         // The secondary render runs on a separate phrase with oto2
                         // substituted, so the live phrase is never mutated.
                         var variant = RenderPhrase.BuildXsyVariant(phrase);
-                        resultB = await lanes.RunAsync(
-                            phrase.renderer,
-                            new RenderPhraseWorkInput(variant, progress, request.trackNo, cancellation, true, CpuBatchConcurrency: cpuBatchConcurrency),
-                            ct).ConfigureAwait(false);
+                        resultB = await RenderPhraseAsync(variant).ConfigureAwait(false);
                     } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
                         return;
                     }

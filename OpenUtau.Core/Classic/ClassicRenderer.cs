@@ -105,34 +105,34 @@ namespace OpenUtau.Classic {
                 resamplerItems.Add(new ResamplerItem(phrase, phone));
             }
             string progressInfo = $"Track {trackNo + 1} : {phrase.wavtool} \"{string.Join(" ", phrase.phones.Select(p => p.phoneme))}\"";
-                progress.Complete(0, progressInfo);
-                var wavPath = Path.Join(PathManager.Inst.CachePath, $"cat-{phrase.hash:x16}.wav");
-                phrase.AddCacheFile(wavPath);
-                var result = Layout(phrase);
-                if (File.Exists(wavPath)) {
-                    try {
-                        using (var waveStream = Wave.OpenFile(wavPath)) {
-                            result.samples = Wave.GetSamples(waveStream.ToSampleProvider().ToMono(1, 0));
-                        }
-                    } catch (Exception e) {
-                        Log.Error(e, $"Failed to render: failed to open {wavPath}");
+            progress.Complete(0, progressInfo);
+            var wavPath = Path.Join(PathManager.Inst.CachePath, $"cat-{phrase.hash:x16}.wav");
+            phrase.AddCacheFile(wavPath);
+            var result = Layout(phrase);
+            if (File.Exists(wavPath)) {
+                try {
+                    using (var waveStream = Wave.OpenFile(wavPath)) {
+                        result.samples = Wave.GetSamples(waveStream.ToSampleProvider().ToMono(1, 0));
                     }
+                } catch (Exception e) {
+                    Log.Error(e, $"Failed to render: failed to open {wavPath}");
                 }
-                if (result.samples == null) {
-                    foreach (var item in resamplerItems) {
-                        VoicebankFiles.Inst.CopySourceTemp(item.inputFile, item.inputTemp, item.resampler);
-                    }
-                    var wavtool = ToolsManager.Inst.GetWavtool(phrase.wavtool);
-                    result.samples = wavtool.Concatenate(resamplerItems, wavPath, cancellation);
-                    foreach (var item in resamplerItems) {
-                        VoicebankFiles.Inst.CopyBackMetaFiles(item.inputFile, item.inputTemp, item.resampler);
-                    }
+            }
+            if (result.samples == null) {
+                foreach (var item in resamplerItems) {
+                    VoicebankFiles.Inst.CopySourceTemp(item.inputFile, item.inputTemp, item.resampler);
                 }
-                progress.Complete(phrase.phones.Length, progressInfo);
-                if (result.samples != null) {
-                    Renderers.ApplyDynamics(phrase, result);
+                var wavtool = ToolsManager.Inst.GetWavtool(phrase.wavtool);
+                result.samples = wavtool.Concatenate(resamplerItems, wavPath, cancellation);
+                foreach (var item in resamplerItems) {
+                    VoicebankFiles.Inst.CopyBackMetaFiles(item.inputFile, item.inputTemp, item.resampler);
                 }
-                return result;
+            }
+            progress.Complete(phrase.phones.Length, progressInfo);
+            if (result.samples != null) {
+                Renderers.ApplyDynamics(phrase, result);
+            }
+            return result;
         }
 
         public RenderPitchResult LoadRenderedPitch(RenderPhrase phrase) {

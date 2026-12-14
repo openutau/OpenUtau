@@ -99,10 +99,11 @@ namespace OpenUtau.Core.Execution {
             SynchronizationContext.SetSynchronizationContext(syncCtx);
             using (ThreadGuard.EnterDedicatedLane(Id)) {
                 var reader = channel.Reader;
+                var disposeToken = disposeCts.Token;
                 try {
-                    while (reader.WaitToReadAsync(disposeCts.Token).AsTask().GetAwaiter().GetResult()) {
+                    while (reader.WaitToReadAsync(disposeToken).AsTask().GetAwaiter().GetResult()) {
                         while (reader.TryRead(out var item)) {
-                            if (disposeCts.IsCancellationRequested) {
+                            if (disposeToken.IsCancellationRequested) {
                                 item.Cancel();
                                 break;
                             }
@@ -168,16 +169,20 @@ namespace OpenUtau.Core.Execution {
             public void Dispose() => signal.Dispose();
         }
 
-        public void Dispose() {
+        public void Dispose() => Dispose(TimeSpan.FromSeconds(5));
+
+        internal void Dispose(TimeSpan drainTimeout) {
             if (Interlocked.Exchange(ref disposed, 1) != 0) {
                 return;
             }
             channel.Writer.TryComplete();
             disposeCts.Cancel();
-            if (Thread.CurrentThread != workerThread && workerThread.IsAlive) {
-                workerThread.Join(TimeSpan.FromSeconds(5));
+            bool joined = Thread.CurrentThread == workerThread
+                || !workerThread.IsAlive
+                || workerThread.Join(drainTimeout);
+            if (joined) {
+                disposeCts.Dispose();
             }
-            disposeCts.Dispose();
         }
 
         public ValueTask DisposeAsync() {

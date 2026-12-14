@@ -79,7 +79,6 @@ namespace OpenUtau.Core.Pipeline {
     }
 
     public sealed class PhraseSourceBuilder : IDisposable {
-        private readonly TaskScheduler? mainScheduler;
         private readonly KeyedCoalescer<Guid> coalescer;
         private int disposed;
 
@@ -89,8 +88,7 @@ namespace OpenUtau.Core.Pipeline {
         /// </summary>
         public static PhraseSourceBuilder? Current { get; private set; }
 
-        public PhraseSourceBuilder(TaskScheduler? mainScheduler = null, IWorkLane? docWorker = null) {
-            this.mainScheduler = mainScheduler;
+        public PhraseSourceBuilder(IWorkLane? docWorker = null) {
             coalescer = new KeyedCoalescer<Guid>(docWorker ?? AppSession.Current.Lanes.DocWorker);
             Current = this;
         }
@@ -110,17 +108,12 @@ namespace OpenUtau.Core.Pipeline {
         }
 
         private void SendResult(PhraseSource source, UVoicePart part, RenderPhrase[] phrases) {
-            void Apply() {
+            AppSession.Current.Lanes.Ui.TryPost(() => {
                 if (DocManager.Inst.Project?.parts.Contains(part) != true) {
                     return;
                 }
                 part.ApplyPhraseSourceResult(source, phrases);
-            }
-            if (mainScheduler != null) {
-                Task.Factory.StartNew(Apply, CancellationToken.None, TaskCreationOptions.None, mainScheduler);
-            } else {
-                AppSession.Current.Lanes.Ui.TryPost(Apply);
-            }
+            });
         }
 
         /// <summary>Cancels queued builds and detaches this worker; used by tests.</summary>

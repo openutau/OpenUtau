@@ -68,11 +68,8 @@ namespace OpenUtau.Core {
             var session = Execution.AppSession.Current;
             var singers = session.Singers;
             foreach (var track in Project.tracks) {
-                if (track.Singer != null &&
-                        (!singers.TryGet(track.Singer.Id, out var existing) ||
-                         existing.Loaded != track.Singer.Loaded ||
-                         existing.Found != track.Singer.Found)) {
-                    singers.Publish(track.Singer);
+                if (track.Singer != null) {
+                    singers.GetOrCapture(track.Singer);
                 }
             }
             var previousParts = session.DocStore.Doc.Parts;
@@ -85,10 +82,9 @@ namespace OpenUtau.Core {
         private void RefreshSingerSnapshots() {
             var store = Execution.AppSession.Current.Singers;
             store.Clear();
-            var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var track in Project.tracks) {
-                if (track.Singer != null && seen.Add(track.Singer.Id)) {
-                    store.Publish(track.Singer);
+                if (track.Singer != null) {
+                    store.GetOrCapture(track.Singer);
                 }
             }
         }
@@ -397,16 +393,24 @@ namespace OpenUtau.Core {
             RenderView.Inst.InvalidateAll();
         }
 
+        public void Post(UCommand cmd) {
+            if (CommandSink != null) {
+                CommandSink(cmd);
+                return;
+            }
+            Execution.AppSession.Current.Lanes.Ui.TryPost(() => ExecuteCmd(cmd));
+        }
+
         public void ExecuteCmd(UCommand cmd) {
             if (CommandSink != null) {
                 CommandSink(cmd);
                 return;
             }
-            if (mainThread != Thread.CurrentThread) {
+            if (mainThread != null && mainThread != Thread.CurrentThread && postOnUIThread != null) {
                 if (!(cmd is ProgressBarNotification or PhraseRenderStateNotification)) {
                     Log.Warning($"{cmd} not on main thread");
                 }
-                PostOnUIThread(() => ExecuteCmd(cmd));
+                Execution.AppSession.Current.Lanes.Ui.TryPost(() => ExecuteCmd(cmd));
                 return;
             }
             Execution.ThreadGuard.AssertUi();
@@ -637,8 +641,8 @@ namespace OpenUtau.Core {
         /// Apply commands without recording undo. Still notifies subscribers.
         /// </summary>
         public void ApplyTransient(IEnumerable<UCommand> commands, ValidateOptions? validateOptions = null, bool preRender = true) {
-            if (mainThread != Thread.CurrentThread) {
-                PostOnUIThread(() => ApplyTransient(commands, validateOptions, preRender));
+            if (mainThread != null && mainThread != Thread.CurrentThread && postOnUIThread != null) {
+                Execution.AppSession.Current.Lanes.Ui.TryPost(() => ApplyTransient(commands, validateOptions, preRender));
                 return;
             }
             var commandList = commands.ToList();

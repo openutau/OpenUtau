@@ -428,10 +428,7 @@ namespace OpenUtau.App.Controls {
                     if ((ShowPitch || ShowVibrato) && !hidePitch) {
                         RenderVibrato(note, viewModel, context);
                     }
-                    bool noteError = partLayout != null && partLayout.TryGetEntry(note.Id, out var layoutEntry)
-                        ? layoutEntry.Error
-                        : note.Error;
-                    if (ShowVibrato && !noteError && !hidePitch) {
+                    if (ShowVibrato && !IsNoteError(note, partLayout) && !hidePitch) {
                         RenderVibratoToggle(note, viewModel, context);
                         RenderVibratoControl(note, viewModel, context);
                     }
@@ -586,6 +583,12 @@ namespace OpenUtau.App.Controls {
             }
         }
 
+        private static bool IsNoteError(UNote note, Core.WorkGraph.PartNoteLayout? layout) {
+            return layout != null && layout.TryGetEntry(note.Id, out var entry)
+                ? entry.Error
+                : note.Error;
+        }
+
         private void RenderNoteBody(
                 UNote note,
                 UVoicePart part,
@@ -598,9 +601,7 @@ namespace OpenUtau.App.Controls {
             size = size.WithWidth(size.Width - 1).WithHeight(Math.Floor(size.Height - 2));
             leftTop += GetPlaybackBounceOffset(note);
             Point rightBottom = new Point(leftTop.X + size.Width, leftTop.Y + size.Height);
-            bool hasError = layout != null && layout.TryGetEntry(note.Id, out var layoutEntry)
-                ? layoutEntry.Error
-                : note.Error;
+            bool hasError = IsNoteError(note, layout);
 
             // Check for Phoneme Errors (mimicking PhonemeCanvas behavior)
             if (!hasError && part.phonemes != null) {

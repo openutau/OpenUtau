@@ -465,16 +465,20 @@ namespace OpenUtau.Core {
             StartingToPlay = false;
         }
 
+        public void CancelAllRenders() {
+            try { renderCancellation?.Cancel(); } catch (ObjectDisposedException) { }
+            try { exportCancellation?.Cancel(); } catch (ObjectDisposedException) { }
+        }
+
         private void Render(UProject project, int tick, int endTick, int trackNo) {
             _ = RenderAsync(project, tick, endTick, trackNo);
         }
 
         private async Task RenderAsync(UProject project, int tick, int endTick, int trackNo) {
             try {
-                Execution.AppSession.Current.Lanes.Ui.TryPost(() =>
-                    DocManager.Inst.ExecuteCmd(new WaveformReadyNotification()));
+                DocManager.Inst.Post(new WaveformReadyNotification());
 
-                var cts = RenderEngine.SwapCancellation(ref renderCancellation);
+                var cts = Execution.WorkLanes.SwapCancellation(ref renderCancellation);
                 RenderEngine engine = new RenderEngine(project, startTick: tick, endTick: endTick, trackNo: trackNo);
                 var (mix, trackFaders) = await Task.Run(() =>
                     engine.RenderMixdownAsync(cts, wait: false, applyMixFx: true, planner: MixPlanner)).ConfigureAwait(false);
@@ -488,14 +492,12 @@ namespace OpenUtau.Core {
                 faders = trackFaders;
                 StartPlayback(project.timeAxis.TickPosToMsPos(tick), playbackAdapter);
 
-                Execution.AppSession.Current.Lanes.Ui.TryPost(() =>
-                    DocManager.Inst.ExecuteCmd(new WaveformReadyNotification()));
+                DocManager.Inst.Post(new WaveformReadyNotification());
             } catch (Exception e) {
                 Log.Error(e, "Failed to render.");
                 StopPlayback();
                 var customEx = new MessageCustomizableException("Failed to render.", "<translate:errors.failed.render>", e);
-                Execution.AppSession.Current.Lanes.Ui.TryPost(() =>
-                    DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx)));
+                DocManager.Inst.Post(new ErrorMessageNotification(customEx));
             }
         }
 
@@ -554,7 +556,7 @@ namespace OpenUtau.Core {
         // Exporting mixdown
         public async Task RenderMixdown(UProject project, string exportPath, int startTick = 0, int endTick = -1) {
             try {
-                var cts = RenderEngine.SwapCancellation(ref exportCancellation);
+                var cts = Execution.WorkLanes.SwapCancellation(ref exportCancellation);
                 RenderEngine engine = new RenderEngine(project, startTick, endTick);
                 var (startMs, endMs) = ExportRangeMs(project, startTick, endTick);
                 // A throwaway planner: the export session must not clobber a live
@@ -584,7 +586,7 @@ namespace OpenUtau.Core {
         public async Task RenderToFiles(UProject project, string exportPath, int startTick = 0, int endTick = -1) {
             string file = "";
             try {
-                var cts = RenderEngine.SwapCancellation(ref exportCancellation);
+                var cts = Execution.WorkLanes.SwapCancellation(ref exportCancellation);
                 RenderEngine engine = new RenderEngine(project, startTick, endTick);
                 var (startMs, endMs) = ExportRangeMs(project, startTick, endTick);
                 // A throwaway planner: the export session must not clobber a live
@@ -755,8 +757,7 @@ namespace OpenUtau.Core {
                 }
             } else if (cmd is LoadProjectNotification) {
                 StopPlayback();
-                renderCancellation?.Cancel();
-                exportCancellation?.Cancel();
+                CancelAllRenders();
                 MixPlanner.Clear();
                 DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
                 preRenderFocusPart = null;

@@ -74,21 +74,13 @@ namespace OpenUtau.Core {
         }
 
         private void ScheduleReload() {
-            var newCancellation = new CancellationTokenSource();
-            var oldCancellation = Interlocked.Exchange(ref reloadCancellation, newCancellation);
-            if (oldCancellation != null) {
-                oldCancellation.Cancel();
-                oldCancellation.Dispose();
-            }
-            _ = ScheduleReloadAsync(newCancellation.Token);
+            var cts = Execution.WorkLanes.SwapCancellation(ref reloadCancellation);
+            _ = ScheduleReloadAsync(cts.Token);
         }
 
         private async Task ScheduleReloadAsync(CancellationToken ct) {
             try {
                 await Task.Delay(200, ct).ConfigureAwait(false);
-                if (ct.IsCancellationRequested) {
-                    return;
-                }
                 await Execution.AppSession.Current.Lanes.Io.RunAsync(Refresh, ct).ConfigureAwait(false);
             } catch (OperationCanceledException) {
             }
@@ -101,9 +93,7 @@ namespace OpenUtau.Core {
             }
             foreach (var singer in singers) {
                 Log.Information($"Reloading {singer.Id}");
-                Execution.AppSession.Current.Lanes.Ui.TryPost(() => {
-                    DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Reloading {singer.Id}"));
-                });
+                DocManager.Inst.Post(new ProgressBarNotification(0, $"Reloading {singer.Id}"));
                 int retries = 5;
                 while (retries > 0) {
                     retries--;
@@ -120,10 +110,8 @@ namespace OpenUtau.Core {
                     }
                 }
                 Log.Information($"Reloaded {singer.Id}");
-                Execution.AppSession.Current.Lanes.Ui.TryPost(() => {
-                    DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Reloaded {singer.Id}"));
-                    DocManager.Inst.ExecuteCmd(new OtoChangedNotification(external: true));
-                });
+                DocManager.Inst.Post(new ProgressBarNotification(0, $"Reloaded {singer.Id}"));
+                DocManager.Inst.Post(new OtoChangedNotification(external: true));
             }
         }
 

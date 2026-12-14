@@ -29,24 +29,42 @@ namespace OpenUtau.Core.Execution {
     /// </summary>
     public sealed class WorkLanes : IDisposable, IAsyncDisposable {
         private readonly UiLane uiLane;
+        private readonly DedicatedThreadLane docWorkerLane;
         private readonly BoundedPoolLane cpuRenderLane;
+        private readonly BoundedPoolLane inferenceLane;
+        private readonly BoundedPoolLane ioLane;
+        private readonly BoundedPoolLane saveLane;
         private int disposed;
 
         public IWorkLane Ui => uiLane;
-        public IWorkLane DocWorker { get; }
+        public IWorkLane DocWorker => docWorkerLane;
         public IWorkLane CpuRender => cpuRenderLane;
-        public IWorkLane Inference { get; }
-        public IWorkLane Io { get; }
-        public IWorkLane Save { get; }
+        public IWorkLane Inference => inferenceLane;
+        public IWorkLane Io => ioLane;
+        public IWorkLane Save => saveLane;
 
         public WorkLanes(WorkLanesOptions? options = null) {
             options ??= new WorkLanesOptions();
             uiLane = new UiLane();
-            DocWorker = new DedicatedThreadLane(WorkLaneId.DocWorker, $"{options.NamePrefix}.DocWorker", ThreadPriority.AboveNormal);
+            docWorkerLane = new DedicatedThreadLane(WorkLaneId.DocWorker, $"{options.NamePrefix}.DocWorker", ThreadPriority.AboveNormal);
             cpuRenderLane = new BoundedPoolLane(WorkLaneId.CpuRender, Math.Max(1, options.CpuRenderConcurrency));
-            Inference = new BoundedPoolLane(WorkLaneId.Inference, Math.Max(1, options.InferenceConcurrency));
-            Io = new BoundedPoolLane(WorkLaneId.Io, Math.Max(1, options.IoConcurrency));
-            Save = new BoundedPoolLane(WorkLaneId.Save, 1);
+            inferenceLane = new BoundedPoolLane(WorkLaneId.Inference, Math.Max(1, options.InferenceConcurrency));
+            ioLane = new BoundedPoolLane(WorkLaneId.Io, Math.Max(1, options.IoConcurrency));
+            saveLane = new BoundedPoolLane(WorkLaneId.Save, 1);
+        }
+
+        /// <summary>
+        /// Replaces <paramref name="slot"/> with a fresh <see cref="CancellationTokenSource"/>,
+        /// cancelling and disposing the previous one if present.
+        /// </summary>
+        public static CancellationTokenSource SwapCancellation(ref CancellationTokenSource? slot) {
+            var next = new CancellationTokenSource();
+            var prev = Interlocked.Exchange(ref slot, next);
+            if (prev != null) {
+                prev.Cancel();
+                prev.Dispose();
+            }
+            return next;
         }
 
         public void SetCpuRenderConcurrency(int concurrency) {
@@ -131,24 +149,29 @@ namespace OpenUtau.Core.Execution {
             if (Interlocked.Exchange(ref disposed, 1) != 0) {
                 return;
             }
+            // Flush in-flight saves first so project/autosave writes finish cleanly.
+            saveLane.Dispose(TimeSpan.FromSeconds(5));
             uiLane.Dispose();
-            DocWorker.Dispose();
-            CpuRender.Dispose();
-            Inference.Dispose();
-            Io.Dispose();
-            Save.Dispose();
+            // Background worker lanes are best-effort on exit: cancel immediately
+            // with a short drain window so an in-flight native/ONNX render cannot
+            // hold process exit for seconds.
+            var quickDrain = TimeSpan.FromMilliseconds(200);
+            docWorkerLane.Dispose(quickDrain);
+            cpuRenderLane.Dispose(quickDrain);
+            inferenceLane.Dispose(quickDrain);
+            ioLane.Dispose(quickDrain);
         }
 
         public async ValueTask DisposeAsync() {
             if (Interlocked.Exchange(ref disposed, 1) != 0) {
                 return;
             }
+            await saveLane.DisposeAsync().ConfigureAwait(false);
             await uiLane.DisposeAsync().ConfigureAwait(false);
-            await DocWorker.DisposeAsync().ConfigureAwait(false);
-            await CpuRender.DisposeAsync().ConfigureAwait(false);
-            await Inference.DisposeAsync().ConfigureAwait(false);
-            await Io.DisposeAsync().ConfigureAwait(false);
-            await Save.DisposeAsync().ConfigureAwait(false);
+            await docWorkerLane.DisposeAsync().ConfigureAwait(false);
+            await cpuRenderLane.DisposeAsync().ConfigureAwait(false);
+            await inferenceLane.DisposeAsync().ConfigureAwait(false);
+            await ioLane.DisposeAsync().ConfigureAwait(false);
         }
     }
 }

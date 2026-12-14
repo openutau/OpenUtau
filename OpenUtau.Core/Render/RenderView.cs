@@ -29,11 +29,15 @@ namespace OpenUtau.Core.Render {
         private readonly List<Action<RenderProjection>> observers =
             new List<Action<RenderProjection>>();
         private MixPlanner plannerForTest;
-        private bool pumpRunning;
-        private bool dirty;
-        // -MinIntervalMs so the first delivery is immediate, not delayed.
-        private long lastDeliver = -MinIntervalMs;
+        private readonly ThrottledPump pump;
         private long revision;
+
+        public RenderView() {
+            pump = new ThrottledPump(
+                MinIntervalMs,
+                () => AppSession.Current.Lanes.Ui.RunAsync(DoDeliver).AsTask(),
+                "Failed to deliver RenderView projection.");
+        }
 
         private MixPlanner Planner => plannerForTest ?? PlaybackManager.Inst.MixPlanner;
 
@@ -80,17 +84,7 @@ namespace OpenUtau.Core.Render {
         /// </summary>
         public void InvalidateAll() {
             ThreadGuard.AssertUi();
-            bool start = false;
-            lock (lockObj) {
-                dirty = true;
-                if (!pumpRunning) {
-                    pumpRunning = true;
-                    start = true;
-                }
-            }
-            if (start) {
-                _ = PumpAsync();
-            }
+            pump.Request();
         }
 
         // ==================== internals ====================
@@ -118,43 +112,6 @@ namespace OpenUtau.Core.Render {
                 views[i] = new PhraseView(phrase.hash, phrase.Layout, rendered);
             }
             return new RenderProjection(part, ++revision, views, ready);
-        }
-
-        private async Task PumpAsync() {
-            await Task.Yield();
-            bool cleared = false;
-            try {
-                while (true) {
-                    long waitMs;
-                    lock (lockObj) {
-                        waitMs = lastDeliver + MinIntervalMs - Environment.TickCount64;
-                    }
-                    if (waitMs > 0) {
-                        await Task.Delay((int)waitMs).ConfigureAwait(false);
-                    }
-                    lock (lockObj) {
-                        if (!dirty) {
-                            // Nothing was invalidated in time: the pump retires.
-                            pumpRunning = false;
-                            cleared = true;
-                            return;
-                        }
-                        dirty = false;
-                        lastDeliver = Environment.TickCount64;
-                    }
-                    try {
-                        await AppSession.Current.Lanes.Ui.RunAsync(DoDeliver).ConfigureAwait(false);
-                    } catch (Exception e) {
-                        Serilog.Log.Error(e, "Failed to deliver RenderView projection.");
-                    }
-                }
-            } finally {
-                if (!cleared) {
-                    lock (lockObj) {
-                        pumpRunning = false;
-                    }
-                }
-            }
         }
 
         private void DoDeliver() {

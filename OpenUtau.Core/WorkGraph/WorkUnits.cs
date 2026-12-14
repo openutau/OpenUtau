@@ -447,30 +447,37 @@ namespace OpenUtau.Core.WorkGraph {
         public WorkLaneId Lane => WorkLaneId.Io;
 
         public ValueTask<WavePartData> RunAsync(WavePartDoc part, CancellationToken ct = default) {
+            return ValueTask.FromResult(Load(part.Id, part.FilePath, WavePartKey.FromPart(part), ct).Data);
+        }
+
+        public static (WavePartData Data, float[]? Samples) Load(
+                Guid partId,
+                string? filePath,
+                WavePartKey key,
+                CancellationToken ct = default) {
             ThreadGuard.AssertLane(WorkLaneId.Io);
             ct.ThrowIfCancellationRequested();
 
-            var key = WavePartKey.FromPart(part);
-            if (string.IsNullOrEmpty(part.FilePath)) {
-                return ValueTask.FromResult(new WavePartData(part.Id, key, 0, 0, ReadOnlyMemory<float>.Empty, null, missing: true));
+            if (string.IsNullOrEmpty(filePath)) {
+                return (new WavePartData(partId, key, 0, 0, ReadOnlyMemory<float>.Empty, null, missing: true), null);
             }
             try {
                 var stopwatch = Stopwatch.StartNew();
-                var audio = Format.Wave.LoadStereoSamples(part.FilePath);
+                var audio = Format.Wave.LoadStereoSamples(filePath);
                 ct.ThrowIfCancellationRequested();
                 stopwatch.Stop();
-                Log.Information($"Loaded {part.FilePath} {stopwatch.Elapsed}");
+                Log.Information($"Loaded {filePath} {stopwatch.Elapsed}");
 
                 stopwatch.Restart();
                 var peaks = new WavePeaks(audio.Samples, audio.Channels, audio.SampleRate);
                 stopwatch.Stop();
-                Log.Information($"Built peaks {part.FilePath} {stopwatch.Elapsed}");
-                return ValueTask.FromResult(new WavePartData(part.Id, key, audio.SampleRate, audio.Channels, audio.Samples, peaks, missing: false));
+                Log.Information($"Built peaks {filePath} {stopwatch.Elapsed}");
+                return (new WavePartData(partId, key, audio.SampleRate, audio.Channels, audio.Samples, peaks, missing: false), audio.Samples);
             } catch (OperationCanceledException) {
                 throw;
             } catch (Exception e) {
-                Log.Error(e, $"Failed to load wave part {part.FilePath}");
-                return ValueTask.FromResult(new WavePartData(part.Id, key, 0, 0, ReadOnlyMemory<float>.Empty, null, missing: true));
+                Log.Error(e, $"Failed to load wave part {filePath}");
+                return (new WavePartData(partId, key, 0, 0, ReadOnlyMemory<float>.Empty, null, missing: true), null);
             }
         }
     }

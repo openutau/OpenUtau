@@ -129,10 +129,11 @@ namespace OpenUtau.Core.Execution {
         private async Task WorkerLoopAsync(CancellationTokenSource workerCts) {
             var reader = channel.Reader;
             var token = workerCts.Token;
+            var disposeToken = disposeCts.Token;
             try {
                 while (await reader.WaitToReadAsync(token).ConfigureAwait(false)) {
                     while (!token.IsCancellationRequested && reader.TryRead(out var item)) {
-                        if (disposeCts.IsCancellationRequested) {
+                        if (disposeToken.IsCancellationRequested) {
                             item.Cancel();
                             break;
                         }
@@ -144,7 +145,7 @@ namespace OpenUtau.Core.Execution {
             } catch (OperationCanceledException) {
                 // Normal shutdown or concurrency scale-down.
             } finally {
-                if (disposeCts.IsCancellationRequested) {
+                if (disposeToken.IsCancellationRequested) {
                     while (reader.TryRead(out var remaining)) {
                         remaining.Cancel();
                     }
@@ -164,18 +165,23 @@ namespace OpenUtau.Core.Execution {
             }
         }
 
-        public void Dispose() {
+        public void Dispose() => Dispose(TimeSpan.FromSeconds(5));
+
+        internal void Dispose(TimeSpan drainTimeout) {
             if (Interlocked.Exchange(ref disposed, 1) != 0) {
                 return;
             }
             channel.Writer.TryComplete();
             disposeCts.Cancel();
+            bool drained = false;
             try {
-                Task.WhenAll(SnapshotWorkers()).Wait(TimeSpan.FromSeconds(5));
+                drained = Task.WhenAll(SnapshotWorkers()).Wait(drainTimeout);
             } catch {
                 // Best-effort drain during synchronous disposal.
             } finally {
-                disposeCts.Dispose();
+                if (drained) {
+                    disposeCts.Dispose();
+                }
             }
         }
 

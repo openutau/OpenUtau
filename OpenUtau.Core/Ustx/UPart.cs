@@ -525,31 +525,15 @@ namespace OpenUtau.Core.Ustx {
             UpdateDuration(project);
             var key = new WorkGraph.WavePartKey(FilePath ?? string.Empty, skip, trim, fadein, fadeout, fileDurationMs);
             Peaks = Execution.AppSession.Current.Lanes.Io.RunAsync(() => {
-                Execution.ThreadGuard.AssertLane(Execution.WorkLaneId.Io);
-                try {
-                    var stopwatch = Stopwatch.StartNew();
-                    var audio = Format.Wave.LoadStereoSamples(FilePath);
+                var (data, samples) = WorkGraph.WaveLoadWorkUnit.Load(Id, FilePath, key);
+                if (!data.Missing && samples != null) {
                     lock (loadLockObj) {
-                        sampleRate = audio.SampleRate;
-                        Samples = audio.Samples;
+                        sampleRate = data.SampleRate;
+                        Samples = samples;
                     }
-                    stopwatch.Stop();
-                    Log.Information($"Loaded {FilePath} {stopwatch.Elapsed}");
-
-                    stopwatch.Restart();
-                    var peaks = new Format.WavePeaks(audio.Samples, audio.Channels, audio.SampleRate);
-                    stopwatch.Stop();
-                    Log.Information($"Built peaks {FilePath} {stopwatch.Elapsed}");
-
-                    Execution.AppSession.Current.WorkGraph.PublishWaveData(
-                        new WorkGraph.WavePartData(Id, key, audio.SampleRate, audio.Channels, audio.Samples, peaks, missing: false));
-                    return peaks;
-                } catch (Exception e) {
-                    Log.Error(e, $"Failed to load wave part {FilePath}");
-                    Execution.AppSession.Current.WorkGraph.PublishWaveData(
-                        new WorkGraph.WavePartData(Id, key, 0, 0, ReadOnlyMemory<float>.Empty, null, missing: true));
-                    return (Format.WavePeaks)null;
                 }
+                Execution.AppSession.Current.WorkGraph.PublishWaveData(data);
+                return data.Peaks;
             }).AsTask();
         }
 

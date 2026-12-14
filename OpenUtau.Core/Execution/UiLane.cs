@@ -22,13 +22,6 @@ namespace OpenUtau.Core.Execution {
             Volatile.Write(ref this.postToUi, postToUi);
         }
 
-        public bool IsCurrentThread {
-            get {
-                var thread = Volatile.Read(ref uiThread);
-                return thread == null || Thread.CurrentThread == thread;
-            }
-        }
-
         public ValueTask RunAsync(Action action, CancellationToken ct = default) {
             ArgumentNullException.ThrowIfNull(action);
             return RunAsync(() => {
@@ -48,7 +41,8 @@ namespace OpenUtau.Core.Execution {
 
             var poster = Volatile.Read(ref postToUi);
             var thread = Volatile.Read(ref uiThread);
-            if (poster == null || (thread != null && Thread.CurrentThread == thread)) {
+            if ((poster == null && ThreadGuard.IsOnLane(WorkLaneId.Ui)) ||
+                    (thread != null && Thread.CurrentThread == thread)) {
                 try {
                     return ValueTask.FromResult(func());
                 } catch (OperationCanceledException oce) {
@@ -59,7 +53,7 @@ namespace OpenUtau.Core.Execution {
             }
 
             var item = new SyncWorkItem<T>(func, ct);
-            poster(item.ExecuteSync);
+            Dispatch(poster, item.ExecuteSync);
             return item.Task;
         }
 
@@ -82,7 +76,8 @@ namespace OpenUtau.Core.Execution {
 
             var poster = Volatile.Read(ref postToUi);
             var thread = Volatile.Read(ref uiThread);
-            if (poster == null || (thread != null && Thread.CurrentThread == thread)) {
+            if ((poster == null && ThreadGuard.IsOnLane(WorkLaneId.Ui)) ||
+                    (thread != null && Thread.CurrentThread == thread)) {
                 try {
                     return func(ct);
                 } catch (OperationCanceledException oce) {
@@ -93,7 +88,7 @@ namespace OpenUtau.Core.Execution {
             }
 
             var item = new AsyncWorkItem<T>(func, ct);
-            poster(item.ExecuteSync);
+            Dispatch(poster, item.ExecuteSync);
             return item.Task;
         }
 
@@ -105,10 +100,22 @@ namespace OpenUtau.Core.Execution {
             var poster = Volatile.Read(ref postToUi);
             if (poster != null) {
                 poster(() => SafeInvoke(action));
-            } else {
+            } else if (ThreadGuard.IsOnLane(WorkLaneId.Ui)) {
                 SafeInvoke(action);
+            } else {
+                // Headless/test host called from a background lane: hop off the lane
+                // without flowing AsyncLocal so UI-affine code passes ThreadGuard.AssertUi().
+                ThreadPool.UnsafeQueueUserWorkItem(static state => SafeInvoke((Action)state!), action, preferLocal: false);
             }
             return true;
+        }
+
+        private static void Dispatch(Action<Action>? poster, Action work) {
+            if (poster != null) {
+                poster(work);
+            } else {
+                ThreadPool.UnsafeQueueUserWorkItem(static state => ((Action)state!)(), work, preferLocal: false);
+            }
         }
 
         private static void SafeInvoke(Action action) {

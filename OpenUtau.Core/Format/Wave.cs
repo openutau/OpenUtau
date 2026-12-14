@@ -2,15 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using NAudio.Flac;
 using NAudio.Vorbis;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 using NLayer.NAudioSupport;
 using NWaves.Signals;
-using OpenUtau.Core.Execution;
 
 namespace OpenUtau.Core.Format {
     public readonly record struct DecodedAudio(float[] Samples, int Channels, int SampleRate);
@@ -74,23 +71,6 @@ namespace OpenUtau.Core.Format {
                 provider = provider.ToStereo();
             }
             return new DecodedAudio(GetSamples(provider), provider.WaveFormat.Channels, 44100);
-        }
-
-        public sealed class LoadAudioWorkUnit : IWorkUnit<string, DecodedAudio> {
-            public static LoadAudioWorkUnit Shared { get; } = new LoadAudioWorkUnit();
-            public WorkLaneId Lane => WorkLaneId.Io;
-
-            public ValueTask<DecodedAudio> RunAsync(string filePath, CancellationToken ct = default) {
-                ct.ThrowIfCancellationRequested();
-                return ValueTask.FromResult(LoadStereoSamples(filePath));
-            }
-        }
-
-        public static ValueTask<DecodedAudio> LoadStereoSamplesAsync(
-                string filePath,
-                WorkLanes? lanes = null,
-                CancellationToken ct = default) {
-            return (lanes ?? AppSession.Current.Lanes).RunAsync(LoadAudioWorkUnit.Shared, filePath, ct);
         }
 
         /// <summary>Writes a 44.1 kHz mono float buffer as a 16-bit WAV — the renderer cache file format.</summary>

@@ -342,6 +342,50 @@ namespace OpenUtau.Core.Execution.Tests {
             }
         }
 
+        [Fact]
+        public async Task HeadlessUiLaneHopsOffBackgroundLanes() {
+            var ct = TestContext.Current.CancellationToken;
+            await using var lanes = WorkLanes.CreateForTest();
+
+            var docPostDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            await lanes.DocWorker.RunAsync(() => {
+                Assert.True(ThreadGuard.IsOnLane(WorkLaneId.DocWorker));
+                lanes.Ui.TryPost(() => {
+                    ThreadGuard.AssertUi();
+                    docPostDone.TrySetResult(ThreadGuard.IsOnLane(WorkLaneId.Ui));
+                });
+            }, ct);
+            Assert.True(await docPostDone.Task.WaitAsync(TimeSpan.FromSeconds(2), ct));
+
+            bool ioRunOnUi = await lanes.Io.RunAsync(async token => {
+                Assert.True(ThreadGuard.IsOnLane(WorkLaneId.Io));
+                return await lanes.Ui.RunAsync(() => {
+                    ThreadGuard.AssertUi();
+                    return ThreadGuard.IsOnLane(WorkLaneId.Ui);
+                }, token);
+            }, ct);
+            Assert.True(ioRunOnUi);
+        }
+
+        [Fact]
+        public async Task DedicatedThreadLaneQuickDrainTimeoutDoesNotThrowOnCompletion() {
+            var ct = TestContext.Current.CancellationToken;
+            var lane = new DedicatedThreadLane(WorkLaneId.DocWorker, "OpenUtau.Test.QuickDrain");
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new ManualResetEventSlim(false);
+            var itemTask = lane.RunAsync(() => {
+                started.TrySetResult();
+                release.Wait(TimeSpan.FromSeconds(2));
+            }, ct).AsTask();
+
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+            // Drain times out while item is still running; releasing the item must exit cleanly.
+            lane.Dispose(TimeSpan.FromMilliseconds(20));
+            release.Set();
+            await itemTask.WaitAsync(TimeSpan.FromSeconds(2), ct);
+            release.Dispose();
+        }
+
         private static void InterlockedMax(ref int location, int value) {
             int initial;
             do {
