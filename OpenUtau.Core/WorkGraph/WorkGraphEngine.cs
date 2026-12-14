@@ -1,0 +1,275 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Threading;
+using System.Threading.Tasks;
+using OpenUtau.Core.Doc;
+using OpenUtau.Core.Execution;
+
+namespace OpenUtau.Core.WorkGraph {
+    /// <summary>
+    /// Input-keyed memoized work graph engine consuming only immutable <see cref="ProjectDoc"/>
+    /// and <see cref="SingerSnapshot"/> inputs:
+    /// <list type="bullet">
+    /// <item><see cref="PartNoteLayout"/>: synchronous fast path on UI thread.</item>
+    /// <item><see cref="PartPhonemeData"/> → <see cref="PartRenderData"/>: unified sequential on <c>DocWorker</c>, coalesced per part.</item>
+    /// <item><see cref="PhrasePcmData"/>: content-addressed on <c>CpuRender</c> or serialized <c>Inference</c>.</item>
+    /// <item><see cref="WavePartData"/>: async on <c>Io</c>, coalesced per part.</item>
+    /// </list>
+    /// </summary>
+    public sealed class WorkGraphEngine : IDisposable {
+        private readonly ProjectSession session;
+        private readonly PartMemoCache<NoteLayoutKey, PartNoteLayout> layoutCache;
+        private readonly PartMemoCache<PhonemeKey, PartPhonemeData> phonemeCache;
+        private readonly PartMemoCache<PhraseKey, PartRenderData> phraseCache;
+        private readonly PartMemoCache<WavePartKey, WavePartData> waveCache;
+        private readonly BoundedLruCache<ulong, PhrasePcmData> pcmCache;
+        private readonly ConcurrentDictionary<ulong, Lazy<Task<PhrasePcmData>>> inFlightPcm =
+            new ConcurrentDictionary<ulong, Lazy<Task<PhrasePcmData>>>();
+
+        private readonly KeyedCoalescer<Guid> docWorkerCoalescer;
+        private readonly KeyedCoalescer<Guid> waveCoalescer;
+
+        public WorkGraphEngine(ProjectSession session, int maxHistoryPerPart = 8, int maxCachedPhrases = 512) {
+            this.session = session ?? throw new ArgumentNullException(nameof(session));
+            layoutCache = new PartMemoCache<NoteLayoutKey, PartNoteLayout>(maxHistoryPerPart);
+            phonemeCache = new PartMemoCache<PhonemeKey, PartPhonemeData>(maxHistoryPerPart);
+            phraseCache = new PartMemoCache<PhraseKey, PartRenderData>(maxHistoryPerPart);
+            waveCache = new PartMemoCache<WavePartKey, WavePartData>(maxEntriesPerPart: 4);
+            pcmCache = new BoundedLruCache<ulong, PhrasePcmData>(maxCachedPhrases);
+            docWorkerCoalescer = new KeyedCoalescer<Guid>(session.Lanes.DocWorker);
+            waveCoalescer = new KeyedCoalescer<Guid>(session.Lanes.Io);
+        }
+
+        // --- Synchronous Note Layout (UI fast path) ---
+
+        public PartNoteLayout? GetOrBuildNoteLayout(ProjectDoc doc, Guid partId, SingerSnapshot? singer = null) {
+            ArgumentNullException.ThrowIfNull(doc);
+            if (!doc.TryGetPart(partId, out var part) || part is not VoicePartDoc voicePart) {
+                return null;
+            }
+            singer ??= ResolveSinger(doc, voicePart.TrackNo);
+            bool singerReady = singer != null && singer.Found && singer.Loaded;
+            var key = new NoteLayoutKey(voicePart.Notes, voicePart.Position, doc.TimeAxis, singerReady);
+
+            if (layoutCache.TryGet(partId, key, out var cached)) {
+                return cached;
+            }
+            var built = PartNoteLayout.Build(voicePart, doc.TimeAxis, singer);
+            layoutCache.Set(partId, key, built);
+            return built;
+        }
+
+        // --- Unified DocWorker Phonemize -> Phrase Build ---
+
+        public async Task<PartRenderData?> SchedulePartAsync(
+                PublishedDoc published,
+                Guid partId,
+                IWorkUnit<PhonemizeInput, PartPhonemeData> phonemizeWorkUnit,
+                IWorkUnit<PhraseBuildInput, PartRenderData> phraseBuildWorkUnit,
+                SingerSnapshot? singerOverride = null,
+                CancellationToken ct = default) {
+            ArgumentNullException.ThrowIfNull(published);
+            ArgumentNullException.ThrowIfNull(phonemizeWorkUnit);
+            ArgumentNullException.ThrowIfNull(phraseBuildWorkUnit);
+            ct.ThrowIfCancellationRequested();
+
+            var doc = published.Doc;
+            if (!doc.TryGetPart(partId, out var part) || part is not VoicePartDoc voicePart) {
+                return null;
+            }
+            var track = doc.GetTrackByNo(voicePart.TrackNo);
+            if (track == null) {
+                return null;
+            }
+            var singer = singerOverride ?? ResolveSinger(doc, voicePart.TrackNo);
+            var layout = GetOrBuildNoteLayout(doc, partId, singer);
+            if (layout == null) {
+                return null;
+            }
+
+            // Fast-path cache check before touching DocWorker:
+            // if both phoneme and phrase caches already hit for this exact input tuple, return immediately.
+            var phonemeKey = new PhonemeKey(layout, track.PhonemizerName, singer);
+            if (phonemeCache.TryGet(partId, phonemeKey, out var cachedPhonemes)) {
+                var phraseKey = new PhraseKey(cachedPhonemes, voicePart, track, doc.TimeAxis, singer);
+                if (phraseCache.TryGet(partId, phraseKey, out var cachedRender)) {
+                    if (published.Version >= session.DocStore.Current.Version) {
+                        phonemeCache.SetLatest(partId, cachedPhonemes);
+                        phraseCache.SetLatest(partId, cachedRender);
+                    }
+                    return cachedRender;
+                }
+            }
+
+            PartRenderData? result = null;
+            var task = docWorkerCoalescer.EnqueueAsync(partId, published.Version, async token => {
+                ThreadGuard.AssertDocWorker();
+                token.ThrowIfCancellationRequested();
+
+                // Phonemize (skipped automatically on curve-only edits via phonemeKey cache hit).
+                if (!phonemeCache.TryGet(partId, phonemeKey, out var phonemes)) {
+                    phonemes = await session.Lanes.RunAsync(phonemizeWorkUnit, new PhonemizeInput(voicePart, layout, track, doc.TimeAxis, singer), token);
+                    token.ThrowIfCancellationRequested();
+                    phonemeCache.Set(partId, phonemeKey, phonemes);
+                }
+
+                // Phrase & Graph (runs immediately on the same DocWorker thread; zero tearing).
+                var phraseKey = new PhraseKey(phonemes, voicePart, track, doc.TimeAxis, singer);
+                if (!phraseCache.TryGet(partId, phraseKey, out var renderData)) {
+                    renderData = await session.Lanes.RunAsync(phraseBuildWorkUnit, new PhraseBuildInput(voicePart, layout, phonemes, track, doc.TimeAxis, singer), token);
+                    token.ThrowIfCancellationRequested();
+                    phraseCache.Set(partId, phraseKey, renderData);
+                }
+
+                result = renderData;
+                session.NotifyStateChanged();
+            });
+
+            await (ct.CanBeCanceled ? task.WaitAsync(ct) : task).ConfigureAwait(false);
+            if (result == null && phonemeCache.TryGet(partId, phonemeKey, out var cachedPhonemesAfter)) {
+                var phraseKey = new PhraseKey(cachedPhonemesAfter, voicePart, track, doc.TimeAxis, singer);
+                phraseCache.TryGet(partId, phraseKey, out result);
+            }
+            return result;
+        }
+
+        // --- Content-Addressed Phrase Synthesis (CpuRender / Inference) ---
+
+        public ValueTask<PhrasePcmData> GetOrRenderPhraseAsync(
+                RenderPhraseDoc phrase,
+                IWorkUnit<RenderPhraseDoc, PhrasePcmData> renderWorkUnit,
+                CancellationToken ct = default) {
+            ArgumentNullException.ThrowIfNull(phrase);
+            ArgumentNullException.ThrowIfNull(renderWorkUnit);
+
+            if (pcmCache.TryGet(phrase.ContentHash, out var cached)) {
+                return ValueTask.FromResult(cached);
+            }
+
+            var entry = inFlightPcm.GetOrAdd(phrase.ContentHash, hash => {
+                Lazy<Task<PhrasePcmData>>? created = null;
+                created = new Lazy<Task<PhrasePcmData>>(
+                    () => RenderAndCacheAsync(hash, phrase, renderWorkUnit, created!),
+                    LazyThreadSafetyMode.ExecutionAndPublication);
+                return created;
+            });
+            var task = entry.Value;
+            return new ValueTask<PhrasePcmData>(ct.CanBeCanceled ? task.WaitAsync(ct) : task);
+        }
+
+        private async Task<PhrasePcmData> RenderAndCacheAsync(
+                ulong hash,
+                RenderPhraseDoc phrase,
+                IWorkUnit<RenderPhraseDoc, PhrasePcmData> renderWorkUnit,
+                Lazy<Task<PhrasePcmData>> entry) {
+            try {
+                var pcm = await session.Lanes.RunAsync(renderWorkUnit, phrase).ConfigureAwait(false);
+                pcmCache.Set(hash, pcm);
+                session.NotifyStateChanged();
+                return pcm;
+            } finally {
+                inFlightPcm.TryRemove(new KeyValuePair<ulong, Lazy<Task<PhrasePcmData>>>(hash, entry));
+            }
+        }
+
+        // --- Wave Part Load (Io Lane) ---
+
+        public async Task<WavePartData?> ScheduleWaveLoadAsync(
+                PublishedDoc published,
+                Guid partId,
+                IWorkUnit<WavePartDoc, WavePartData> waveLoadWorkUnit,
+                CancellationToken ct = default) {
+            ArgumentNullException.ThrowIfNull(published);
+            ArgumentNullException.ThrowIfNull(waveLoadWorkUnit);
+            ct.ThrowIfCancellationRequested();
+
+            var doc = published.Doc;
+            if (!doc.TryGetPart(partId, out var part) || part is not WavePartDoc wavePart) {
+                return null;
+            }
+
+            var key = WavePartKey.FromPart(wavePart);
+            if (waveCache.TryGet(partId, key, out var cached)) {
+                if (published.Version >= session.DocStore.Current.Version) {
+                    waveCache.SetLatest(partId, cached);
+                }
+                return cached;
+            }
+
+            WavePartData? result = null;
+            var task = waveCoalescer.EnqueueAsync(partId, published.Version, async token => {
+                ThreadGuard.AssertLane(WorkLaneId.Io);
+                token.ThrowIfCancellationRequested();
+
+                if (!waveCache.TryGet(partId, key, out var loaded)) {
+                    loaded = await session.Lanes.RunAsync(waveLoadWorkUnit, wavePart, token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    waveCache.Set(partId, key, loaded);
+                }
+
+                result = loaded;
+                session.NotifyStateChanged();
+            });
+
+            await (ct.CanBeCanceled ? task.WaitAsync(ct) : task).ConfigureAwait(false);
+            if (result == null) {
+                waveCache.TryGet(partId, key, out result);
+            }
+            return result;
+        }
+
+        // --- Lock-Free / Fast Read Accessors ---
+
+        public bool TryGetNoteLayout(Guid partId, [NotNullWhen(true)] out PartNoteLayout? layout) =>
+            layoutCache.TryGetLatest(partId, out layout);
+
+        public bool TryGetPhonemes(Guid partId, [NotNullWhen(true)] out PartPhonemeData? phonemes) =>
+            phonemeCache.TryGetLatest(partId, out phonemes);
+
+        public bool TryGetRenderData(Guid partId, [NotNullWhen(true)] out PartRenderData? renderData) =>
+            phraseCache.TryGetLatest(partId, out renderData);
+
+        public bool TryGetPhrasePcm(ulong phraseHash, [NotNullWhen(true)] out PhrasePcmData? pcm) =>
+            pcmCache.TryGet(phraseHash, out pcm);
+
+        public bool TryGetWaveData(Guid partId, [NotNullWhen(true)] out WavePartData? wave) =>
+            waveCache.TryGetLatest(partId, out wave);
+
+        public void PruneMissingParts(ProjectDoc doc) {
+            ArgumentNullException.ThrowIfNull(doc);
+            var active = new HashSet<Guid>(doc.Parts.Length);
+            for (int i = 0; i < doc.Parts.Length; i++) {
+                active.Add(doc.Parts[i].Id);
+            }
+            layoutCache.Prune(active);
+            phonemeCache.Prune(active);
+            phraseCache.Prune(active);
+            waveCache.Prune(active);
+        }
+
+        public void ClearAll() {
+            docWorkerCoalescer.CancelAll();
+            waveCoalescer.CancelAll();
+            layoutCache.Clear();
+            phonemeCache.Clear();
+            phraseCache.Clear();
+            waveCache.Clear();
+            pcmCache.Clear();
+        }
+
+        private SingerSnapshot? ResolveSinger(ProjectDoc doc, int trackNo) {
+            var track = doc.GetTrackByNo(trackNo);
+            if (track == null || string.IsNullOrEmpty(track.SingerId)) {
+                return null;
+            }
+            return session.Singers.TryGet(track.SingerId, out var snap) ? snap : null;
+        }
+
+        public void Dispose() {
+            docWorkerCoalescer.Dispose();
+            waveCoalescer.Dispose();
+        }
+    }
+}
