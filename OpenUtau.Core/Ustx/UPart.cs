@@ -327,6 +327,7 @@ namespace OpenUtau.Core.Ustx {
                 lock (this) {
                     renderPhrases.Clear();
                 }
+                Execution.AppSession.Current.WorkGraph.ClearRenderPhrases(Id);
                 return;
             }
             long generation = phraseGeneration = Execution.AppSession.Current.NextPhraseGeneration();
@@ -335,15 +336,15 @@ namespace OpenUtau.Core.Ustx {
                 lock (this) {
                     renderPhrases.Clear();
                 }
+                Execution.AppSession.Current.WorkGraph.ClearRenderPhrases(Id);
                 return;
             }
             Pipeline.DocumentSnapshotStore.Inst.SetPart(this, source);
             phraseGate.MarkPending(generation);
-            var builder = Pipeline.PhraseSourceBuilder.Current;
-            if (builder != null && builder.Push(source, this)) {
+            if (Execution.AppSession.Current.WorkGraph.SchedulePhraseBuild(source, ApplyPhraseBuildOnUi)) {
                 return;
             }
-            // No worker (test hosts): build inline.
+            // No background DocWorker (headless unit tests): build inline.
             try {
                 ApplyPhraseSourceResult(source, source.BuildPhrases());
             } catch (Exception e) {
@@ -351,8 +352,16 @@ namespace OpenUtau.Core.Ustx {
                 lock (this) {
                     renderPhrases.Clear();
                 }
+                Execution.AppSession.Current.WorkGraph.ClearRenderPhrases(Id);
                 phraseGate.MarkCompleted(generation);
             }
+        }
+
+        private void ApplyPhraseBuildOnUi(Pipeline.PhraseSource source, RenderPhrase[] phrases) {
+            if (DocManager.Inst.Project?.parts.Contains(this) != true) {
+                return;
+            }
+            ApplyPhraseSourceResult(source, phrases);
         }
 
         internal void ApplyPhraseSourceResult(Pipeline.PhraseSource source, RenderPhrase[] phrases) {
@@ -368,6 +377,8 @@ namespace OpenUtau.Core.Ustx {
             if (!applied) {
                 return;
             }
+            Execution.AppSession.Current.WorkGraph.PublishRenderPhrases(
+                Id, System.Collections.Immutable.ImmutableArray.Create(phrases));
             phraseGate.MarkCompleted(source.Generation);
             if (DocManager.Inst.MainScheduler != null) {
                 RenderView.Inst.InvalidateAll();

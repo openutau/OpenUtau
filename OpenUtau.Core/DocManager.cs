@@ -124,9 +124,6 @@ namespace OpenUtau.Core {
             Execution.ThreadGuard.SetUiThread(mainThread);
             Execution.AppSession.Current.Lanes.ConfigureUi(mainThread, postOnUIThread);
             Execution.AppSession.Current.WorkGraph.BackgroundDocWorkerEnabled = true;
-            // The phrase source builder installs itself as the current worker;
-            // without one, parts build their phrases inline.
-            new Pipeline.PhraseSourceBuilder();
             RealTimePitchGenerationService.Inst.Initialize();
         }
 
