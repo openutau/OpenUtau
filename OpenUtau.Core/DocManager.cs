@@ -135,10 +135,10 @@ namespace OpenUtau.Core {
             this.mainScheduler = mainScheduler;
             Execution.ThreadGuard.SetUiThread(mainThread);
             Execution.AppSession.Current.Lanes.ConfigureUi(mainThread, postOnUIThread);
-            PhonemizerRunner = new PhonemizerRunner(mainScheduler);
+            PhonemizerRunner = new PhonemizerRunner();
             // The phrase source builder installs itself as the current worker;
             // without one, parts build their phrases inline.
-            new Pipeline.PhraseSourceBuilder(mainScheduler);
+            new Pipeline.PhraseSourceBuilder();
             RealTimePitchGenerationService.Inst.Initialize();
         }
 

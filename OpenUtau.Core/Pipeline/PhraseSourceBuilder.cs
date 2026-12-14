@@ -60,8 +60,26 @@ namespace OpenUtau.Core.Pipeline {
     /// verified thread-isolated, and the lazy <c>UOto.Frq</c> load in the MOD+
     /// path mutates shared oto state.
     /// </summary>
+    public sealed class PhraseBuildWorkUnit : IWorkUnit<PhraseSource, RenderPhrase[]?> {
+        public static PhraseBuildWorkUnit Shared { get; } = new PhraseBuildWorkUnit();
+        public WorkLaneId Lane => WorkLaneId.DocWorker;
+
+        public ValueTask<RenderPhrase[]?> RunAsync(PhraseSource source, CancellationToken ct = default) {
+            ThreadGuard.AssertDocWorker();
+            ct.ThrowIfCancellationRequested();
+            try {
+                return ValueTask.FromResult<RenderPhrase[]?>(source.BuildPhrases());
+            } catch (OperationCanceledException) {
+                throw;
+            } catch (Exception e) {
+                Log.Error(e, "Failed to build phrase source {part}", source.PartId);
+                return ValueTask.FromResult<RenderPhrase[]?>(null);
+            }
+        }
+    }
+
     public sealed class PhraseSourceBuilder : IDisposable {
-        private readonly TaskScheduler mainScheduler;
+        private readonly TaskScheduler? mainScheduler;
         private readonly KeyedCoalescer<Guid> coalescer;
         private int disposed;
 
@@ -71,7 +89,7 @@ namespace OpenUtau.Core.Pipeline {
         /// </summary>
         public static PhraseSourceBuilder? Current { get; private set; }
 
-        public PhraseSourceBuilder(TaskScheduler mainScheduler, IWorkLane? docWorker = null) {
+        public PhraseSourceBuilder(TaskScheduler? mainScheduler = null, IWorkLane? docWorker = null) {
             this.mainScheduler = mainScheduler;
             coalescer = new KeyedCoalescer<Guid>(docWorker ?? AppSession.Current.Lanes.DocWorker);
             Current = this;
@@ -81,36 +99,28 @@ namespace OpenUtau.Core.Pipeline {
             if (Volatile.Read(ref disposed) != 0) {
                 return false;
             }
-            _ = coalescer.EnqueueAsync(source.PartId, source.Generation, ct => {
-                ThreadGuard.AssertDocWorker();
+            _ = coalescer.EnqueueAsync(source.PartId, source.Generation, async ct => {
+                var phrases = await PhraseBuildWorkUnit.Shared.RunAsync(source, ct);
                 ct.ThrowIfCancellationRequested();
-                SendResult(Build(source, part));
-                return ValueTask.CompletedTask;
+                if (phrases != null) {
+                    SendResult(source, part, phrases);
+                }
             });
             return true;
         }
 
-        private (PhraseSource Source, UVoicePart Part, RenderPhrase[] Phrases)? Build(PhraseSource source, UVoicePart part) {
-            try {
-                var phrases = source.BuildPhrases();
-                return (source, part, phrases);
-            } catch (Exception e) {
-                Log.Error(e, "Failed to build phrase source {part}", source.PartId);
-                return null;
-            }
-        }
-
-        private void SendResult((PhraseSource Source, UVoicePart Part, RenderPhrase[] Phrases)? result) {
-            Task.Factory.StartNew(_ => {
-                if (result == null) {
-                    return;
-                }
-                var (source, part, phrases) = result.Value;
+        private void SendResult(PhraseSource source, UVoicePart part, RenderPhrase[] phrases) {
+            void Apply() {
                 if (DocManager.Inst.Project?.parts.Contains(part) != true) {
                     return;
                 }
                 part.ApplyPhraseSourceResult(source, phrases);
-            }, null, CancellationToken.None, TaskCreationOptions.None, mainScheduler);
+            }
+            if (mainScheduler != null) {
+                Task.Factory.StartNew(Apply, CancellationToken.None, TaskCreationOptions.None, mainScheduler);
+            } else {
+                AppSession.Current.Lanes.Ui.TryPost(Apply);
+            }
         }
 
         /// <summary>Cancels queued builds and detaches this worker; used by tests.</summary>
