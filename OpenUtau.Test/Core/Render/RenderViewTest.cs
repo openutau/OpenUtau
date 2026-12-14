@@ -98,6 +98,7 @@ namespace OpenUtau.Core.Render {
         public void Dispose() {
             view.ForgetAll();
             view.SetPlannerForTest(null);
+            ThreadGuard.SetUiThread(null);
         }
 
         // The coalesced delivery rebuilds the cached projections; wait for it.
