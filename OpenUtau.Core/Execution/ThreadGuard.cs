@@ -46,10 +46,13 @@ namespace OpenUtau.Core.Execution {
         public static bool IsOnLane(WorkLaneId lane) {
             switch (lane) {
                 case WorkLaneId.Ui:
-                    if (dedicatedLane != WorkLaneId.None || pooledLane.Value != WorkLaneId.None) {
+                    if (dedicatedLane != WorkLaneId.None) {
                         return false;
                     }
-                    return uiThread == null || uiThread == Thread.CurrentThread;
+                    if (uiThread != null) {
+                        return uiThread == Thread.CurrentThread;
+                    }
+                    return pooledLane.Value == WorkLaneId.None;
                 case WorkLaneId.DocWorker:
                 case WorkLaneId.Audio:
                     return dedicatedLane == lane;
@@ -57,7 +60,9 @@ namespace OpenUtau.Core.Execution {
                 case WorkLaneId.Inference:
                 case WorkLaneId.Io:
                 case WorkLaneId.Save:
-                    return dedicatedLane == WorkLaneId.None && pooledLane.Value == lane;
+                    return dedicatedLane == WorkLaneId.None &&
+                        (uiThread == null || uiThread != Thread.CurrentThread) &&
+                        pooledLane.Value == lane;
                 case WorkLaneId.None:
                     return CurrentLane == WorkLaneId.None;
                 default:

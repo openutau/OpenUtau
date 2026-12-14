@@ -313,6 +313,35 @@ namespace OpenUtau.Core.Execution.Tests {
             Assert.Equal(threadBefore, secondItemThread);
         }
 
+        [Fact]
+        public async Task UiThreadWinsOverCapturedPooledLaneAsyncLocal() {
+            var ct = TestContext.Current.CancellationToken;
+            await using var lanes = WorkLanes.CreateForTest();
+
+            // Capture ExecutionContext from inside CpuRender (as Task.Start(MainScheduler) does).
+            ExecutionContext? captured = await lanes.CpuRender.RunAsync(() => {
+                Assert.True(ThreadGuard.IsOnLane(WorkLaneId.CpuRender));
+                return ExecutionContext.Capture();
+            }, ct);
+
+            Assert.NotNull(captured);
+            ThreadGuard.SetUiThread(Thread.CurrentThread);
+            try {
+                bool onUi = false;
+                bool onCpuRender = true;
+                ExecutionContext.Run(captured!, _ => {
+                    onUi = ThreadGuard.IsOnLane(WorkLaneId.Ui);
+                    onCpuRender = ThreadGuard.IsOnLane(WorkLaneId.CpuRender);
+                    ThreadGuard.AssertUi();
+                }, null);
+
+                Assert.True(onUi);
+                Assert.False(onCpuRender);
+            } finally {
+                ThreadGuard.SetUiThread(null);
+            }
+        }
+
         private static void InterlockedMax(ref int location, int value) {
             int initial;
             do {
