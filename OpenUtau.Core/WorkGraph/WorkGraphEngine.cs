@@ -179,10 +179,9 @@ namespace OpenUtau.Core.WorkGraph {
         public async Task<WavePartData?> ScheduleWaveLoadAsync(
                 PublishedDoc published,
                 Guid partId,
-                IWorkUnit<WavePartDoc, WavePartData> waveLoadWorkUnit,
+                IWorkUnit<WavePartDoc, WavePartData>? waveLoadWorkUnit = null,
                 CancellationToken ct = default) {
             ArgumentNullException.ThrowIfNull(published);
-            ArgumentNullException.ThrowIfNull(waveLoadWorkUnit);
             ct.ThrowIfCancellationRequested();
 
             var doc = published.Doc;
@@ -198,13 +197,14 @@ namespace OpenUtau.Core.WorkGraph {
                 return cached;
             }
 
+            var workUnit = waveLoadWorkUnit ?? WaveLoadWorkUnit.Shared;
             WavePartData? result = null;
             var task = waveCoalescer.EnqueueAsync(partId, published.Version, async token => {
                 ThreadGuard.AssertLane(WorkLaneId.Io);
                 token.ThrowIfCancellationRequested();
 
                 if (!waveCache.TryGet(partId, key, out var loaded)) {
-                    loaded = await session.Lanes.RunAsync(waveLoadWorkUnit, wavePart, token).ConfigureAwait(false);
+                    loaded = await session.Lanes.RunAsync(workUnit, wavePart, token).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
                     waveCache.Set(partId, key, loaded);
                 }
@@ -236,6 +236,16 @@ namespace OpenUtau.Core.WorkGraph {
 
         public bool TryGetWaveData(Guid partId, [NotNullWhen(true)] out WavePartData? wave) =>
             waveCache.TryGetLatest(partId, out wave);
+
+        /// <summary>
+        /// Publishes a completed immutable <see cref="WavePartData"/> into the work graph cache
+        /// and signals state change.
+        /// </summary>
+        public void PublishWaveData(WavePartData data) {
+            ArgumentNullException.ThrowIfNull(data);
+            waveCache.Set(data.PartId, data.Key, data);
+            session.NotifyStateChanged();
+        }
 
         public void PruneMissingParts(ProjectDoc doc) {
             ArgumentNullException.ThrowIfNull(doc);

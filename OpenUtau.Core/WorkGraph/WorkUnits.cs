@@ -1,9 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
 using OpenUtau.Core.Doc;
+using OpenUtau.Core.Execution;
 using OpenUtau.Core.Format;
+using Serilog;
 
 namespace OpenUtau.Core.WorkGraph {
     // --- Note Layout ---
@@ -436,4 +441,37 @@ namespace OpenUtau.Core.WorkGraph {
         TrackDoc Track,
         TimeAxisDoc TimeAxis,
         SingerSnapshot? Singer);
+
+    public sealed class WaveLoadWorkUnit : IWorkUnit<WavePartDoc, WavePartData> {
+        public static WaveLoadWorkUnit Shared { get; } = new WaveLoadWorkUnit();
+        public WorkLaneId Lane => WorkLaneId.Io;
+
+        public ValueTask<WavePartData> RunAsync(WavePartDoc part, CancellationToken ct = default) {
+            ThreadGuard.AssertLane(WorkLaneId.Io);
+            ct.ThrowIfCancellationRequested();
+
+            var key = WavePartKey.FromPart(part);
+            if (string.IsNullOrEmpty(part.FilePath)) {
+                return ValueTask.FromResult(new WavePartData(part.Id, key, 0, 0, ReadOnlyMemory<float>.Empty, null, missing: true));
+            }
+            try {
+                var stopwatch = Stopwatch.StartNew();
+                var audio = Format.Wave.LoadStereoSamples(part.FilePath);
+                ct.ThrowIfCancellationRequested();
+                stopwatch.Stop();
+                Log.Information($"Loaded {part.FilePath} {stopwatch.Elapsed}");
+
+                stopwatch.Restart();
+                var peaks = new WavePeaks(audio.Samples, audio.Channels, audio.SampleRate);
+                stopwatch.Stop();
+                Log.Information($"Built peaks {part.FilePath} {stopwatch.Elapsed}");
+                return ValueTask.FromResult(new WavePartData(part.Id, key, audio.SampleRate, audio.Channels, audio.Samples, peaks, missing: false));
+            } catch (OperationCanceledException) {
+                throw;
+            } catch (Exception e) {
+                Log.Error(e, $"Failed to load wave part {part.FilePath}");
+                return ValueTask.FromResult(new WavePartData(part.Id, key, 0, 0, ReadOnlyMemory<float>.Empty, null, missing: true));
+            }
+        }
+    }
 }

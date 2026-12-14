@@ -523,24 +523,27 @@ namespace OpenUtau.Core.Ustx {
                 }
             }
             UpdateDuration(project);
-            Peaks = Task.Run(() => {
+            var key = new WorkGraph.WavePartKey(FilePath ?? string.Empty, skip, trim, fadein, fadeout, fileDurationMs);
+            Peaks = Execution.AppSession.Current.Lanes.Io.RunAsync(() => {
+                Execution.ThreadGuard.AssertLane(Execution.WorkLaneId.Io);
                 var stopwatch = Stopwatch.StartNew();
-                using (var waveStream = Format.Wave.OpenFile(FilePath)) {
-                    var samples = Format.Wave.GetStereoSamples(waveStream);
-                    lock (loadLockObj) {
-                        sampleRate = 44100; // GetStereoSamples resamples waveStream.
-                        Samples = samples;
-                    }
+                var audio = Format.Wave.LoadStereoSamples(FilePath);
+                lock (loadLockObj) {
+                    sampleRate = audio.SampleRate;
+                    Samples = audio.Samples;
                 }
                 stopwatch.Stop();
                 Log.Information($"Loaded {FilePath} {stopwatch.Elapsed}");
 
                 stopwatch.Restart();
-                var peaks = new Format.WavePeaks(Samples, channels, sampleRate);
+                var peaks = new Format.WavePeaks(audio.Samples, audio.Channels, audio.SampleRate);
                 stopwatch.Stop();
                 Log.Information($"Built peaks {FilePath} {stopwatch.Elapsed}");
+
+                Execution.AppSession.Current.WorkGraph.PublishWaveData(
+                    new WorkGraph.WavePartData(Id, key, audio.SampleRate, audio.Channels, audio.Samples, peaks, missing: false));
                 return peaks;
-            });
+            }).AsTask();
         }
 
         public override void Validate(ValidateOptions options, UProject project, UTrack track) {

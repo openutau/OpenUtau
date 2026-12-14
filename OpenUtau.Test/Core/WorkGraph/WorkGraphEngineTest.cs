@@ -336,6 +336,69 @@ namespace OpenUtau.Core.WorkGraph.Tests {
             Assert.False(session.WorkGraph.TryGetWaveData(wavePart.Id, out _));
         }
 
+        [Fact]
+        public async Task DefaultWaveLoadProviderDecodesRealWavFileOnIoLane() {
+            var ct = TestContext.Current.CancellationToken;
+            await using var session = ProjectSession.CreateForTest();
+
+            string tmpDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "OpenUtau_WaveLoadTest_" + Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(tmpDir);
+            string wavPath = System.IO.Path.Combine(tmpDir, "tone.wav");
+            try {
+                // Write a real 100ms 44.1 kHz stereo WAV file.
+                using (var writer = new NAudio.Wave.WaveFileWriter(wavPath, NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(44100, 2))) {
+                    var buf = new float[4410 * 2];
+                    for (int i = 0; i < 4410; i++) {
+                        float s = (float)Math.Sin(2 * Math.PI * 440.0 * i / 44100.0) * 0.5f;
+                        buf[i * 2] = s;
+                        buf[i * 2 + 1] = s;
+                    }
+                    writer.WriteSamples(buf, 0, buf.Length);
+                }
+
+                var wavePartDoc = new WavePartDoc(
+                    Id: Guid.NewGuid(),
+                    Name: "tone.wav",
+                    Comment: string.Empty,
+                    TrackNo: 0,
+                    Position: 0,
+                    Duration: 480,
+                    FilePath: wavPath,
+                    RelativePath: "tone.wav",
+                    FileDurationMs: 100,
+                    Skip: 0,
+                    Trim: 0,
+                    FadeIn: 0,
+                    FadeOut: 0);
+                var doc = ProjectDoc.Empty with {
+                    Id = Guid.NewGuid(),
+                    Parts = ImmutableArray.Create<PartDoc>(wavePartDoc),
+                };
+                var pub = session.DocStore.Publish(doc);
+
+                var data = await session.WorkGraph.ScheduleWaveLoadAsync(pub, wavePartDoc.Id, ct: ct);
+                Assert.NotNull(data);
+                Assert.False(data.Missing);
+                Assert.Equal(44100, data.SampleRate);
+                Assert.Equal(2, data.Channels);
+                Assert.True(data.Samples.Length > 0);
+                Assert.NotNull(data.Peaks);
+
+                // Also verify UWavePart.Load decodes via WorkLanes.Io and publishes into AppSession.WorkGraph.
+                var mutableProject = new UProject();
+                var mutableWave = new UWavePart { FilePath = wavPath };
+                mutableWave.Load(mutableProject);
+                var peaks = await mutableWave.Peaks;
+                Assert.NotNull(peaks);
+                Assert.NotNull(mutableWave.Samples);
+                Assert.True(AppSession.Current.WorkGraph.TryGetWaveData(mutableWave.Id, out var publishedWave));
+                Assert.Equal(44100, publishedWave.SampleRate);
+                Assert.Same(peaks, publishedWave.Peaks);
+            } finally {
+                try { System.IO.Directory.Delete(tmpDir, recursive: true); } catch { }
+            }
+        }
+
         private sealed class AsyncPhonemizeWorkUnit : IWorkUnit<PhonemizeInput, PartPhonemeData> {
             public WorkLaneId Lane => WorkLaneId.DocWorker;
             public int? ThreadBeforeAwait;

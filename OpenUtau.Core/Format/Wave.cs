@@ -2,14 +2,19 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using NAudio.Flac;
 using NAudio.Vorbis;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 using NLayer.NAudioSupport;
 using NWaves.Signals;
+using OpenUtau.Core.Execution;
 
 namespace OpenUtau.Core.Format {
+    public readonly record struct DecodedAudio(float[] Samples, int Channels, int SampleRate);
+
     public static class Wave {
         public static Func<string, WaveStream> OverrideMp3Reader;
 
@@ -59,7 +64,8 @@ namespace OpenUtau.Core.Format {
             throw new Exception("Unsupported audio file format.");
         }
 
-        public static float[] GetStereoSamples(WaveStream waveStream) {
+        public static DecodedAudio LoadStereoSamples(string filePath) {
+            using var waveStream = OpenFile(filePath);
             ISampleProvider provider = waveStream.ToSampleProvider();
             if (provider.WaveFormat.SampleRate != 44100) {
                 provider = new WdlResamplingSampleProvider(provider, 44100);
@@ -67,7 +73,24 @@ namespace OpenUtau.Core.Format {
             if (provider.WaveFormat.Channels > 2) {
                 provider = provider.ToStereo();
             }
-            return GetSamples(provider);
+            return new DecodedAudio(GetSamples(provider), provider.WaveFormat.Channels, 44100);
+        }
+
+        public sealed class LoadAudioWorkUnit : IWorkUnit<string, DecodedAudio> {
+            public static LoadAudioWorkUnit Shared { get; } = new LoadAudioWorkUnit();
+            public WorkLaneId Lane => WorkLaneId.Io;
+
+            public ValueTask<DecodedAudio> RunAsync(string filePath, CancellationToken ct = default) {
+                ct.ThrowIfCancellationRequested();
+                return ValueTask.FromResult(LoadStereoSamples(filePath));
+            }
+        }
+
+        public static ValueTask<DecodedAudio> LoadStereoSamplesAsync(
+                string filePath,
+                WorkLanes? lanes = null,
+                CancellationToken ct = default) {
+            return (lanes ?? AppSession.Current.Lanes).RunAsync(LoadAudioWorkUnit.Shared, filePath, ct);
         }
 
         /// <summary>Writes a 44.1 kHz mono float buffer as a 16-bit WAV — the renderer cache file format.</summary>
