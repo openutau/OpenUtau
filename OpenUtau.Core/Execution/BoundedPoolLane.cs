@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
@@ -13,26 +14,59 @@ namespace OpenUtau.Core.Execution {
     public sealed class BoundedPoolLane : IWorkLane {
         private readonly Channel<WorkItem> channel;
         private readonly CancellationTokenSource disposeCts = new CancellationTokenSource();
-        private readonly Task[] workers;
+        private readonly object workerLock = new object();
+        private readonly List<(CancellationTokenSource Cts, Task Task)> activeWorkers = new();
+        private readonly List<Task> retiringWorkers = new();
+        private int maxConcurrency;
         private int disposed;
 
         public WorkLaneId Id { get; }
-        public int MaxConcurrency { get; }
+        public int MaxConcurrency => Volatile.Read(ref maxConcurrency);
 
         public BoundedPoolLane(WorkLaneId id, int maxConcurrency) {
             if (maxConcurrency < 1) {
                 throw new ArgumentOutOfRangeException(nameof(maxConcurrency), "Concurrency must be at least 1.");
             }
             Id = id;
-            MaxConcurrency = maxConcurrency;
             channel = Channel.CreateUnbounded<WorkItem>(new UnboundedChannelOptions {
-                SingleReader = maxConcurrency == 1,
+                SingleReader = false,
                 SingleWriter = false,
                 AllowSynchronousContinuations = false,
             });
-            workers = new Task[maxConcurrency];
-            for (int i = 0; i < maxConcurrency; i++) {
-                workers[i] = Task.Run(WorkerLoopAsync);
+            SetMaxConcurrency(maxConcurrency);
+        }
+
+        public void SetMaxConcurrency(int newMax) {
+            if (newMax < 1) {
+                throw new ArgumentOutOfRangeException(nameof(newMax), "Concurrency must be at least 1.");
+            }
+            List<CancellationTokenSource>? toCancel = null;
+            lock (workerLock) {
+                if (Volatile.Read(ref disposed) != 0) {
+                    return;
+                }
+                Volatile.Write(ref maxConcurrency, newMax);
+                retiringWorkers.RemoveAll(t => t.IsCompleted);
+                while (activeWorkers.Count < newMax) {
+                    var cts = CancellationTokenSource.CreateLinkedTokenSource(disposeCts.Token);
+                    var task = Task.Run(() => WorkerLoopAsync(cts));
+                    activeWorkers.Add((cts, task));
+                }
+                while (activeWorkers.Count > newMax) {
+                    int last = activeWorkers.Count - 1;
+                    var entry = activeWorkers[last];
+                    activeWorkers.RemoveAt(last);
+                    retiringWorkers.Add(entry.Task);
+                    toCancel ??= new List<CancellationTokenSource>();
+                    toCancel.Add(entry.Cts);
+                }
+            }
+            if (toCancel != null) {
+                for (int i = 0; i < toCancel.Count; i++) {
+                    try {
+                        toCancel[i].Cancel();
+                    } catch (ObjectDisposedException) { }
+                }
             }
         }
 
@@ -92,11 +126,12 @@ namespace OpenUtau.Core.Execution {
             return channel.Writer.TryWrite(new FireAndForgetWorkItem(action, Id));
         }
 
-        private async Task WorkerLoopAsync() {
+        private async Task WorkerLoopAsync(CancellationTokenSource workerCts) {
             var reader = channel.Reader;
+            var token = workerCts.Token;
             try {
-                while (await reader.WaitToReadAsync(disposeCts.Token).ConfigureAwait(false)) {
-                    while (reader.TryRead(out var item)) {
+                while (await reader.WaitToReadAsync(token).ConfigureAwait(false)) {
+                    while (!token.IsCancellationRequested && reader.TryRead(out var item)) {
                         if (disposeCts.IsCancellationRequested) {
                             item.Cancel();
                             break;
@@ -107,11 +142,25 @@ namespace OpenUtau.Core.Execution {
                     }
                 }
             } catch (OperationCanceledException) {
-                // Normal shutdown.
+                // Normal shutdown or concurrency scale-down.
             } finally {
-                while (reader.TryRead(out var remaining)) {
-                    remaining.Cancel();
+                if (disposeCts.IsCancellationRequested) {
+                    while (reader.TryRead(out var remaining)) {
+                        remaining.Cancel();
+                    }
                 }
+                workerCts.Dispose();
+            }
+        }
+
+        private Task[] SnapshotWorkers() {
+            lock (workerLock) {
+                var all = new List<Task>(activeWorkers.Count + retiringWorkers.Count);
+                for (int i = 0; i < activeWorkers.Count; i++) {
+                    all.Add(activeWorkers[i].Task);
+                }
+                all.AddRange(retiringWorkers);
+                return all.ToArray();
             }
         }
 
@@ -122,7 +171,7 @@ namespace OpenUtau.Core.Execution {
             channel.Writer.TryComplete();
             disposeCts.Cancel();
             try {
-                Task.WhenAll(workers).Wait(TimeSpan.FromSeconds(5));
+                Task.WhenAll(SnapshotWorkers()).Wait(TimeSpan.FromSeconds(5));
             } catch {
                 // Best-effort drain during synchronous disposal.
             } finally {
@@ -137,7 +186,7 @@ namespace OpenUtau.Core.Execution {
             channel.Writer.TryComplete();
             disposeCts.Cancel();
             try {
-                await Task.WhenAll(workers).ConfigureAwait(false);
+                await Task.WhenAll(SnapshotWorkers()).ConfigureAwait(false);
             } catch {
                 // Workers swallow OperationCanceledException, but guard against unexpected faults.
             } finally {

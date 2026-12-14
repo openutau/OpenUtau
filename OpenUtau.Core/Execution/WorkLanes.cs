@@ -4,8 +4,8 @@ using System.Threading.Tasks;
 
 namespace OpenUtau.Core.Execution {
     public sealed class WorkLanesOptions {
-        /// <summary>Max concurrent CPU synthesis jobs. Defaults to half logical cores (min 1).</summary>
-        public int CpuRenderConcurrency { get; init; } = Math.Max(1, Environment.ProcessorCount / 2);
+        /// <summary>Max concurrent CPU synthesis jobs. Defaults to user render thread preference.</summary>
+        public int CpuRenderConcurrency { get; init; } = Math.Max(1, Util.Preferences.Default.NumRenderThreads);
 
         /// <summary>Max concurrent ONNX/ML inference jobs. Defaults to 1 (serialized gate).</summary>
         public int InferenceConcurrency { get; init; } = 1;
@@ -29,11 +29,12 @@ namespace OpenUtau.Core.Execution {
     /// </summary>
     public sealed class WorkLanes : IDisposable, IAsyncDisposable {
         private readonly UiLane uiLane;
+        private readonly BoundedPoolLane cpuRenderLane;
         private int disposed;
 
         public IWorkLane Ui => uiLane;
         public IWorkLane DocWorker { get; }
-        public IWorkLane CpuRender { get; }
+        public IWorkLane CpuRender => cpuRenderLane;
         public IWorkLane Inference { get; }
         public IWorkLane Io { get; }
         public IWorkLane Save { get; }
@@ -42,10 +43,14 @@ namespace OpenUtau.Core.Execution {
             options ??= new WorkLanesOptions();
             uiLane = new UiLane();
             DocWorker = new DedicatedThreadLane(WorkLaneId.DocWorker, $"{options.NamePrefix}.DocWorker", ThreadPriority.AboveNormal);
-            CpuRender = new BoundedPoolLane(WorkLaneId.CpuRender, Math.Max(1, options.CpuRenderConcurrency));
+            cpuRenderLane = new BoundedPoolLane(WorkLaneId.CpuRender, Math.Max(1, options.CpuRenderConcurrency));
             Inference = new BoundedPoolLane(WorkLaneId.Inference, Math.Max(1, options.InferenceConcurrency));
             Io = new BoundedPoolLane(WorkLaneId.Io, Math.Max(1, options.IoConcurrency));
             Save = new BoundedPoolLane(WorkLaneId.Save, 1);
+        }
+
+        public void SetCpuRenderConcurrency(int concurrency) {
+            cpuRenderLane.SetMaxConcurrency(Math.Max(1, concurrency));
         }
 
         /// <summary>
