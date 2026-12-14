@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using OpenUtau.Core.Execution;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 
@@ -17,7 +18,9 @@ namespace OpenUtau.Core.Render {
     /// UI thread only: projections read the document. Render-pass and playback
     /// invalidations are marshalled here through the command path.
     /// </summary>
-    public sealed class RenderView : SingletonBase<RenderView> {
+    public sealed class RenderView {
+        public static RenderView Inst => Execution.AppSession.Current.RenderView;
+
         const int MinIntervalMs = 16; // at most 60 Hz delivery
 
         private readonly object lockObj = new object();

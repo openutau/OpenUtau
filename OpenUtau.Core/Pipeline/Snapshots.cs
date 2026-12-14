@@ -110,7 +110,9 @@ namespace OpenUtau.Core.Pipeline {
     /// entries, untouched ones are kept. Internally locked, so it is also
     /// safe for test hosts that validate off the UI thread.
     /// </summary>
-    public sealed class DocumentSnapshotStore : SingletonBase<DocumentSnapshotStore> {
+    public sealed class DocumentSnapshotStore {
+        public static DocumentSnapshotStore Inst => Execution.AppSession.Current.Snapshots;
+
         private readonly object lockObj = new object();
         private DocRevision revision;
         private readonly Dictionary<Guid, PartSnapshot> parts = new Dictionary<Guid, PartSnapshot>();

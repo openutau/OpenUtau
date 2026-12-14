@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using OpenUtau.Core.Execution;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 using Xunit;

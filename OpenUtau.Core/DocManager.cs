@@ -39,8 +39,15 @@ namespace OpenUtau.Core {
         private readonly List<WarningNotification> warnings = new List<WarningNotification>();
         public IReadOnlyList<WarningNotification> Warnings => warnings;
 
+        private Action<Action>? postOnUIThread;
         public TaskScheduler MainScheduler => mainScheduler;
-        public Action<Action> PostOnUIThread { get; set; }
+        public Action<Action>? PostOnUIThread {
+            get => postOnUIThread;
+            set {
+                postOnUIThread = value;
+                Execution.AppSession.Current.Lanes.ConfigureUi(mainThread, value);
+            }
+        }
         /// <summary>
         /// Set by the app to run an action at the start of the next frame, so
         /// commands validate once per frame (see <see cref="QueueValidate"/>).
@@ -97,7 +104,8 @@ namespace OpenUtau.Core {
             SearchAllLegacyPlugins();
             this.mainThread = mainThread;
             this.mainScheduler = mainScheduler;
-            Util.ThreadGuard.SetUiThread(mainThread);
+            Execution.ThreadGuard.SetUiThread(mainThread);
+            Execution.AppSession.Current.Lanes.ConfigureUi(mainThread, postOnUIThread);
             PhonemizerRunner = new PhonemizerRunner(mainScheduler);
             // The phrase source builder installs itself as the current worker;
             // without one, parts build their phrases inline.
@@ -310,7 +318,7 @@ namespace OpenUtau.Core {
                 PostOnUIThread(() => ExecuteCmd(cmd));
                 return;
             }
-            Util.ThreadGuard.AssertUi();
+            Execution.ThreadGuard.AssertUi();
             if (cmd is UNotification) {
                 if (cmd is SaveProjectNotification saveProjectNotif) {
                     if (undoQueue.Count > 0) {
