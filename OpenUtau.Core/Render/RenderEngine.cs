@@ -328,12 +328,22 @@ namespace OpenUtau.Core.Render {
             foreach (var part in parts) {
                 part.WaitPhraseSource(TimeSpan.FromSeconds(10));
             }
-            RenderPartRequest[] requests;
-            lock (project) {
-                requests = parts
-                    .Select(part => part.GetRenderRequest())
-                    .Where(request => request != null)
-                    .ToArray();
+            var workGraph = AppSession.Current.WorkGraph;
+            var requests = new List<RenderPartRequest>(parts.Length);
+            foreach (var part in parts) {
+                if (workGraph.TryGetRenderPhrases(part.Id, out var graphPhrases)) {
+                    requests.Add(new RenderPartRequest() {
+                        part = part,
+                        timestamp = part.phraseAppliedGeneration,
+                        trackNo = part.trackNo,
+                        phrases = graphPhrases.ToArray(),
+                    });
+                } else {
+                    var req = part.GetRenderRequest();
+                    if (req != null) {
+                        requests.Add(req);
+                    }
+                }
             }
             foreach (var request in requests) {
                 if (endTick != -1) {
@@ -349,7 +359,7 @@ namespace OpenUtau.Core.Render {
                     request.phraseEstimatedLengthMs[i] = layout.estimatedLengthMs;
                 }
             }
-            return requests;
+            return requests.ToArray();
         }
 
         private async Task RenderRequestsAsync(
@@ -494,6 +504,7 @@ namespace OpenUtau.Core.Render {
                     return;
                 }
                 planner.RegisterPcm(request.part, phrase.hash, tuple.offsetMs, tuple.estimatedLengthMs, 1, renderResult.samples);
+                AppSession.Current.WorkGraph.PublishPhrasePcm(phrase.hash, 44100, 1, renderResult.samples);
             } else {
                 string xsyKey = $"{phrase.hash:x16}|" +
                     string.Join(",", phrase.phones.Select(p => $"{p.oto2?.Set}:{p.oto2?.Alias}"));
@@ -542,6 +553,7 @@ namespace OpenUtau.Core.Render {
                     XsyBlendCache[xsyKey] = blended;
                 }
                 planner.RegisterPcm(request.part, phrase.hash, tuple.offsetMs, tuple.estimatedLengthMs, 1, blended);
+                AppSession.Current.WorkGraph.PublishPhrasePcm(phrase.hash, 44100, 1, blended);
             }
             // Progressive waveform: coalesced to a ~10 Hz repaint rate.
             WaveformRefresh.Request();

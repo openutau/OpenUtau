@@ -322,6 +322,15 @@ namespace OpenUtau.Core.WorkGraph {
         public bool TryGetPhrasePcm(ulong phraseHash, [NotNullWhen(true)] out PhrasePcmData? pcm) =>
             pcmCache.TryGet(phraseHash, out pcm);
 
+        public void PublishPhrasePcm(ulong phraseHash, int sampleRate, int channels, float[]? samples) {
+            pcmCache.Set(phraseHash, new PhrasePcmData(
+                phraseHash,
+                sampleRate,
+                channels,
+                samples ?? Array.Empty<float>()));
+            session.NotifyStateChanged();
+        }
+
         public bool TryGetWaveData(Guid partId, [NotNullWhen(true)] out WavePartData? wave) =>
             waveCache.TryGetLatest(partId, out wave);
 
