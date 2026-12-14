@@ -111,14 +111,6 @@ namespace OpenUtau.Core {
         public List<UPart>? PartsClipboard { get; set; }
         public List<UNote>? NotesClipboard { get; set; }
         public CurveSelection? CurvesClipboard { get; set; }
-        internal PhonemizerRunner PhonemizerRunner { get; private set; }
-
-        /// <summary>
-        /// Test seam: installs a phonemizer runner for the duration of a test.
-        /// </summary>
-        internal void SetPhonemizerRunnerForTest(PhonemizerRunner runner) {
-            PhonemizerRunner = runner;
-        }
         public List<Type> ExternalBatchEditTypes { get; private set; } = new List<Type>();
 
         public void Initialize(Thread mainThread, TaskScheduler mainScheduler) {
@@ -131,7 +123,7 @@ namespace OpenUtau.Core {
             this.mainScheduler = mainScheduler;
             Execution.ThreadGuard.SetUiThread(mainThread);
             Execution.AppSession.Current.Lanes.ConfigureUi(mainThread, postOnUIThread);
-            PhonemizerRunner = new PhonemizerRunner();
+            Execution.AppSession.Current.WorkGraph.BackgroundDocWorkerEnabled = true;
             // The phrase source builder installs itself as the current worker;
             // without one, parts build their phrases inline.
             new Pipeline.PhraseSourceBuilder();

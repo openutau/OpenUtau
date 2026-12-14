@@ -2,8 +2,10 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using OpenUtau.Api;
 using OpenUtau.Core.Doc;
 using OpenUtau.Core.Execution;
 
@@ -29,7 +31,18 @@ namespace OpenUtau.Core.WorkGraph {
             new ConcurrentDictionary<ulong, Lazy<Task<PhrasePcmData>>>();
 
         private readonly KeyedCoalescer<Guid> docWorkerCoalescer;
+        private readonly KeyedCoalescer<Guid> phonemizeCoalescer;
         private readonly KeyedCoalescer<Guid> waveCoalescer;
+        private readonly ConcurrentDictionary<(Guid PartId, string Name), Phonemizer> overridePhonemizers =
+            new ConcurrentDictionary<(Guid PartId, string Name), Phonemizer>();
+        private int disposed;
+
+        /// <summary>
+        /// Enables asynchronous DocWorker scheduling for live edits. Enabled by
+        /// <see cref="DocManager.Initialize"/> in desktop sessions; left false in
+        /// headless unit tests that expect synchronous inline validation.
+        /// </summary>
+        public bool BackgroundDocWorkerEnabled { get; set; }
 
         public WorkGraphEngine(ProjectSession session, int maxHistoryPerPart = 8, int maxCachedPhrases = 512) {
             this.session = session ?? throw new ArgumentNullException(nameof(session));
@@ -39,6 +52,7 @@ namespace OpenUtau.Core.WorkGraph {
             waveCache = new PartMemoCache<WavePartKey, WavePartData>(maxEntriesPerPart: 4);
             pcmCache = new BoundedLruCache<ulong, PhrasePcmData>(maxCachedPhrases);
             docWorkerCoalescer = new KeyedCoalescer<Guid>(session.Lanes.DocWorker);
+            phonemizeCoalescer = new KeyedCoalescer<Guid>(session.Lanes.DocWorker);
             waveCoalescer = new KeyedCoalescer<Guid>(session.Lanes.Io);
         }
 
@@ -59,6 +73,44 @@ namespace OpenUtau.Core.WorkGraph {
             var built = PartNoteLayout.Build(voicePart, doc.TimeAxis, singer);
             layoutCache.Set(partId, key, built);
             return built;
+        }
+
+        // --- Live DocWorker Phonemization ---
+
+        internal bool SchedulePhonemize(PhonemizerRequest request, Action<PhonemizerResponse> onCompleted) {
+            ArgumentNullException.ThrowIfNull(request);
+            ArgumentNullException.ThrowIfNull(onCompleted);
+            if (!BackgroundDocWorkerEnabled || Volatile.Read(ref disposed) != 0) {
+                return false;
+            }
+            var partId = request.part.Id;
+            request.resolveOverridePhonemizer = name => GetOrCreateOverridePhonemizer(partId, name);
+            _ = phonemizeCoalescer.EnqueueAsync(partId, async ct => {
+                var response = await PhonemizeWorkUnit.Shared.RunAsync(request, ct);
+                session.Lanes.Ui.TryPost(() => onCompleted(response));
+            });
+            return true;
+        }
+
+        internal void ResetOverridePhonemizers(Guid partId) {
+            foreach (var key in overridePhonemizers.Keys) {
+                if (key.PartId == partId) {
+                    overridePhonemizers.TryRemove(key, out _);
+                }
+            }
+        }
+
+        private Phonemizer? GetOrCreateOverridePhonemizer(Guid partId, string name) {
+            ThreadGuard.AssertDocWorker();
+            if (overridePhonemizers.TryGetValue((partId, name), out var existing)) {
+                return existing;
+            }
+            var factory = PhonemizerFactory.GetAll().FirstOrDefault(f => f.name == name);
+            var created = factory?.Create();
+            if (created != null) {
+                overridePhonemizers[(partId, name)] = created;
+            }
+            return created;
         }
 
         // --- Unified DocWorker Phonemize -> Phrase Build ---
@@ -257,11 +309,18 @@ namespace OpenUtau.Core.WorkGraph {
             phonemeCache.Prune(active);
             phraseCache.Prune(active);
             waveCache.Prune(active);
+            foreach (var key in overridePhonemizers.Keys) {
+                if (!active.Contains(key.PartId)) {
+                    overridePhonemizers.TryRemove(key, out _);
+                }
+            }
         }
 
         public void ClearAll() {
             docWorkerCoalescer.CancelAll();
+            phonemizeCoalescer.CancelAll();
             waveCoalescer.CancelAll();
+            overridePhonemizers.Clear();
             layoutCache.Clear();
             phonemeCache.Clear();
             phraseCache.Clear();
@@ -278,8 +337,13 @@ namespace OpenUtau.Core.WorkGraph {
         }
 
         public void Dispose() {
+            if (Interlocked.Exchange(ref disposed, 1) != 0) {
+                return;
+            }
             docWorkerCoalescer.Dispose();
+            phonemizeCoalescer.Dispose();
             waveCoalescer.Dispose();
+            overridePhonemizers.Clear();
         }
     }
 }
