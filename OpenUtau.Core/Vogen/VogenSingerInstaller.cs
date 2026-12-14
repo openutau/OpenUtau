@@ -1,5 +1,4 @@
 ﻿using System.IO;
-using System.Threading.Tasks;
 
 namespace OpenUtau.Core.Vogen {
     public class VogenSingerInstaller {
@@ -12,10 +11,8 @@ namespace OpenUtau.Core.Vogen {
                 return;
             }
             File.Copy(filePath, destName);
-            new Task(() => {
-                DocManager.Inst.ExecuteCmd(new SingersChangedNotification());
-                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Installed {fileName}"));
-            }).Start(DocManager.Inst.MainScheduler);
+            DocManager.Inst.Post(new SingersChangedNotification());
+            DocManager.Inst.Post(new ProgressBarNotification(0, $"Installed {fileName}"));
         }
     }
 }

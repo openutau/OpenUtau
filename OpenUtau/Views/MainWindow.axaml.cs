@@ -408,24 +408,28 @@ namespace OpenUtau.App.Views {
         }
 
         async void OnMenuSave(object sender, RoutedEventArgs args) => await Save();
-        public async Task Save() {
+        public async Task<bool> Save() {
             if (!viewModel.ProjectSaved) {
-                await SaveAs();
+                return await SaveAs();
             } else {
-                viewModel.SaveProject();
-                string message = ThemeManager.GetString("progress.saved");
-                message = string.Format(message, DateTime.Now);
-                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, message));
+                if (await viewModel.SaveProjectAsync()) {
+                    string message = ThemeManager.GetString("progress.saved");
+                    message = string.Format(message, DateTime.Now);
+                    DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, message));
+                    return true;
+                }
+                return false;
             }
         }
 
         async void OnMenuSaveAs(object sender, RoutedEventArgs args) => await SaveAs();
-        async Task SaveAs() {
+        async Task<bool> SaveAs() {
             var file = await FilePicker.SaveFileAboutProject(
                 this, "menu.file.saveas", FilePicker.USTX);
             if (!string.IsNullOrEmpty(file)) {
-                viewModel.SaveProject(file);
+                return await viewModel.SaveProjectAsync(file);
             }
+            return false;
         }
 
         void OnMenuSaveTemplate(object sender, RoutedEventArgs args) {
@@ -440,7 +444,12 @@ namespace OpenUtau.App.Views {
                 file = Path.GetFileNameWithoutExtension(file);
                 file = $"{file}.ustx";
                 file = Path.Combine(PathManager.Inst.TemplatesPath, file);
-                Ustx.Save(file, project.CloneAsTemplate());
+                try {
+                    Ustx.Save(file, project.CloneAsTemplate());
+                } catch (Exception ex) {
+                    var e = new MessageCustomizableException($"Failed to save template: {file}", $"<translate:errors.failed.save>: {file}", ex);
+                    DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));
+                }
             };
             dialog.ShowDialog(this);
         }
@@ -2277,8 +2286,7 @@ namespace OpenUtau.App.Views {
                 MessageBox.MessageBoxButtons.YesNoCancel);
             switch (result) {
                 case MessageBox.MessageBoxResult.Yes:
-                    await Save();
-                    goto case MessageBox.MessageBoxResult.No;
+                    return await Save();
                 case MessageBox.MessageBoxResult.No:
                     return true; // Continue.
                 default:

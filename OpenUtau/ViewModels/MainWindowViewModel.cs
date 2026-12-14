@@ -293,12 +293,13 @@ namespace OpenUtau.App.ViewModels {
             }
         }
 
-        public void SaveProject(string file = "") {
+        public async Task<bool> SaveProjectAsync(string file = "") {
             if (file == null) {
-                return;
+                return false;
             }
-            DocManager.Inst.ExecuteCmd(new SaveProjectNotification(file));
+            bool saved = await DocManager.Inst.SaveProjectAsync(file);
             this.RaisePropertyChanged(nameof(Title));
+            return saved;
         }
 
         public void ImportTracks(UProject[] loadedProjects, bool importTempo){

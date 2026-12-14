@@ -589,7 +589,7 @@ namespace OpenUtau.Core.Editing {
                 SkipPhonemizer = true,
                 SkipPhoneme = true,
             };
-            DocManager.Inst.PostOnUIThread(() => {
+            Execution.AppSession.Current.Lanes.Ui.TryPost(() => {
                 var all = new List<UCommand>();
                 if (points.Count > 0 && pitdDescriptor != null) {
                     // Same curve as one command per point, but one undo step and one publish.
@@ -997,7 +997,7 @@ namespace OpenUtau.Core.Editing {
                 setProgressCallback(finished, part.renderPhrases.Count);
             }
 
-            DocManager.Inst.PostOnUIThread(() => {
+            Execution.AppSession.Current.Lanes.Ui.TryPost(() => {
                 var commands = curveDict
                     .Select(kv => new MergedSetCurveCommand(
                         project, part, kv.Key,

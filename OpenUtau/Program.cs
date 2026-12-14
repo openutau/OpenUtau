@@ -43,6 +43,8 @@ namespace OpenUtau.App {
                 Run(args);
                 Log.Information($"Exiting.");
             } finally {
+                PlaybackManager.Inst.CancelAllRenders();
+                Core.Execution.AppSession.Shutdown();
                 if (!OS.IsMacOS()) {
                     NetMQ.NetMQConfig.Cleanup(/*block=*/false);
                     // Cleanup() hangs on macOS https://github.com/zeromq/netmq/issues/1018

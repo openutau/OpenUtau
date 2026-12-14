@@ -1,5 +1,4 @@
 using System.IO;
-using System.Threading.Tasks;
 
 namespace OpenUtau.Core.Api
 {
@@ -9,10 +8,8 @@ namespace OpenUtau.Core.Api
             string fileName = Path.GetFileName(filePath);
             string destName = Path.Combine(PathManager.Inst.PluginsPath, fileName);
             File.Copy(filePath, destName, true);
-            new Task(() => {
-                DocManager.Inst.ExecuteCmd(new SingersChangedNotification());
-                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Installed {fileName}"));
-            }).Start(DocManager.Inst.MainScheduler);
+            DocManager.Inst.Post(new SingersChangedNotification());
+            DocManager.Inst.Post(new ProgressBarNotification(0, $"Installed {fileName}"));
         }
     }
 }

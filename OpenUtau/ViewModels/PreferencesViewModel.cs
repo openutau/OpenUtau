@@ -480,7 +480,10 @@ namespace OpenUtau.App.ViewModels {
             PersistOn(this.WhenAnyValue(vm => vm.OtoEditor),
                 index => Preferences.Default.OtoEditor = index);
             PersistOn(this.WhenAnyValue(vm => vm.NumRenderThreads),
-                index => Preferences.Default.NumRenderThreads = index);
+                index => {
+                    Preferences.Default.NumRenderThreads = index;
+                    Core.Execution.AppSession.Current.Lanes.SetCpuRenderConcurrency(index);
+                });
             PersistOn(this.WhenAnyValue(vm => vm.DefaultRenderer),
                 index => Preferences.Default.DefaultRenderer = index);
             PersistOn(this.WhenAnyValue(vm => vm.OnnxRunner),

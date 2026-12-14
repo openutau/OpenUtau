@@ -39,8 +39,15 @@ namespace OpenUtau.Core {
         private readonly List<WarningNotification> warnings = new List<WarningNotification>();
         public IReadOnlyList<WarningNotification> Warnings => warnings;
 
+        private Action<Action>? postOnUIThread;
         public TaskScheduler MainScheduler => mainScheduler;
-        public Action<Action> PostOnUIThread { get; set; }
+        public Action<Action>? PostOnUIThread {
+            get => postOnUIThread;
+            set {
+                postOnUIThread = value;
+                Execution.AppSession.Current.Lanes.ConfigureUi(mainThread, value);
+            }
+        }
         /// <summary>
         /// Set by the app to run an action at the start of the next frame, so
         /// commands validate once per frame (see <see cref="QueueValidate"/>).
@@ -55,6 +62,31 @@ namespace OpenUtau.Core {
         private void BumpRevision() {
             Revision = new Pipeline.DocRevision(Revision.Value + 1);
             Pipeline.DocumentSnapshotStore.Inst.SetRevision(Revision);
+        }
+
+        private void PublishProjectDoc() {
+            var session = Execution.AppSession.Current;
+            var singers = session.Singers;
+            foreach (var track in Project.tracks) {
+                if (track.Singer != null) {
+                    singers.GetOrCapture(track.Singer);
+                }
+            }
+            var previousParts = session.DocStore.Doc.Parts;
+            var published = session.DocStore.PublishFromMutable(Project);
+            if (published.Doc.Parts != previousParts && previousParts.Length > 0) {
+                session.WorkGraph.PruneMissingParts(published.Doc);
+            }
+        }
+
+        private void RefreshSingerSnapshots() {
+            var store = Execution.AppSession.Current.Singers;
+            store.Clear();
+            foreach (var track in Project.tracks) {
+                if (track.Singer != null) {
+                    store.GetOrCapture(track.Singer);
+                }
+            }
         }
 
         /// <summary>
@@ -97,11 +129,12 @@ namespace OpenUtau.Core {
             SearchAllLegacyPlugins();
             this.mainThread = mainThread;
             this.mainScheduler = mainScheduler;
-            Util.ThreadGuard.SetUiThread(mainThread);
-            PhonemizerRunner = new PhonemizerRunner(mainScheduler);
+            Execution.ThreadGuard.SetUiThread(mainThread);
+            Execution.AppSession.Current.Lanes.ConfigureUi(mainThread, postOnUIThread);
+            PhonemizerRunner = new PhonemizerRunner();
             // The phrase source builder installs itself as the current worker;
             // without one, parts build their phrases inline.
-            new Pipeline.PhraseSourceBuilder(mainScheduler);
+            new Pipeline.PhraseSourceBuilder();
             RealTimePitchGenerationService.Inst.Initialize();
         }
 
@@ -225,66 +258,128 @@ namespace OpenUtau.Core {
         }
 
 
+        private readonly Lazy<Execution.KeyedCoalescer<string>> autoSaveCoalescer =
+            new Lazy<Execution.KeyedCoalescer<string>>(
+                () => new Execution.KeyedCoalescer<string>(Execution.AppSession.Current.Lanes.Save));
+
+        private static string ResolveBackupPath(Doc.ProjectDoc doc, string suffix, out string filename) {
+            bool untitled = string.IsNullOrEmpty(doc.FilePath);
+            if (untitled) {
+                Directory.CreateDirectory(PathManager.Inst.BackupsPath);
+            }
+            string dir = untitled
+                ? PathManager.Inst.BackupsPath
+                : Path.GetDirectoryName(doc.FilePath);
+            filename = untitled
+                ? "Untitled"
+                : Path.GetFileNameWithoutExtension(doc.FilePath);
+            return Path.Join(dir, filename + suffix);
+        }
+
+        public async Task<bool> SaveProjectAsync(string? path = null) {
+            Execution.ThreadGuard.AssertUi();
+            string targetPath = string.IsNullOrEmpty(path) ? Project.FilePath : path;
+            if (string.IsNullOrEmpty(targetPath)) {
+                return false;
+            }
+            var capturedUndo = undoQueue.Count > 0 ? undoQueue.Last() : null;
+            var published = Execution.AppSession.Current.DocStore.PublishFromMutable(Project);
+            var docToSave = published.Doc.FilePath == targetPath
+                ? published.Doc
+                : published.Doc with { FilePath = targetPath };
+            try {
+                await Execution.AppSession.Current.Lanes.RunAsync(Format.Ustx.SaveProjectWorkUnit.Shared, (targetPath, docToSave)).ConfigureAwait(false);
+            } catch (Exception ex) {
+                var e = new MessageCustomizableException($"Failed to save ustx: {targetPath}", $"<translate:errors.failed.save>: {targetPath}", ex);
+                ExecuteCmd(new ErrorMessageNotification(e));
+                return false;
+            }
+
+            await Execution.AppSession.Current.Lanes.Ui.RunAsync(() => {
+                Execution.ThreadGuard.AssertUi();
+                Project.FilePath = targetPath;
+                Project.Saved = true;
+                Recovered = false;
+                if (capturedUndo != null) {
+                    savedPoint = capturedUndo;
+                    autosavedPoint = capturedUndo;
+                }
+                Preferences.Default.RecoveryPath = string.Empty;
+                Preferences.Save();
+                PublishProjectDoc();
+                Publish(new SaveProjectNotification(targetPath));
+            }).ConfigureAwait(false);
+            return true;
+        }
+
         private void CrashSave() {
             try {
-                if (Project == null) {
-                    Log.Warning("Crash save project is null.");
-                    return;
+                var doc = Execution.AppSession.Current.DocStore.Doc;
+                if (doc.Id == Guid.Empty) {
+                    if (Project == null) {
+                        Log.Warning("Crash save project is null.");
+                        return;
+                    }
+                    doc = Doc.MutableProjectBridge.FromMutable(Project);
                 }
-                bool untitled = string.IsNullOrEmpty(Project.FilePath);
-                if (untitled) {
-                    Directory.CreateDirectory(PathManager.Inst.BackupsPath);
-                }
-                string dir = untitled
-                    ? PathManager.Inst.BackupsPath
-                    : Path.GetDirectoryName(Project.FilePath);
-                string filename = untitled
-                    ? "Untitled"
-                    : Path.GetFileNameWithoutExtension(Project.FilePath);
-                string backup = Path.Join(dir, filename + "-backup.ustx");
+                string backup = ResolveBackupPath(doc, "-backup.ustx", out _);
                 Log.Information($"Saving backup {backup}.");
-                Format.Ustx.AutoSave(backup, Project);
+                Format.Ustx.Save(backup, doc);
+                Preferences.Default.RecoveryPath = backup;
+                Preferences.Save();
                 Log.Information($"Saved backup {backup}.");
             } catch (Exception e) {
                 Log.Error(e, "Save backup failed.");
             }
         }
-        
+
         /// <returns>Returns translatable key for progress bar, or empty string.</returns>
         public string AutoSave() {
-            if (Project == null) {
+            if (Project == null || undoQueue.LastOrDefault() == autosavedPoint) {
                 return string.Empty;
             }
-            if (undoQueue.LastOrDefault() == autosavedPoint) {
-                Log.Information("Autosave skipped.");
-                return string.Empty;
-            }
+            Doc.PublishedDoc published;
+            string backup;
+            UCommandGroup? capturedUndo;
             try {
-                bool untitled = string.IsNullOrEmpty(Project.FilePath);
-                if (untitled) {
-                    Directory.CreateDirectory(PathManager.Inst.BackupsPath);
+                published = Execution.AppSession.Current.DocStore.Current;
+                if (published.Doc.Id != Project.Id) {
+                    published = Execution.AppSession.Current.DocStore.PublishFromMutable(Project);
                 }
-                string dir = untitled
-                    ? PathManager.Inst.BackupsPath
-                    : Path.GetDirectoryName(Project.FilePath);
-                string filename = untitled
-                    ? "Untitled"
-                    : Path.GetFileNameWithoutExtension(Project.FilePath);
-
+                backup = ResolveBackupPath(published.Doc, "-autosave.ustx", out string filename);
                 if (filename.EndsWith("-autosave")) {
                     Log.Information("Editing autosave file, not autosaving.");
                     return "errors.failed.autosave.isautosavefile";
                 }
-
-                string backup = Path.Join(dir, filename + "-autosave.ustx");
-                Log.Information($"Autosave {backup}.");
-                Format.Ustx.AutoSave(backup, Project);
-                Log.Information($"Autosaved {backup}.");
-                autosavedPoint = undoQueue.LastOrDefault();
+                capturedUndo = undoQueue.LastOrDefault();
             } catch (Exception e) {
-                Log.Error(e, "Autosave failed.");
+                Log.Error(e, "Failed to prepare autosave.");
                 return string.Empty;
             }
+
+            var doc = published.Doc;
+            var capturedProjectId = doc.Id;
+            _ = autoSaveCoalescer.Value.EnqueueAsync("autosave", published.Version, async ct => {
+                try {
+                    Log.Information($"Autosave {backup}.");
+                    await Execution.AppSession.Current.Lanes.RunAsync(Format.Ustx.SaveProjectWorkUnit.Shared, (backup, doc), ct).ConfigureAwait(false);
+                    if (Execution.AppSession.Current.DocStore.Doc.Id != capturedProjectId) {
+                        return;
+                    }
+                    Preferences.Default.RecoveryPath = backup;
+                    Preferences.Save();
+                    Log.Information($"Autosaved {backup}.");
+                    await Execution.AppSession.Current.Lanes.Ui.RunAsync(() => {
+                        if (Project?.Id == capturedProjectId) {
+                            autosavedPoint = capturedUndo;
+                        }
+                    }).ConfigureAwait(false);
+                } catch (OperationCanceledException) {
+                    throw;
+                } catch (Exception e) {
+                    Log.Error(e, $"Failed to autosave: {backup}");
+                }
+            });
             return string.Empty;
         }
 
@@ -298,29 +393,31 @@ namespace OpenUtau.Core {
             RenderView.Inst.InvalidateAll();
         }
 
+        public void Post(UCommand cmd) {
+            if (CommandSink != null) {
+                CommandSink(cmd);
+                return;
+            }
+            Execution.AppSession.Current.Lanes.Ui.TryPost(() => ExecuteCmd(cmd));
+        }
+
         public void ExecuteCmd(UCommand cmd) {
             if (CommandSink != null) {
                 CommandSink(cmd);
                 return;
             }
-            if (mainThread != Thread.CurrentThread) {
+            if (mainThread != null && mainThread != Thread.CurrentThread && postOnUIThread != null) {
                 if (!(cmd is ProgressBarNotification or PhraseRenderStateNotification)) {
                     Log.Warning($"{cmd} not on main thread");
                 }
-                PostOnUIThread(() => ExecuteCmd(cmd));
+                Execution.AppSession.Current.Lanes.Ui.TryPost(() => ExecuteCmd(cmd));
                 return;
             }
-            Util.ThreadGuard.AssertUi();
+            Execution.ThreadGuard.AssertUi();
             if (cmd is UNotification) {
                 if (cmd is SaveProjectNotification saveProjectNotif) {
-                    if (undoQueue.Count > 0) {
-                        savedPoint = undoQueue.Last();
-                    }
-                    if (string.IsNullOrEmpty(saveProjectNotif.Path)) {
-                        Format.Ustx.Save(Project.FilePath, Project);
-                    } else {
-                        Format.Ustx.Save(saveProjectNotif.Path, Project);
-                    }
+                    _ = SaveProjectAsync(saveProjectNotif.Path);
+                    return;
                 } else if (cmd is LoadProjectNotification notification) {
                     undoQueue.Clear();
                     redoQueue.Clear();
@@ -328,6 +425,9 @@ namespace OpenUtau.Core {
                     pendingValidate = null;
                     savedPoint = null;
                     autosavedPoint = null;
+                    if (autoSaveCoalescer.IsValueCreated) {
+                        autoSaveCoalescer.Value.CancelAll();
+                    }
                     Project = notification.project;
                     playPosTick = 0;
                     rangeStartTick = 0;
@@ -335,7 +435,10 @@ namespace OpenUtau.Core {
                     SingerManager.Inst.ReleaseSingersNotInUse(Project);
                     RenderView.Inst.ForgetAll();
                     Pipeline.DocumentSnapshotStore.Inst.ForgetAll();
+                    Execution.AppSession.Current.WorkGraph.ClearAll();
                     BumpRevision();
+                    RefreshSingerSnapshots();
+                    PublishProjectDoc();
                     DiffSingerRealCurveScheduler.CancelAll();
                 } else if (cmd is PhonemizedNotification) {
                     // Phonemized output is document content (UPhoneme list);
@@ -371,7 +474,9 @@ namespace OpenUtau.Core {
                     foreach (var track in Project.tracks) {
                         track.OnSingerRefreshed();
                     }
+                    RefreshSingerSnapshots();
                     ValidateAndRefresh();
+                    PublishProjectDoc();
                     if (cmd is OtoChangedNotification) {
                         ExecuteCmd(new PreRenderNotification());
                     }
@@ -403,6 +508,7 @@ namespace OpenUtau.Core {
             if (!undoGroup.DeferValidate) {
                 Pipeline.DocumentSnapshotStore.Inst.Invalidate(cmd.Impact);
                 QueueValidate(cmd.ValidateOptions);
+                PublishProjectDoc();
                 ScheduleRealCurveRefresh(cmd);
             }
         }
@@ -522,6 +628,7 @@ namespace OpenUtau.Core {
                 ValidateAndRefresh();
             }
             if (undoGroup.Commands.Count > 0) {
+                PublishProjectDoc();
                 Log.Information("Undo group {Name}: {Commands}", undoGroup.NameKey, DescribeCommands(undoGroup.Commands));
             }
             undoGroup.Merge();
@@ -534,8 +641,8 @@ namespace OpenUtau.Core {
         /// Apply commands without recording undo. Still notifies subscribers.
         /// </summary>
         public void ApplyTransient(IEnumerable<UCommand> commands, ValidateOptions? validateOptions = null, bool preRender = true) {
-            if (mainThread != Thread.CurrentThread) {
-                PostOnUIThread(() => ApplyTransient(commands, validateOptions, preRender));
+            if (mainThread != null && mainThread != Thread.CurrentThread && postOnUIThread != null) {
+                Execution.AppSession.Current.Lanes.Ui.TryPost(() => ApplyTransient(commands, validateOptions, preRender));
                 return;
             }
             var commandList = commands.ToList();
@@ -555,6 +662,7 @@ namespace OpenUtau.Core {
                         ExecuteCmd(new PreRenderNotification());
                     }
                 }
+                PublishProjectDoc();
             } finally {
                 RealTimePitchGenerationService.SuppressCallbacks = false;
             }
@@ -575,6 +683,7 @@ namespace OpenUtau.Core {
                 }
                 Publish(cmd, true);
             }
+            PublishProjectDoc();
             ScheduleRealCurveRefresh(undoGroup.Commands);
             undoGroup.Commands.Clear();
             ExecuteCmd(new PreRenderNotification());
@@ -597,6 +706,7 @@ namespace OpenUtau.Core {
                 Publish(cmd, true);
             }
             redoQueue.AddToBack(group);
+            PublishProjectDoc();
             ScheduleRealCurveRefresh(group.Commands);
             ExecuteCmd(new PreRenderNotification());
         }
@@ -618,6 +728,7 @@ namespace OpenUtau.Core {
                 Publish(cmd);
             }
             undoQueue.AddToBack(group);
+            PublishProjectDoc();
             ScheduleRealCurveRefresh(group.Commands);
             ExecuteCmd(new PreRenderNotification());
         }

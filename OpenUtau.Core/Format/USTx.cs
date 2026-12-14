@@ -1,8 +1,11 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using OpenUtau.Classic;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
@@ -107,32 +110,59 @@ namespace OpenUtau.Core.Format {
         }
 
         public static void Save(string filePath, UProject project) {
-            try {
-                project.ustxVersion = kUstxVersion;
-                project.FilePath = filePath;
-                project.BeforeSave();
-                File.WriteAllText(filePath, Yaml.DefaultSerializer.Serialize(project), Encoding.UTF8);
-                project.Saved = true;
-                project.AfterSave();
-                Preferences.Default.RecoveryPath = string.Empty;
-                Preferences.Save();
-                DocManager.Inst.Recovered = false;
-            } catch (Exception ex) {
-                var e = new MessageCustomizableException($"Failed to save ustx: {filePath}", $"<translate:errors.failed.save>: {filePath}", ex);
-                DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));
+            project.ustxVersion = kUstxVersion;
+            project.FilePath = filePath;
+            Save(filePath, Doc.MutableProjectBridge.FromMutable(project));
+            project.Saved = true;
+        }
+
+        private static readonly ConcurrentDictionary<string, object> savePathLocks =
+            new ConcurrentDictionary<string, object>(
+                OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+        /// <summary>
+        /// Serializes an immutable <see cref="Doc.ProjectDoc"/> snapshot atomically via a unique
+        /// temporary file, serialized per target path so saving never mutates the live project
+        /// or corrupts existing files.
+        /// </summary>
+        public static void Save(string filePath, Doc.ProjectDoc doc) {
+            var snapshot = Doc.MutableProjectBridge.ToMutable(doc);
+            snapshot.ustxVersion = kUstxVersion;
+            string? projectDir = Path.GetDirectoryName(string.IsNullOrEmpty(snapshot.FilePath) ? filePath : snapshot.FilePath);
+            if (!string.IsNullOrEmpty(projectDir) && snapshot.waveParts != null) {
+                foreach (var wp in snapshot.waveParts) {
+                    if (!string.IsNullOrEmpty(wp.FilePath)) {
+                        wp.relativePath = Path.GetRelativePath(projectDir, wp.FilePath);
+                    }
+                }
+            }
+            string yaml = Yaml.DefaultSerializer.Serialize(snapshot);
+            string normalizedPath = Path.GetFullPath(filePath);
+            var pathLock = savePathLocks.GetOrAdd(normalizedPath, static _ => new object());
+            lock (pathLock) {
+                string tmpPath = $"{filePath}.{Guid.NewGuid():N}.tmp";
+                try {
+                    File.WriteAllText(tmpPath, yaml, Encoding.UTF8);
+                    File.Move(tmpPath, filePath, overwrite: true);
+                } catch {
+                    try {
+                        if (File.Exists(tmpPath)) {
+                            File.Delete(tmpPath);
+                        }
+                    } catch { }
+                    throw;
+                }
             }
         }
 
-        public static void AutoSave(string filePath, UProject project) {
-            try {
-                project.ustxVersion = kUstxVersion;
-                project.BeforeSave();
-                File.WriteAllText(filePath, Yaml.DefaultSerializer.Serialize(project), Encoding.UTF8);
-                project.AfterSave();
-                Preferences.Default.RecoveryPath = filePath;
-                Preferences.Save();
-            } catch (Exception ex) {
-                Log.Error(ex, $"Failed to autosave: {filePath}");
+        public sealed class SaveProjectWorkUnit : Execution.IWorkUnit<(string FilePath, Doc.ProjectDoc Doc)> {
+            public static SaveProjectWorkUnit Shared { get; } = new SaveProjectWorkUnit();
+            public Execution.WorkLaneId Lane => Execution.WorkLaneId.Save;
+
+            public ValueTask RunAsync((string FilePath, Doc.ProjectDoc Doc) input, CancellationToken ct = default) {
+                ct.ThrowIfCancellationRequested();
+                Save(input.FilePath, input.Doc);
+                return ValueTask.CompletedTask;
             }
         }
 

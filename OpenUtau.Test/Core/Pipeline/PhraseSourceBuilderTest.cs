@@ -43,7 +43,7 @@ namespace OpenUtau.Core.Pipeline {
                 positionMs = phrase.positionMs,
                 estimatedLengthMs = phrase.durationMs + phrase.leadingMs,
             };
-            public Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo,
+            public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo,
                     CancellationTokenSource cancellation, bool isPreRender = false,
                     RenderPhraseEvents? renderEvents = null) => throw new NotImplementedException();
             public RenderPitchResult LoadRenderedPitch(RenderPhrase phrase) => null;
@@ -103,7 +103,7 @@ namespace OpenUtau.Core.Pipeline {
         readonly UProject previousProject;
 
         public PhraseSourceBuilderTest() {
-            builder = new PhraseSourceBuilder(TaskScheduler.Default);
+            builder = new PhraseSourceBuilder();
             var (project, _, _) = BuildFixture();
             previousProject = DocManager.Inst.TakeProjectForTest(project);
         }
