@@ -94,6 +94,7 @@ namespace OpenUtau.Core.WorkGraph {
             request.resolveOverridePhonemizer = name => GetOrCreateOverridePhonemizer(partId, name);
             _ = phonemizeCoalescer.EnqueueAsync(partId, async ct => {
                 var response = await PhonemizeWorkUnit.Shared.RunAsync(request, ct);
+                ct.ThrowIfCancellationRequested();
                 session.Lanes.Ui.TryPost(() => onCompleted(response));
             });
             return true;
@@ -120,7 +121,7 @@ namespace OpenUtau.Core.WorkGraph {
             return created;
         }
 
-        internal bool SchedulePhraseBuild(PhraseSource source, Action<PhraseSource, RenderPhrase[]> onCompleted) {
+        internal bool SchedulePhraseBuild(PhraseSource source, Action<PhraseSource, RenderPhrase[]?> onCompleted) {
             ArgumentNullException.ThrowIfNull(source);
             ArgumentNullException.ThrowIfNull(onCompleted);
             if (!BackgroundDocWorkerEnabled || Volatile.Read(ref disposed) != 0) {
@@ -129,9 +130,7 @@ namespace OpenUtau.Core.WorkGraph {
             _ = phraseBuildCoalescer.EnqueueAsync(source.PartId, source.Generation, async ct => {
                 var phrases = await PhraseBuildWorkUnit.Shared.RunAsync(source, ct);
                 ct.ThrowIfCancellationRequested();
-                if (phrases != null) {
-                    session.Lanes.Ui.TryPost(() => onCompleted(source, phrases));
-                }
+                session.Lanes.Ui.TryPost(() => onCompleted(source, phrases));
             });
             return true;
         }
@@ -141,8 +140,13 @@ namespace OpenUtau.Core.WorkGraph {
             session.NotifyStateChanged();
         }
 
-        public void ClearRenderPhrases(Guid partId) {
-            liveRenderPhrases.TryRemove(partId, out _);
+        public void ClearRenderPhrases(Guid partId, bool cancelPending = true) {
+            if (cancelPending) {
+                phraseBuildCoalescer.Cancel(partId);
+            }
+            if (liveRenderPhrases.TryRemove(partId, out _)) {
+                session.NotifyStateChanged();
+            }
         }
 
         public bool TryGetRenderPhrases(Guid partId, out ImmutableArray<RenderPhrase> phrases) {
@@ -323,11 +327,14 @@ namespace OpenUtau.Core.WorkGraph {
             pcmCache.TryGet(phraseHash, out pcm);
 
         public void PublishPhrasePcm(ulong phraseHash, int sampleRate, int channels, float[]? samples) {
+            if (samples == null) {
+                return;
+            }
             pcmCache.Set(phraseHash, new PhrasePcmData(
                 phraseHash,
                 sampleRate,
                 channels,
-                samples ?? Array.Empty<float>()));
+                samples));
             session.NotifyStateChanged();
         }
 
@@ -354,15 +361,22 @@ namespace OpenUtau.Core.WorkGraph {
             phonemeCache.Prune(active);
             phraseCache.Prune(active);
             waveCache.Prune(active);
+            var pruned = new HashSet<Guid>();
             foreach (var key in overridePhonemizers.Keys) {
                 if (!active.Contains(key.PartId)) {
                     overridePhonemizers.TryRemove(key, out _);
+                    pruned.Add(key.PartId);
                 }
             }
             foreach (var partId in liveRenderPhrases.Keys) {
                 if (!active.Contains(partId)) {
                     liveRenderPhrases.TryRemove(partId, out _);
+                    pruned.Add(partId);
                 }
+            }
+            foreach (var partId in pruned) {
+                phonemizeCoalescer.Cancel(partId);
+                phraseBuildCoalescer.Cancel(partId);
             }
         }
 

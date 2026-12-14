@@ -91,7 +91,6 @@ namespace OpenUtau.Core.Render {
 
     class RenderPartRequest {
         public UVoicePart part;
-        public long timestamp;
         public int trackNo;
         public RenderPhrase[] phrases;
         // Parallel to phrases: the phrase placement in the 44.1 kHz transport domain.
@@ -315,27 +314,26 @@ namespace OpenUtau.Core.Render {
         }
 
         private RenderPartRequest[] PrepareRequests() {
-            UVoicePart[] parts;
+            (UVoicePart part, int trackNo)[] parts;
             lock (project) {
                 parts = project.parts
                     .Where(part => part is UVoicePart && (trackNo == -1 || part.trackNo == trackNo))
                     .Where(part => !Preferences.Default.SkipRenderingMutedTracks || !project.tracks[part.trackNo].Muted)
-                    .Select(part => part as UVoicePart)
+                    .Select(part => ((UVoicePart)part, part.trackNo))
                     .ToArray();
             }
             // Wait for each part's latest phrase build, outside the project
             // lock, so the pass renders the newest phrases.
-            foreach (var part in parts) {
+            foreach (var (part, _) in parts) {
                 part.WaitPhraseSource(TimeSpan.FromSeconds(10));
             }
             var workGraph = AppSession.Current.WorkGraph;
             var requests = new List<RenderPartRequest>(parts.Length);
-            foreach (var part in parts) {
+            foreach (var (part, partTrackNo) in parts) {
                 if (workGraph.TryGetRenderPhrases(part.Id, out var graphPhrases)) {
                     requests.Add(new RenderPartRequest() {
                         part = part,
-                        timestamp = part.phraseAppliedGeneration,
-                        trackNo = part.trackNo,
+                        trackNo = partTrackNo,
                         phrases = graphPhrases.ToArray(),
                     });
                 } else {

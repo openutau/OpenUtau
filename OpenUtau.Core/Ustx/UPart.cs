@@ -324,19 +324,13 @@ namespace OpenUtau.Core.Ustx {
         // Snapshot on the UI thread; the heavy phrase build runs off-thread
         // and fills renderPhrases when it lands.
             if (!PhonemesUpToDate) {
-                lock (this) {
-                    renderPhrases.Clear();
-                }
-                Execution.AppSession.Current.WorkGraph.ClearRenderPhrases(Id);
+                ClearLivePhrases();
                 return;
             }
             long generation = phraseGeneration = Execution.AppSession.Current.NextPhraseGeneration();
             var source = Pipeline.PhraseSource.FromPart(project, track, this, generation);
             if (source == null) {
-                lock (this) {
-                    renderPhrases.Clear();
-                }
-                Execution.AppSession.Current.WorkGraph.ClearRenderPhrases(Id);
+                ClearLivePhrases();
                 return;
             }
             Pipeline.DocumentSnapshotStore.Inst.SetPart(this, source);
@@ -349,36 +343,48 @@ namespace OpenUtau.Core.Ustx {
                 ApplyPhraseSourceResult(source, source.BuildPhrases());
             } catch (Exception e) {
                 Log.Error(e, "Failed to build phrase source {part}", Id);
-                lock (this) {
-                    renderPhrases.Clear();
-                }
-                Execution.AppSession.Current.WorkGraph.ClearRenderPhrases(Id);
-                phraseGate.MarkCompleted(generation);
+                ApplyPhraseSourceResult(source, null);
             }
         }
 
-        private void ApplyPhraseBuildOnUi(Pipeline.PhraseSource source, RenderPhrase[] phrases) {
+        private void ClearLivePhrases() {
+            long gen = Execution.AppSession.Current.NextPhraseGeneration();
+            lock (this) {
+                phraseGeneration = gen;
+                phraseAppliedGeneration = gen;
+                renderPhrases.Clear();
+                Execution.AppSession.Current.WorkGraph.ClearRenderPhrases(Id);
+            }
+            phraseGate.MarkCompleted(gen);
+        }
+
+        private void ApplyPhraseBuildOnUi(Pipeline.PhraseSource source, RenderPhrase[]? phrases) {
             if (DocManager.Inst.Project?.parts.Contains(this) != true) {
+                phraseGate.MarkCompleted(source.Generation);
                 return;
             }
             ApplyPhraseSourceResult(source, phrases);
         }
 
-        internal void ApplyPhraseSourceResult(Pipeline.PhraseSource source, RenderPhrase[] phrases) {
+        internal void ApplyPhraseSourceResult(Pipeline.PhraseSource source, RenderPhrase[]? phrases) {
             bool applied;
             lock (this) {
                 applied = source.Generation > phraseAppliedGeneration;
                 if (applied) {
                     phraseAppliedGeneration = source.Generation;
                     renderPhrases.Clear();
-                    renderPhrases.AddRange(phrases);
+                    if (phrases != null) {
+                        renderPhrases.AddRange(phrases);
+                        Execution.AppSession.Current.WorkGraph.PublishRenderPhrases(
+                            Id, System.Collections.Immutable.ImmutableArray.Create(phrases));
+                    } else {
+                        Execution.AppSession.Current.WorkGraph.ClearRenderPhrases(Id, cancelPending: false);
+                    }
                 }
             }
             if (!applied) {
                 return;
             }
-            Execution.AppSession.Current.WorkGraph.PublishRenderPhrases(
-                Id, System.Collections.Immutable.ImmutableArray.Create(phrases));
             phraseGate.MarkCompleted(source.Generation);
             if (DocManager.Inst.MainScheduler != null) {
                 RenderView.Inst.InvalidateAll();
@@ -415,7 +421,6 @@ namespace OpenUtau.Core.Ustx {
             lock (this) {
                 return new RenderPartRequest() {
                     part = this,
-                    timestamp = notesTimestamp,
                     trackNo = trackNo,
                     phrases = renderPhrases.ToArray(),
                 };

@@ -112,7 +112,9 @@ namespace OpenUtau.Core.Pipeline {
 
         public void Dispose() {
             DocManager.Inst.TakeProjectForTest(previousProject);
-            Execution.AppSession.Current.WorkGraph.BackgroundDocWorkerEnabled = previousBackgroundEnabled;
+            var workGraph = Execution.AppSession.Current.WorkGraph;
+            workGraph.BackgroundDocWorkerEnabled = previousBackgroundEnabled;
+            workGraph.ClearAll();
         }
 
         static bool PushPhraseBuild(PhraseSource source, UVoicePart part) {
