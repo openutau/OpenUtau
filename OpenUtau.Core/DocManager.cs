@@ -64,6 +64,30 @@ namespace OpenUtau.Core {
             Pipeline.DocumentSnapshotStore.Inst.SetRevision(Revision);
         }
 
+        private void PublishProjectDoc() {
+            var singers = Execution.AppSession.Current.Singers;
+            foreach (var track in Project.tracks) {
+                if (track.Singer != null &&
+                        (!singers.TryGet(track.Singer.Id, out var existing) ||
+                         existing.Loaded != track.Singer.Loaded ||
+                         existing.Found != track.Singer.Found)) {
+                    singers.Publish(track.Singer);
+                }
+            }
+            Execution.AppSession.Current.DocStore.PublishFromMutable(Project);
+        }
+
+        private void RefreshSingerSnapshots() {
+            var store = Execution.AppSession.Current.Singers;
+            store.Clear();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var track in Project.tracks) {
+                if (track.Singer != null && seen.Add(track.Singer.Id)) {
+                    store.Publish(track.Singer);
+                }
+            }
+        }
+
         /// <summary>
         /// Test seam: when set, commands are routed here instead of the normal
         /// main-thread post/execute path.
@@ -344,6 +368,8 @@ namespace OpenUtau.Core {
                     RenderView.Inst.ForgetAll();
                     Pipeline.DocumentSnapshotStore.Inst.ForgetAll();
                     BumpRevision();
+                    RefreshSingerSnapshots();
+                    PublishProjectDoc();
                     DiffSingerRealCurveScheduler.CancelAll();
                 } else if (cmd is PhonemizedNotification) {
                     // Phonemized output is document content (UPhoneme list);
@@ -379,7 +405,9 @@ namespace OpenUtau.Core {
                     foreach (var track in Project.tracks) {
                         track.OnSingerRefreshed();
                     }
+                    RefreshSingerSnapshots();
                     ValidateAndRefresh();
+                    PublishProjectDoc();
                     if (cmd is OtoChangedNotification) {
                         ExecuteCmd(new PreRenderNotification());
                     }
@@ -411,6 +439,7 @@ namespace OpenUtau.Core {
             if (!undoGroup.DeferValidate) {
                 Pipeline.DocumentSnapshotStore.Inst.Invalidate(cmd.Impact);
                 QueueValidate(cmd.ValidateOptions);
+                PublishProjectDoc();
                 ScheduleRealCurveRefresh(cmd);
             }
         }
@@ -530,6 +559,7 @@ namespace OpenUtau.Core {
                 ValidateAndRefresh();
             }
             if (undoGroup.Commands.Count > 0) {
+                PublishProjectDoc();
                 Log.Information("Undo group {Name}: {Commands}", undoGroup.NameKey, DescribeCommands(undoGroup.Commands));
             }
             undoGroup.Merge();
@@ -563,6 +593,7 @@ namespace OpenUtau.Core {
                         ExecuteCmd(new PreRenderNotification());
                     }
                 }
+                PublishProjectDoc();
             } finally {
                 RealTimePitchGenerationService.SuppressCallbacks = false;
             }
@@ -583,6 +614,7 @@ namespace OpenUtau.Core {
                 }
                 Publish(cmd, true);
             }
+            PublishProjectDoc();
             ScheduleRealCurveRefresh(undoGroup.Commands);
             undoGroup.Commands.Clear();
             ExecuteCmd(new PreRenderNotification());
@@ -605,6 +637,7 @@ namespace OpenUtau.Core {
                 Publish(cmd, true);
             }
             redoQueue.AddToBack(group);
+            PublishProjectDoc();
             ScheduleRealCurveRefresh(group.Commands);
             ExecuteCmd(new PreRenderNotification());
         }
@@ -626,6 +659,7 @@ namespace OpenUtau.Core {
                 Publish(cmd);
             }
             undoQueue.AddToBack(group);
+            PublishProjectDoc();
             ScheduleRealCurveRefresh(group.Commands);
             ExecuteCmd(new PreRenderNotification());
         }

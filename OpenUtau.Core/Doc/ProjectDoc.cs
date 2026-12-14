@@ -1,0 +1,446 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
+using OpenUtau.Core.Ustx;
+
+namespace OpenUtau.Core.Doc {
+    // --- Project Root ---
+
+    /// <summary>
+    /// Immutable authored project document root. Safe to read lock-free from any execution lane.
+    /// </summary>
+    public sealed record ProjectDoc(
+            Guid Id,
+            string Name,
+            string Comment,
+            string OutputDir,
+            string CacheDir,
+            string FilePath,
+            bool Saved,
+            int Key,
+            int ExpPrimary,
+            int ExpSecondary,
+            ImmutableArray<string> ExpSelectors,
+            ImmutableDictionary<string, ExpressionDescriptorDoc> Expressions,
+            ImmutableArray<ExpressionGraphDoc> ExpressionGraphs,
+            ImmutableDictionary<string, string> DefaultExpressionGraphs,
+            TimeAxisDoc TimeAxis,
+            ImmutableArray<TrackDoc> Tracks,
+            ImmutableArray<PartDoc> Parts) {
+        private sealed class IndexCache<T> {
+            public readonly ImmutableArray<T> Source;
+            public readonly Dictionary<Guid, T> Map;
+
+            public IndexCache(ImmutableArray<T> source, Dictionary<Guid, T> map) {
+                Source = source;
+                Map = map;
+            }
+        }
+
+        public static ProjectDoc Empty { get; } = new ProjectDoc(
+            Id: Guid.Empty,
+            Name: "New Project",
+            Comment: string.Empty,
+            OutputDir: "Vocal",
+            CacheDir: "UCache",
+            FilePath: string.Empty,
+            Saved: false,
+            Key: 0,
+            ExpPrimary: 0,
+            ExpSecondary: 1,
+            ExpSelectors: ImmutableArray<string>.Empty,
+            Expressions: ImmutableDictionary<string, ExpressionDescriptorDoc>.Empty,
+            ExpressionGraphs: ImmutableArray<ExpressionGraphDoc>.Empty,
+            DefaultExpressionGraphs: ImmutableDictionary<string, string>.Empty,
+            TimeAxis: TimeAxisDoc.Default,
+            Tracks: ImmutableArray<TrackDoc>.Empty,
+            Parts: ImmutableArray<PartDoc>.Empty);
+
+        public int Resolution => TimeAxis.Resolution;
+
+        public int EndTick {
+            get {
+                int end = 0;
+                for (int i = 0; i < Parts.Length; i++) {
+                    int partEnd = Parts[i].End;
+                    if (partEnd > end) {
+                        end = partEnd;
+                    }
+                }
+                return end;
+            }
+        }
+
+        public bool SoloTrackExist {
+            get {
+                for (int i = 0; i < Tracks.Length; i++) {
+                    if (Tracks[i].Solo) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
+
+        // Self-validating lazy lookup caches: reused across `with` expressions
+        // and incremental edits whenever Tracks/Parts didn't change.
+        private volatile IndexCache<TrackDoc>? tracksIndex;
+        private volatile IndexCache<PartDoc>? partsIndex;
+
+        internal void CarryIndexCachesFrom(ProjectDoc previous, bool tracksSame, bool partsSame) {
+            if (tracksSame) {
+                tracksIndex = previous.tracksIndex;
+            }
+            if (partsSame) {
+                partsIndex = previous.partsIndex;
+            }
+        }
+
+        public bool TryGetTrack(Guid id, [NotNullWhen(true)] out TrackDoc? track) {
+            var cache = tracksIndex;
+            if (cache == null || cache.Source != Tracks) {
+                var map = new Dictionary<Guid, TrackDoc>(Tracks.Length);
+                for (int i = 0; i < Tracks.Length; i++) {
+                    map[Tracks[i].Id] = Tracks[i];
+                }
+                cache = new IndexCache<TrackDoc>(Tracks, map);
+                tracksIndex = cache;
+            }
+            return cache.Map.TryGetValue(id, out track);
+        }
+
+        public bool TryGetPart(Guid id, [NotNullWhen(true)] out PartDoc? part) {
+            var cache = partsIndex;
+            if (cache == null || cache.Source != Parts) {
+                var map = new Dictionary<Guid, PartDoc>(Parts.Length);
+                for (int i = 0; i < Parts.Length; i++) {
+                    map[Parts[i].Id] = Parts[i];
+                }
+                cache = new IndexCache<PartDoc>(Parts, map);
+                partsIndex = cache;
+            }
+            return cache.Map.TryGetValue(id, out part);
+        }
+
+        public TrackDoc? GetTrackByNo(int trackNo) {
+            return trackNo >= 0 && trackNo < Tracks.Length ? Tracks[trackNo] : null;
+        }
+    }
+
+    // --- TimeAxis ---
+
+    public readonly record struct TempoPoint(int Position, double Bpm);
+
+    public readonly record struct TimeSignaturePoint(int BarPosition, int BeatPerBar, int BeatUnit);
+
+    /// <summary>
+    /// Immutable snapshot of a project's tempo map and time signatures, holding a
+    /// pre-built read-only <see cref="TimeAxis"/> for lock-free tick/ms conversion.
+    /// </summary>
+    public sealed class TimeAxisDoc {
+        public static TimeAxisDoc Default { get; } = Create(
+            480,
+            ImmutableArray.Create(new TimeSignaturePoint(0, 4, 4)),
+            ImmutableArray.Create(new TempoPoint(0, 120)));
+
+        public int Resolution { get; }
+        public ImmutableArray<TimeSignaturePoint> TimeSignatures { get; }
+        public ImmutableArray<TempoPoint> Tempos { get; }
+
+        private readonly TimeAxis axis;
+
+        internal TimeAxisDoc(
+                int resolution,
+                ImmutableArray<TimeSignaturePoint> timeSignatures,
+                ImmutableArray<TempoPoint> tempos,
+                TimeAxis axis) {
+            Resolution = resolution;
+            TimeSignatures = timeSignatures;
+            Tempos = tempos;
+            this.axis = axis;
+        }
+
+        public static TimeAxisDoc Create(
+                int resolution,
+                ImmutableArray<TimeSignaturePoint> timeSignatures,
+                ImmutableArray<TempoPoint> tempos) {
+            var tempProject = new UProject {
+                timeSignatures = new List<UTimeSignature>(timeSignatures.Length),
+                tempos = new List<UTempo>(tempos.Length),
+            };
+            foreach (var ts in timeSignatures) {
+                tempProject.timeSignatures.Add(new UTimeSignature(ts.BarPosition, ts.BeatPerBar, ts.BeatUnit));
+            }
+            foreach (var t in tempos) {
+                tempProject.tempos.Add(new UTempo(t.Position, t.Bpm));
+            }
+            var built = new TimeAxis();
+            built.BuildSegments(tempProject);
+            return new TimeAxisDoc(resolution, timeSignatures, tempos, built);
+        }
+
+        public double TickPosToMsPos(double tick) => axis.TickPosToMsPos(tick);
+        public int MsPosToTickPos(double ms) => axis.MsPosToTickPos(ms);
+        public double MsBetweenTickPos(double tickPos, double tickEnd) => axis.MsBetweenTickPos(tickPos, tickEnd);
+        public int TicksBetweenMsPos(double msPos, double msEnd) => axis.TicksBetweenMsPos(msPos, msEnd);
+        public void TickPosToBarBeat(int tick, out int bar, out int beat, out int remainingTicks)
+            => axis.TickPosToBarBeat(tick, out bar, out beat, out remainingTicks);
+        public int BarBeatToTickPos(int bar, int beat) => axis.BarBeatToTickPos(bar, beat);
+        public TimeAxis CloneTimeAxis() => axis.Clone();
+    }
+
+    // --- Tracks ---
+
+    public sealed record RenderSettingsDoc(string? Renderer, string? Resampler, string? Wavtool) {
+        public static RenderSettingsDoc Empty { get; } = new RenderSettingsDoc(null, null, null);
+    }
+
+    public sealed record MixFxDoc(
+        bool Enabled,
+        bool EqEnabled,
+        bool CompEnabled,
+        bool ReverbEnabled,
+        string EqPreset,
+        string CompPreset,
+        string ReverbPreset,
+        double EqLowDb,
+        double EqMidFreq,
+        double EqMidDb,
+        double EqHighDb,
+        double CompThresholdDb,
+        double CompRatio,
+        double CompMakeupDb,
+        double ReverbSize,
+        double ReverbDamp,
+        double ReverbWet,
+        double ReverbPreDelayMs);
+
+    public sealed record TrackDoc(
+        Guid Id,
+        int TrackNo,
+        string TrackName,
+        string TrackColor,
+        string? SingerId,
+        string? PhonemizerName,
+        RenderSettingsDoc RendererSettings,
+        bool Mute,
+        bool Solo,
+        bool Muted,
+        double Volume,
+        double Pan,
+        MixFxDoc? MixFx,
+        ImmutableArray<ExpressionDescriptorDoc> TrackExpressions,
+        string? ExpressionGraph,
+        ImmutableArray<string> VoiceColorNames);
+
+    // --- Parts ---
+
+    public abstract record PartDoc(
+            Guid Id,
+            string Name,
+            string Comment,
+            int TrackNo,
+            int Position,
+            int Duration) {
+        public int End => Position + Duration;
+    }
+
+    public sealed record VoicePartDoc(
+            Guid Id,
+            string Name,
+            string Comment,
+            int TrackNo,
+            int Position,
+            int Duration,
+            ImmutableArray<NoteDoc> Notes,
+            ImmutableArray<CurveDoc> Curves,
+            ImmutableArray<MaskedCurveDoc> MaskedCurves)
+        : PartDoc(Id, Name, Comment, TrackNo, Position, Duration) {
+        public CurveDoc? FindCurve(string abbr) {
+            for (int i = 0; i < Curves.Length; i++) {
+                if (Curves[i].Abbr == abbr) {
+                    return Curves[i];
+                }
+            }
+            return null;
+        }
+
+        public MaskedCurveDoc? FindMaskedCurve(string abbr) {
+            for (int i = 0; i < MaskedCurves.Length; i++) {
+                if (MaskedCurves[i].Abbr == abbr) {
+                    return MaskedCurves[i];
+                }
+            }
+            return null;
+        }
+    }
+
+    public sealed record WavePartDoc(
+            Guid Id,
+            string Name,
+            string Comment,
+            int TrackNo,
+            int Position,
+            int Duration,
+            string FilePath,
+            string RelativePath,
+            double FileDurationMs,
+            int Skip,
+            int Trim,
+            int FadeIn,
+            int FadeOut)
+        : PartDoc(Id, Name, Comment, TrackNo, Position, Duration);
+
+    // --- Notes, Expressions & Curves ---
+
+    public sealed record NoteDoc(
+            Guid Id,
+            int Position,
+            int Duration,
+            int Tone,
+            int Tuning,
+            string Lyric,
+            PitchDoc Pitch,
+            VibratoDoc Vibrato,
+            string? PhonemizerOverride,
+            ImmutableArray<NoteExpressionDoc> PhonemeExpressions,
+            ImmutableArray<PhonemeOverrideDoc> PhonemeOverrides) {
+        public int End => Position + Duration;
+        public float AdjustedTone => Tone + Tuning / 100f;
+    }
+
+    public sealed record ExpressionDescriptorDoc(
+        string Name,
+        string Abbr,
+        UExpressionType Type,
+        float Min,
+        float Max,
+        float DefaultValue,
+        float CustomDefaultValue,
+        bool IsFlag,
+        string Flag,
+        ImmutableArray<string> Options,
+        bool SkipOutputIfDefault);
+
+    public sealed record ExpressionGraphDoc(
+        string Id,
+        string? Name,
+        string? Renderer,
+        string? PreferredPitchCurve,
+        ImmutableArray<GraphNodeDoc> Nodes,
+        ImmutableArray<GraphLinkDoc> Links);
+
+    public sealed record GraphNodeDoc(
+        int Id,
+        string? Type,
+        ImmutableDictionary<string, string> Parameters,
+        float X,
+        float Y);
+
+    public readonly record struct GraphLinkDoc(
+        int From,
+        string? FromPort,
+        int To,
+        string? ToPort);
+
+    public readonly record struct NoteExpressionDoc(int? Index, string Abbr, float Value);
+
+    public readonly record struct PhonemeOverrideDoc(
+        int Index,
+        string? Phoneme,
+        int? Offset,
+        float? PreutterDelta,
+        float? OverlapDelta,
+        float? AttackTimeDelta,
+        float? ReleaseTimeDelta);
+
+    public readonly record struct PitchPointDoc(float X, float Y, PitchPointShape Shape);
+
+    public readonly record struct VibratoDoc(
+        float Length,
+        float Period,
+        float Depth,
+        float In,
+        float Out,
+        float Shift,
+        float Drift,
+        float VolLink) {
+        public float NormalizedStart => 1f - Length / 100f;
+    }
+
+    public sealed record PitchDoc(ImmutableArray<PitchPointDoc> Data, bool SnapFirst) {
+        public static PitchDoc Empty { get; } = new PitchDoc(ImmutableArray<PitchPointDoc>.Empty, SnapFirst: true);
+    }
+
+    public sealed record CurveDoc(string Abbr, ImmutableArray<int> Xs, ImmutableArray<int> Ys) {
+        public const int Interval = 5;
+
+        public bool IsEmpty {
+            get {
+                if (Xs.IsDefaultOrEmpty) {
+                    return true;
+                }
+                for (int i = 0; i < Ys.Length; i++) {
+                    if (Ys[i] != 0) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        }
+
+        public int Sample(int x, float defaultValue) {
+            int idx = Xs.BinarySearch(x);
+            if (idx >= 0) {
+                return Ys[idx];
+            }
+            idx = ~idx;
+            if (idx > 0 && idx < Xs.Length) {
+                return (int)Math.Round(MusicMath.Linear(Xs[idx - 1], Xs[idx], Ys[idx - 1], Ys[idx], x));
+            }
+            return (int)defaultValue;
+        }
+    }
+
+    public sealed record MaskedRunDoc(int X, ImmutableArray<float> Ys) {
+        public int End => X + (Ys.Length - 1) * CurveDoc.Interval;
+    }
+
+    public sealed record MaskedCurveDoc(string Abbr, ImmutableArray<MaskedRunDoc> Runs) {
+        public bool IsEmpty {
+            get {
+                for (int i = 0; i < Runs.Length; i++) {
+                    if (Runs[i].Ys.Length > 0) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        }
+
+        public bool TrySample(double tick, out float value) {
+            value = 0;
+            int lo = 0, hi = Runs.Length - 1, found = -1;
+            while (lo <= hi) {
+                int mid = (lo + hi) / 2;
+                if (Runs[mid].X <= tick) {
+                    found = mid;
+                    lo = mid + 1;
+                } else {
+                    hi = mid - 1;
+                }
+            }
+            if (found < 0 || Runs[found].Ys.Length == 0 || tick > Runs[found].End) {
+                return false;
+            }
+            var run = Runs[found];
+            double pos = (tick - run.X) / CurveDoc.Interval;
+            int i = Math.Min((int)Math.Floor(pos), run.Ys.Length - 1);
+            value = i == run.Ys.Length - 1
+                ? run.Ys[i]
+                : (float)(run.Ys[i] + (pos - i) * (run.Ys[i + 1] - run.Ys[i]));
+            return true;
+        }
+    }
+}

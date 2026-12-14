@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Pipeline;
 using OpenUtau.Core.Render;
 using Serilog;
@@ -17,6 +18,8 @@ namespace OpenUtau.Core.Execution {
 
         public Guid Id { get; } = Guid.NewGuid();
         public WorkLanes Lanes { get; }
+        public DocStore DocStore { get; }
+        public SingerSnapshotStore Singers { get; }
         public DocumentSnapshotStore Snapshots { get; }
         public RenderView RenderView { get; }
 
@@ -35,6 +38,8 @@ namespace OpenUtau.Core.Execution {
 
         public ProjectSession(WorkLanesOptions? laneOptions = null) {
             Lanes = new WorkLanes(laneOptions);
+            DocStore = new DocStore(this);
+            Singers = new SingerSnapshotStore();
             Snapshots = new DocumentSnapshotStore();
             RenderView = new RenderView();
         }
@@ -51,8 +56,9 @@ namespace OpenUtau.Core.Execution {
             });
         }
 
-        public long NotifyStateChanged() {
-            long version = Interlocked.Increment(ref stateVersion);
+        internal long NextStateVersion() => Interlocked.Increment(ref stateVersion);
+
+        internal void EmitStateChanged(long version) {
             var handlers = StateChanged;
             if (handlers != null) {
                 foreach (Action<long> handler in handlers.GetInvocationList()) {
@@ -63,6 +69,11 @@ namespace OpenUtau.Core.Execution {
                     }
                 }
             }
+        }
+
+        public long NotifyStateChanged() {
+            long version = NextStateVersion();
+            EmitStateChanged(version);
             return version;
         }
 
