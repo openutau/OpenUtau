@@ -12,15 +12,17 @@ using YamlDotNet.Serialization;
 
 namespace OpenUtau.Core.Ustx {
     public abstract class UPart {
+        private Guid id = Guid.NewGuid();
+        /// <summary>Stable UUID for this part, saved in the .ustx file.</summary>
+        [YamlMember(Order = -1)]
+        public Guid Id {
+            get => id;
+            set => id = value == Guid.Empty ? Guid.NewGuid() : value;
+        }
         public string name = "New Part";
         public string comment = string.Empty;
         public int trackNo;
         public int position = 0;
-
-        /// <summary>
-        /// Stable identity that survives clone / cut-paste / reload.
-        /// </summary>
-        [YamlIgnore] public Pipeline.PartId Id { get; internal set; } = Pipeline.PartId.New();
 
         [YamlIgnore] public virtual string DisplayName { get; }
         [YamlIgnore] public virtual int Duration { set; get; }
@@ -354,7 +356,7 @@ namespace OpenUtau.Core.Ustx {
                 }
                 return;
             }
-            long generation = ++phraseGeneration;
+            long generation = phraseGeneration = Execution.AppSession.Current.NextPhraseGeneration();
             var source = Pipeline.PhraseSource.FromPart(project, track, this, generation);
             if (source == null) {
                 lock (this) {
@@ -426,7 +428,6 @@ namespace OpenUtau.Core.Ustx {
 
         public override UPart Clone() {
             return new UVoicePart() {
-                Id = Id,
                 name = name,
                 comment = comment,
                 trackNo = trackNo,
@@ -492,7 +493,6 @@ namespace OpenUtau.Core.Ustx {
 
         public override UPart Clone() {
             var part = new UWavePart() {
-                Id = Id,
                 _filePath = _filePath,
                 relativePath = relativePath,
                 skip = skip,
@@ -523,24 +523,18 @@ namespace OpenUtau.Core.Ustx {
                 }
             }
             UpdateDuration(project);
-            Peaks = Task.Run(() => {
-                var stopwatch = Stopwatch.StartNew();
-                using (var waveStream = Format.Wave.OpenFile(FilePath)) {
-                    var samples = Format.Wave.GetStereoSamples(waveStream);
+            var key = new WorkGraph.WavePartKey(FilePath ?? string.Empty, skip, trim, fadein, fadeout, fileDurationMs);
+            Peaks = Execution.AppSession.Current.Lanes.Io.RunAsync(() => {
+                var (data, samples) = WorkGraph.WaveLoadWorkUnit.Load(Id, FilePath, key);
+                if (!data.Missing && samples != null) {
                     lock (loadLockObj) {
-                        sampleRate = 44100; // GetStereoSamples resamples waveStream.
+                        sampleRate = data.SampleRate;
                         Samples = samples;
                     }
                 }
-                stopwatch.Stop();
-                Log.Information($"Loaded {FilePath} {stopwatch.Elapsed}");
-
-                stopwatch.Restart();
-                var peaks = new Format.WavePeaks(Samples, channels, sampleRate);
-                stopwatch.Stop();
-                Log.Information($"Built peaks {FilePath} {stopwatch.Elapsed}");
-                return peaks;
-            });
+                Execution.AppSession.Current.WorkGraph.PublishWaveData(data);
+                return data.Peaks;
+            }).AsTask();
         }
 
         public override void Validate(ValidateOptions options, UProject project, UTrack track) {

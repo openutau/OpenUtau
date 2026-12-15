@@ -43,7 +43,7 @@ namespace OpenUtau.Core.Pipeline {
                 positionMs = phrase.positionMs,
                 estimatedLengthMs = phrase.durationMs + phrase.leadingMs,
             };
-            public Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo,
+            public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo,
                     CancellationTokenSource cancellation, bool isPreRender = false,
                     RenderPhraseEvents? renderEvents = null) => throw new NotImplementedException();
             public RenderPitchResult LoadRenderedPitch(RenderPhrase phrase) => null;
@@ -103,7 +103,7 @@ namespace OpenUtau.Core.Pipeline {
         readonly UProject previousProject;
 
         public PhraseSourceBuilderTest() {
-            builder = new PhraseSourceBuilder(TaskScheduler.Default);
+            builder = new PhraseSourceBuilder();
             var (project, _, _) = BuildFixture();
             previousProject = DocManager.Inst.TakeProjectForTest(project);
         }
@@ -114,8 +114,8 @@ namespace OpenUtau.Core.Pipeline {
         }
 
         static bool WaitUntil(Func<bool> condition, int timeoutMs) {
-            var deadline = Environment.TickCount + timeoutMs;
-            while (Environment.TickCount < deadline) {
+            var deadline = Environment.TickCount64 + timeoutMs;
+            while (Environment.TickCount64 < deadline) {
                 if (condition()) {
                     return true;
                 }
@@ -229,12 +229,12 @@ namespace OpenUtau.Core.Pipeline {
     public class DocumentSnapshotStoreTest {
         const int TrackNo = 9999;
         readonly DocumentSnapshotStore store = DocumentSnapshotStore.Inst;
-        readonly PartId partId = PartId.New();
-        readonly PartId otherPartId = PartId.New();
+        readonly Guid partId = Guid.NewGuid();
+        readonly Guid otherPartId = Guid.NewGuid();
 
         UVoicePart MakePart() {
             var part = new UVoicePart { trackNo = TrackNo };
-            part.Id = PartId.New();
+            part.Id = Guid.NewGuid();
             return part;
         }
 

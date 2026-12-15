@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using NAudio.Wave;
@@ -99,57 +98,54 @@ namespace OpenUtau.Core.DiffSinger {
                 && IRenderer.GapOverlapsPadding(this, track, prev, next);
         }
 
-        public Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender, RenderPhraseEvents? renderEvents = null) {
-            var task = Task.Run(() => {
-                lock (lockObj) {
-                    // The static lock serializes DiffSinger renders; the DirectML scope additionally
-                    // keeps them from overlapping pitch/variance work or session disposal.
-                    using var dmlScope = Onnx.EnterDmlScope();
-                    if (cancellation.IsCancellationRequested) {
-                        return new RenderResult();
-                    }
-                    var result = Layout(phrase);
-
-                    // calculate real depth
-                    var singer = (DiffSingerSinger) phrase.singer;
-                    double depth;
-                    int steps = Preferences.Default.DiffSingerSteps;
-                    if (singer.dsConfig.useVariableDepth) {
-                        double maxDepth = singer.dsConfig.maxDepth;
-                        if (maxDepth < 0) {
-                            throw new InvalidDataException("Max depth is unset or is negative.");
-                        }
-                        depth = Math.Min(Preferences.Default.DiffSingerDepth, maxDepth);
-                    } else {
-                        depth = 1.0;
-                    }
-                    var wavName = $"ds-{phrase.hash:x16}-depth{depth:f2}-steps{steps}.wav";
-                    var wavPath = Path.Join(PathManager.Inst.CachePath, wavName);
-                    phrase.AddCacheFile(wavPath);
-                    string progressInfo = $"Track {trackNo + 1}: {this} depth={depth:f2} steps={steps} \"{string.Join(" ", phrase.phones.Select(p => p.phoneme))}\"";
-                    if (File.Exists(wavPath)) {
-                        try {
-                            using (var waveStream = Wave.OpenFile(wavPath)) {
-                                result.samples = Wave.GetSamples(waveStream.ToSampleProvider().ToMono(1, 0));
-                            }
-                        } catch (Exception e) {
-                            Log.Error(e, "Failed to read cached render, re-rendering.");
-                        }
-                    }
-                    if (result.samples == null) {
-                        result.samples = InvokeDiffsinger(phrase, depth, steps, cancellation, renderEvents);
-                        if (result.samples != null) {
-                            Wave.WriteMono16Wav(wavPath, result.samples);
-                        }
-                    }
-                    if (result.samples != null) {
-                        Renderers.ApplyDynamics(phrase, result);
-                    }
-                    progress.Complete(phrase.phones.Length, progressInfo);
-                    return result;
+        public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender, RenderPhraseEvents? renderEvents = null) {
+            lock (lockObj) {
+                // The static lock serializes DiffSinger renders; the DirectML scope additionally
+                // keeps them from overlapping pitch/variance work or session disposal.
+                using var dmlScope = Onnx.EnterDmlScope();
+                if (cancellation.IsCancellationRequested) {
+                    return new RenderResult();
                 }
-            });
-            return task;
+                var result = Layout(phrase);
+
+                // calculate real depth
+                var singer = (DiffSingerSinger) phrase.singer;
+                double depth;
+                int steps = Preferences.Default.DiffSingerSteps;
+                if (singer.dsConfig.useVariableDepth) {
+                    double maxDepth = singer.dsConfig.maxDepth;
+                    if (maxDepth < 0) {
+                        throw new InvalidDataException("Max depth is unset or is negative.");
+                    }
+                    depth = Math.Min(Preferences.Default.DiffSingerDepth, maxDepth);
+                } else {
+                    depth = 1.0;
+                }
+                var wavName = $"ds-{phrase.hash:x16}-depth{depth:f2}-steps{steps}.wav";
+                var wavPath = Path.Join(PathManager.Inst.CachePath, wavName);
+                phrase.AddCacheFile(wavPath);
+                string progressInfo = $"Track {trackNo + 1}: {this} depth={depth:f2} steps={steps} \"{string.Join(" ", phrase.phones.Select(p => p.phoneme))}\"";
+                if (File.Exists(wavPath)) {
+                    try {
+                        using (var waveStream = Wave.OpenFile(wavPath)) {
+                            result.samples = Wave.GetSamples(waveStream.ToSampleProvider().ToMono(1, 0));
+                        }
+                    } catch (Exception e) {
+                        Log.Error(e, "Failed to read cached render, re-rendering.");
+                    }
+                }
+                if (result.samples == null) {
+                    result.samples = InvokeDiffsinger(phrase, depth, steps, cancellation, renderEvents);
+                    if (result.samples != null) {
+                        Wave.WriteMono16Wav(wavPath, result.samples);
+                    }
+                }
+                if (result.samples != null) {
+                    Renderers.ApplyDynamics(phrase, result);
+                }
+                progress.Complete(phrase.phones.Length, progressInfo);
+                return result;
+            }
         }
         /*result format: 
         result.samples: Rendered audio, float[]

@@ -33,6 +33,9 @@ namespace OpenUtau.Core {
         public override void Execute() {
             if (track.TrackNo < project.tracks.Count) project.tracks.Insert(track.TrackNo, track);
             else project.tracks.Add(track);
+            if (project.tracks.Any(other => other != track && other.Id == track.Id)) {
+                track.Id = Guid.NewGuid();
+            }
             UpdateTrackNo();
         }
         public override void Unexecute() { project.tracks.Remove(track); UpdateTrackNo(); }
@@ -53,6 +56,9 @@ namespace OpenUtau.Core {
             project.tracks.Remove(track);
             foreach (var part in removedParts) {
                 project.parts.Remove(part);
+                if (part is UVoicePart voicePart) {
+                    project.UntrackNoteIds(voicePart.notes);
+                }
                 part.trackNo = -1;
             }
             UpdateTrackNo();
@@ -62,8 +68,12 @@ namespace OpenUtau.Core {
                 project.tracks.Insert(track.TrackNo, track);
             else
                 project.tracks.Add(track);
-            foreach (var part in removedParts)
+            foreach (var part in removedParts) {
                 project.parts.Add(part);
+                if (part is UVoicePart voicePart) {
+                    project.TrackNoteIds(voicePart.notes);
+                }
+            }
             track.TrackNo = -1;
             UpdateTrackNo();
         }

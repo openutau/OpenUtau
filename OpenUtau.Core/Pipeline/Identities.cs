@@ -3,12 +3,6 @@ using System.Collections.Generic;
 using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.Core.Pipeline {
-    public readonly record struct PartId(Guid Value) : IComparable<PartId> {
-        public static PartId New() => new(Guid.NewGuid());
-        public int CompareTo(PartId other) => Value.CompareTo(other.Value);
-        public override string ToString() => Value.ToString("N");
-    }
-
     public readonly record struct DocRevision(long Value) : IComparable<DocRevision> {
         public int CompareTo(DocRevision other) => Value.CompareTo(other.Value);
         public override string ToString() => Value.ToString();

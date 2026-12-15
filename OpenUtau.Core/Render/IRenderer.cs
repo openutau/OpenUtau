@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using OpenUtau.Core;
+using OpenUtau.Core.Execution;
 using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.Core.Render {
@@ -91,11 +92,34 @@ namespace OpenUtau.Core.Render {
         }
     }
 
+    public readonly record struct RenderPhraseWorkInput(
+        RenderPhrase Phrase,
+        Progress Progress,
+        int TrackNo,
+        CancellationTokenSource Cancellation,
+        bool IsPreRender,
+        RenderPhraseEvents? Events = null,
+        int CpuBatchConcurrency = 1);
+
     /// <summary>
     /// Interface of phrase-based renderer.
     /// </summary>
-    public interface IRenderer {
+    public interface IRenderer : IWorkUnit<RenderPhraseWorkInput, RenderResult> {
         USingerType SingerType { get; }
+        WorkLaneId IWorkUnit<RenderPhraseWorkInput, RenderResult>.Lane =>
+            SingerType == USingerType.Classic ? WorkLaneId.CpuRender : WorkLaneId.Inference;
+
+        ValueTask<RenderResult> IWorkUnit<RenderPhraseWorkInput, RenderResult>.RunAsync(
+                RenderPhraseWorkInput input,
+                CancellationToken ct) {
+            ThreadGuard.AssertLane(((IWorkUnit<RenderPhraseWorkInput, RenderResult>)this).Lane);
+            ct.ThrowIfCancellationRequested();
+            using (RenderEngine.EnterCpuBatchConcurrency(input.CpuBatchConcurrency)) {
+                return ValueTask.FromResult(
+                    Render(input.Phrase, input.Progress, input.TrackNo, input.Cancellation, input.IsPreRender, input.Events));
+            }
+        }
+
         bool SupportsRenderPitch => false;
         bool SupportsRealCurve => false;
         bool SupportsPhonemeEnvelope => true;
@@ -130,7 +154,7 @@ namespace OpenUtau.Core.Render {
             return gapMs < headMs + tailMs;
         }
 
-        Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender = false, RenderPhraseEvents? renderEvents = null);
+        RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender = false, RenderPhraseEvents? renderEvents = null);
         RenderPitchResult LoadRenderedPitch(RenderPhrase phrase);
         RenderPitchResult LoadRenderedPitch(RenderPhrase phrase, HashSet<int> selectedNotePositions) { return LoadRenderedPitch(phrase); }
         List<RenderRealCurveResult> LoadRenderedRealCurves(RenderPhrase phrase) { return new List<RenderRealCurveResult>(0);}

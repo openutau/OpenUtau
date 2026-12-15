@@ -5,333 +5,381 @@ using System.Linq;
 using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.App.ViewModels {
-    public class NoteSelectionViewModel: IEnumerable<UNote> {
-        public NoteSelectionViewModel() {}
+    public class NoteSelectionViewModel : IEnumerable<UNote> {
+        private readonly Func<UVoicePart?> partProvider;
 
+        public NoteSelectionViewModel(Func<UVoicePart?> partProvider) {
+            this.partProvider = partProvider;
+        }
 
         /// <summary>
-        /// Actual selected notes. Stored as sorted set to always have correct first/last
+        /// Selected note UUIDs. Live UNote instances are resolved from the current part in sorted
+        /// order so selection survives instance replacement (e.g. immutable snapshots).
         /// </summary>
-        private readonly SortedSet<UNote> _notes = new SortedSet<UNote>();
+        private readonly HashSet<Guid> _selectedIds = new HashSet<Guid>();
+        private readonly HashSet<Guid> _tempSelectedIds = new HashSet<Guid>();
+
         /// <summary>
         /// true if the range is being resized from left side of selection rather than right
         /// </summary>
         private bool IsReversed = false;
 
-        /// <summary>
-        /// Temporary set for in-progress range selection
-        /// </summary>
-        public readonly HashSet<UNote> TempSelectedNotes = new HashSet<UNote>();
+        public IReadOnlySet<Guid> SelectedIds => _selectedIds;
+        public IReadOnlySet<Guid> TempSelectedIds => _tempSelectedIds;
+
+        private List<UNote> ResolveSelected() {
+            var part = partProvider();
+            if (part == null || _selectedIds.Count == 0) {
+                return new List<UNote>();
+            }
+            return part.notes.Where(n => _selectedIds.Contains(n.Id)).ToList();
+        }
+
+        public UNote[] GetTempSelectedNotes() {
+            var part = partProvider();
+            if (part == null || _tempSelectedIds.Count == 0) {
+                return Array.Empty<UNote>();
+            }
+            return part.notes.Where(n => _tempSelectedIds.Contains(n.Id)).ToArray();
+        }
+
         /// <summary>
         /// The selection move/change point (either first/last of selection)
         /// </summary>
         public UNote? Head => IsReversed ? FirstOrDefault() : LastOrDefault();
-        
-        public int Count => _notes.Count;
-        public bool IsEmpty => _notes.Count == 0;
-        private bool IsMultiple => _notes.Count > 1;
-        public UNote? FirstOrDefault() { return _notes.FirstOrDefault(); }
-        public UNote? LastOrDefault() { return _notes.LastOrDefault(); }
-        
+
+        /// <summary>
+        /// Number of selected notes present in the current part. Counts in place, without
+        /// building a list.
+        /// </summary>
+        public int Count {
+            get {
+                var part = partProvider();
+                if (part == null || _selectedIds.Count == 0) {
+                    return 0;
+                }
+                int count = 0;
+                foreach (var note in part.notes) {
+                    if (_selectedIds.Contains(note.Id)) {
+                        count++;
+                    }
+                }
+                return count;
+            }
+        }
+
+        /// <summary>
+        /// True if no selected note is present in the current part. Stops at the first match.
+        /// </summary>
+        public bool IsEmpty => FirstOrDefault() == null;
+
+        public bool Contains(Guid id) => _selectedIds.Contains(id);
+        public bool Contains(UNote? note) => note != null && _selectedIds.Contains(note.Id);
+
+        public UNote? FirstOrDefault() {
+            var part = partProvider();
+            if (part == null || _selectedIds.Count == 0) {
+                return null;
+            }
+            foreach (var note in part.notes) {
+                if (_selectedIds.Contains(note.Id)) {
+                    return note;
+                }
+            }
+            return null;
+        }
+
+        public UNote? LastOrDefault() {
+            var part = partProvider();
+            if (part == null || _selectedIds.Count == 0) {
+                return null;
+            }
+            UNote? last = null;
+            foreach (var note in part.notes) {
+                if (_selectedIds.Contains(note.Id)) {
+                    last = note;
+                }
+            }
+            return last;
+        }
+
+        /// <summary>
+        /// Drops any selected IDs that are no longer present in the current part.
+        /// </summary>
+        public void Cleanup() {
+            var part = partProvider();
+            if (part == null) {
+                _selectedIds.Clear();
+            } else {
+                _selectedIds.IntersectWith(part.notes.Select(n => n.Id));
+            }
+            if (_selectedIds.Count <= 1) {
+                IsReversed = false;
+            }
+        }
+
         /// <summary>
         /// Add note to selection
         /// </summary>
-        /// <param name="note"></param>
-        /// <returns></returns>
-        public bool Add(UNote note) {
-            var wasAdded = _notes.Add(note);
-            return wasAdded;
-        }
+        public bool Add(UNote note) => _selectedIds.Add(note.Id);
+
         public bool Add(IEnumerable<UNote> notes) {
             bool wasChange = false;
-            lock (_notes) {
-                var initialFirst = _notes.FirstOrDefault();
-                foreach (var note in notes) {
-                    if (_notes.Add(note)) {
-                        wasChange = true;
-                    }
+            var initialFirstId = FirstOrDefault()?.Id;
+            foreach (var note in notes) {
+                if (_selectedIds.Add(note.Id)) {
+                    wasChange = true;
                 }
-                if (wasChange) {
-                    // check if added were put in the front or in the back
-                    // NOTE this relies on Notes being sortedlist
-                    IsReversed = initialFirst != FirstOrDefault();
-                }
+            }
+            if (wasChange) {
+                IsReversed = initialFirstId != FirstOrDefault()?.Id;
             }
             return wasChange;
         }
+
+        public bool AddIds(IEnumerable<Guid> ids) {
+            bool wasChange = false;
+            var initialFirstId = FirstOrDefault()?.Id;
+            foreach (var id in ids) {
+                if (_selectedIds.Add(id)) {
+                    wasChange = true;
+                }
+            }
+            if (wasChange) {
+                IsReversed = initialFirstId != FirstOrDefault()?.Id;
+            }
+            return wasChange;
+        }
+
         public bool Remove(UNote note) {
-            var wasRemoved = _notes.Remove(note);
-            // reset IsReversed if collapsed to single/empty
-            if (wasRemoved && Count <= 1) {
+            bool wasRemoved = _selectedIds.Remove(note.Id);
+            if (wasRemoved && _selectedIds.Count <= 1) {
                 IsReversed = false;
             }
             return wasRemoved;
         }
+
         public bool Remove(IEnumerable<UNote> notes) {
             bool wasChange = false;
-            lock (_notes) {
-                foreach (var note in notes) {
-                    wasChange |= _notes.Remove(note);
-                }
+            foreach (var note in notes) {
+                wasChange |= _selectedIds.Remove(note.Id);
             }
-            // reset IsReversed if collapsed to single/empty
-            if (wasChange && Count <= 1) {
+            if (wasChange && _selectedIds.Count <= 1) {
                 IsReversed = false;
             }
             return wasChange;
         }
+
         /// <summary>
         /// Swap out current selection with single note
         /// </summary>
-        /// <param name="note"></param>
         public bool Select(UNote? note) {
-            if (_notes.Count == 1 && Head == note) {
+            if (note != null && _selectedIds.Count == 1 && _selectedIds.Contains(note.Id)) {
                 return false;
             }
-            lock (_notes) {
-                SelectNone();
-                if (note != null) {
-                    _notes.Add(note);
-                }
+            SelectNone();
+            if (note != null) {
+                _selectedIds.Add(note.Id);
             }
             return true;
         }
-        public bool Select(UVoicePart part) {
-            return Select(part.notes);
-        }
+
+        public bool Select(UVoicePart part) => Select(part.notes);
+
         public bool Select(IEnumerable<UNote> notes) {
-            lock (_notes) {
-                SelectNone();
-                foreach (var note in notes) {
-                    _notes.Add(note);
-                }
+            SelectNone();
+            foreach (var note in notes) {
+                _selectedIds.Add(note.Id);
             }
             return true;
         }
+
         public bool Select(UNote start, UNote end) {
-            // NOTE edge case where start and end are at the same exact position but added out of order
-            // but i think that's unlikely
-            // ensure in positive direction
             if (start.position > end.position) {
-                var tmp = start;
-                start = end;
-                end = tmp;
+                (start, end) = (end, start);
             }
             var cursor = start;
-            lock (_notes) {
-                SelectNone();
-                do {
-                    _notes.Add(cursor);
-                    cursor = cursor.Next;
-                } while (cursor != end && cursor?.Next != null);
-            }
+            SelectNone();
+            do {
+                _selectedIds.Add(cursor.Id);
+                cursor = cursor.Next;
+            } while (cursor != end && cursor?.Next != null);
             return true;
         }
+
         public bool SelectAll() {
-            int initialCount = _notes.Count;
+            var part = partProvider();
             IsReversed = false;
-            TempSelectedNotes.Clear();
-            lock (_notes) {
-                var cursor = _notes.FirstOrDefault();
-                while ((cursor = cursor?.Prev) != null) {
-                    _notes.Add(cursor);
-                }
-                cursor = _notes.LastOrDefault();
-                while ((cursor = cursor?.Next) != null) {
-                    _notes.Add(cursor);
-                }
-                return _notes.Count != initialCount;
+            _tempSelectedIds.Clear();
+            if (part == null) {
+                return false;
             }
+            int initialCount = _selectedIds.Count;
+            foreach (var note in part.notes) {
+                _selectedIds.Add(note.Id);
+            }
+            return _selectedIds.Count != initialCount;
         }
+
         public bool SelectNone() {
-            var ret = IsEmpty ? false : true;
-            TempSelectedNotes.Clear();
-            _notes.Clear();
+            _tempSelectedIds.Clear();
+            var ret = _selectedIds.Count > 0;
+            _selectedIds.Clear();
             IsReversed = false;
             return ret;
         }
+
         public bool SelectToStart() {
-            TempSelectedNotes.Clear();
-            // always moves head to front
+            _tempSelectedIds.Clear();
             IsReversed = true;
             bool wasChange = false;
-            lock (_notes) {
-                var cursor = _notes.FirstOrDefault();
-                while ((cursor = cursor?.Prev) != null) {
-                    wasChange |= _notes.Add(cursor);
-                }
+            var cursor = FirstOrDefault();
+            while ((cursor = cursor?.Prev) != null) {
+                wasChange |= _selectedIds.Add(cursor.Id);
             }
             return wasChange;
         }
+
         public bool SelectToEnd() {
-            TempSelectedNotes.Clear();
-            // always moves head to back
+            _tempSelectedIds.Clear();
             IsReversed = false;
             bool wasChange = false;
-            lock (_notes) {
-                var cursor = _notes.LastOrDefault();
-                while ((cursor = cursor?.Next) != null) {
-                    wasChange |= _notes.Add(cursor);
-                }
+            var cursor = LastOrDefault();
+            while ((cursor = cursor?.Next) != null) {
+                wasChange |= _selectedIds.Add(cursor.Id);
             }
             return wasChange;
         }
+
         public bool SelectTo(UNote note) {
             if (note == null) {
                 return false;
             }
-            TempSelectedNotes.Clear();
-            // if empty selection just select specified note
-            if (IsEmpty) {
+            _tempSelectedIds.Clear();
+            var first = FirstOrDefault();
+            if (first == null) {
                 return Select(note);
             }
             bool wasChange = false;
-            lock (_notes) {
-                IsReversed = note.position <= _notes.First().position;
-                var cursor = IsReversed ? _notes.FirstOrDefault() : _notes.LastOrDefault();
-                while ((cursor = IsReversed ? cursor?.Prev : cursor?.Next) != null) {
-                    wasChange |= _notes.Add(cursor);
-                    if (cursor == note) {
-                        break;
-                    }
+            IsReversed = note.position <= first.position;
+            var cursor = IsReversed ? first : LastOrDefault();
+            while ((cursor = IsReversed ? cursor?.Prev : cursor?.Next) != null) {
+                wasChange |= _selectedIds.Add(cursor.Id);
+                if (cursor.Id == note.Id) {
+                    break;
                 }
             }
             return wasChange;
         }
+
         /// <summary>
         /// Move selection over one, collapsing if multiple selection
         /// </summary>
         /// <param name="delta">1 for Next, -1 for Prev</param>
-        /// <returns></returns>
         public bool Move(int delta) {
-            if (IsEmpty) {
+            var selected = ResolveSelected();
+            if (selected.Count == 0) {
                 return false;
             }
             int movesRemaining = Math.Abs(delta);
             bool isForwardMove = delta > 0;
-            // if multiple selection then collapse to first/last item
-            if (IsMultiple) {
-                return Select(isForwardMove ? _notes.Last() : _notes.First());
+            if (selected.Count > 1) {
+                return Select(isForwardMove ? selected[^1] : selected[0]);
             }
             bool wasChange = false;
-            lock (_notes) {
-                UNote? cursor = IsReversed ? _notes.First() : _notes.Last();
-                while (
-                    // reduce # of moves, check if done
-                    movesRemaining-- > 0 &&
-                    // move to next/prev node and make sure can keep going
-                    (cursor = isForwardMove ? cursor?.Next : cursor?.Prev) != null
-                ) {
-                    wasChange = true;
-                }
-
-                // clear out current selection and select head (collapses multiple selection)
-                if (wasChange) {
-                    Select(cursor);
-                    return true;
-                }
+            UNote? cursor = IsReversed ? selected[0] : selected[^1];
+            while (
+                movesRemaining-- > 0 &&
+                (cursor = isForwardMove ? cursor?.Next : cursor?.Prev) != null
+            ) {
+                wasChange = true;
+            }
+            if (wasChange) {
+                Select(cursor);
+                return true;
             }
             return false;
         }
+
         /// <summary>
         /// Expand/shrink selection in specified delta direction
         /// </summary>
         /// <param name="delta">Move selection "head" left (-1) or right (1)</param>
-        /// <returns></returns>
         public bool Resize(int delta) {
-            if (IsEmpty || delta == 0) {
+            var selected = ResolveSelected();
+            if (selected.Count == 0 || delta == 0) {
                 return false;
             }
             int movesRemaining = Math.Abs(delta);
             bool isForwardMove = delta > 0;
             bool wasChange = false;
 
-            lock (_notes) {
-                UNote head = IsReversed ? _notes.First() : _notes.Last();
-                UNote? cursor = head;
-                while (
-                    // reduce # of moves, check if done
-                    movesRemaining-- > 0 &&
-                    // move to next/prev node and make sure can keep going
-                    (cursor = isForwardMove ? cursor?.Next : cursor?.Prev) != null
-                ) {
-                    // if single selection then update direction based on delta
-                    if (_notes.Count == 1) {
-                        IsReversed = !isForwardMove;
-                    }
-                    
-                    // shrink selection if move is towards center
-                    bool isShrink = IsReversed ? isForwardMove : !isForwardMove;
-
-                    if (isShrink) {
-                        wasChange |= _notes.Remove(head);
-                    } else {
-                        wasChange |= _notes.Add(cursor);
-                    }
-                    head = cursor;
+            UNote head = IsReversed ? selected[0] : selected[^1];
+            UNote? cursor = head;
+            while (
+                movesRemaining-- > 0 &&
+                (cursor = isForwardMove ? cursor?.Next : cursor?.Prev) != null
+            ) {
+                if (_selectedIds.Count == 1) {
+                    IsReversed = !isForwardMove;
                 }
+                bool isShrink = IsReversed ? isForwardMove : !isForwardMove;
+                if (isShrink) {
+                    wasChange |= _selectedIds.Remove(head.Id);
+                } else {
+                    wasChange |= _selectedIds.Add(cursor.Id);
+                }
+                head = cursor;
             }
 
             return wasChange;
         }
-        public bool MovePrev() {
-            return Move(-1);
-        }
-        public bool MoveNext() {
-            return Move(1);
-        }
-        public bool Expand(int delta = 1) {
-            return Resize(IsReversed ? -delta : delta);
-        }
+
+        public bool MovePrev() => Move(-1);
+        public bool MoveNext() => Move(1);
+        public bool Expand(int delta = 1) => Resize(IsReversed ? -delta : delta);
         public bool Shrink(int delta = 1) {
-            if (_notes.Count - delta <= 0) {
+            if (Count - delta <= 0) {
                 return Select(Head);
             }
             return Resize(IsReversed ? delta : -delta);
         }
+
         /// <summary>
         /// If multiple selection shrink to 1, otherwise clear
         /// </summary>
-        /// <returns></returns>
         public bool Cancel() {
-            switch (_notes.Count) {
+            var selected = ResolveSelected();
+            switch (selected.Count) {
                 case 0:
                     return false;
                 case 1:
                     SelectNone();
                     return true;
                 default:
-                    lock (_notes) {
-                        var singleNote = Head ?? _notes.First();
-                        Select(singleNote);
-                    }
+                    var singleNote = Head ?? selected[0];
+                    Select(singleNote);
                     return true;
             }
         }
+
         public void SetTemporarySelection(IEnumerable<UNote> notes) {
-            TempSelectedNotes.Clear();
-            lock (TempSelectedNotes) {
-                foreach (var note in notes) {
-                    TempSelectedNotes.Add(note);
-                }
+            _tempSelectedIds.Clear();
+            foreach (var note in notes) {
+                _tempSelectedIds.Add(note.Id);
             }
         }
+
         public void CommitTemporarySelection() {
-            Add(TempSelectedNotes);
-            TempSelectedNotes.Clear();
-        }
-        public List<UNote> ToList() {
-            return _notes.ToList();
-        }
-        public UNote[] ToArray() {
-            return _notes.ToArray();
-        }
-        public IEnumerator<UNote> GetEnumerator() {
-            return _notes.GetEnumerator();
+            var temp = _tempSelectedIds.ToArray();
+            _tempSelectedIds.Clear();
+            AddIds(temp);
         }
 
-        IEnumerator IEnumerable.GetEnumerator() {
-            return ((IEnumerable)_notes).GetEnumerator();
-        }
+        public List<UNote> ToList() => ResolveSelected();
+        public UNote[] ToArray() => ResolveSelected().ToArray();
+
+        public IEnumerator<UNote> GetEnumerator() => ResolveSelected().GetEnumerator();
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 }

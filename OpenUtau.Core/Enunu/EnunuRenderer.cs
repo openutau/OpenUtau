@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
-using System.Threading.Tasks;
 using K4os.Hash.xxHash;
 using NAudio.Wave;
 using NumSharp;
@@ -81,46 +80,43 @@ namespace OpenUtau.Core.Enunu {
             };
         }
 
-        public Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender, RenderPhraseEvents? renderEvents = null) {
-            var task = Task.Run(() => {
-                lock (lockObj) {
+        public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender, RenderPhraseEvents? renderEvents = null) {
+            lock (lockObj) {
+                if (cancellation.IsCancellationRequested) {
+                    return new RenderResult();
+                }
+                string progressInfo = $"Track {trackNo + 1}: {this} \"{string.Join(" ", phrase.phones.Select(p => p.phoneme))}\"";
+                progress.Complete(0, progressInfo);
+                var features = EnunuConnection.Inst.GetFeatures();
+                var paths = PreparePaths(phrase);
+                phrase.AddCacheFile(paths.TmpPath);
+                phrase.AddCacheFile(paths.WavPath);
+                var config = EnunuConfig.Load(phrase.singer);
+                var result = Layout(phrase);
+                if (!File.Exists(paths.WavPath)) {
+                    EnsureAcousticFeatures(phrase, config, paths, features);
                     if (cancellation.IsCancellationRequested) {
                         return new RenderResult();
                     }
-                    string progressInfo = $"Track {trackNo + 1}: {this} \"{string.Join(" ", phrase.phones.Select(p => p.phoneme))}\"";
-                    progress.Complete(0, progressInfo);
-                    var features = EnunuConnection.Inst.GetFeatures();
-                    var paths = PreparePaths(phrase);
-                    phrase.AddCacheFile(paths.TmpPath);
-                    phrase.AddCacheFile(paths.WavPath);
-                    var config = EnunuConfig.Load(phrase.singer);
-                    var result = Layout(phrase);
-                    if (!File.Exists(paths.WavPath)) {
-                        EnsureAcousticFeatures(phrase, config, paths, features);
-                        if (cancellation.IsCancellationRequested) {
-                            return new RenderResult();
-                        }
-                        if (config.UsesSynthe) {
-                            SynthesizeOnServer(phrase, config, paths);
-                        } else {
-                            SynthesizeWithWorld(phrase, config, paths);
-                        }
-                    }
-                    progress.Complete(phrase.phones.Length, progressInfo);
-                    if (File.Exists(paths.WavPath)) {
-                        using (var waveStream = Wave.OpenFile(paths.WavPath)) {
-                            result.samples = Wave.GetSamples(waveStream.ToSampleProvider().ToMono(1, 0));
-                        }
-                        if (result.samples != null) {
-                            Renderers.ApplyDynamics(phrase, result);
-                        }
+                    if (config.UsesSynthe) {
+                        SynthesizeOnServer(phrase, config, paths);
                     } else {
-                        result.samples = new float[0];
+                        SynthesizeWithWorld(phrase, config, paths);
                     }
-                    return result;
                 }
-            });
-            return task;
+                progress.Complete(phrase.phones.Length, progressInfo);
+                if (File.Exists(paths.WavPath)) {
+                    using (var waveStream = Wave.OpenFile(paths.WavPath)) {
+                        result.samples = Wave.GetSamples(waveStream.ToSampleProvider().ToMono(1, 0));
+                    }
+                    if (result.samples != null) {
+                        Renderers.ApplyDynamics(phrase, result);
+                    }
+                } else {
+                    result.samples = new float[0];
+                }
+                return result;
+            }
         }
 
         /// <summary>

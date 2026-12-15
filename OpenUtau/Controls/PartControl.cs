@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using OpenUtau.Core.Execution;
 using OpenUtau.Core.Render;
 using OpenUtau.Core.Format;
 using OpenUtau.Core.Ustx;
@@ -121,6 +122,7 @@ namespace OpenUtau.App.Controls {
         private readonly WaveformEnvelope waveform = new WaveformEnvelope();
 
         private (RenderPhrase phrase, bool rendered)[] phraseBlocks = [];
+        private CancellationTokenSource? waveWatchCts;
 
         public PartControl(UPart part, PartsCanvas canvas) {
             this.part = part;
@@ -138,15 +140,35 @@ namespace OpenUtau.App.Controls {
             SetPosition();
             Refersh();
 
-            if (part is UWavePart wavePart) {
-                var scheduler = TaskScheduler.FromCurrentSynchronizationContext();
-                wavePart.Peaks.ContinueWith((task) => {
-                    if (task.IsFaulted) {
-                        Log.Error(task.Exception, "Failed to build peaks");
-                    } else {
-                        InvalidateVisual();
+            if (part is UWavePart wavePart &&
+                    !AppSession.Current.WorkGraph.TryGetWaveData(wavePart.Id, out _) &&
+                    wavePart.Peaks is { IsCompleted: false }) {
+                waveWatchCts = new CancellationTokenSource();
+                _ = WatchWaveDataAsync(wavePart, waveWatchCts.Token);
+            }
+        }
+
+        private async Task WatchWaveDataAsync(UWavePart wavePart, CancellationToken ct) {
+            var session = AppSession.Current;
+            try {
+                long version = session.StateVersion;
+                while (!session.WorkGraph.TryGetWaveData(wavePart.Id, out _)) {
+                    if (wavePart.Peaks is not { IsCompleted: false }) {
+                        break;
                     }
-                }, CancellationToken.None, TaskContinuationOptions.None, scheduler);
+                    version = await session.WaitForStateChangeAsync(version, ct).ConfigureAwait(false);
+                }
+                if (!ct.IsCancellationRequested) {
+                    await session.Lanes.Ui.RunAsync(() => {
+                        if (!ct.IsCancellationRequested) {
+                            InvalidateVisual();
+                        }
+                    }, ct).ConfigureAwait(false);
+                }
+            } catch (OperationCanceledException) {
+                // Control disposed or session ended before wave data arrived.
+            } catch (Exception ex) {
+                Log.Error(ex, "Failed to observe wave part peaks");
             }
         }
 
@@ -288,7 +310,10 @@ namespace OpenUtau.App.Controls {
         // The file's channels as lanes, on a grid from the part's start: scrolling
         // moves the whole control, so it never re-bins the samples.
         private void DrawWaveform(DrawingContext context, UWavePart wavePart) {
-            if (wavePart.Peaks is not { IsCompletedSuccessfully: true, Result: WavePeaks peaks }) {
+            WavePeaks? peaks = AppSession.Current.WorkGraph.TryGetWaveData(wavePart.Id, out var waveData)
+                ? waveData.Peaks
+                : (wavePart.Peaks is { IsCompletedSuccessfully: true, Result: WavePeaks fallback } ? fallback : null);
+            if (peaks == null) {
                 return;
             }
             var project = Core.DocManager.Inst.Project;
@@ -436,6 +461,11 @@ namespace OpenUtau.App.Controls {
         public void Report(int value) { }
 
         public void Dispose() {
+            if (waveWatchCts != null) {
+                waveWatchCts.Cancel();
+                waveWatchCts.Dispose();
+                waveWatchCts = null;
+            }
             unbinds.ForEach(u => u.Dispose());
             unbinds.Clear();
         }
