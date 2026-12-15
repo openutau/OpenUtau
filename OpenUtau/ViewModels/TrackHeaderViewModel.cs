@@ -25,6 +25,8 @@ namespace OpenUtau.App.ViewModels {
         public Phonemizer Phonemizer => track.Phonemizer;
         public string PhonemizerTag => track.Phonemizer.Tag;
         public Core.Render.IRenderer Renderer => track.RendererSettings.Renderer;
+        public string? RendererLoadError => track.RendererSettings.RendererLoadError;
+        public bool HasRendererLoadError => !string.IsNullOrEmpty(track.RendererSettings.RendererLoadError);
         public ReactiveCommand<USinger, RxVoid> SelectSingerCommand { get; }
         public IReadOnlyList<MenuItemViewModel>? PhonemizerMenuItems { get; set; }
         public ReactiveCommand<PhonemizerFactory, RxVoid> SelectPhonemizerCommand { get; }
@@ -78,6 +80,8 @@ namespace OpenUtau.App.ViewModels {
                 MessageBus.Current.SendMessage(new TracksRefreshEvent());
                 this.RaisePropertyChanged(nameof(Singer));
                 this.RaisePropertyChanged(nameof(Renderer));
+                this.RaisePropertyChanged(nameof(RendererLoadError));
+                this.RaisePropertyChanged(nameof(HasRendererLoadError));
                 RefreshAvatar();
             });
             SelectPhonemizerCommand = ReactiveCommand.Create<PhonemizerFactory>(factory => {
@@ -117,6 +121,8 @@ namespace OpenUtau.App.ViewModels {
                     DocManager.Inst.ExecuteCmd(new ErrorMessageNotification($"Failed to load renderer {name}.", e));
                 }
                 this.RaisePropertyChanged(nameof(Renderer));
+                this.RaisePropertyChanged(nameof(RendererLoadError));
+                this.RaisePropertyChanged(nameof(HasRendererLoadError));
             });
 
             Activator = new ViewModelActivator();
@@ -384,6 +390,8 @@ namespace OpenUtau.App.ViewModels {
             this.RaisePropertyChanged(nameof(Phonemizer));
             this.RaisePropertyChanged(nameof(PhonemizerTag));
             this.RaisePropertyChanged(nameof(Renderer));
+            this.RaisePropertyChanged(nameof(RendererLoadError));
+            this.RaisePropertyChanged(nameof(HasRendererLoadError));
             this.RaisePropertyChanged(nameof(Mute));
             this.RaisePropertyChanged(nameof(Muted));
             this.RaisePropertyChanged(nameof(Solo));

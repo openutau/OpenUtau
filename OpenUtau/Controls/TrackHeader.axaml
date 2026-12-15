@@ -130,6 +130,10 @@
                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Focusable="False"
                 Content="{Binding Renderer}" Click="RendererButtonClicked" ContextRequested="RendererButtonContextRequested"
                 ToolTip.Tip="{DynamicResource tracks.selectrenderer}" ContextMenu="{StaticResource RendererMenuRes}"/>
+        <Path Grid.Row="3" Grid.ColumnSpan="3" Width="12" Height="12" Stretch="Uniform" Fill="#E8A317"
+              Margin="0,3,2,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+              IsVisible="{Binding HasRendererLoadError}" ToolTip.Tip="{Binding RendererLoadError}"
+              Data="M13,14H11V10H13M13,18H11V16H13M1,21H23L12,2L1,21Z"/>
         <Button Name="MoreButton" Grid.Column="1" Grid.Row="0" Classes="clear" Height="18" Width="18" Margin="1" Padding="0"
                 VerticalAlignment="Top" Content="⋯" IsVisible="{Binding !IsRendererVisible}">
           <Button.Flyout>
@@ -148,6 +152,10 @@
                           Height="18" HorizontalContentAlignment="Left" Focusable="False"
                           Content="{Binding Renderer}" Click="RendererButtonClicked" ContextRequested="RendererButtonContextRequested"
                           ToolTip.Tip="{DynamicResource tracks.selectrenderer}" ContextMenu="{StaticResource RendererMenuRes}"/>
+                  <Path Grid.Column="0" Width="12" Height="12" Stretch="Uniform" Fill="#E8A317"
+                        Margin="0,3,2,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                        IsVisible="{Binding HasRendererLoadError}" ToolTip.Tip="{Binding RendererLoadError}"
+                        Data="M13,14H11V10H13M13,18H11V16H13M1,21H23L12,2L1,21Z"/>
                   <Button Grid.Column="1" Margin="1" Padding="0" Height="18" Background="Transparent"
                           HorizontalAlignment="Right" Click="TrackSettingsButtonClicked"
                           ToolTip.Tip="{DynamicResource tracks.tracksettings}">
