@@ -415,7 +415,8 @@ namespace OpenUtau.Classic.Hifisampler {
 
         HifiVocoder(DsVocoderConfig config, string modelPath) {
             Config = config;
-            session = Onnx.getInferenceSession(modelPath);
+            // Per-note runs are short; without spinning they got slower with little CPU saved.
+            session = Onnx.getInferenceSession(modelPath, allowSpinning: true);
             isCpuRunner = Onnx.IsCpuRunner();
         }
 
