@@ -73,13 +73,13 @@ namespace OpenUtau.Core.Pipeline {
     /// null when the part has no usable phonemes yet.
     /// </summary>
     public sealed class PartSnapshot {
-        public readonly PartId PartId;
+        public readonly Guid PartId;
         public readonly int TrackNo;
         public readonly DocRevision Revision;
         public readonly PhraseSource Source;
         public readonly long Generation;
 
-        public PartSnapshot(PartId partId, int trackNo, DocRevision revision,
+        public PartSnapshot(Guid partId, int trackNo, DocRevision revision,
                 PhraseSource source, long generation) {
             PartId = partId;
             TrackNo = trackNo;
@@ -93,10 +93,10 @@ namespace OpenUtau.Core.Pipeline {
         public readonly DocRevision Revision;
         public readonly TimeAxisSnapshot TimeAxis;
         public readonly IReadOnlyList<TrackSnapshot> Tracks;
-        public readonly IReadOnlyDictionary<PartId, PartSnapshot> Parts;
+        public readonly IReadOnlyDictionary<Guid, PartSnapshot> Parts;
 
         public ProjectSnapshot(DocRevision revision, TimeAxisSnapshot timeAxis,
-                IReadOnlyList<TrackSnapshot> tracks, IReadOnlyDictionary<PartId, PartSnapshot> parts) {
+                IReadOnlyList<TrackSnapshot> tracks, IReadOnlyDictionary<Guid, PartSnapshot> parts) {
             Revision = revision;
             TimeAxis = timeAxis;
             Tracks = tracks;
@@ -110,10 +110,12 @@ namespace OpenUtau.Core.Pipeline {
     /// entries, untouched ones are kept. Internally locked, so it is also
     /// safe for test hosts that validate off the UI thread.
     /// </summary>
-    public sealed class DocumentSnapshotStore : SingletonBase<DocumentSnapshotStore> {
+    public sealed class DocumentSnapshotStore {
+        public static DocumentSnapshotStore Inst => Execution.AppSession.Current.Snapshots;
+
         private readonly object lockObj = new object();
         private DocRevision revision;
-        private readonly Dictionary<PartId, PartSnapshot> parts = new Dictionary<PartId, PartSnapshot>();
+        private readonly Dictionary<Guid, PartSnapshot> parts = new Dictionary<Guid, PartSnapshot>();
         private readonly Dictionary<int, TrackSnapshot> tracks = new Dictionary<int, TrackSnapshot>();
 
         public DocRevision Revision {
@@ -144,7 +146,7 @@ namespace OpenUtau.Core.Pipeline {
             }
         }
 
-        public void RemovePart(PartId id) {
+        public void RemovePart(Guid id) {
             lock (lockObj) {
                 parts.Remove(id);
             }
@@ -184,7 +186,7 @@ namespace OpenUtau.Core.Pipeline {
             }
         }
 
-        public bool TryGetPart(PartId id, out PartSnapshot snapshot) {
+        public bool TryGetPart(Guid id, out PartSnapshot snapshot) {
             lock (lockObj) {
                 return parts.TryGetValue(id, out snapshot);
             }

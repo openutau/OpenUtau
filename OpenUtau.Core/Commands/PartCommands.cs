@@ -1,4 +1,6 @@
-﻿using OpenUtau.Core.Ustx;
+﻿using System;
+using System.Linq;
+using OpenUtau.Core.Ustx;
 using SharpCompress;
 
 namespace OpenUtau.Core {
@@ -17,15 +19,38 @@ namespace OpenUtau.Core {
     public class AddPartCommand : PartCommand {
         public AddPartCommand(UProject project, UPart part) : base(project, part) { }
         public override string ToString() => "Add part";
-        public override void Execute() => project.parts.Add(part);
-        public override void Unexecute() => project.parts.Remove(part);
+        public override void Execute() {
+            if (project.parts.Any(other => other != part && other.Id == part.Id)) {
+                part.Id = Guid.NewGuid();
+            }
+            if (part is UVoicePart voicePart) {
+                project.EnsureUniqueNoteIds(voicePart.notes);
+            }
+            project.parts.Add(part);
+        }
+        public override void Unexecute() {
+            project.parts.Remove(part);
+            if (part is UVoicePart voicePart) {
+                project.UntrackNoteIds(voicePart.notes);
+            }
+        }
     }
 
     public class RemovePartCommand : PartCommand {
         public RemovePartCommand(UProject project, UPart part) : base(project, part) { }
         public override string ToString() => "Remove parts";
-        public override void Execute() => project.parts.Remove(part);
-        public override void Unexecute() => project.parts.Add(part);
+        public override void Execute() {
+            project.parts.Remove(part);
+            if (part is UVoicePart voicePart) {
+                project.UntrackNoteIds(voicePart.notes);
+            }
+        }
+        public override void Unexecute() {
+            project.parts.Add(part);
+            if (part is UVoicePart voicePart) {
+                project.TrackNoteIds(voicePart.notes);
+            }
+        }
     }
 
     public class MovePartCommand : PartCommand {
@@ -177,7 +202,26 @@ namespace OpenUtau.Core {
             this.newPart = newPart;
         }
         public override string ToString() => "Replace part";
-        public override void Execute() => project.parts[index] = newPart;
-        public override void Unexecute() => project.parts[index] = part;
+        public override void Execute() {
+            if (part is UVoicePart oldVoice) {
+                project.UntrackNoteIds(oldVoice.notes);
+            }
+            if (project.parts.Any(other => other != part && other != newPart && other.Id == newPart.Id)) {
+                newPart.Id = Guid.NewGuid();
+            }
+            if (newPart is UVoicePart newVoice) {
+                project.EnsureUniqueNoteIds(newVoice.notes);
+            }
+            project.parts[index] = newPart;
+        }
+        public override void Unexecute() {
+            if (newPart is UVoicePart newVoice) {
+                project.UntrackNoteIds(newVoice.notes);
+            }
+            if (part is UVoicePart oldVoice) {
+                project.TrackNoteIds(oldVoice.notes);
+            }
+            project.parts[index] = part;
+        }
     }
 }

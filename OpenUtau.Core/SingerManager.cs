@@ -74,19 +74,16 @@ namespace OpenUtau.Core {
         }
 
         private void ScheduleReload() {
-            var newCancellation = new CancellationTokenSource();
-            var oldCancellation = Interlocked.Exchange(ref reloadCancellation, newCancellation);
-            if (oldCancellation != null) {
-                oldCancellation.Cancel();
-                oldCancellation.Dispose();
+            var cts = Execution.WorkLanes.SwapCancellation(ref reloadCancellation);
+            _ = ScheduleReloadAsync(cts.Token);
+        }
+
+        private async Task ScheduleReloadAsync(CancellationToken ct) {
+            try {
+                await Task.Delay(200, ct).ConfigureAwait(false);
+                await Execution.AppSession.Current.Lanes.Io.RunAsync(Refresh, ct).ConfigureAwait(false);
+            } catch (OperationCanceledException) {
             }
-            Task.Run(() => {
-                Thread.Sleep(200);
-                if (newCancellation.IsCancellationRequested) {
-                    return;
-                }
-                Refresh();
-            });
         }
 
         private void Refresh() {
@@ -96,9 +93,7 @@ namespace OpenUtau.Core {
             }
             foreach (var singer in singers) {
                 Log.Information($"Reloading {singer.Id}");
-                new Task(() => {
-                    DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Reloading {singer.Id}"));
-                }).Start(DocManager.Inst.MainScheduler);
+                DocManager.Inst.Post(new ProgressBarNotification(0, $"Reloading {singer.Id}"));
                 int retries = 5;
                 while (retries > 0) {
                     retries--;
@@ -115,17 +110,15 @@ namespace OpenUtau.Core {
                     }
                 }
                 Log.Information($"Reloaded {singer.Id}");
-                new Task(() => {
-                    DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Reloaded {singer.Id}"));
-                    DocManager.Inst.ExecuteCmd(new OtoChangedNotification(external: true));
-                }).Start(DocManager.Inst.MainScheduler);
+                DocManager.Inst.Post(new ProgressBarNotification(0, $"Reloaded {singer.Id}"));
+                DocManager.Inst.Post(new OtoChangedNotification(external: true));
             }
         }
 
         //Check which singers are in use and free memory for those that are not.
         //UI thread only: it mutates the singer map the UI reads.
         public void ReleaseSingersNotInUse(UProject project) {
-            Util.ThreadGuard.AssertUi();
+            Execution.ThreadGuard.AssertUi();
             //Check which singers are in use
             var singersInUse = new HashSet<USinger>();
             foreach (var track in project.tracks) {

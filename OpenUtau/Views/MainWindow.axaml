@@ -11,7 +11,7 @@
         Icon="/Assets/open-utau.ico"
         Title="{Binding Title}" MinWidth="300" MinHeight="200" Width="{Binding Width}" Height="{Binding Height}"
         Focusable="True" KeyDown="OnKeyDown" PointerPressed="OnPointerPressed" Closing="WindowClosing"
-        DragDrop.AllowDrop="True" TransparencyLevelHint="None">
+        DragDrop.AllowDrop="True">
   <Window.Styles>
     <Style Selector="Button,ToggleButton">
       <Setter Property="Focusable" Value="False"/>
@@ -49,11 +49,19 @@
               <MenuItem Header="{DynamicResource menu.file.exportwav}" Click="OnMenuExportWav"/>
               <MenuItem Header="{DynamicResource menu.file.exportwavto}" Click="OnMenuExportWavTo"/>
               <MenuItem Header="{DynamicResource menu.file.exportmixdown}" Click="OnMenuExportMixdown"/>
+              <MenuItem Header="-" Height="1"/>
+              <MenuItem Header="{DynamicResource menu.file.exportwavrangeto}" Click="OnMenuExportWavRangeTo"
+                        IsEnabled="{Binding PlaybackViewModel.HasRangeSelection}"/>
+              <MenuItem Header="{DynamicResource menu.file.exportmixdownrange}" Click="OnMenuExportMixdownRange"
+                        IsEnabled="{Binding PlaybackViewModel.HasRangeSelection}"/>
             </MenuItem>
             <MenuItem Header="{DynamicResource menu.file.exportproject}">
               <MenuItem Header="{DynamicResource menu.file.exportust}" Click="OnMenuExportUst"/>
               <MenuItem Header="{DynamicResource menu.file.exportustto}" Click="OnMenuExportUstTo"/>
               <MenuItem Header="{DynamicResource menu.file.exportmidi}" Click="OnMenuExportMidi"/>
+              <MenuItem Header="{DynamicResource menu.file.exportvvproj}" Click="OnMenuExportVvproj"/>
+              <MenuItem Header="{DynamicResource menu.file.exportsvp}" Click="OnMenuExportSvp"/>
+              <MenuItem Header="{DynamicResource menu.file.exportsvpsv1}" Click="OnMenuExportSvpSv1"/>
               <MenuItem Header="{DynamicResource menu.file.exportds}" Click="OnMenuExportDsTo"/>
             </MenuItem>
             <MenuItem Header="{DynamicResource menu.file.openexportlocation}" Click="OnMenuOpenProjectLocation"/>
@@ -360,7 +368,8 @@
                   Fill="{DynamicResource NeutralAccentBrushSemi}"
                   Data="M -6.5 0 L 6.5 0 L 6.5 3 L 0 9 L -6.5 3 Z"/>
             <Canvas.ContextMenu>
-              <ContextMenu Name="TimelineContextMenu" ItemsSource="{Binding TimelineContextMenuItems}">
+              <ContextMenu Name="TimelineContextMenu" ItemsSource="{Binding TimelineContextMenuItems}"
+                           Opening="TimelineContextMenuOpening">
                 <ContextMenu.Styles>
                   <Style Selector="MenuItem" x:DataType="vm:MenuItemViewModel">
                     <Setter Property="Header" Value="{Binding Header}"/>

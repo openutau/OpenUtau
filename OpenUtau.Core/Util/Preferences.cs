@@ -135,6 +135,9 @@ namespace OpenUtau.Core.Util {
                         };
                         Default.PreferPortAudio = null;
                     }
+                    if (Default.UiScale < 0.75 || Default.UiScale > 2.0) {
+                        Default.UiScale = 1.0;
+                    }
                     Default.MigrateRealTimePitchMode();
                     Default.RecentSingers = Default.RecentSingers?
                         .Where(s => !string.IsNullOrWhiteSpace(s))
@@ -322,10 +325,14 @@ namespace OpenUtau.Core.Util {
             public bool MixFxApplyOnExportMixdown = true;
             public List<MixFxUserPreset> MixFxUserPresets = new List<MixFxUserPreset>();
 
+            /// <summary>Connect DAW plugin instances as soon as they are advertised.</summary>
+            public bool DawAutoConnect = false;
+
             // Legacy
             [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
             public int? Theme;
             public bool? PreferPortAudio = false;
+            public double UiScale = 1.0;
 
             public void MigrateRealTimePitchMode() {
                 if (RealTimePitchGeneration && RealTimePitchMode == (int)LivePitchMode.Off) {
