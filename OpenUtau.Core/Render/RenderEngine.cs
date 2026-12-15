@@ -55,7 +55,7 @@ namespace OpenUtau.Core.Render {
         // Under lock.
         private void StartPending() {
             dispatchInFlight = true;
-            if (DocManager.Inst.PostOnUIThread != null) {
+            if (DocManager.Inst.HasUiHost) {
                 if (!AppSession.Current.Lanes.Ui.TryPost(Dispatch)) {
                     dispatchInFlight = false;
                 }

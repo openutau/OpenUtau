@@ -30,7 +30,7 @@ namespace OpenUtau.Core {
         }
 
         private Thread mainThread;
-        private TaskScheduler mainScheduler;
+        private bool hasUiPoster;
 
         public int playPosTick = 0;
         public int rangeStartTick = 0;
@@ -39,16 +39,7 @@ namespace OpenUtau.Core {
         private readonly List<WarningNotification> warnings = new List<WarningNotification>();
         public IReadOnlyList<WarningNotification> Warnings => warnings;
 
-        private Action<Action>? postOnUIThread;
         public bool HasUiHost => Volatile.Read(ref mainThread) != null;
-        public TaskScheduler MainScheduler => mainScheduler;
-        public Action<Action>? PostOnUIThread {
-            get => postOnUIThread;
-            set {
-                postOnUIThread = value;
-                Execution.AppSession.Current.Lanes.ConfigureUi(mainThread, value);
-            }
-        }
         /// <summary>
         /// Set by the app to run an action at the start of the next frame, so
         /// commands validate once per frame (see <see cref="QueueValidate"/>).
@@ -114,16 +105,16 @@ namespace OpenUtau.Core {
         public CurveSelection? CurvesClipboard { get; set; }
         public List<Type> ExternalBatchEditTypes { get; private set; } = new List<Type>();
 
-        public void Initialize(Thread mainThread, TaskScheduler mainScheduler) {
+        public void Initialize(Thread mainThread, Action<Action>? postToUi = null) {
             AppDomain.CurrentDomain.UnhandledException += new UnhandledExceptionEventHandler((sender, args) => {
                 CrashSave();
             });
             SearchAllPlugins();
             SearchAllLegacyPlugins();
-            this.mainThread = mainThread;
-            this.mainScheduler = mainScheduler;
             Execution.ThreadGuard.SetUiThread(mainThread);
-            Execution.AppSession.Current.Lanes.ConfigureUi(mainThread, postOnUIThread);
+            Execution.AppSession.Current.Lanes.ConfigureUi(mainThread, postToUi);
+            Volatile.Write(ref hasUiPoster, postToUi != null);
+            Volatile.Write(ref this.mainThread, mainThread);
             Execution.AppSession.Current.WorkGraph.BackgroundDocWorkerEnabled = true;
             RealTimePitchGenerationService.Inst.Initialize();
         }
@@ -396,7 +387,8 @@ namespace OpenUtau.Core {
                 CommandSink(cmd);
                 return;
             }
-            if (mainThread != null && mainThread != Thread.CurrentThread && postOnUIThread != null) {
+            var uiThread = Volatile.Read(ref mainThread);
+            if (uiThread != null && uiThread != Thread.CurrentThread && Volatile.Read(ref hasUiPoster)) {
                 if (!(cmd is ProgressBarNotification or PhraseRenderStateNotification)) {
                     Log.Warning($"{cmd} not on main thread");
                 }
@@ -633,7 +625,8 @@ namespace OpenUtau.Core {
         /// Apply commands without recording undo. Still notifies subscribers.
         /// </summary>
         public void ApplyTransient(IEnumerable<UCommand> commands, ValidateOptions? validateOptions = null, bool preRender = true) {
-            if (mainThread != null && mainThread != Thread.CurrentThread && postOnUIThread != null) {
+            var uiThread = Volatile.Read(ref mainThread);
+            if (uiThread != null && uiThread != Thread.CurrentThread && Volatile.Read(ref hasUiPoster)) {
                 Execution.AppSession.Current.Lanes.Ui.TryPost(() => ApplyTransient(commands, validateOptions, preRender));
                 return;
             }

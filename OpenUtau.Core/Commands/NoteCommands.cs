@@ -47,41 +47,37 @@ namespace OpenUtau.Core {
         }
         public override string ToString() { return "Add note"; }
         public override void Execute() {
-            lock (Part) {
-                var proj = project ?? DocManager.Inst.Project;
-                if (proj != null && proj.parts.Contains(Part)) {
-                    proj.EnsureUniqueNoteIds(Notes);
-                } else {
-                    var existingIds = new HashSet<Guid>(Part.notes.Select(n => n.Id));
-                    foreach (var note in Notes) {
-                        if (!existingIds.Add(note.Id)) {
-                            Guid next;
-                            do {
-                                next = Guid.NewGuid();
-                            } while (!existingIds.Add(next));
-                            note.Id = next;
-                        }
+            var proj = project ?? DocManager.Inst.Project;
+            if (proj != null && proj.parts.Contains(Part)) {
+                proj.EnsureUniqueNoteIds(Notes);
+            } else {
+                var existingIds = new HashSet<Guid>(Part.notes.Select(n => n.Id));
+                foreach (var note in Notes) {
+                    if (!existingIds.Add(note.Id)) {
+                        Guid next;
+                        do {
+                            next = Guid.NewGuid();
+                        } while (!existingIds.Add(next));
+                        note.Id = next;
                     }
                 }
-                foreach (var note in Notes) {
-                    Part.notes.Add(note);
-                }
-                if (NewPartDuration > 0) {
-                    Part.Duration = NewPartDuration;
-                }
+            }
+            foreach (var note in Notes) {
+                Part.notes.Add(note);
+            }
+            if (NewPartDuration > 0) {
+                Part.Duration = NewPartDuration;
             }
         }
         public override void Unexecute() {
-            lock (Part) {
-                foreach (var note in Notes) {
-                    Part.notes.Remove(note);
-                }
-                var proj = project ?? DocManager.Inst.Project;
-                if (proj != null && proj.parts.Contains(Part)) {
-                    proj.UntrackNoteIds(Notes);
-                }
-                Part.Duration = OldPartDuration;
+            foreach (var note in Notes) {
+                Part.notes.Remove(note);
             }
+            var proj = project ?? DocManager.Inst.Project;
+            if (proj != null && proj.parts.Contains(Part)) {
+                proj.UntrackNoteIds(Notes);
+            }
+            Part.Duration = OldPartDuration;
         }
     }
 
@@ -95,25 +91,21 @@ namespace OpenUtau.Core {
         }
         public override string ToString() { return "Remove note"; }
         public override void Execute() {
-            lock (Part) {
-                foreach (var note in Notes) {
-                    Part.notes.Remove(note);
-                }
-                var proj = project ?? DocManager.Inst.Project;
-                if (proj != null && proj.parts.Contains(Part)) {
-                    proj.UntrackNoteIds(Notes);
-                }
+            foreach (var note in Notes) {
+                Part.notes.Remove(note);
+            }
+            var proj = project ?? DocManager.Inst.Project;
+            if (proj != null && proj.parts.Contains(Part)) {
+                proj.UntrackNoteIds(Notes);
             }
         }
         public override void Unexecute() {
-            lock (Part) {
-                foreach (var note in Notes) {
-                    Part.notes.Add(note);
-                }
-                var proj = project ?? DocManager.Inst.Project;
-                if (proj != null && proj.parts.Contains(Part)) {
-                    proj.TrackNoteIds(Notes);
-                }
+            foreach (var note in Notes) {
+                Part.notes.Add(note);
+            }
+            var proj = project ?? DocManager.Inst.Project;
+            if (proj != null && proj.parts.Contains(Part)) {
+                proj.TrackNoteIds(Notes);
             }
         }
     }
@@ -145,28 +137,24 @@ namespace OpenUtau.Core {
         }
         public override string ToString() { return $"Move {Notes.Count()} notes"; }
         public override void Execute() {
-            lock (Part) {
-                foreach (UNote note in Notes) {
-                    Part.notes.Remove(note);
-                    note.position += DeltaPos;
-                    note.tone += DeltaNoteNum;
-                    Part.notes.Add(note);
-                }
-                if (NewPartDuration > 0) {
-                    Part.Duration = NewPartDuration;
-                }
+            foreach (UNote note in Notes) {
+                Part.notes.Remove(note);
+                note.position += DeltaPos;
+                note.tone += DeltaNoteNum;
+                Part.notes.Add(note);
+            }
+            if (NewPartDuration > 0) {
+                Part.Duration = NewPartDuration;
             }
         }
         public override void Unexecute() {
-            lock (Part) {
-                foreach (UNote note in Notes) {
-                    Part.notes.Remove(note);
-                    note.position -= DeltaPos;
-                    note.tone -= DeltaNoteNum;
-                    Part.notes.Add(note);
-                }
-                Part.Duration = OldPartDuration;
+            foreach (UNote note in Notes) {
+                Part.notes.Remove(note);
+                note.position -= DeltaPos;
+                note.tone -= DeltaNoteNum;
+                Part.notes.Add(note);
             }
+            Part.Duration = OldPartDuration;
         }
     }
 
@@ -195,22 +183,18 @@ namespace OpenUtau.Core {
         }
         public override string ToString() { return $"Change {Notes.Count()} notes duration"; }
         public override void Execute() {
-            lock (Part) {
-                foreach (var note in Notes) {
-                    note.duration += DeltaDur;
-                }
-                if (NewPartDuration > 0) {
-                    Part.Duration = NewPartDuration;
-                }
+            foreach (var note in Notes) {
+                note.duration += DeltaDur;
+            }
+            if (NewPartDuration > 0) {
+                Part.Duration = NewPartDuration;
             }
         }
         public override void Unexecute() {
-            lock (Part) {
-                foreach (var note in Notes) {
-                    note.duration -= DeltaDur;
-                }
-                Part.Duration = OldPartDuration;
+            foreach (var note in Notes) {
+                note.duration -= DeltaDur;
             }
+            Part.Duration = OldPartDuration;
         }
     }
 
@@ -232,19 +216,15 @@ namespace OpenUtau.Core {
             return "Change notes lyric";
         }
         public override void Execute() {
-            lock (Part) {
-                for (var i = 0; i < Notes.Length; i++) {
-                    var note = Notes[i];
-                    note.lyric = NewLyrics[i];
-                }
+            for (var i = 0; i < Notes.Length; i++) {
+                var note = Notes[i];
+                note.lyric = NewLyrics[i];
             }
         }
         public override void Unexecute() {
-            lock (Part) {
-                for (var i = 0; i < Notes.Length; i++) {
-                    var note = Notes[i];
-                    note.lyric = OldLyrics[i];
-                }
+            for (var i = 0; i < Notes.Length; i++) {
+                var note = Notes[i];
+                note.lyric = OldLyrics[i];
             }
         }
     }
@@ -267,19 +247,15 @@ namespace OpenUtau.Core {
             return "Change notes Tuning";
         }
         public override void Execute() {
-            lock (Part) {
-                for (var i = 0; i < Notes.Length; i++) {
-                    var note = Notes[i];
-                    note.tuning = NewTuning[i];
-                }
+            for (var i = 0; i < Notes.Length; i++) {
+                var note = Notes[i];
+                note.tuning = NewTuning[i];
             }
         }
         public override void Unexecute() {
-            lock (Part) {
-                for (var i = 0; i < Notes.Length; i++) {
-                    var note = Notes[i];
-                    note.tuning = OldTuning[i];
-                }
+            for (var i = 0; i < Notes.Length; i++) {
+                var note = Notes[i];
+                note.tuning = OldTuning[i];
             }
         }
     }
@@ -306,16 +282,8 @@ namespace OpenUtau.Core {
         public override string ToString() {
             return "Change vibrato";
         }
-        public override void Execute() {
-            lock (Part) {
-                note.vibrato = newVibrato;
-            }
-        }
-        public override void Unexecute() {
-            lock (Part) {
-                note.vibrato = oldVibrato;
-            }
-        }
+        public override void Execute() => note.vibrato = newVibrato;
+        public override void Unexecute() => note.vibrato = oldVibrato;
     }
 
     public class VibratoLengthCommand : VibratoCommand {
@@ -330,16 +298,8 @@ namespace OpenUtau.Core {
         public override string ToString() {
             return "Change vibrato length";
         }
-        public override void Execute() {
-            lock (Part) {
-                note.vibrato.length = newLength;
-            }
-        }
-        public override void Unexecute() {
-            lock (Part) {
-                note.vibrato.length = oldLength;
-            }
-        }
+        public override void Execute() => note.vibrato.length = newLength;
+        public override void Unexecute() => note.vibrato.length = oldLength;
     }
 
     public class VibratoFadeInCommand : VibratoCommand {
@@ -355,16 +315,8 @@ namespace OpenUtau.Core {
         public override string ToString() {
             return "Change vibrato fade in";
         }
-        public override void Execute() {
-            lock (Part) {
-                note.vibrato.@in = newFadeIn;
-            }
-        }
-        public override void Unexecute() {
-            lock (Part) {
-                note.vibrato.@in = oldFadeIn;
-            }
-        }
+        public override void Execute() => note.vibrato.@in = newFadeIn;
+        public override void Unexecute() => note.vibrato.@in = oldFadeIn;
     }
 
     public class VibratoFadeOutCommand : VibratoCommand {
@@ -379,16 +331,8 @@ namespace OpenUtau.Core {
         public override string ToString() {
             return "Change vibrato fade out";
         }
-        public override void Execute() {
-            lock (Part) {
-                note.vibrato.@out = newFadeOut;
-            }
-        }
-        public override void Unexecute() {
-            lock (Part) {
-                note.vibrato.@out = oldFadeOut;
-            }
-        }
+        public override void Execute() => note.vibrato.@out = newFadeOut;
+        public override void Unexecute() => note.vibrato.@out = oldFadeOut;
     }
 
     public class VibratoDepthCommand : VibratoCommand {
@@ -403,16 +347,8 @@ namespace OpenUtau.Core {
         public override string ToString() {
             return "Change vibrato depth";
         }
-        public override void Execute() {
-            lock (Part) {
-                note.vibrato.depth = newDepth;
-            }
-        }
-        public override void Unexecute() {
-            lock (Part) {
-                note.vibrato.depth = oldDepth;
-            }
-        }
+        public override void Execute() => note.vibrato.depth = newDepth;
+        public override void Unexecute() => note.vibrato.depth = oldDepth;
     }
 
     public class VibratoPeriodCommand : VibratoCommand {
@@ -427,16 +363,8 @@ namespace OpenUtau.Core {
         public override string ToString() {
             return "Change vibrato period";
         }
-        public override void Execute() {
-            lock (Part) {
-                note.vibrato.period = newPeriod;
-            }
-        }
-        public override void Unexecute() {
-            lock (Part) {
-                note.vibrato.period = oldPeriod;
-            }
-        }
+        public override void Execute() => note.vibrato.period = newPeriod;
+        public override void Unexecute() => note.vibrato.period = oldPeriod;
     }
 
     public class VibratoShiftCommand : VibratoCommand {
@@ -451,16 +379,8 @@ namespace OpenUtau.Core {
         public override string ToString() {
             return "Change vibrato shift";
         }
-        public override void Execute() {
-            lock (Part) {
-                note.vibrato.shift = newShift;
-            }
-        }
-        public override void Unexecute() {
-            lock (Part) {
-                note.vibrato.shift = oldShift;
-            }
-        }
+        public override void Execute() => note.vibrato.shift = newShift;
+        public override void Unexecute() => note.vibrato.shift = oldShift;
     }
 
     public class VibratoDriftCommand : VibratoCommand {
@@ -475,16 +395,8 @@ namespace OpenUtau.Core {
         public override string ToString() {
             return "Change vibrato drift";
         }
-        public override void Execute() {
-            lock (Part) {
-                note.vibrato.drift = newDrift;
-            }
-        }
-        public override void Unexecute() {
-            lock (Part) {
-                note.vibrato.drift = oldDrift;
-            }
-        }
+        public override void Execute() => note.vibrato.drift = newDrift;
+        public override void Unexecute() => note.vibrato.drift = oldDrift;
     }
 
     public class VibratoVolumeLinkCommand : VibratoCommand {
@@ -499,16 +411,8 @@ namespace OpenUtau.Core {
         public override string ToString() {
             return "Change vibrato volume link";
         }
-        public override void Execute() {
-            lock (Part) {
-                note.vibrato.volLink = newVolLink;
-            }
-        }
-        public override void Unexecute() {
-            lock (Part) {
-                note.vibrato.volLink = oldVolLink;
-            }
-        }
+        public override void Execute() => note.vibrato.volLink = newVolLink;
+        public override void Unexecute() => note.vibrato.volLink = oldVolLink;
     }
 
 

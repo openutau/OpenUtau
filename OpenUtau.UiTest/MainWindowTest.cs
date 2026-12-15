@@ -36,8 +36,9 @@ namespace OpenUtau.UiTest {
             UpdaterDialog.CheckForUpdateEnabled = false;
             ToolsManager.Inst.Initialize();
             SingerManager.Inst.Initialize();
-            DocManager.Inst.Initialize(Thread.CurrentThread, TaskScheduler.FromCurrentSynchronizationContext());
-            DocManager.Inst.PostOnUIThread = action => Avalonia.Threading.Dispatcher.UIThread.Post(action);
+            DocManager.Inst.Initialize(
+                Thread.CurrentThread,
+                action => Avalonia.Threading.Dispatcher.UIThread.Post(action));
             DocManager.Inst.AddSubscriber(HeadlessUi.Errors);
         }
 

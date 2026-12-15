@@ -293,18 +293,14 @@ namespace OpenUtau.Core {
             newPitch = pitch;
         }
         public override string ToString() => "Set pitch points";
-        public override void Execute(){
-            lock (Part) {
-                for (var i=0; i<Notes.Length; i++) {
-                    Notes[i].pitch = newPitch.Clone();
-                }
+        public override void Execute() {
+            for (var i = 0; i < Notes.Length; i++) {
+                Notes[i].pitch = newPitch.Clone();
             }
         }
         public override void Unexecute() {
-            lock (Part) {
-                for (var i = 0; i < Notes.Length; i++) {
-                    Notes[i].pitch = oldPitch[i];
-                }
+            for (var i = 0; i < Notes.Length; i++) {
+                Notes[i].pitch = oldPitch[i];
             }
         }
     }
