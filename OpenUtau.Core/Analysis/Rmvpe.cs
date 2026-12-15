@@ -18,15 +18,13 @@ public class RmvpeResult {
     public float[] MidiPitch { get; init; } = Array.Empty<float>();
 
     const int MedianWindowRadius = 2;
-    const double MaxUnvoicedGapMs = 150;
     const double AdaptiveSpikeThresholdCents = 75.0;
     const double AdaptiveSpikeBlend = 0.7;
 
     // Filter absolute pitch at the model's frame rate, independent of tempo and note boundaries.
-    static float[] SmoothPitch(ReadOnlySpan<float> midi, double frameMs) {
+    static float[] SmoothPitch(ReadOnlySpan<float> midi) {
         var cents = new float[midi.Length];
         Span<float> window = stackalloc float[2 * MedianWindowRadius + 1];
-        int previous = -1;
         for (int i = 0; i < midi.Length; ++i) {
             if (!float.IsFinite(midi[i])) {
                 cents[i] = float.NaN;
@@ -40,18 +38,33 @@ public class RmvpeResult {
             }
             window[..count].Sort();
             cents[i] = (window[(count - 1) / 2] + window[count / 2]) * 50;
-
-            // Ease through short unvoiced consonants only when both sides have a pitch.
-            int missing = i - previous - 1;
-            if (previous >= 0 && missing > 0 && missing * frameMs <= MaxUnvoicedGapMs) {
-                for (int j = previous + 1; j < i; ++j) {
-                    float t = (float)(j - previous) / (i - previous);
-                    float weight = t * t * (3 - 2 * t);
-                    cents[j] = cents[previous] + (cents[i] - cents[previous]) * weight;
-                }
-            }
-            previous = i;
         }
+
+        // Fill unvoiced frames only inside a contiguous score-note run. Rests split
+        // runs before this method is called, while consonants of any duration and
+        // unvoiced note edges retain the pitch inferred from their voiced neighbors.
+        int firstVoiced = Array.FindIndex(cents, float.IsFinite);
+        if (firstVoiced < 0) {
+            return cents;
+        }
+        Array.Fill(cents, cents[firstVoiced], 0, firstVoiced);
+        int previousVoiced = firstVoiced;
+        for (int i = firstVoiced + 1; i < cents.Length; ++i) {
+            if (!float.IsFinite(cents[i])) {
+                continue;
+            }
+            int gapLength = i - previousVoiced;
+            float left = cents[previousVoiced];
+            float right = cents[i];
+            for (int j = 1; j < gapLength; ++j) {
+                float t = (float)j / gapLength;
+                float weight = t * t * (3 - 2 * t);
+                cents[previousVoiced + j] = left + (right - left) * weight;
+            }
+            previousVoiced = i;
+        }
+        Array.Fill(cents, cents[previousVoiced], previousVoiced + 1, cents.Length - previousVoiced - 1);
+
         for (int i = 1; i < cents.Length - 1; ++i) {
             var delta = cents[i] - (cents[i - 1] + cents[i + 1]) / 2;
             if (Math.Abs(delta) > AdaptiveSpikeThresholdCents) {
@@ -85,7 +98,7 @@ public class RmvpeResult {
         if (first >= end) {
             return 0;
         }
-        var cents = SmoothPitch(MidiPitch.AsSpan(first, end - first), frameMs);
+        var cents = SmoothPitch(MidiPitch.AsSpan(first, end - first));
         int startTick = (int)Math.Ceiling((double)notes[0].position / UCurve.interval) * UCurve.interval;
         int length = (int)Math.Ceiling((double)(notes[^1].End - startTick) / UCurve.interval);
         var basePitches = GetBasePitches(axis, partPosition, notes, startTick, length);
