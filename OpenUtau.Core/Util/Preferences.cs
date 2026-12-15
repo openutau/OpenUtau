@@ -147,6 +147,11 @@ namespace OpenUtau.Core.Util {
                         .Where(s => !string.IsNullOrWhiteSpace(s))
                         .ToList()
                         ?? new List<string>();
+                    Default.PluginSources = (Default.PluginSources ?? new List<PluginSourceConfig>())
+                        .Where(s => s != null && !string.IsNullOrWhiteSpace(s.url))
+                        .GroupBy(s => PluginSourceUrls.Normalize(s.url), StringComparer.OrdinalIgnoreCase)
+                        .Select(g => g.First())
+                        .ToList();
                 } else {
                     Reset();
                 }
@@ -171,6 +176,11 @@ namespace OpenUtau.Core.Util {
             public WindowSize PianorollWindowSize = new WindowSize();
             public int UndoLimit = 100;
             public List<string> SingerSearchPaths = new List<string>();
+            /// <summary>
+            /// Package indexes the package manager reads, in priority order. The official
+            /// index is materialized here on first use, see PackageManager.GetSources.
+            /// </summary>
+            public List<PluginSourceConfig> PluginSources = new List<PluginSourceConfig>();
             public string PlaybackDevice = string.Empty;
             public int PlaybackDeviceNumber;
             public int? PlaybackDeviceIndex;

@@ -7,45 +7,68 @@
         mc:Ignorable="d"
         x:Class="OpenUtau.App.Views.PackageManagerDialog"
         Icon="/Assets/open-utau.ico"
-        Title="{DynamicResource packages.caption}" Width="900" Height="600" WindowStartupLocation="CenterScreen">
+        Title="{DynamicResource packages.caption}" Width="900" Height="660" WindowStartupLocation="CenterScreen">
   <Design.DataContext>
     <vm:PackageManagerViewModel/>
   </Design.DataContext>
-  <Grid Margin="10">
-    <Grid.RowDefinitions>
-      <RowDefinition Height="*"/>
-      <RowDefinition Height="Auto"/>
-    </Grid.RowDefinitions>
-    <Grid Grid.Row="0">
-      <DataGrid ItemsSource="{Binding Available}" AutoGenerateColumns="False" CanUserSortColumns="False"
-                BorderThickness="1" BorderBrush="{DynamicResource SystemControlHighlightBaseMediumHighBrush}">
-        <DataGrid.Columns>
-          <DataGridTextColumn Header="{DynamicResource packages.col.id}" Binding="{Binding Id}"/>
-          <DataGridTextColumn Header="{DynamicResource packages.col.developer}" Binding="{Binding Developer}"/>
-          <DataGridTextColumn Header="{DynamicResource packages.col.version}" Binding="{Binding Version}"/>
-          <DataGridTextColumn Header="{DynamicResource packages.col.installed}" Binding="{Binding InstalledDisplay}"/>
-          <DataGridTemplateColumn Header="{DynamicResource packages.col.action}">
-            <DataGridTemplateColumn.CellTemplate>
-              <DataTemplate>
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                  <Button Content="{Binding PrimaryActionLabel}" Click="OnPrimaryActionClick" IsVisible="{Binding CanInstallOrUpdate}"/>
-                  <Button Content="{DynamicResource packages.uninstall}" Click="OnUninstallClick" IsVisible="{Binding CanUninstall}"/>
-                </StackPanel>
+  <Grid Margin="10" RowDefinitions="Auto,*,Auto">
+    <StackPanel Grid.Row="0" Spacing="6" Margin="0,0,0,8">
+      <TextBlock Text="{DynamicResource packages.sources.caption}" FontWeight="SemiBold"/>
+      <Border BorderThickness="1" BorderBrush="{DynamicResource SystemControlHighlightBaseMediumHighBrush}" Padding="6" MaxHeight="140">
+        <ScrollViewer>
+          <ItemsControl ItemsSource="{Binding Sources}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:PluginSourceViewModel">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="0,2">
+                  <CheckBox Grid.Column="0" IsChecked="{Binding Enabled}"
+                            ToolTip.Tip="{DynamicResource packages.sources.enable}"/>
+                  <TextBlock Grid.Column="1" Text="{Binding Display}" VerticalAlignment="Center"
+                             TextTrimming="CharacterEllipsis" Margin="6,0"/>
+                  <TextBlock Grid.Column="2" Text="{Binding Status}" VerticalAlignment="Center"
+                             Opacity="0.7" Margin="6,0"/>
+                  <Button Grid.Column="3" Content="{DynamicResource packages.sources.remove}"
+                          Command="{Binding RemoveCommand}" IsVisible="{Binding CanRemove}"/>
+                </Grid>
               </DataTemplate>
-            </DataGridTemplateColumn.CellTemplate>
-          </DataGridTemplateColumn>
-        </DataGrid.Columns>
-      </DataGrid>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Border>
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <TextBox Text="{Binding NewSourceUrl}" Width="560"
+                 Watermark="{DynamicResource packages.sources.watermark}"/>
+        <Button Content="{DynamicResource packages.sources.add}" Command="{Binding AddSourceCommand}"/>
+      </StackPanel>
+    </StackPanel>
+
+    <DataGrid Grid.Row="1" ItemsSource="{Binding Available}" AutoGenerateColumns="False" CanUserSortColumns="False"
+              BorderThickness="1" BorderBrush="{DynamicResource SystemControlHighlightBaseMediumHighBrush}">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="{DynamicResource packages.col.id}" Binding="{Binding Id}"/>
+        <DataGridTextColumn Header="{DynamicResource packages.col.source}" Binding="{Binding Source}"/>
+        <DataGridTextColumn Header="{DynamicResource packages.col.developer}" Binding="{Binding Developer}"/>
+        <DataGridTextColumn Header="{DynamicResource packages.col.version}" Binding="{Binding Version}"/>
+        <DataGridTextColumn Header="{DynamicResource packages.col.installed}" Binding="{Binding InstalledDisplay}"/>
+        <DataGridTemplateColumn Header="{DynamicResource packages.col.action}">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate>
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Button Content="{Binding PrimaryActionLabel}" Click="OnPrimaryActionClick" IsVisible="{Binding CanInstallOrUpdate}"/>
+                <Button Content="{DynamicResource packages.uninstall}" Click="OnUninstallClick" IsVisible="{Binding CanUninstall}"/>
+              </StackPanel>
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+      </DataGrid.Columns>
+    </DataGrid>
+
+    <Grid Grid.Row="2" Margin="0,8,0,0">
+      <TextBlock Text="{Binding Status}" Margin="0,4,0,0" VerticalAlignment="Center"/>
+      <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+        <Button Content="{DynamicResource packages.installfromfile}" Click="OnInstallFromFile"/>
+        <Button Content="{DynamicResource packages.openinstalllocation}" Click="OpenLocation"/>
+        <Button Content="{DynamicResource packages.refresh}" Command="{Binding RefreshCommand}"/>
+      </StackPanel>
     </Grid>
-
-    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Margin="0,8,0,0">
-      <TextBlock Text="{Binding Status}" Margin="0,4,0,0"/>
-    </StackPanel>
-
-    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Margin="0,8,0,0" HorizontalAlignment="Right">
-      <Button Content="{DynamicResource packages.installfromfile}" Click="OnInstallFromFile"/>
-      <Button Content="{DynamicResource packages.openinstalllocation}" Click="OpenLocation"/>
-      <Button Content="{DynamicResource packages.refresh}" Command="{Binding RefreshCommand}"/>
-    </StackPanel>
   </Grid>
 </Window>

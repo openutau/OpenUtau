@@ -6,7 +6,7 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 using Serilog;
 using SharpCompress.Archives;
@@ -21,6 +21,13 @@ namespace OpenUtau.Core {
     public class RegistryVersion {
         public string version = string.Empty;
         public RegistryMirror[] mirrors = [];
+        /// <summary>
+        /// Optional single download URL, for hand written indexes that do not list mirrors.
+        /// The parser folds it into <see cref="mirrors"/>.
+        /// </summary>
+        public string url = string.Empty;
+        /// <summary>Optional hash of <see cref="url"/>, same "sha256:..." format as a mirror.</summary>
+        public string hash = string.Empty;
     }
     public class RegistrySoftware {
         public string id = string.Empty;
@@ -63,30 +70,121 @@ namespace OpenUtau.Core {
 
     public class PackageManager : SingletonBase<PackageManager> {
         public const string OudepExt = ".oudep";
-        const string registryUrl = "https://openutau.github.io/svs-index/registry/v1/softwares/all.json";
+        /// <summary>The index shipped by the OpenUtau project; always the first source.</summary>
+        public const string OfficialSourceUrl = PluginSourceUrls.Official;
 
-        public async Task<List<RegistrySoftware>> FetchRegistryAsync() {
-            using var client = new HttpClient();
-            client.DefaultRequestHeaders.Add("Accept", "application/json");
-            client.DefaultRequestHeaders.Add("User-Agent", "OpenUtau");
-            client.Timeout = TimeSpan.FromSeconds(30);
-            using var response = await client.GetAsync(registryUrl);
-            response.EnsureSuccessStatusCode();
-            string body = await response.Content.ReadAsStringAsync();
+        /// <summary>
+        /// All configured sources, official first. The official entry is materialized on
+        /// first use so its enabled flag can be persisted like any other source.
+        /// </summary>
+        public IReadOnlyList<PluginSourceConfig> GetSources() {
+            var sources = Preferences.Default.PluginSources;
+            var official = sources.FirstOrDefault(s => PluginSourceUrls.IsOfficial(s.url));
+            if (official == null) {
+                official = new PluginSourceConfig {
+                    url = OfficialSourceUrl,
+                    name = "OpenUtau",
+                };
+                sources.Insert(0, official);
+            }
+            return sources;
+        }
 
-            List<RegistrySoftware> list = new List<RegistrySoftware>();
-            try {
-                var token = JsonObject.Parse(body);
-                var items = token?["items"];
-                if (items?.GetValueKind() == JsonValueKind.Array) {
-                    list = Json.Deserialize<List<RegistrySoftware>>(items) ?? new List<RegistrySoftware>();
+        /// <summary>
+        /// Adds an external source. Returns the existing entry when the URL is already
+        /// configured, so adding twice is harmless.
+        /// </summary>
+        public PluginSourceConfig AddSource(string url, string name = "") {
+            var sources = Preferences.Default.PluginSources;
+            var existing = sources.FirstOrDefault(s => string.Equals(
+                PluginSourceUrls.Normalize(s.url), PluginSourceUrls.Normalize(url), StringComparison.OrdinalIgnoreCase));
+            if (existing != null) {
+                existing.enabled = true;
+                if (!string.IsNullOrWhiteSpace(name)) existing.name = name.Trim();
+                Preferences.Save();
+                return existing;
+            }
+            var source = new PluginSourceConfig {
+                url = url.Trim(),
+                name = (name ?? string.Empty).Trim(),
+            };
+            var officialIndex = sources.FindIndex(s => PluginSourceUrls.IsOfficial(s.url));
+            if (officialIndex >= 0) {
+                sources.Insert(officialIndex + 1, source);
+            } else {
+                sources.Add(source);
+            }
+            Preferences.Save();
+            return source;
+        }
+
+        /// <summary>Whether a source can be removed. The official source cannot.</summary>
+        public bool CanRemoveSource(PluginSourceConfig source) =>
+            source != null && !PluginSourceUrls.IsOfficial(source.url);
+
+        public void RemoveSource(string url) {
+            var sources = Preferences.Default.PluginSources;
+            var removed = sources.RemoveAll(s => string.Equals(
+                PluginSourceUrls.Normalize(s.url), PluginSourceUrls.Normalize(url), StringComparison.OrdinalIgnoreCase));
+            if (removed > 0) {
+                Preferences.Save();
+            }
+        }
+
+        public void SetSourceEnabled(string url, bool enabled) {
+            var source = Preferences.Default.PluginSources.FirstOrDefault(s => string.Equals(
+                PluginSourceUrls.Normalize(s.url), PluginSourceUrls.Normalize(url), StringComparison.OrdinalIgnoreCase));
+            if (source == null) return;
+            // Saved even when the value looks unchanged: the caller holds the same instance
+            // and has usually flipped the flag already, so this call only persists it.
+            source.enabled = enabled;
+            Preferences.Save();
+        }
+
+        /// <summary>
+        /// Fetches every enabled source and merges them. A source that fails is reported
+        /// in <see cref="PluginCatalog.Failures"/> and does not affect the others.
+        /// </summary>
+        public async Task<PluginCatalog> FetchCatalogAsync(CancellationToken cancellationToken = default) {
+            var configured = GetSources().Where(s => s.enabled).ToList();
+            var results = new List<PluginSourceIndex>();
+            var failures = new List<PluginSourceFailure>();
+
+            var tasks = configured.Select(async source => {
+                try {
+                    var index = await PluginSourceClient.FetchAsync(source, cancellationToken).ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(source.name)) {
+                        index.Name = source.name.Trim();
+                    }
+                    return (index, failure: (PluginSourceFailure?)null);
+                } catch (Exception e) {
+                    Log.Warning(e, "Failed to fetch plugin source {url}", source.url);
+                    return (index: (PluginSourceIndex?)null, failure: new PluginSourceFailure {
+                        Url = source.url,
+                        Name = string.IsNullOrWhiteSpace(source.name)
+                            ? PluginSourceUrls.HostOf(source.url)
+                            : source.name,
+                        Error = e.Message,
+                    });
                 }
-            } catch (Exception e) {
-                Log.Warning(e, "Failed to parse registry JSON");
-                list = new List<RegistrySoftware>();
+            }).ToList();
+            var completed = await Task.WhenAll(tasks).ConfigureAwait(false);
+            foreach (var (index, failure) in completed) {
+                if (index != null) results.Add(index);
+                if (failure != null) failures.Add(failure);
             }
 
-            return list.Where(s => s.tags != null && s.tags.Contains("oudep")).ToList();
+            var catalog = PluginCatalog.Merge(results);
+            catalog.Failures.AddRange(failures);
+            return catalog;
+        }
+
+        /// <summary>
+        /// The packages of all enabled sources, without the per-source bookkeeping.
+        /// </summary>
+        public async Task<List<RegistrySoftware>> FetchRegistryAsync() {
+            var catalog = await FetchCatalogAsync().ConfigureAwait(false);
+            return catalog.Entries.Select(e => e.Software).ToList();
         }
 
         public class InstalledEntrypoint {
@@ -217,7 +315,14 @@ namespace OpenUtau.Core {
 
         private static readonly IComparer<string> VersionComparer = new VersionStringComparer();
 
-        internal static bool IsValidPackageName(string id) {
+        /// <summary>Version order used everywhere a "latest" version is picked.</summary>
+        public static int CompareVersions(string? x, string? y) => VersionComparer.Compare(x, y);
+
+        /// <summary>
+        /// A package id is also its folder name under Dependencies, so it must not escape
+        /// that folder or contain characters a file name cannot hold.
+        /// </summary>
+        public static bool IsValidPackageName(string id) {
             if (id.Contains("..") || Path.IsPathRooted(id)) return false;
             return !Path.GetInvalidFileNameChars().Any(c => id.Contains(c));
         }
@@ -238,13 +343,57 @@ namespace OpenUtau.Core {
             if (software.versions == null || software.versions.Length == 0) throw new ArgumentException("No versions available");
             var version = software.versions.OrderByDescending(v => v.version, VersionComparer).First();
             if (version.mirrors == null || version.mirrors.Length == 0) throw new ArgumentException("No mirrors available");
-            var mirror = version.mirrors[0];
             string cacheDir = PathManager.Inst.CachePath;
             Directory.CreateDirectory(cacheDir);
+
+            // Mirrors of one version are interchangeable: the first one that answers wins.
+            Exception? lastError = null;
+            byte[]? data = null;
+            RegistryMirror? used = null;
+            foreach (var mirror in version.mirrors) {
+                try {
+                    data = await DownloadAsync(mirror.url, progress);
+                    used = mirror;
+                    break;
+                } catch (Exception e) {
+                    Log.Warning(e, "Failed to download {url}", mirror.url);
+                    lastError = e;
+                }
+            }
+            if (data == null || used == null) {
+                throw new InvalidOperationException($"Failed to download any mirror of {software.id}", lastError);
+            }
+
+            var hash = used.hash; // "sha256:..."
+            if (!string.IsNullOrEmpty(hash) && hash.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)) {
+                var expected = hash.Substring("sha256:".Length).ToLowerInvariant();
+                var actual = GetSha256Hex(data);
+                if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase)) {
+                    throw new InvalidOperationException("Downloaded file hash does not match expected value");
+                }
+            } else {
+                Log.Warning("Package {id} {version} has no sha256 hash, installing unverified download",
+                    software.id, version.version);
+            }
+            using (var ms = new MemoryStream(data)) {
+                await InstallFromStreamAsync(ms, software.id, version.version);
+            }
+        }
+
+        static async Task<byte[]> DownloadAsync(string url, IProgress<int>? progress) {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) {
+                throw new ArgumentException($"Not an absolute URL: {url}");
+            }
             byte[] data;
-            using (var client = new HttpClient()) {
+            if (uri.IsFile) {
+                var path = uri.LocalPath;
+                if (!File.Exists(path)) throw new FileNotFoundException("Package not found", path);
+                data = await File.ReadAllBytesAsync(path);
+                progress?.Report(100);
+            } else {
+                using var client = new HttpClient();
                 client.Timeout = TimeSpan.FromMinutes(5);
-                using var response = await client.GetAsync(mirror.url, HttpCompletionOption.ResponseHeadersRead);
+                using var response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead);
                 response.EnsureSuccessStatusCode();
                 var contentLength = response.Content.Headers.ContentLength;
                 using var responseStream = await response.Content.ReadAsStreamAsync();
@@ -264,17 +413,7 @@ namespace OpenUtau.Core {
                 if (progress != null) progress.Report(100);
                 data = ms.ToArray();
             }
-            var hash = mirror.hash; // "sha256:..."
-            if (!string.IsNullOrEmpty(hash) && hash.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)) {
-                var expected = hash.Substring("sha256:".Length).ToLowerInvariant();
-                var actual = GetSha256Hex(data);
-                if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase)) {
-                    throw new InvalidOperationException("Downloaded file hash does not match expected value");
-                }
-            }
-            using (var ms = new MemoryStream(data)) {
-                await InstallFromStreamAsync(ms, software.id, version.version);
-            }
+            return data;
         }
 
         public async Task UninstallAsync(string id) {
