@@ -30,6 +30,7 @@ Tried OpenUtau and not satisfied? Don't just walk away! You can help:
 
 Know how to code? Got an idea for an improvement? Don't keep it to yourself!
 - Contribute fixes via pull requests.
+- Read [AGENTS.md](AGENTS.md) for the build/test commands and the conventions this repository expects from contributions, including those written by AI agents.
 - Check out the development roadmap on [Trello](https://trello.com/b/93ANoCIV/openutau) and discuss it on Discord.
 
 ## Plugin development
