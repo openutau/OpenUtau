@@ -91,7 +91,6 @@ namespace OpenUtau.Core.Render {
 
     class RenderPartRequest {
         public UVoicePart part;
-        public long timestamp;
         public int trackNo;
         public RenderPhrase[] phrases;
         // Parallel to phrases: the phrase placement in the 44.1 kHz transport domain.
@@ -315,25 +314,34 @@ namespace OpenUtau.Core.Render {
         }
 
         private RenderPartRequest[] PrepareRequests() {
-            UVoicePart[] parts;
+            (UVoicePart part, int trackNo)[] parts;
             lock (project) {
                 parts = project.parts
                     .Where(part => part is UVoicePart && (trackNo == -1 || part.trackNo == trackNo))
                     .Where(part => !Preferences.Default.SkipRenderingMutedTracks || !project.tracks[part.trackNo].Muted)
-                    .Select(part => part as UVoicePart)
+                    .Select(part => ((UVoicePart)part, part.trackNo))
                     .ToArray();
             }
             // Wait for each part's latest phrase build, outside the project
             // lock, so the pass renders the newest phrases.
-            foreach (var part in parts) {
+            foreach (var (part, _) in parts) {
                 part.WaitPhraseSource(TimeSpan.FromSeconds(10));
             }
-            RenderPartRequest[] requests;
-            lock (project) {
-                requests = parts
-                    .Select(part => part.GetRenderRequest())
-                    .Where(request => request != null)
-                    .ToArray();
+            var workGraph = AppSession.Current.WorkGraph;
+            var requests = new List<RenderPartRequest>(parts.Length);
+            foreach (var (part, partTrackNo) in parts) {
+                if (workGraph.TryGetRenderPhrases(part.Id, out var graphPhrases)) {
+                    requests.Add(new RenderPartRequest() {
+                        part = part,
+                        trackNo = partTrackNo,
+                        phrases = graphPhrases.ToArray(),
+                    });
+                } else {
+                    var req = part.GetRenderRequest();
+                    if (req != null) {
+                        requests.Add(req);
+                    }
+                }
             }
             foreach (var request in requests) {
                 if (endTick != -1) {
@@ -349,7 +357,7 @@ namespace OpenUtau.Core.Render {
                     request.phraseEstimatedLengthMs[i] = layout.estimatedLengthMs;
                 }
             }
-            return requests;
+            return requests.ToArray();
         }
 
         private async Task RenderRequestsAsync(
@@ -494,6 +502,7 @@ namespace OpenUtau.Core.Render {
                     return;
                 }
                 planner.RegisterPcm(request.part, phrase.hash, tuple.offsetMs, tuple.estimatedLengthMs, 1, renderResult.samples);
+                AppSession.Current.WorkGraph.PublishPhrasePcm(phrase.hash, 44100, 1, renderResult.samples);
             } else {
                 string xsyKey = $"{phrase.hash:x16}|" +
                     string.Join(",", phrase.phones.Select(p => $"{p.oto2?.Set}:{p.oto2?.Alias}"));
@@ -542,6 +551,7 @@ namespace OpenUtau.Core.Render {
                     XsyBlendCache[xsyKey] = blended;
                 }
                 planner.RegisterPcm(request.part, phrase.hash, tuple.offsetMs, tuple.estimatedLengthMs, 1, blended);
+                AppSession.Current.WorkGraph.PublishPhrasePcm(phrase.hash, 44100, 1, blended);
             }
             // Progressive waveform: coalesced to a ~10 Hz repaint rate.
             WaveformRefresh.Request();

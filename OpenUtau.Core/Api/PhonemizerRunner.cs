@@ -15,8 +15,9 @@ namespace OpenUtau.Api {
         public long timestamp;
         public int[] noteIndexes;
         public Phonemizer.Note[][] notes;
-        public Phonemizer[] phonemizers; 
-        public int[] notePhonemizerIndices; 
+        public Phonemizer trackPhonemizer;
+        public string?[] notePhonemizerOverrides;
+        public Func<string, Phonemizer?>? resolveOverridePhonemizer;
         public TimeAxis timeAxis;
     }
 
@@ -36,9 +37,7 @@ namespace OpenUtau.Api {
             ct.ThrowIfCancellationRequested();
 
             var notes = request.notes;
-            var phonemizers = request.phonemizers;
-
-            if (request.singer == null || phonemizers == null || phonemizers.Length == 0) {
+            if (request.singer == null || request.trackPhonemizer == null) {
                 return ValueTask.FromResult(new PhonemizerResponse() {
                     noteIndexes = request.noteIndexes,
                     part = request.part,
@@ -46,6 +45,28 @@ namespace OpenUtau.Api {
                     timestamp = request.timestamp,
                 });
             }
+
+            var phonemizerList = new List<Phonemizer> { request.trackPhonemizer };
+            var overrides = request.notePhonemizerOverrides;
+            var notePhonemizerIndices = new int[notes.Length];
+            for (int i = 0; i < notes.Length; i++) {
+                int pIndex = 0;
+                string? overrideName = overrides != null && i < overrides.Length ? overrides[i] : null;
+                if (!string.IsNullOrEmpty(overrideName)) {
+                    pIndex = phonemizerList.FindIndex(p => p != null && p.Name == overrideName);
+                    if (pIndex == -1) {
+                        var overridePhonemizer = request.resolveOverridePhonemizer?.Invoke(overrideName);
+                        if (overridePhonemizer != null) {
+                            phonemizerList.Add(overridePhonemizer);
+                            pIndex = phonemizerList.Count - 1;
+                        } else {
+                            pIndex = 0;
+                        }
+                    }
+                }
+                notePhonemizerIndices[i] = pIndex;
+            }
+            var phonemizers = phonemizerList.ToArray();
             // The pass competes with these CPU models for cores, and the phonemes produced
             // here invalidate it anyway.
             using var preRenderHold = PlaybackManager.Inst.HoldPreRender();
@@ -70,7 +91,7 @@ namespace OpenUtau.Api {
                     }
                 }
                 for (int i = notes.Length - 1; i >= 0; i--) {
-                    var phonemizer = phonemizers[request.notePhonemizerIndices[i]];
+                    var phonemizer = phonemizers[notePhonemizerIndices[i]];
                     if (phonemizer.SetUpException != null) {
                         // Short-circuit: return an error phoneme for this note group
                         result.Insert(0, new Phonemizer.Phoneme[] {
@@ -169,7 +190,7 @@ namespace OpenUtau.Api {
                         return;
                     }
                     shown = true;
-                    DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Initializing {p.Name}..."));
+                    DocManager.Inst.Post(new ProgressBarNotification(0, $"Initializing {p.Name}..."));
                 }
             }, null, showAfterMs, Timeout.Infinite);
             try {
@@ -178,64 +199,10 @@ namespace OpenUtau.Api {
                 lock (gate) {
                     done = true;
                     if (shown) {
-                        DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, ""));
+                        DocManager.Inst.Post(new ProgressBarNotification(0, ""));
                     }
                 }
             }
-        }
-    }
-
-    internal class PhonemizerRunner : IDisposable {
-        private readonly IWorkLane docWorker;
-        private readonly KeyedCoalescer<Guid> coalescer;
-        private bool disposed;
-
-        public PhonemizerRunner(IWorkLane? docWorker = null) {
-            this.docWorker = docWorker ?? AppSession.Current.Lanes.DocWorker;
-            coalescer = new KeyedCoalescer<Guid>(this.docWorker);
-        }
-
-        public void Push(PhonemizerRequest request) {
-            if (Volatile.Read(ref disposed)) {
-                return;
-            }
-            _ = coalescer.EnqueueAsync(request.part.Id, async ct => {
-                var response = await PhonemizeWorkUnit.Shared.RunAsync(request, ct);
-                SendResponse(response);
-            });
-        }
-
-        static void SendResponse(PhonemizerResponse response) {
-            AppSession.Current.Lanes.Ui.TryPost(() => {
-                if (DocManager.Inst.Project.parts.Contains(response.part)) {
-                    response.part.SetPhonemizerResponse(response);
-                }
-                DocManager.Inst.Project.Validate(new ValidateOptions {
-                    SkipTiming = true,
-                    Part = response.part,
-                    SkipPhonemizer = true,
-                });
-                DocManager.Inst.ExecuteCmd(new PhonemizedNotification(response.part));
-            });
-        }
-
-        /// <summary>
-        /// Wait for already queued phonemizer requests to finish.
-        /// Should only be used in command line mode.
-        /// </summary>
-        public void WaitFinish() {
-            if (Volatile.Read(ref disposed)) {
-                return;
-            }
-            docWorker.RunAsync(() => { }).AsTask().GetAwaiter().GetResult();
-        }
-
-        public void Dispose() {
-            if (Volatile.Read(ref disposed)) {
-                return;
-            }
-            Volatile.Write(ref disposed, true);
-            coalescer.Dispose();
         }
     }
 }

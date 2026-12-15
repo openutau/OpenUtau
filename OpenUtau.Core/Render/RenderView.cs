@@ -100,7 +100,9 @@ namespace OpenUtau.Core.Render {
                 }
                 return new RenderProjection(part, ++revision, Array.Empty<PhraseView>(), false);
             }
-            var phrases = ((UVoicePart)part).renderPhrases;
+            IReadOnlyList<RenderPhrase> phrases = AppSession.Current.WorkGraph.TryGetRenderPhrases(part.Id, out var graphPhrases)
+                ? graphPhrases
+                : ((UVoicePart)part).renderPhrases;
             var views = new PhraseView[phrases.Count];
             bool ready = phrases.Count > 0;
             for (int i = 0; i < phrases.Count; ++i) {

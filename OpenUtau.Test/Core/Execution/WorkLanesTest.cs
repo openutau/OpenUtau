@@ -10,6 +10,7 @@ using OpenUtau.Core.Ustx;
 using Xunit;
 
 namespace OpenUtau.Core.Execution.Tests {
+    [Collection(RenderSingletonCollection.Name)]
     public class WorkLanesTest {
         [Fact]
         public async Task DocWorkerRunsSequentiallyOnSingleDedicatedThread() {
