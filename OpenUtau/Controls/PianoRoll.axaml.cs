@@ -1323,6 +1323,8 @@ namespace OpenUtau.App.Controls {
                 return;
             }
             if (editState.MouseButton != args.InitialPressMouseButton) {
+                ViewModel?.NotesViewModel.ClearActiveCurvePreview();
+                (sender as Control)?.InvalidateVisual();
                 args.Pointer.Capture(null);
                 editState = null;
                 Cursor = null;
@@ -1507,6 +1509,8 @@ namespace OpenUtau.App.Controls {
                 return;
             }
             if (editState.MouseButton != args.InitialPressMouseButton) {
+                ViewModel?.NotesViewModel.ClearActiveCurvePreview();
+                (sender as Control)?.InvalidateVisual();
                 args.Pointer.Capture(null);
                 editState = null;
                 Cursor = null;

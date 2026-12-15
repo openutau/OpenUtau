@@ -1072,6 +1072,28 @@ namespace OpenUtau.App.ViewModels {
             DocManager.Inst.EndUndoGroup();
         }
 
+        private string? activeCurvePreviewKey;
+        private UCurve? activeCurvePreview;
+
+        public void SetActiveCurvePreview(string key, UCurve curve) {
+            activeCurvePreviewKey = key;
+            activeCurvePreview = curve;
+        }
+
+        public void ClearActiveCurvePreview() {
+            activeCurvePreviewKey = null;
+            activeCurvePreview = null;
+        }
+
+        public bool TryGetActiveCurvePreview(string key, out UCurve? curve) {
+            if (activeCurvePreview != null && activeCurvePreviewKey == key) {
+                curve = activeCurvePreview;
+                return true;
+            }
+            curve = null;
+            return false;
+        }
+
         public void ClearPhraseCache() {
             if (Part != null && !Selection.IsEmpty) {
                 var part = Part;
@@ -1230,8 +1252,12 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void OnNext(UCommand cmd, bool isUndo) {
+            if (cmd is ExpCommand) {
+                ClearActiveCurvePreview();
+            }
             if (cmd is UNotification notif) {
                 if (cmd is LoadPartNotification loadPart) {
+                    ClearActiveCurvePreview();
                     LoadPart(loadPart.part, loadPart.project);
                     double tickOffset = loadPart.tick - loadPart.part.position - Bounds.Width / TickWidth / 2;
                     // Centred on the tick, but within the part where it can be, so that opening a part
@@ -1241,6 +1267,7 @@ namespace OpenUtau.App.ViewModels {
                     TickOffset = ClampTickOffset(tickOffset);
                     PrimaryKeyNotSupported = !IsExpSupported(PrimaryKey);
                 } else if (cmd is LoadProjectNotification) {
+                    ClearActiveCurvePreview();
                     UnloadPart();
                     LoadPortrait(null, null);
                     PrimaryKeyNotSupported = !IsExpSupported(PrimaryKey);

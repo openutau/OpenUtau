@@ -764,6 +764,69 @@ namespace OpenUtau.App.Views {
         }
     }
 
+    /// <summary>
+    /// UI-local stroke buffer for continuous curve drawing/resetting. Accumulates
+    /// pointer segments into a cloned <see cref="UCurve"/> preview at pointer rate
+    /// (zero document allocations or work-graph runs) and commits a single
+    /// <see cref="MergedSetCurveCommand"/> on pointer release.
+    /// </summary>
+    sealed class CurveStrokeBuffer {
+        private readonly UVoicePart part;
+        private readonly UExpressionDescriptor descriptor;
+        private readonly string key;
+        private readonly int[]? oldXs;
+        private readonly int[]? oldYs;
+        private readonly UCurve preview;
+        private readonly NotesViewModel notesVm;
+        private readonly Control control;
+        private bool dirty;
+
+        public CurveStrokeBuffer(
+                NotesViewModel notesVm,
+                Control control,
+                UVoicePart part,
+                UExpressionDescriptor descriptor,
+                string key) {
+            this.notesVm = notesVm;
+            this.control = control;
+            this.part = part;
+            this.descriptor = descriptor;
+            this.key = key;
+            var existing = part.curves.FirstOrDefault(c => c.abbr == key);
+            oldXs = existing?.xs.ToArray();
+            oldYs = existing?.ys.ToArray();
+            preview = existing?.Clone() ?? new UCurve(descriptor);
+            notesVm.SetActiveCurvePreview(key, preview);
+        }
+
+        public void AddSegment(int x, double y, int lastX, double lastY) {
+            int x0 = lastX;
+            double y0 = lastY;
+            int x1 = x;
+            double y1 = y;
+            if (!part.ClipToPart(ref x0, ref y0, ref x1, ref y1)) {
+                return;
+            }
+            int clampedY0 = (int)Math.Clamp(Math.Round(y0), descriptor.min, descriptor.max);
+            int clampedY1 = (int)Math.Clamp(Math.Round(y1), descriptor.min, descriptor.max);
+            preview.Set(x1, clampedY1, x0, clampedY0);
+            dirty = true;
+            control.InvalidateVisual();
+        }
+
+        public void Commit(UProject project) {
+            notesVm.ClearActiveCurvePreview();
+            if (!dirty) {
+                control.InvalidateVisual();
+                return;
+            }
+            preview.Simplify();
+            DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(
+                project, part, key, oldXs ?? Array.Empty<int>(), oldYs ?? Array.Empty<int>(),
+                preview.xs.ToArray(), preview.ys.ToArray()));
+        }
+    }
+
     class ExpSetValueState : NoteEditState {
         public override bool UsesIntermediatePoints => true;
         private Point firstPoint;
@@ -772,6 +835,7 @@ namespace OpenUtau.App.Views {
         private UTrack track;
         private double startValue = 0;
         private bool shiftWasHeld = false;
+        private CurveStrokeBuffer? strokeBuffer;
         protected override string? commandNameKey => "command.exp.edit";
 
         public ExpSetValueState(
@@ -790,8 +854,14 @@ namespace OpenUtau.App.Views {
             firstPoint = point;
             lastPoint = point;
             startValue = 0;
+            var notesVm = vm.NotesViewModel;
+            if (descriptor?.type == UExpressionType.Curve && notesVm.Part != null) {
+                strokeBuffer = new CurveStrokeBuffer(notesVm, control, notesVm.Part, descriptor, notesVm.PrimaryKey);
+            }
         }
         public override void End(IPointer pointer, Point point) {
+            strokeBuffer?.Commit(vm.NotesViewModel.Project);
+            strokeBuffer = null;
             base.End(pointer, point);
         }
         public override void Update(IPointer pointer, Point point) {
@@ -919,6 +989,8 @@ namespace OpenUtau.App.Views {
             }
             if (masked) {
                 DocManager.Inst.ExecuteCmd(new SetMaskedCurveCommand(notesVm.Part, notesVm.PrimaryKey, lastX, (float)lastY, x, (float)y, withinPart: true));
+            } else if (strokeBuffer != null) {
+                strokeBuffer.AddSegment(x, y, lastX, lastY);
             } else {
                 DocManager.Inst.ExecuteCmd(new SetCurveCommand(notesVm.Project, notesVm.Part, notesVm.PrimaryKey, x, (int)y, lastX, (int)lastY, withinPart: true));
             }
@@ -930,6 +1002,7 @@ namespace OpenUtau.App.Views {
         private Point lastPoint;
         private UExpressionDescriptor? descriptor;
         private UTrack track;
+        private CurveStrokeBuffer? strokeBuffer;
         public override MouseButton MouseButton => mouseButton;
         private MouseButton mouseButton;
         protected override string? commandNameKey => "command.exp.reset";
@@ -950,6 +1023,15 @@ namespace OpenUtau.App.Views {
         public override void Begin(IPointer pointer, Point point) {
             base.Begin(pointer, point);
             lastPoint = point;
+            var notesVm = vm.NotesViewModel;
+            if (descriptor?.type == UExpressionType.Curve && notesVm.Part != null) {
+                strokeBuffer = new CurveStrokeBuffer(notesVm, control, notesVm.Part, descriptor, notesVm.PrimaryKey);
+            }
+        }
+        public override void End(IPointer pointer, Point point) {
+            strokeBuffer?.Commit(vm.NotesViewModel.Project);
+            strokeBuffer = null;
+            base.End(pointer, point);
         }
         public override void Update(IPointer pointer, Point point) {
             if (descriptor == null) {
@@ -1000,9 +1082,13 @@ namespace OpenUtau.App.Views {
             int lastX = notesVm.PointToTick(lastPoint);
             int x = notesVm.PointToTick(point);
             if (descriptor != null && notesVm.Part != null) {
-                DocManager.Inst.ExecuteCmd(new SetCurveCommand(
-                    notesVm.Project, notesVm.Part, notesVm.PrimaryKey,
-                    x, (int)descriptor.defaultValue, lastX, (int)descriptor.defaultValue, withinPart: true));
+                if (strokeBuffer != null) {
+                    strokeBuffer.AddSegment(x, descriptor.defaultValue, lastX, descriptor.defaultValue);
+                } else {
+                    DocManager.Inst.ExecuteCmd(new SetCurveCommand(
+                        notesVm.Project, notesVm.Part, notesVm.PrimaryKey,
+                        x, (int)descriptor.defaultValue, lastX, (int)descriptor.defaultValue, withinPart: true));
+                }
             }
         }
     }

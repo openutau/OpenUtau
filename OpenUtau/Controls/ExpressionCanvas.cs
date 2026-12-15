@@ -151,7 +151,10 @@ namespace OpenUtau.App.Controls {
                 return;
             }
             if (descriptor.type == UExpressionType.Curve) {
-                var curve = Part.curves.FirstOrDefault(c => c.descriptor == descriptor);
+                var curve = DisplayMode != ExpDisMode.Shadow &&
+                        viewModel.TryGetActiveCurvePreview(descriptor.abbr, out var previewCurve)
+                    ? previewCurve
+                    : Part.curves.FirstOrDefault(c => c.descriptor == descriptor);
                 double defaultHeight = Math.Round(Bounds.Height - Bounds.Height * (descriptor.defaultValue - descriptor.min) / (descriptor.max - descriptor.min));
                 
                 var lPen = DisplayMode == ExpDisMode.Shadow ? ThemeManager.NeutralAccentPen : ThemeManager.AccentPen1;

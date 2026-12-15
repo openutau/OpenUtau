@@ -418,11 +418,7 @@ namespace OpenUtau.Core {
         }
         public override string ToString() => "Edit Curve";
         public override void Execute() {
-            var curve = Part.curves.FirstOrDefault(c => c.abbr == abbr);
-            if (curve == null && project.expressions.TryGetValue(abbr, out var descriptor)) {
-                curve = new UCurve(descriptor);
-                Part.curves.Add(curve);
-            }
+            var curve = EnsureCurve();
             GetCurveXs(curve)?.Clear();
             GetCurveYs(curve)?.Clear();
             if (newXs != null && newYs != null) {
@@ -431,17 +427,31 @@ namespace OpenUtau.Core {
             }
         }
         public override void Unexecute() {
-            var curve = Part.curves.FirstOrDefault(c => c.abbr == abbr);
-            if (curve == null && project.expressions.TryGetValue(abbr, out var descriptor)) {
-                curve = new UCurve(descriptor);
-                Part.curves.Add(curve);
-            }
+            var curve = EnsureCurve();
             GetCurveXs(curve)?.Clear();
             GetCurveYs(curve)?.Clear();
             if (oldXs != null && oldYs != null) {
                 GetCurveXs(curve)?.AddRange(oldXs);
                 GetCurveYs(curve)?.AddRange(oldYs);
             }
+        }
+        private UCurve? EnsureCurve() {
+            var curve = Part.curves.FirstOrDefault(c => c.abbr == abbr);
+            if (curve != null) {
+                return curve;
+            }
+            UExpressionDescriptor? descriptor = null;
+            if (Part.trackNo >= 0 && Part.trackNo < project.tracks.Count) {
+                project.tracks[Part.trackNo].TryGetExpDescriptor(project, abbr, out descriptor);
+            }
+            if (descriptor == null) {
+                project.expressions.TryGetValue(abbr, out descriptor);
+            }
+            if (descriptor != null) {
+                curve = new UCurve(descriptor);
+                Part.curves.Add(curve);
+            }
+            return curve;
         }
         private List<int>? GetCurveXs(UCurve? curve) {
             return setReal ? curve?.realXs : curve?.xs;
