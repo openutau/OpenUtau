@@ -1911,6 +1911,46 @@ namespace OpenUtau.App.Views {
         /// <summary>Runs one transcription pass. Throws on cancellation or a missing GAME/RMVPE package.</summary>
         async Task RunTranscribe(UWavePart wavePart, TranscribeViewModel transcribeVm, CancellationTokenSource cts,
                 Func<bool> confirmLongChunk, string midiText, string pitchText, string partName, MessageBox? msgbox) {
+            // Optionally strip the accompaniment first: the recognizer and RMVPE then only
+            // see the singing voice, which is what they were trained on.
+            var separated = (string?)null;
+            var detectPart = wavePart;
+            if (transcribeVm.RemoveAccompaniment && StemSeparatorRegistry.Default is { } separator) {
+                string separatorText = ThemeManager.GetString("context.part.removingaccompaniment");
+                msgbox?.SetText($"{separatorText} {partName}");
+                try {
+                    string vocalsPath = await Task.Run(
+                        () => StemSeparator.SeparateVocalsAsync(separator, wavePart.FilePath, cts.Token));
+                    try {
+                        var audio = Wave.LoadStereoSamples(vocalsPath);
+                        detectPart = UWavePart.FromSamples(wavePart, audio.Samples, audio.Channels, audio.SampleRate);
+                        separated = vocalsPath;
+                    } catch (Exception) {
+                        StemSeparator.Cleanup(vocalsPath);
+                        throw;
+                    }
+                    Log.Information($"Removed accompaniment with {separator.DisplayName} before transcribing {partName}");
+                } catch (OperationCanceledException) {
+                    return;
+                } catch (Exception e) {
+                    // A broken separator must not block transcription; fall back to the mix.
+                    Log.Error(e, "Stem separation failed, transcribing the original audio");
+                    _ = MessageBox.ShowError(this, e);
+                    detectPart = wavePart;
+                }
+            }
+            try {
+                await RunTranscribeCore(detectPart, transcribeVm, cts, confirmLongChunk, midiText, pitchText, partName, msgbox);
+            } finally {
+                if (separated != null) {
+                    StemSeparator.Cleanup(separated);
+                }
+            }
+        }
+
+        /// <summary>Transcribes a wave part and adds the result to the project.</summary>
+        async Task RunTranscribeCore(UWavePart wavePart, TranscribeViewModel transcribeVm, CancellationTokenSource cts,
+                Func<bool> confirmLongChunk, string midiText, string pitchText, string partName, MessageBox? msgbox) {
             UVoicePart? voicePart;
             if (transcribeVm.SelectedAlgorithm == TranscribeAlgorithm.SOME) {
                 voicePart = await Task.Run(() => {

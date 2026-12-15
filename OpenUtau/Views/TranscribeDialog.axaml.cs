@@ -53,6 +53,28 @@ namespace OpenUtau.App.Views {
             }
         }
 
+        void OnSeparatorRowPressed(object? sender, PointerPressedEventArgs e) {
+            e.Handled = true;
+            _ = HandleSeparatorRowClick();
+        }
+
+        async System.Threading.Tasks.Task HandleSeparatorRowClick() {
+            var vm = DataContext as TranscribeViewModel;
+            if (vm == null) {
+                return;
+            }
+            if (!vm.SeparatorAvailable) {
+                await MessageBox.ShowError(this, new MessageCustomizableException(
+                    "Vocal remover not found",
+                    "<translate:errors.failed.transcribe.separator>",
+                    new FileNotFoundException(Path.Combine(PathManager.Inst.DependencyPath, "vocal-remover")),
+                    false,
+                    new[] { PathManager.Inst.DependencyPath }));
+                return;
+            }
+            vm.RemoveAccompaniment = !vm.RemoveAccompaniment;
+        }
+
         protected override void OnKeyDown(KeyEventArgs e) {
             if (e.Key == Key.Escape) {
                 e.Handled = true;
