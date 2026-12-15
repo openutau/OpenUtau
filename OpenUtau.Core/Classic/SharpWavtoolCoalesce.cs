@@ -22,15 +22,66 @@ namespace OpenUtau.Classic {
         private const int MelHopSize = MelFftSize / 4; // 75% overlap for exact Hann^2 OLA unity
         private const int MelBandCount = 36;
 
-        private static readonly object MelBankLock = new object();
-        private static int cachedMelSampleRate = -1;
-        private static float[][] cachedMelWeights;
-        private static float[] cachedMelRowSums;
-        private static float[] cachedMelColSums;
-        private static float[] cachedHannWindow;
+        private static readonly float[][] MelWeights;
+        private static readonly float[] MelRowSums;
+        private static readonly float[] MelColSums;
+        private static readonly float[] HannWindow;
 
         [ThreadStatic]
         private static RealFft threadRealFft;
+
+        static SharpWavtoolCoalesce() {
+            int numBins = MelFftSize / 2 + 1;
+            double nyquist = SampleRate * 0.5;
+            double minHz = 60.0;
+            double maxHz = Math.Min(18000.0, nyquist);
+
+            static double HzToMel(double hz) => 2595.0 * Math.Log10(1.0 + hz / 700.0);
+            static double MelToHz(double mel) => 700.0 * (Math.Pow(10.0, mel / 2595.0) - 1.0);
+
+            double melMin = HzToMel(minHz);
+            double melMax = HzToMel(maxHz);
+            var binPoints = new double[MelBandCount + 2];
+            for (int m = 0; m < MelBandCount + 2; m++) {
+                double mel = melMin + (melMax - melMin) * m / (MelBandCount + 1);
+                double hz = MelToHz(mel);
+                binPoints[m] = hz * MelFftSize / SampleRate;
+            }
+
+            var weights = new float[MelBandCount][];
+            var rowSums = new float[MelBandCount];
+            var colSums = new float[numBins];
+
+            for (int m = 0; m < MelBandCount; m++) {
+                weights[m] = new float[numBins];
+                double left = binPoints[m];
+                double center = binPoints[m + 1];
+                double right = binPoints[m + 2];
+
+                for (int k = 0; k < numBins; k++) {
+                    double w = 0.0;
+                    if (k >= left && k <= center && center > left) {
+                        w = (k - left) / (center - left);
+                    } else if (k > center && k <= right && right > center) {
+                        w = (right - k) / (right - center);
+                    }
+                    float wf = (float)w;
+                    weights[m][k] = wf;
+                    rowSums[m] += wf;
+                    colSums[k] += wf;
+                }
+            }
+
+            var hann = new float[MelFftSize];
+            for (int n = 0; n < MelFftSize; n++) {
+                hann[n] = (float)(0.5 * (1.0 - Math.Cos(2.0 * Math.PI * n / MelFftSize)));
+            }
+
+            MelWeights = weights;
+            MelRowSums = rowSums;
+            MelColSums = colSums;
+            HannWindow = hann;
+        }
 
         class Segment {
             public float[] rawSamples;
@@ -657,69 +708,6 @@ namespace OpenUtau.Classic {
             return 0;
         }
 
-        private static void EnsureMelFilterbank(int sampleRate) {
-            if (cachedMelSampleRate == sampleRate && cachedMelWeights != null) {
-                return;
-            }
-            lock (MelBankLock) {
-                if (cachedMelSampleRate == sampleRate && cachedMelWeights != null) {
-                    return;
-                }
-
-                int numBins = MelFftSize / 2 + 1;
-                double nyquist = sampleRate * 0.5;
-                double minHz = 60.0;
-                double maxHz = Math.Min(18000.0, nyquist);
-
-                double HzToMel(double hz) => 2595.0 * Math.Log10(1.0 + hz / 700.0);
-                double MelToHz(double mel) => 700.0 * (Math.Pow(10.0, mel / 2595.0) - 1.0);
-
-                double melMin = HzToMel(minHz);
-                double melMax = HzToMel(maxHz);
-                var binPoints = new double[MelBandCount + 2];
-                for (int m = 0; m < MelBandCount + 2; m++) {
-                    double mel = melMin + (melMax - melMin) * m / (MelBandCount + 1);
-                    double hz = MelToHz(mel);
-                    binPoints[m] = hz * MelFftSize / sampleRate;
-                }
-
-                var weights = new float[MelBandCount][];
-                var rowSums = new float[MelBandCount];
-                var colSums = new float[numBins];
-
-                for (int m = 0; m < MelBandCount; m++) {
-                    weights[m] = new float[numBins];
-                    double left = binPoints[m];
-                    double center = binPoints[m + 1];
-                    double right = binPoints[m + 2];
-
-                    for (int k = 0; k < numBins; k++) {
-                        double w = 0.0;
-                        if (k >= left && k <= center && center > left) {
-                            w = (k - left) / (center - left);
-                        } else if (k > center && k <= right && right > center) {
-                            w = (right - k) / (right - center);
-                        }
-                        float wf = (float)w;
-                        weights[m][k] = wf;
-                        rowSums[m] += wf;
-                        colSums[k] += wf;
-                    }
-                }
-
-                var hann = new float[MelFftSize];
-                for (int n = 0; n < MelFftSize; n++) {
-                    hann[n] = (float)(0.5 * (1.0 - Math.Cos(2.0 * Math.PI * n / MelFftSize)));
-                }
-
-                cachedMelWeights = weights;
-                cachedMelRowSums = rowSums;
-                cachedMelColSums = colSums;
-                cachedHannWindow = hann;
-                cachedMelSampleRate = sampleRate;
-            }
-        }
-
         /// <summary>
         /// Zero-phase Parseval-normalized Mel-band spectral envelope morphing.
         /// Preserves 100% of bin phase and exact per-frame RMS energy while smoothly
@@ -751,7 +739,6 @@ namespace OpenUtau.Classic {
                 return;
             }
 
-            EnsureMelFilterbank(sampleRate);
             var realFft = threadRealFft ??= new RealFft(MelFftSize);
             int numBins = MelFftSize / 2 + 1;
 
@@ -785,7 +772,7 @@ namespace OpenUtau.Classic {
 
                 for (int n = 0; n < MelFftSize; n++) {
                     int idx = frameStart + n;
-                    float w = cachedHannWindow[n];
+                    float w = HannWindow[n];
                     if (idx >= 0 && idx < length) {
                         frameA[n] = bufA[offsetA + idx] * w;
                         frameB[n] = bufB[offsetB + idx] * w;
@@ -811,7 +798,7 @@ namespace OpenUtau.Classic {
                 for (int m = 0; m < MelBandCount; m++) {
                     float sumA = 0f;
                     float sumB = 0f;
-                    float[] wRow = cachedMelWeights[m];
+                    float[] wRow = MelWeights[m];
                     for (int k = 0; k < numBins; k++) {
                         float w = wRow[k];
                         if (w > 0f) {
@@ -819,7 +806,7 @@ namespace OpenUtau.Classic {
                             sumB += w * magB[k];
                         }
                     }
-                    float norm = MathF.Max(cachedMelRowSums[m], Eps);
+                    float norm = MathF.Max(MelRowSums[m], Eps);
                     melA[m] = sumA / norm;
                     melB[m] = sumB / norm;
                     meanA += melA[m];
@@ -832,7 +819,7 @@ namespace OpenUtau.Classic {
                     for (int n = 0; n < MelFftSize; n++) {
                         int idx = frameStart + n;
                         if (idx >= 0 && idx < length) {
-                            float w = cachedHannWindow[n];
+                            float w = HannWindow[n];
                             accA[idx] += frameA[n] * w;
                             accB[idx] += frameB[n] * w;
                             wAcc[idx] += w * w;
@@ -857,11 +844,11 @@ namespace OpenUtau.Classic {
                 }
 
                 for (int k = 0; k < numBins; k++) {
-                    float colNorm = cachedMelColSums[k];
+                    float colNorm = MelColSums[k];
                     if (colNorm > Eps) {
                         float eA = 0f, eB = 0f, eM = 0f;
                         for (int m = 0; m < MelBandCount; m++) {
-                            float w = cachedMelWeights[m][k];
+                            float w = MelWeights[m][k];
                             if (w > 0f) {
                                 eA += w * melA[m];
                                 eB += w * melB[m];
@@ -914,7 +901,7 @@ namespace OpenUtau.Classic {
                 for (int n = 0; n < MelFftSize; n++) {
                     int idx = frameStart + n;
                     if (idx >= 0 && idx < length) {
-                        float w = cachedHannWindow[n];
+                        float w = HannWindow[n];
                         accA[idx] += frameA[n] * w;
                         accB[idx] += frameB[n] * w;
                         wAcc[idx] += w * w;
