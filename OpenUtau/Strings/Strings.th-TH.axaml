@@ -102,6 +102,9 @@
 
   <system:String x:Key="dawintegration.autoconnect">เชื่อมต่ออัตโนมัติ</system:String>
   <system:String x:Key="dawintegration.autoconnect.tooltip">เชื่อมต่อกับ OpenUtau Bridge ทุกอินสแตนซ์ทันทีที่ปรากฏใน DAW โดยไม่ต้องเปิดหน้าต่างนี้ ต้องบันทึกโปรเจกต์ก่อน ปลั๊กอินที่ยกเลิกการเชื่อมต่อจากหน้านี้จะยังไม่ถูกเชื่อมต่อจนกว่าจะถูกโหลดใหม่</system:String>
+  <system:String x:Key="dawintegration.binding.duplicate">ปลั๊กอิน {0} ตัวเล่นแทร็ก {1} อยู่ เสียงของแทร็กนี้ใน DAW จึงดังขึ้น</system:String>
+  <system:String x:Key="dawintegration.binding.missing">(แทร็กที่ถูกลบ)</system:String>
+  <system:String x:Key="dawintegration.binding.none">(ไม่มีแทร็ก)</system:String>
   <system:String x:Key="dawintegration.bpmmismatch">จังหวะของโปรเจกต์ DAW ไม่ตรงกับโปรเจกต์นี้ ไทม์ไลน์ทั้งสองจะตรงกันในระดับวินาทีเท่านั้น แต่ไม่ตรงในระดับห้องเพลง (Bars) — โปรดปรับจังหวะ Tempo ให้ตรงกันเพื่อให้ระบบซิงค์กันอย่างสมบูรณ์</system:String>
   <system:String x:Key="dawintegration.caption">การเชื่อมต่อ DAW (DAW Integration)</system:String>
   <!--<system:String x:Key="dawintegration.col.apiversion">API</system:String>-->
@@ -109,6 +112,7 @@
   <system:String x:Key="dawintegration.col.name">ปลั๊กอิน</system:String>
   <system:String x:Key="dawintegration.col.port">พอร์ต</system:String>
   <system:String x:Key="dawintegration.col.state">การเชื่อมต่อ</system:String>
+  <system:String x:Key="dawintegration.col.track">แทร็ก</system:String>
   <system:String x:Key="dawintegration.compatible">เข้ากันได้</system:String>
   <system:String x:Key="dawintegration.connect">เชื่อมต่อ</system:String>
   <system:String x:Key="dawintegration.connectall">เชื่อมต่อทั้งหมด</system:String>

@@ -20,7 +20,7 @@ namespace OpenUtau.App.Views {
     /// heard live.  One window per track.
     /// </summary>
     public partial class MixFxDialog : Window, ICmdSubscriber {
-        static readonly Dictionary<UTrack, MixFxDialog> open = new Dictionary<UTrack, MixFxDialog>();
+        static readonly Dictionary<Guid, MixFxDialog> open = new Dictionary<Guid, MixFxDialog>();
 
         readonly MixFxViewModel viewModel;
         readonly UTrack? track;
@@ -43,12 +43,12 @@ namespace OpenUtau.App.Views {
 
         /// <summary>Opens the rack for <paramref name="track"/>, or brings its open one to the front.</summary>
         public static void Open(Window owner, UTrack track) {
-            if (open.TryGetValue(track, out var existing)) {
+            if (open.TryGetValue(track.Id, out var existing)) {
                 existing.Activate();
                 return;
             }
             var dialog = new MixFxDialog(track);
-            open[track] = dialog;
+            open[track.Id] = dialog;
             dialog.Show(owner);
         }
 
@@ -58,8 +58,8 @@ namespace OpenUtau.App.Views {
                 return;
             }
             DocManager.Inst.RemoveSubscriber(this);
-            if (open.TryGetValue(track, out var dialog) && dialog == this) {
-                open.Remove(track);
+            if (open.TryGetValue(track.Id, out var dialog) && dialog == this) {
+                open.Remove(track.Id);
             }
             // Edits are previewed live on the track; closing without OK
             // (Cancel, the title bar close button) undoes them.
@@ -80,10 +80,10 @@ namespace OpenUtau.App.Views {
                 return;
             }
             Dispatcher.UIThread.Post(() => {
-                if (!open.TryGetValue(track, out var dialog) || dialog != this) {
+                if (!open.TryGetValue(track.Id, out var dialog) || dialog != this) {
                     return;
                 }
-                if (cmd is LoadProjectNotification || !DocManager.Inst.Project.tracks.Contains(track)) {
+                if (cmd is LoadProjectNotification || !DocManager.Inst.Project.tracks.Exists(t => t.Id == track.Id)) {
                     revertOnClose = false;
                     Close();
                 } else {

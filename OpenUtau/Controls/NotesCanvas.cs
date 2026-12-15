@@ -168,7 +168,7 @@ namespace OpenUtau.App.Controls {
         private PolylineGeometry polylineGeometry = new PolylineGeometry();
         private Points points = new Points();
 
-        private HashSet<UNote> selectedNotes = new HashSet<UNote>();
+        private HashSet<Guid> selectedNoteIds = new HashSet<Guid>();
         private Geometry pointGeometry;
 
         private bool showGhostNotes = true;
@@ -191,9 +191,9 @@ namespace OpenUtau.App.Controls {
             OpenUtau.Core.Render.RenderView.Inst.Observe(_ => InvalidateVisual());
             MessageBus.Current.Listen<NotesSelectionEvent>()
                 .Subscribe(e => {
-                    selectedNotes.Clear();
-                    selectedNotes.UnionWith(e.selectedNotes);
-                    selectedNotes.UnionWith(e.tempSelectedNotes);
+                    selectedNoteIds.Clear();
+                    selectedNoteIds.UnionWith(e.selectedNoteIds);
+                    selectedNoteIds.UnionWith(e.tempSelectedNoteIds);
                     InvalidateVisual();
                 });
             MessageBus.Current.Listen<PartRefreshEvent>()
@@ -407,11 +407,13 @@ namespace OpenUtau.App.Controls {
 
                 RenderOutsideOpenPart(viewModel, context);
                 RenderOtherPartsOnTrack(viewModel, context, leftTick, rightTick);
+                var session = Core.Execution.AppSession.Current;
+                var partLayout = session.WorkGraph.GetOrBuildNoteLayout(session.DocStore.Doc, Part.Id);
                 foreach (var note in Part.notes) {
                     if (note.LeftBound >= rightTick || note.RightBound <= leftTick) {
                         continue;
                     }
-                    RenderNoteBody(note, Part, viewModel, context);
+                    RenderNoteBody(note, Part, viewModel, context, partLayout);
                 }
                 if (ShowFinalPitch && !hidePitch) {
                     RenderFinalPitch(leftTick, rightTick, viewModel, context);
@@ -426,7 +428,7 @@ namespace OpenUtau.App.Controls {
                     if ((ShowPitch || ShowVibrato) && !hidePitch) {
                         RenderVibrato(note, viewModel, context);
                     }
-                    if (ShowVibrato && !note.Error && !hidePitch) {
+                    if (ShowVibrato && !IsNoteError(note, partLayout) && !hidePitch) {
                         RenderVibratoToggle(note, viewModel, context);
                         RenderVibratoControl(note, viewModel, context);
                     }
@@ -569,24 +571,37 @@ namespace OpenUtau.App.Controls {
                 if (other.position + other.Duration <= Part.position + leftTick || Part.position + rightTick <= other.position) {
                     continue;
                 }
+                var session = Core.Execution.AppSession.Current;
+                var otherLayout = session.WorkGraph.GetOrBuildNoteLayout(session.DocStore.Doc, other.Id);
                 using var moved = context.PushTransform(Matrix.CreateTranslation(offset * TickWidth, 0));
                 foreach (var note in other.notes) {
                     if (note.LeftBound + offset >= rightTick || note.RightBound + offset <= leftTick) {
                         continue;
                     }
-                    RenderNoteBody(note, other, viewModel, context);
+                    RenderNoteBody(note, other, viewModel, context, otherLayout);
                 }
             }
         }
 
-        private void RenderNoteBody(UNote note, UVoicePart part, NotesViewModel viewModel, DrawingContext context) {
+        private static bool IsNoteError(UNote note, Core.WorkGraph.PartNoteLayout? layout) {
+            return layout != null && layout.TryGetEntry(note.Id, out var entry)
+                ? entry.Error
+                : note.Error;
+        }
+
+        private void RenderNoteBody(
+                UNote note,
+                UVoicePart part,
+                NotesViewModel viewModel,
+                DrawingContext context,
+                Core.WorkGraph.PartNoteLayout? layout = null) {
             Point leftTop = viewModel.TickToneToPoint(note.position, note.AdjustedTone);
             leftTop = leftTop.WithX(leftTop.X + 1).WithY(Math.Round(leftTop.Y + 1));
             Size size = viewModel.TickToneToSize(note.duration, 1);
             size = size.WithWidth(size.Width - 1).WithHeight(Math.Floor(size.Height - 2));
             leftTop += GetPlaybackBounceOffset(note);
             Point rightBottom = new Point(leftTop.X + size.Width, leftTop.Y + size.Height);
-            bool hasError = note.Error;
+            bool hasError = IsNoteError(note, layout);
 
             // Check for Phoneme Errors (mimicking PhonemeCanvas behavior)
             if (!hasError && part.phonemes != null) {
@@ -608,10 +623,10 @@ namespace OpenUtau.App.Controls {
                 }
             }
             // apply the transparent/greyed-out brush if an error was found
-            var brush = selectedNotes.Contains(note)
+            var brush = selectedNoteIds.Contains(note.Id)
                 ? (hasError ? ThemeManager.AccentBrush3Semi : ThemeManager.AccentBrush2)
                 : (hasError ? ThemeManager.NeutralAccentBrushSemi : ThemeManager.AccentBrush1);
-            if (!selectedNotes.Contains(note)) {
+            if (!selectedNoteIds.Contains(note.Id)) {
                 float highlight = ShowPlaybackNoteHighlight
                     ? (note == activePlaybackNote ? activeHighlight : note == fadingPlaybackNote ? fadingHighlight : 0)
                     : 0;
@@ -642,7 +657,7 @@ namespace OpenUtau.App.Controls {
                 
                 if (isTransition) {
                     // Badge Background utilizes the same hasError flag
-                    var badgeBrush = selectedNotes.Contains(note)
+                    var badgeBrush = selectedNoteIds.Contains(note.Id)
                         ? (hasError ? ThemeManager.AccentBrush3Semi : ThemeManager.AccentBrush2)
                         : (hasError ? ThemeManager.NeutralAccentBrushSemi : ThemeManager.AccentBrush1);
 

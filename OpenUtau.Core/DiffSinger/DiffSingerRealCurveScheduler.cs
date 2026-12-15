@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using OpenUtau.Core.Execution;
 using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
 using Serilog;
@@ -50,14 +51,17 @@ namespace OpenUtau.Core.DiffSinger {
                 }
                 pending[part] = cancellation;
             }
-            _ = Task.Run(() => RefreshAsync(project, part, cancellation));
+            _ = RefreshAsync(project, part, cancellation);
         }
 
         static async Task RefreshAsync(UProject project, UVoicePart part, CancellationTokenSource cancellation) {
+            var ct = cancellation.Token;
             try {
-                await Task.Delay(DebounceMs, cancellation.Token);
-                var updates = LoadPartUpdates(project, part, cancellation.Token);
-                if (updates.Count > 0 && !cancellation.IsCancellationRequested) {
+                await Task.Delay(DebounceMs, ct).ConfigureAwait(false);
+                var updates = await AppSession.Current.Lanes.Inference
+                    .RunAsync(() => LoadPartUpdates(project, part, ct), ct)
+                    .ConfigureAwait(false);
+                if (updates.Count > 0 && !ct.IsCancellationRequested) {
                     DocManager.Inst.ExecuteCmd(new RealCurvesUpdatedNotification(part, updates));
                 }
             } catch (OperationCanceledException) {

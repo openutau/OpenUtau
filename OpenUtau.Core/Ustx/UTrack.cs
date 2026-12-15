@@ -70,6 +70,13 @@ namespace OpenUtau.Core.Ustx {
     }
 
     public class UTrack {
+        private Guid id = Guid.NewGuid();
+        /// <summary>Stable UUID for this track, saved in the .ustx file.</summary>
+        [YamlMember(Order = -1)]
+        public Guid Id {
+            get => id;
+            set => id = value == Guid.Empty ? Guid.NewGuid() : value;
+        }
         public string singer;
         public string phonemizer;
         public URenderSettings RendererSettings { get; set; } = new URenderSettings();

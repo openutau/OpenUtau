@@ -408,24 +408,28 @@ namespace OpenUtau.App.Views {
         }
 
         async void OnMenuSave(object sender, RoutedEventArgs args) => await Save();
-        public async Task Save() {
+        public async Task<bool> Save() {
             if (!viewModel.ProjectSaved) {
-                await SaveAs();
+                return await SaveAs();
             } else {
-                viewModel.SaveProject();
-                string message = ThemeManager.GetString("progress.saved");
-                message = string.Format(message, DateTime.Now);
-                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, message));
+                if (await viewModel.SaveProjectAsync()) {
+                    string message = ThemeManager.GetString("progress.saved");
+                    message = string.Format(message, DateTime.Now);
+                    DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, message));
+                    return true;
+                }
+                return false;
             }
         }
 
         async void OnMenuSaveAs(object sender, RoutedEventArgs args) => await SaveAs();
-        async Task SaveAs() {
+        async Task<bool> SaveAs() {
             var file = await FilePicker.SaveFileAboutProject(
                 this, "menu.file.saveas", FilePicker.USTX);
             if (!string.IsNullOrEmpty(file)) {
-                viewModel.SaveProject(file);
+                return await viewModel.SaveProjectAsync(file);
             }
+            return false;
         }
 
         void OnMenuSaveTemplate(object sender, RoutedEventArgs args) {
@@ -440,7 +444,12 @@ namespace OpenUtau.App.Views {
                 file = Path.GetFileNameWithoutExtension(file);
                 file = $"{file}.ustx";
                 file = Path.Combine(PathManager.Inst.TemplatesPath, file);
-                Ustx.Save(file, project.CloneAsTemplate());
+                try {
+                    Ustx.Save(file, project.CloneAsTemplate());
+                } catch (Exception ex) {
+                    var e = new MessageCustomizableException($"Failed to save template: {file}", $"<translate:errors.failed.save>: {file}", ex);
+                    DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));
+                }
             };
             dialog.ShowDialog(this);
         }
@@ -640,6 +649,48 @@ namespace OpenUtau.App.Views {
             }
         }
 
+        async void OnMenuExportSvp(object sender, RoutedEventArgs e) {
+            var project = DocManager.Inst.Project;
+            var file = await FilePicker.SaveFileAboutProject(
+                this, "menu.file.exportsvp", FilePicker.SVP);
+            if (!string.IsNullOrEmpty(file)) {
+                if (string.IsNullOrEmpty(Path.GetExtension(file))) {
+                    file += ".svp";
+                }
+                SVP.Save(file, project);
+                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Saved {file}."));
+            }
+        }
+
+        async void OnMenuExportSvpSv1(object sender, RoutedEventArgs e) {
+            var project = DocManager.Inst.Project;
+            var file = await FilePicker.SaveFileAboutProject(
+                this, "menu.file.exportsvpsv1", FilePicker.SVP);
+            if (!string.IsNullOrEmpty(file)) {
+                if (string.IsNullOrEmpty(Path.GetExtension(file))) {
+                    file += ".svp";
+                }
+                // SV1 dialect: version 113, without the SV2 only fields, so that
+                // SynthV Studio 1.x can open the file directly.
+                SVP.SaveSv1(file, project);
+                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Saved {file}."));
+            }
+        }
+
+        async void OnMenuExportVvproj(object sender, RoutedEventArgs e) {
+            var project = DocManager.Inst.Project;
+            var file = await FilePicker.SaveFileAboutProject(
+                this, "menu.file.exportvvproj", FilePicker.VVPROJ);
+            if (!string.IsNullOrEmpty(file)) {
+                if (string.IsNullOrEmpty(Path.GetExtension(file))) {
+                    file += ".vvproj";
+                }
+                // 导出为 VOICEVOX 工程：歌手统一写成俊达萌，音频轨会被丢弃。
+                Vvproj.Save(file, project);
+                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Saved {file}."));
+            }
+        }
+
         private async Task<bool> WarnToSave(UProject project) {
             if (string.IsNullOrEmpty(project.FilePath)) {
                 await MessageBox.Show(
@@ -685,14 +736,15 @@ namespace OpenUtau.App.Views {
             var dialog = await Task.Run(() => lifetime.Windows.FirstOrDefault(w => w is SingersDialog));
             try {
                 if (dialog == null) {
+                    USinger? singer = null;
+                    var selectedPart = viewModel.TracksViewModel.SelectedParts.FirstOrDefault();
+                    if (selectedPart != null && selectedPart.trackNo >= 0 && selectedPart.trackNo < viewModel.TracksViewModel.Tracks.Count) {
+                        singer = TrackSingerIfFound(viewModel.TracksViewModel.Tracks[selectedPart.trackNo]);
+                    }
+                    if (singer == null && viewModel.TracksViewModel.Tracks.Count > 0) {
+                        singer = TrackSingerIfFound(viewModel.TracksViewModel.Tracks.First());
+                    }
                     SingersViewModel vm = await Task.Run<SingersViewModel>(() => {
-                        USinger? singer = null;
-                        if (viewModel.TracksViewModel.SelectedParts.Count > 0) {
-                            singer = TrackSingerIfFound(viewModel.TracksViewModel.Tracks[viewModel.TracksViewModel.SelectedParts.First().trackNo]);
-                        }
-                        if (singer == null && viewModel.TracksViewModel.Tracks.Count > 0) {
-                            singer = TrackSingerIfFound(viewModel.TracksViewModel.Tracks.First());
-                        }
                         var vm = new SingersViewModel();
 
                         if (singer != null) {
@@ -1036,20 +1088,44 @@ namespace OpenUtau.App.Views {
                 args.Handled = true;
                 switch (args.Key) {
                     // solo
-                    case Key.S:
-                        if (viewModel.TracksViewModel.SelectedParts.Count > 0) {
-                            var part = viewModel.TracksViewModel.SelectedParts.First();
-                            var track = DocManager.Inst.Project.tracks[part.trackNo];
-                            MessageBus.Current.SendMessage(new TracksSoloEvent(part.trackNo, !track.Solo, false));
+                    case Key.S: {
+                        var tracks = DocManager.Inst.Project.tracks;
+                        var trackNos = viewModel.TracksViewModel.SelectedParts
+                            .Select(p => p.trackNo)
+                            .Where(n => n >= 0 && n < tracks.Count)
+                            .Distinct()
+                            .ToList();
+                        if (trackNos.Count > 0) {
+                            if (trackNos.All(n => tracks[n].Solo)) {
+                                foreach (int trackNo in trackNos) {
+                                    MessageBus.Current.SendMessage(new TracksSoloEvent(trackNo, false, false));
+                                }
+                            } else {
+                                for (int i = 0; i < trackNos.Count; i++) {
+                                    MessageBus.Current.SendMessage(new TracksSoloEvent(trackNos[i], true, i > 0));
+                                }
+                            }
                         }
                         break;
+                    }
                     // mute
-                    case Key.M:
-                        if (viewModel.TracksViewModel.SelectedParts.Count > 0) {
-                            var part = viewModel.TracksViewModel.SelectedParts.First();
-                            MessageBus.Current.SendMessage(new TracksMuteEvent(part.trackNo, false));
+                    case Key.M: {
+                        var tracks = DocManager.Inst.Project.tracks;
+                        var trackNos = viewModel.TracksViewModel.SelectedParts
+                            .Select(p => p.trackNo)
+                            .Where(n => n >= 0 && n < tracks.Count)
+                            .Distinct()
+                            .ToList();
+                        if (trackNos.Count > 0) {
+                            bool allMuted = trackNos.All(n => tracks[n].Mute);
+                            foreach (int trackNo in trackNos) {
+                                if (allMuted || !tracks[trackNo].Mute) {
+                                    MessageBus.Current.SendMessage(new TracksMuteEvent(trackNo, false));
+                                }
+                            }
                         }
                         break;
+                    }
                     default:
                         args.Handled = false;
                         break;
@@ -2210,8 +2286,7 @@ namespace OpenUtau.App.Views {
                 MessageBox.MessageBoxButtons.YesNoCancel);
             switch (result) {
                 case MessageBox.MessageBoxResult.Yes:
-                    await Save();
-                    goto case MessageBox.MessageBoxResult.No;
+                    return await Save();
                 case MessageBox.MessageBoxResult.No:
                     return true; // Continue.
                 default:

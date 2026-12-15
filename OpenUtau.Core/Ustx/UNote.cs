@@ -11,6 +11,14 @@ namespace OpenUtau.Core.Ustx {
     public class UNote : IComparable {
         static readonly Regex phoneticHintPattern = new Regex(@"\[(.*)\]");
 
+        private Guid id = Guid.NewGuid();
+        /// <summary>Stable UUID for this note, saved in the .ustx file.</summary>
+        [YamlMember(Order = -1)]
+        public Guid Id {
+            get => id;
+            set => id = value == Guid.Empty ? Guid.NewGuid() : value;
+        }
+
         /// <summary>
         /// Position of the note in ticks, relative to the beginning of the part.
         /// </summary>
@@ -39,7 +47,6 @@ namespace OpenUtau.Core.Ustx {
         [YamlIgnore] public double PositionMs { get; set; }
         [YamlIgnore] public double DurationMs => EndMs - PositionMs;
         [YamlIgnore] public double EndMs { get; set; }
-        [YamlIgnore] public bool Selected { get; set; } = false;
         [YamlIgnore] public UNote? Prev { get; set; }
         [YamlIgnore] public UNote? Next { get; set; }
         [YamlIgnore] public UNote? Extends { get; set; }
@@ -72,7 +79,7 @@ namespace OpenUtau.Core.Ustx {
         }
 
         public override string ToString() {
-            return $"\"{lyric}\" Pos:{position} Dur:{duration} Tone:{tone}{(Error ? " Error" : string.Empty)}{(Selected ? " Selected" : string.Empty)}";
+            return $"\"{lyric}\" Pos:{position} Dur:{duration} Tone:{tone}{(Error ? " Error" : string.Empty)}";
         }
 
         public void AfterLoad(UProject project, UTrack track, UVoicePart part) {

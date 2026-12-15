@@ -109,7 +109,7 @@ namespace OpenUtau.App.Controls {
         private double _pianoRollViewTickOffset;
         private double _pianoRollViewViewportTicks;
 
-        Dictionary<UPart, PartControl> partControls = new Dictionary<UPart, PartControl>();
+        Dictionary<Guid, PartControl> partControls = new Dictionary<Guid, PartControl>();
 
         readonly PianoRollViewportIndicator viewportIndicator;
 
@@ -120,20 +120,20 @@ namespace OpenUtau.App.Controls {
             LayoutUpdated += (_, _) => viewportIndicator.InvalidateVisual();
             MessageBus.Current.Listen<TracksRefreshEvent>()
                 .Subscribe(_ => {
-                    foreach (var (part, control) in partControls) {
+                    foreach (var (_, control) in partControls) {
                         control.SetPosition();
                     }
                 });
             MessageBus.Current.Listen<PartsSelectionEvent>()
                 .Subscribe(e => {
-                    foreach (var (part, control) in partControls) {
-                        control.Selected = e.selectedParts.Contains(part)
-                            || e.tempSelectedParts.Contains(part);
+                    foreach (var (partId, control) in partControls) {
+                        control.Selected = e.selectedPartIds.Contains(partId)
+                            || e.tempSelectedPartIds.Contains(partId);
                     }
                 });
             MessageBus.Current.Listen<PartRefreshEvent>()
                 .Subscribe(e => {
-                    if (partControls.TryGetValue(e.part, out var control)) {
+                    if (partControls.TryGetValue(e.part.Id, out var control)) {
                         control.SetSize();
                         control.SetPosition();
                         control.Refersh();
@@ -141,13 +141,13 @@ namespace OpenUtau.App.Controls {
                 });
             MessageBus.Current.Listen<PartRedrawEvent>()
                 .Subscribe(e => {
-                    if (partControls.TryGetValue(e.part, out var control)) {
+                    if (partControls.TryGetValue(e.part.Id, out var control)) {
                         control.InvalidateVisual();
                     }
                 });
             MessageBus.Current.Listen<TimeAxisChangedEvent>()
                 .Subscribe(e => {
-                    foreach (var (part, control) in partControls) {
+                    foreach (var (_, control) in partControls) {
                         control.InvalidateWaveform();
                     }
                 });
@@ -198,8 +198,8 @@ namespace OpenUtau.App.Controls {
                     }
                     break;
                 case NotifyCollectionChangedAction.Reset:
-                    foreach (var (part, _) in partControls) {
-                        Remove(part);
+                    foreach (var partId in partControls.Keys.ToArray()) {
+                        Remove(partId);
                     }
                     break;
             }
@@ -208,41 +208,36 @@ namespace OpenUtau.App.Controls {
         void Add(UPart part) {
             var control = new PartControl(part, this);
             Children.Add(control);
-            partControls.Add(part, control);
+            partControls.Add(part.Id, control);
         }
 
-        void Remove(UPart part) {
-            var control = partControls[part];
+        void Remove(UPart part) => Remove(part.Id);
+
+        void Remove(Guid partId) {
+            if (!partControls.TryGetValue(partId, out var control)) {
+                return;
+            }
             control.Dispose();
-            partControls.Remove(part);
+            partControls.Remove(partId);
             Children.Remove(control);
         }
 
         public void HandlePhraseRenderStateEvent(UVoicePart part, int startTick, int endTick, bool rendered) {
-            foreach (var control in partControls) {
-                if (control.Key.Equals(part)) {
-                    control.Value.UpdateRenderStatus(startTick, endTick, rendered);
-                    return;
-                }
+            if (partControls.TryGetValue(part.Id, out var control)) {
+                control.UpdateRenderStatus(startTick, endTick, rendered);
             }
         }
 
         public void HandlePhraseRenderStateEvent(UVoicePart part, RenderPhrase phrase, bool rendered) {
-            foreach (var control in partControls) {
-                if (control.Key.Equals(part)) {
-                    control.Value.UpdateRenderStatus(phrase, rendered);
-                    return;
-                }
+            if (partControls.TryGetValue(part.Id, out var control)) {
+                control.UpdateRenderStatus(phrase, rendered);
             }
         }
 
         public void HandleRebuildPhraseBlocksEvent(UVoicePart part) {
-            foreach (var control in partControls) {
-                if (control.Key.Equals(part)) {
-                    if (control.Value.RebuildPhraseBlocks(part)) {
-                        control.Value.InvalidateVisual();
-                    }
-                    return;
+            if (partControls.TryGetValue(part.Id, out var control)) {
+                if (control.RebuildPhraseBlocks(part)) {
+                    control.InvalidateVisual();
                 }
             }
         }
@@ -251,8 +246,8 @@ namespace OpenUtau.App.Controls {
         /// Set the rendered status on all RenderPhrases in every part.
         /// </summary>
         public void SetAllRenderPhrases(bool state) {
-            foreach (var control in partControls) {
-                control.Value.SetAllBlocks(state);
+            foreach (var control in partControls.Values) {
+                control.SetAllBlocks(state);
             }
         }
 
@@ -260,10 +255,9 @@ namespace OpenUtau.App.Controls {
         /// Set the rendered status on all RenderPhrases in UTrack.
         /// </summary>
         public void SetAllRenderPhrases(UTrack track, bool state) {
-            foreach (var control in partControls) {
-                if (control.Key.trackNo.Equals(track.TrackNo)) {
-                    control.Value.SetAllBlocks(state);
-                    return;
+            foreach (var control in partControls.Values) {
+                if (control.part.trackNo == track.TrackNo) {
+                    control.SetAllBlocks(state);
                 }
             }
         }
@@ -272,11 +266,8 @@ namespace OpenUtau.App.Controls {
         /// Set the rendered status on all RenderPhrases in UVoicePart.
         /// </summary>
         public void SetAllRenderPhrases(UVoicePart voicePart, bool state) {
-            foreach (var control in partControls) {
-                if (control.Key.Equals(voicePart)) {
-                    control.Value.SetAllBlocks(state);
-                    return;
-                }
+            if (partControls.TryGetValue(voicePart.Id, out var control)) {
+                control.SetAllBlocks(state);
             }
         }
 
@@ -288,7 +279,7 @@ namespace OpenUtau.App.Controls {
         /// </summary>
         public Rect? PianoRollViewportRect() {
             if (_pianoRollOpenPart is not UVoicePart part || _pianoRollViewViewportTicks <= 0
-                || !partControls.ContainsKey(part)) {
+                || !partControls.ContainsKey(part.Id)) {
                 return null;
             }
             const double inset = 1;

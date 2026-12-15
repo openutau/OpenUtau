@@ -34,8 +34,7 @@ namespace OpenUtau.Core.G2p {
                         .Select((g, i) => Tuple.Create(g, i))
                         .ToDictionary(t => t.Item1, t => t.Item2 + 4);
                     var tuple = LoadPack(
-                        Data.Resources.g2p_es,
-                        s => s.ToLowerInvariant());
+                        Data.Resources.g2p_es);
                     dict = tuple.Item1;
                     session = tuple.Item2;
                 }

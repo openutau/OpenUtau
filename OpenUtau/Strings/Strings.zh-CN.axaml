@@ -102,6 +102,9 @@
 
   <system:String x:Key="dawintegration.autoconnect">自动连接</system:String>
   <system:String x:Key="dawintegration.autoconnect.tooltip">DAW 中出现 OpenUtau Bridge 实例时立即自动连接，无需打开此窗口。项目需要先保存。在此处断开的插件会保持断开，直到它被重新加载。</system:String>
+  <system:String x:Key="dawintegration.binding.duplicate">有 {0} 个插件在播放轨道 {1}，因此它在 DAW 中听起来更响。</system:String>
+  <system:String x:Key="dawintegration.binding.missing">（已删除的轨道）</system:String>
+  <system:String x:Key="dawintegration.binding.none">（无轨道）</system:String>
   <system:String x:Key="dawintegration.bpmmismatch">DAW 项目的节奏与此项目的节奏不一致。两条时间线只能以秒为单位保持一致，而无法以小节为单位保持一致——请调整节奏以保持同步。</system:String>
   <system:String x:Key="dawintegration.caption">DAW集成</system:String>
   <system:String x:Key="dawintegration.col.apiversion">API接口</system:String>
@@ -109,6 +112,7 @@
   <system:String x:Key="dawintegration.col.name">插件</system:String>
   <system:String x:Key="dawintegration.col.port">端口</system:String>
   <system:String x:Key="dawintegration.col.state">连接</system:String>
+  <system:String x:Key="dawintegration.col.track">轨道</system:String>
   <system:String x:Key="dawintegration.compatible">兼容</system:String>
   <system:String x:Key="dawintegration.connect">连接</system:String>
   <system:String x:Key="dawintegration.connectall">全部连接</system:String>
@@ -469,8 +473,11 @@ OpenUtau 是一个开源项目, 旨在为 UTAU 用户社区提供现代的用户
   <system:String x:Key="menu.file.exportaudio">导出音频</system:String>
   <system:String x:Key="menu.file.exportds">导出DiffSinger脚本至</system:String>
   <system:String x:Key="menu.file.exportmidi">导出Midi文件</system:String>
+  <system:String x:Key="menu.file.exportvvproj">导出Vvproj文件</system:String>
   <system:String x:Key="menu.file.exportmixdown">混缩为Wav文件</system:String>
   <system:String x:Key="menu.file.exportproject">导出工程</system:String>
+  <system:String x:Key="menu.file.exportsvp">导出Svp文件</system:String>
+  <system:String x:Key="menu.file.exportsvpsv1">导出Svp文件（SV1兼容）</system:String>
   <system:String x:Key="menu.file.exportust">导出Ust文件</system:String>
   <system:String x:Key="menu.file.exportustto">导出Ust文件至...</system:String>
   <system:String x:Key="menu.file.exportwav">导出Wav文件</system:String>
