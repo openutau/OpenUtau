@@ -11,6 +11,7 @@ using OpenUtau.Core.Doc;
 using OpenUtau.Core.Execution;
 using OpenUtau.Core.Pipeline;
 using OpenUtau.Core.Render;
+using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.Core.WorkGraph {
     /// <summary>
@@ -151,6 +152,18 @@ namespace OpenUtau.Core.WorkGraph {
 
         public bool TryGetRenderPhrases(Guid partId, out ImmutableArray<RenderPhrase> phrases) {
             return liveRenderPhrases.TryGetValue(partId, out phrases);
+        }
+
+        public IReadOnlyList<RenderPhrase> GetRenderPhrases(UVoicePart part) {
+            ArgumentNullException.ThrowIfNull(part);
+            if (liveRenderPhrases.TryGetValue(part.Id, out var phrases)) {
+                return phrases;
+            }
+            lock (part) {
+                return part.renderPhrases.Count == 0
+                    ? ImmutableArray<RenderPhrase>.Empty
+                    : ImmutableArray.CreateRange(part.renderPhrases);
+            }
         }
 
         // --- Unified DocWorker Phonemize -> Phrase Build ---

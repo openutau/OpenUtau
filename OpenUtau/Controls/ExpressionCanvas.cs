@@ -428,23 +428,21 @@ namespace OpenUtau.App.Controls {
         private void DrawDrivenCurve(DrawingContext context, NotesViewModel viewModel, UExpressionDescriptor descriptor,
                 double leftTick, double rightTick) {
             var part = Part!;
-            lock (part) {
-                foreach (var phrase in part.renderPhrases) {
-                    if (phrase.drivenCurves == null || !phrase.drivenCurves.TryGetValue(key, out var values)
-                            || phrase.position - part.position > rightTick || phrase.end - part.position < leftTick) {
-                        continue;
-                    }
-                    int start = phrase.position - phrase.leading - part.position;
-                    int startIdx = (int)Math.Max(0, (leftTick - start) / 5);
-                    int endIdx = (int)Math.Min(values.Length, (rightTick - start) / 5 + 1);
-                    var points = new Points();
-                    for (int i = startIdx; i < endIdx; ++i) {
-                        double x = viewModel.TickToneToPoint(start + i * 5, 0).X;
-                        double y = Bounds.Height - Bounds.Height * (values[i] - descriptor.min) / (descriptor.max - descriptor.min);
-                        points.Add(new Point(x, y));
-                    }
-                    context.DrawGeometry(null, DrivenPen, new PolylineGeometry(points, false));
+            foreach (var phrase in Core.Execution.AppSession.Current.WorkGraph.GetRenderPhrases(part)) {
+                if (phrase.drivenCurves == null || !phrase.drivenCurves.TryGetValue(key, out var values)
+                        || phrase.position - part.position > rightTick || phrase.end - part.position < leftTick) {
+                    continue;
                 }
+                int start = phrase.position - phrase.leading - part.position;
+                int startIdx = (int)Math.Max(0, (leftTick - start) / 5);
+                int endIdx = (int)Math.Min(values.Length, (rightTick - start) / 5 + 1);
+                var points = new Points();
+                for (int i = startIdx; i < endIdx; ++i) {
+                    double x = viewModel.TickToneToPoint(start + i * 5, 0).X;
+                    double y = Bounds.Height - Bounds.Height * (values[i] - descriptor.min) / (descriptor.max - descriptor.min);
+                    points.Add(new Point(x, y));
+                }
+                context.DrawGeometry(null, DrivenPen, new PolylineGeometry(points, false));
             }
         }
 
@@ -452,12 +450,10 @@ namespace OpenUtau.App.Controls {
         private Dictionary<int, float> DrivenPhonemeValues() {
             var result = new Dictionary<int, float>();
             var part = Part!;
-            lock (part) {
-                foreach (var phrase in part.renderPhrases) {
-                    foreach (var phone in phrase.phones) {
-                        if (phone.drivenExpressions != null && phone.drivenExpressions.TryGetValue(key, out float value)) {
-                            result[phrase.position - part.position + phone.position] = value;
-                        }
+            foreach (var phrase in Core.Execution.AppSession.Current.WorkGraph.GetRenderPhrases(part)) {
+                foreach (var phone in phrase.phones) {
+                    if (phone.drivenExpressions != null && phone.drivenExpressions.TryGetValue(key, out float value)) {
+                        result[phrase.position - part.position + phone.position] = value;
                     }
                 }
             }

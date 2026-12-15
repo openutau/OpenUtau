@@ -892,23 +892,22 @@ namespace OpenUtau.App.Controls {
 
         private void RenderFinalPitch(double leftTick, double rightTick, NotesViewModel viewModel, DrawingContext context) {
             var pen = ThemeManager.FinalPitchPen!;
-            lock (Part!) {
-                foreach (var phrase in Part!.renderPhrases) {
-                    if (phrase.position - Part.position > rightTick || phrase.end - Part.position < leftTick) {
-                        continue;
-                    }
-                    int pitchStart = phrase.position - phrase.leading - Part.position;
-                    int startIdx = (int)Math.Max(0, (leftTick - pitchStart) / 5);
-                    int endIdx = (int)Math.Min(phrase.pitches.Length, (rightTick - pitchStart) / 5 + 1);
-                    var points = new Points();
-                    for (int i = startIdx; i < endIdx; ++i) {
-                        int t = pitchStart + i * 5;
-                        float p = phrase.pitches[i];
-                        points.Add(viewModel.TickToneToPoint(t, p / 100 - 0.5));
-                    }
-                    var geometry = new PolylineGeometry(points, false);
-                    context.DrawGeometry(null, pen, geometry);
+            var part = Part!;
+            foreach (var phrase in Core.Execution.AppSession.Current.WorkGraph.GetRenderPhrases(part)) {
+                if (phrase.position - part.position > rightTick || phrase.end - part.position < leftTick) {
+                    continue;
                 }
+                int pitchStart = phrase.position - phrase.leading - part.position;
+                int startIdx = (int)Math.Max(0, (leftTick - pitchStart) / 5);
+                int endIdx = (int)Math.Min(phrase.pitches.Length, (rightTick - pitchStart) / 5 + 1);
+                var points = new Points();
+                for (int i = startIdx; i < endIdx; ++i) {
+                    int t = pitchStart + i * 5;
+                    float p = phrase.pitches[i];
+                    points.Add(viewModel.TickToneToPoint(t, p / 100 - 0.5));
+                }
+                var geometry = new PolylineGeometry(points, false);
+                context.DrawGeometry(null, pen, geometry);
             }
         }
     }

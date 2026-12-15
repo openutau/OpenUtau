@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -1075,25 +1074,25 @@ namespace OpenUtau.App.ViewModels {
 
         public void ClearPhraseCache() {
             if (Part != null && !Selection.IsEmpty) {
+                var part = Part;
+                var cacheClearedMsg = ThemeManager.GetString("progress.cachecleared");
                 DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, ThemeManager.GetString("progress.clearingcache")));
                 
                 var selectedNotes = Selection.ToList();
-                var phrases = Part.renderPhrases
+                var phrases = Core.Execution.AppSession.Current.WorkGraph.GetRenderPhrases(part)
                     .Where(phrase => selectedNotes.Any(note => 
-                        phrase.notes.Any(rnote => rnote.position == Part.position + note.position - phrase.position 
+                        phrase.notes.Any(rnote => rnote.position == part.position + note.position - phrase.position 
                                             && rnote.duration == note.duration)))
                     .ToList();
                 // The slot registry's per-part cache and session slots go back to pending.
-                PlaybackManager.Inst.MixPlanner.EvictPart(Part);
+                PlaybackManager.Inst.MixPlanner.EvictPart(part);
                 DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
-                Task.Run(() => {
+                Core.Execution.AppSession.Current.Lanes.Io.TryPost(() => {
                     foreach (var phrase in phrases) {
                         phrase.DeleteCacheFiles();
-                        DocManager.Inst.ExecuteCmd(new PhraseRenderStateNotification(Part, phrase, false));
+                        DocManager.Inst.Post(new PhraseRenderStateNotification(part, phrase, false));
                     }
-                    Task.Factory.StartNew(() => {
-                        DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, ThemeManager.GetString("progress.cachecleared")));
-                    }, CancellationToken.None, TaskCreationOptions.None, DocManager.Inst.MainScheduler);
+                    DocManager.Inst.Post(new ProgressBarNotification(0, cacheClearedMsg));
                 });
             }
         }

@@ -386,7 +386,7 @@ namespace OpenUtau.Core.Ustx {
                 return;
             }
             phraseGate.MarkCompleted(source.Generation);
-            if (DocManager.Inst.MainScheduler != null) {
+            if (DocManager.Inst.HasUiHost) {
                 RenderView.Inst.InvalidateAll();
             }
         }

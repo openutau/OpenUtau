@@ -40,6 +40,7 @@ namespace OpenUtau.Core {
         public IReadOnlyList<WarningNotification> Warnings => warnings;
 
         private Action<Action>? postOnUIThread;
+        public bool HasUiHost => Volatile.Read(ref mainThread) != null;
         public TaskScheduler MainScheduler => mainScheduler;
         public Action<Action>? PostOnUIThread {
             get => postOnUIThread;
