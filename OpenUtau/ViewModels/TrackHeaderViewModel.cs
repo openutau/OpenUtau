@@ -393,12 +393,6 @@ namespace OpenUtau.App.ViewModels {
                 ? ThemeManager.GetTrackColor(track.TrackColor)
                 : ThemeManager.GetTrackColor("Blue");
             RefreshSelectionStyle();
-            // Commands change the track directly, so read the mixer values back. Assigning them
-            // re-sends the volume/pan notifications that keep the audio engine in sync.
-            Volume = track.Volume;
-            Pan = track.Pan;
-            Mute = track.Mute;
-            JudgeMuted();
             this.RaisePropertyChanged(nameof(Singer));
             this.RaisePropertyChanged(nameof(TrackNo));
             this.RaisePropertyChanged(nameof(TrackName));
