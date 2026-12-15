@@ -61,8 +61,12 @@ namespace OpenUtau.Core.Render {
         }
 
         public static string GetDefaultRenderer(USingerType singerType) {
-            if (singerType == USingerType.Classic && classicRenderers.Contains(Preferences.Default.DefaultRenderer)) {
-                return Preferences.Default.DefaultRenderer;
+            // The preference may name an external renderer as well as a built-in
+            // classic one; honor it whenever it is a valid option for this singer type.
+            var preferred = Preferences.Default.DefaultRenderer;
+            if (singerType == USingerType.Classic && !string.IsNullOrEmpty(preferred)
+                    && GetSupportedRenderers(singerType).Contains(preferred)) {
+                return preferred;
             } else {
                 return GetSupportedRenderers(singerType)[0];
             }

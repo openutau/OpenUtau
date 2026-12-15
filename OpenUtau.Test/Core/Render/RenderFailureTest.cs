@@ -43,7 +43,7 @@ namespace OpenUtau.Core.Render {
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
-        public void IgnoresSupersededFailures(bool cancellationError) {
+        public async Task IgnoresSupersededFailures(bool cancellationError) {
             var source = new CancellationTokenSource();
             var token = source.Token;
             Exception error = cancellationError
@@ -54,7 +54,7 @@ namespace OpenUtau.Core.Render {
             source.Cancel();
             source.Dispose();
 
-            RenderEngine.HandleRenderFailure(exception, token);
+            await RenderEngine.HandleRenderFaultAsync(Task.FromException(exception), token);
 
             Assert.Empty(errors);
             Assert.Equal(0, output.StopCount);
@@ -63,14 +63,15 @@ namespace OpenUtau.Core.Render {
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
-        public void CurrentPassStillReportsFailure(bool cancellationError) {
+        public async Task CurrentPassStillReportsFailure(bool cancellationError) {
             using var source = new CancellationTokenSource();
             Exception error = cancellationError
                 ? new TaskCanceledException()
                 : new InvalidOperationException("Current renderer failed");
 
             // A plugin cancelling independently of the host is still a failure.
-            RenderEngine.HandleRenderFailure(new AggregateException(error), source.Token);
+            await RenderEngine.HandleRenderFaultAsync(
+                Task.FromException(new AggregateException(error)), source.Token);
 
             Assert.Single(errors);
             Assert.Equal(1, output.StopCount);

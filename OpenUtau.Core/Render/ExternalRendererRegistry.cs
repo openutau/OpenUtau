@@ -653,23 +653,27 @@ namespace OpenUtau.Core.Render {
                     string.Equals(abbr, expression.abbr, StringComparison.OrdinalIgnoreCase)) ||
                 renderer.SupportsExpression(expression);
             public RenderResult Layout(RenderPhrase phrase) => renderer.Layout(phrase);
-            public async Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo,
+            public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo,
                     CancellationTokenSource cancellation, bool isPreRender = false,
                     RenderPhraseEvents? renderEvents = null) {
                 cancellation.Token.ThrowIfCancellationRequested();
-                if (renderSlots != null) await renderSlots.WaitAsync(cancellation.Token);
+                if (renderSlots != null) renderSlots.Wait(cancellation.Token);
                 try {
                     var sources = phrase.phones.Where(phone => !phone.direct)
                         .Select(phone => phone.oto?.File).Where(path => !string.IsNullOrWhiteSpace(path))
                         .Select(path => path!).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-                    await analysisLock.WaitAsync(cancellation.Token);
+                    analysisLock.Wait(cancellation.Token);
                     try {
-                        await PrepareRequiredAnalysisAsync(analysisProvider, context, sources,
-                            new Progress<int>(), cancellation.Token, phrase.rendererSettings);
+                        // Runs on a render work lane; blocking here keeps the
+                        // synchronous IRenderer contract while analysis generation
+                        // remains an async workflow internally.
+                        PrepareRequiredAnalysisAsync(analysisProvider, context, sources,
+                            new Progress<int>(), cancellation.Token, phrase.rendererSettings)
+                            .GetAwaiter().GetResult();
                     } finally {
                         analysisLock.Release();
                     }
-                    var result = await renderer.Render(
+                    var result = renderer.Render(
                         phrase, progress, trackNo, cancellation, isPreRender, renderEvents);
                     cancellation.Token.ThrowIfCancellationRequested();
                     return result;
