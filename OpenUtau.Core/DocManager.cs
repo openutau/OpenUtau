@@ -424,10 +424,12 @@ namespace OpenUtau.Core {
                     SingerManager.Inst.ReleaseSingersNotInUse(Project);
                     RenderView.Inst.ForgetAll();
                     Pipeline.DocumentSnapshotStore.Inst.ForgetAll();
-                    Execution.AppSession.Current.WorkGraph.ClearAll();
                     BumpRevision();
                     RefreshSingerSnapshots();
                     PublishProjectDoc();
+                    Execution.AppSession.Current.WorkGraph.ClearForProject(
+                        Execution.AppSession.Current.DocStore.Doc);
+                    Project.ValidateFull();
                     DiffSingerRealCurveScheduler.CancelAll();
                 } else if (cmd is PhonemizedNotification) {
                     // Phonemized output is document content (UPhoneme list);

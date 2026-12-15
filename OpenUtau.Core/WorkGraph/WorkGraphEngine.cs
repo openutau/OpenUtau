@@ -380,6 +380,30 @@ namespace OpenUtau.Core.WorkGraph {
             }
         }
 
+        /// <summary>
+        /// Resets graph caches and cancels in-flight work for a newly loaded project,
+        /// preserving any <see cref="WavePartData"/> already loaded for parts in <paramref name="doc"/>.
+        /// </summary>
+        public void ClearForProject(ProjectDoc doc) {
+            ArgumentNullException.ThrowIfNull(doc);
+            docWorkerCoalescer.CancelAll();
+            phonemizeCoalescer.CancelAll();
+            phraseBuildCoalescer.CancelAll();
+            waveCoalescer.CancelAll();
+            overridePhonemizers.Clear();
+            liveRenderPhrases.Clear();
+            layoutCache.Clear();
+            phonemeCache.Clear();
+            phraseCache.Clear();
+            pcmCache.Clear();
+
+            var active = new HashSet<Guid>(doc.Parts.Length);
+            for (int i = 0; i < doc.Parts.Length; i++) {
+                active.Add(doc.Parts[i].Id);
+            }
+            waveCache.Prune(active);
+        }
+
         public void ClearAll() {
             docWorkerCoalescer.CancelAll();
             phonemizeCoalescer.CancelAll();
