@@ -305,6 +305,45 @@ namespace OpenUtau.Core.Doc {
                 p.Name == name ? p : p with { Name = name });
         }
 
+        public static ProjectDoc ReplacePart(ProjectDoc doc, Guid oldPartId, PartDoc newPart) {
+            ArgumentNullException.ThrowIfNull(doc);
+            ArgumentNullException.ThrowIfNull(newPart);
+            int idx = IndexOfPart(doc.Parts, oldPartId);
+            return idx < 0 ? doc : doc with { Parts = doc.Parts.SetItem(idx, newPart) };
+        }
+
+        public static ProjectDoc ResizeVoicePart(ProjectDoc doc, Guid partId, int deltaDur, bool fromStart) {
+            ArgumentNullException.ThrowIfNull(doc);
+            if (deltaDur == 0) {
+                return doc;
+            }
+            return UpdateVoicePart(doc, partId, vp => {
+                if (!fromStart) {
+                    return vp with { Duration = vp.Duration + deltaDur };
+                }
+                var notes = ImmutableArray.CreateBuilder<NoteDoc>(vp.Notes.Length);
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    var n = vp.Notes[i];
+                    notes.Add(n with { Position = n.Position + deltaDur });
+                }
+                var curves = ImmutableArray.CreateBuilder<CurveDoc>(vp.Curves.Length);
+                for (int i = 0; i < vp.Curves.Length; i++) {
+                    var c = vp.Curves[i];
+                    var xs = ImmutableArray.CreateBuilder<int>(c.Xs.Length);
+                    for (int j = 0; j < c.Xs.Length; j++) {
+                        xs.Add(c.Xs[j] + deltaDur);
+                    }
+                    curves.Add(c with { Xs = xs.MoveToImmutable() });
+                }
+                return vp with {
+                    Position = vp.Position - deltaDur,
+                    Duration = vp.Duration + deltaDur,
+                    Notes = notes.MoveToImmutable(),
+                    Curves = curves.MoveToImmutable(),
+                };
+            });
+        }
+
         public static ProjectDoc UpdateVoicePart(ProjectDoc doc, Guid partId, Func<VoicePartDoc, VoicePartDoc> transform) {
             ArgumentNullException.ThrowIfNull(doc);
             ArgumentNullException.ThrowIfNull(transform);

@@ -263,7 +263,7 @@ namespace OpenUtau.Core.Doc {
                 fx.ReverbSize, fx.ReverbDamp, fx.ReverbWet, fx.ReverbPreDelayMs);
         }
 
-        private static PartDoc FromMutable(UPart part, PartDoc? previous) {
+        internal static PartDoc FromMutable(UPart part, PartDoc? previous = null) {
             return part switch {
                 UVoicePart vp => FromMutable(vp, previous as VoicePartDoc),
                 UWavePart wp => FromMutable(wp, previous as WavePartDoc),
