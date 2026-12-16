@@ -550,7 +550,8 @@ namespace OpenUtau.Core.Ustx {
         private void UpdateDuration(UProject project) {
             double fileStartMs = project.timeAxis.TickPosToMsPos(position - skip);
             int fileEnd = project.timeAxis.MsPosToTickPos(fileStartMs + fileDurationMs);
-            duration = fileEnd - trim - position;
+            int ticks = fileEnd - trim - position;
+            duration = ticks > 0 ? ticks : GetMinDurTick(project);
         }
 
         public override void BeforeSave(UProject project, UTrack track) {
