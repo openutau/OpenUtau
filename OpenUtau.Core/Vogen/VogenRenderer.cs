@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using NAudio.Wave;
@@ -23,6 +22,8 @@ namespace OpenUtau.Core.Vogen {
         const float tailMs = 500;
         const float frameMs = 10;
 
+        // Serializes Render against other callers (e.g. LoadRenderedPitch) and guards shared vocoder state
+        // even if InferenceConcurrency is raised above 1.
         static readonly object lockObj = new object();
 
         static readonly HashSet<string> supportedExp = new HashSet<string>(){
@@ -53,38 +54,35 @@ namespace OpenUtau.Core.Vogen {
             };
         }
 
-        public Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender = false, RenderPhraseEvents? renderEvents = null) {
-            var task = Task.Run(() => {
-                lock (lockObj) {
-                    if (cancellation.IsCancellationRequested) {
-                        return new RenderResult();
-                    }
-                    var result = Layout(phrase);
-                    var wavPath = Path.Join(PathManager.Inst.CachePath, $"vog-{phrase.hash:x16}.wav");
-                    phrase.AddCacheFile(wavPath);
-                    string progressInfo = $"Track {trackNo + 1}: {this} \"{string.Join(" ", phrase.phones.Select(p => p.phoneme))}\"";
-                    progress.Complete(0, progressInfo);
-                    if (File.Exists(wavPath)) {
-                        try {
-                            using (var waveStream = Wave.OpenFile(wavPath)) {
-                                result.samples = Wave.GetSamples(waveStream.ToSampleProvider().ToMono(1, 0));
-                            }
-                        } catch (Exception e) {
-                            Log.Error(e, "Failed to render.");
-                        }
-                    }
-                    if (result.samples == null) {
-                        result.samples = InvokeVogen(phrase);
-                        Wave.WriteMono16Wav(wavPath, result.samples);
-                    }
-                    if (result.samples != null) {
-                        Renderers.ApplyDynamics(phrase, result);
-                    }
-                    progress.Complete(phrase.phones.Length, progressInfo);
-                    return result;
+        public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender = false, RenderPhraseEvents? renderEvents = null) {
+            lock (lockObj) {
+                if (cancellation.IsCancellationRequested) {
+                    return new RenderResult();
                 }
-            });
-            return task;
+                var result = Layout(phrase);
+                var wavPath = Path.Join(PathManager.Inst.CachePath, $"vog-{phrase.hash:x16}.wav");
+                phrase.AddCacheFile(wavPath);
+                string progressInfo = $"Track {trackNo + 1}: {this} \"{string.Join(" ", phrase.phones.Select(p => p.phoneme))}\"";
+                progress.Complete(0, progressInfo);
+                if (File.Exists(wavPath)) {
+                    try {
+                        using (var waveStream = Wave.OpenFile(wavPath)) {
+                            result.samples = Wave.GetSamples(waveStream.ToSampleProvider().ToMono(1, 0));
+                        }
+                    } catch (Exception e) {
+                        Log.Error(e, "Failed to render.");
+                    }
+                }
+                if (result.samples == null) {
+                    result.samples = InvokeVogen(phrase);
+                    Wave.WriteMono16Wav(wavPath, result.samples);
+                }
+                if (result.samples != null) {
+                    Renderers.ApplyDynamics(phrase, result);
+                }
+                progress.Complete(phrase.phones.Length, progressInfo);
+                return result;
+            }
         }
 
         float[] InvokeVogen(RenderPhrase phrase) {

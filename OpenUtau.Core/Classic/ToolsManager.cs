@@ -72,6 +72,8 @@ namespace OpenUtau.Classic {
             resamplers.Clear();
             resamplersMap.Clear();
             resamplers.Add(new WorldlineResampler());
+            resamplers.Add(new HifisamplerResampler());
+            var builtInNames = resamplers.Select(r => r.ToString()).ToHashSet();
             string basePath = PathManager.Inst.ResamplersPath;
             try {
                 Directory.CreateDirectory(basePath);
@@ -79,9 +81,15 @@ namespace OpenUtau.Classic {
                     RecurseSubdirectories = true
                 })) {
                     var driver = LoadResampler(file, basePath);
-                    if (driver != null) {
-                        resamplers.Add(driver);
+                    if (driver == null) {
+                        continue;
                     }
+                    // A file named like a built-in resampler would replace it in resamplersMap.
+                    if (builtInNames.Contains(driver.ToString())) {
+                        Log.Warning($"Skipped resampler {file}: name conflict.");
+                        continue;
+                    }
+                    resamplers.Add(driver);
                 }
             } catch (Exception e) {
                 Log.Error(e, "Failed to search resamplers.");
@@ -96,7 +104,9 @@ namespace OpenUtau.Classic {
             wavtools.Clear();
             wavtoolsMap.Clear();
             wavtools.Add(new SharpWavtool(true));
+            wavtools.Add(new SharpWavtoolCoalesce());
             wavtools.Add(new SharpWavtool(false));
+            var builtInNames = wavtools.Select(w => w.ToString()).ToHashSet();
             string basePath = PathManager.Inst.WavtoolsPath;
             try {
                 Directory.CreateDirectory(basePath);
@@ -104,12 +114,17 @@ namespace OpenUtau.Classic {
                     RecurseSubdirectories = true
                 })) {
                     var driver = LoadWavtool(file, basePath);
-                    if (driver != null) {
-                        wavtools.Add(driver);
+                    if (driver == null) {
+                        continue;
                     }
+                    if (builtInNames.Contains(driver.ToString())) {
+                        Log.Warning($"Skipped wavtool {file}: name conflict.");
+                        continue;
+                    }
+                    wavtools.Add(driver);
                 }
             } catch (Exception e) {
-                Log.Error(e, "Failed to search resamplers.");
+                Log.Error(e, "Failed to search wavtools.");
                 wavtools.Clear();
             }
             foreach (var wavtool in wavtools) {

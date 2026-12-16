@@ -9,6 +9,20 @@ using OpenUtau.Core.Ustx;
 namespace OpenUtau.Core.Format {
     public static class SVP {
         public static UProject Load(string svpFilePath) => SVPImporter.Load(svpFilePath, isSv2: false);
+
+        /// <summary>
+        /// Saves the project as a SynthV Studio 2 (.svp) project (version 153).
+        /// </summary>
+        public static void Save(string svpFilePath, UProject project) =>
+            SVPWriter.Save(svpFilePath, project, SVPWriter.SvpFormat.Sv2);
+
+        /// <summary>
+        /// Saves the project as an .svp that SynthV Studio 1.x can open (version 113,
+        /// without the fields added in SV2 or after 1.9, such as mouthOpening,
+        /// pitchTakes and vocalModes).
+        /// </summary>
+        public static void SaveSv1(string svpFilePath, UProject project) =>
+            SVPWriter.Save(svpFilePath, project, SVPWriter.SvpFormat.Sv1);
     }
 
     public static class SVP2 {
@@ -39,6 +53,9 @@ namespace OpenUtau.Core.Format {
         private static UProject ConvertToUstx(SVPProject svpProject, string svpFilePath, bool isSv2) {
             var project = new UProject();
             Ustx.AddDefaultExpressions(project);
+            // A new project starts with an empty "Track1"; dropping it keeps the import
+            // from adding a phantom track in front of the tracks of the file.
+            project.tracks.Clear();
 
             project.RegisterExpression(new UExpressionDescriptor("tension (curve)", Ustx.TENC, -100, 100, 0) { type = UExpressionType.Curve });
             project.RegisterExpression(new UExpressionDescriptor("breathiness (curve)", Ustx.BREC, -100, 100, 0) { type = UExpressionType.Curve });
@@ -110,21 +127,21 @@ namespace OpenUtau.Core.Format {
                             audioFile = string.IsNullOrEmpty(dir) ? Path.GetFullPath(audioFile) : Path.GetFullPath(Path.Combine(dir, audioFile));
                         }
 
-                        if (!File.Exists(audioFile)) continue;
-
+                        // A file that is absent or unreadable still becomes a part, so the
+                        // track keeps its place and shows as missing instead of vanishing.
                         long startBlickAudio = reference.blickAbsoluteBegin > 0 ? reference.blickAbsoluteBegin : reference.blickOffset;
                         int startTick = Math.Max(0, (int)Math.Round(startBlickAudio / blicksPerTick));
-                        double startMs = timeAxis.TickPosToMsPos(startTick);
-                        int endTick = timeAxis.MsPosToTickPos(startMs + (reference.audio.duration * 1000.0));
-                        int durTick = Math.Max(project.resolution * 4, endTick - startTick);
 
                         var wavePart = new UWavePart {
                             name = Path.GetFileName(audioFile),
                             FilePath = audioFile,
                             position = startTick,
-                            Duration = durTick,
+                            // The SVP records the audio length itself, so the part keeps its
+                            // length when the wave file can't be opened to measure it.
+                            fileDurationMs = reference.audio.duration * 1000.0,
                             trackNo = track.TrackNo
                         };
+                        wavePart.Load(project);
 
                         project.parts.Add(wavePart);
                         trackHasContent = true;

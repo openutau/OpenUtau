@@ -78,7 +78,7 @@ namespace OpenUtau.App.Controls {
         private bool showRealCurve = true;
         private ExpDisMode displayMode = ExpDisMode.Visible;
 
-        private HashSet<UNote> selectedNotes = new HashSet<UNote>();
+        private HashSet<Guid> selectedNoteIds = new HashSet<Guid>();
         private CurveSelection curveSelection = new CurveSelection();
         private Geometry pointGeometry;
         private Geometry circleGeometry;
@@ -97,9 +97,9 @@ namespace OpenUtau.App.Controls {
                 });
             MessageBus.Current.Listen<NotesSelectionEvent>()
                 .Subscribe(e => {
-                    selectedNotes.Clear();
-                    selectedNotes.UnionWith(e.selectedNotes);
-                    selectedNotes.UnionWith(e.tempSelectedNotes);
+                    selectedNoteIds.Clear();
+                    selectedNoteIds.UnionWith(e.selectedNoteIds);
+                    selectedNoteIds.UnionWith(e.tempSelectedNoteIds);
                     InvalidateVisual();
                 });
             MessageBus.Current.Listen<CurveSelectionEvent>()
@@ -319,9 +319,9 @@ namespace OpenUtau.App.Controls {
                 }
                 var note = phoneme.Parent;
                 
-                var hPen = DisplayMode == ExpDisMode.Shadow ? shadowHPen : (selectedNotes.Contains(note) ? ThemeManager.AccentPen2Thickness3 : ThemeManager.AccentPen1Thickness3);
-                var vPen = DisplayMode == ExpDisMode.Shadow ? shadowVPen : (selectedNotes.Contains(note) ? ThemeManager.AccentPen2Thickness3 : ThemeManager.AccentPen1Thickness3);
-                var brush = DisplayMode == ExpDisMode.Shadow ? ThemeManager.NeutralAccentBrush : (selectedNotes.Contains(note) ? ThemeManager.AccentBrush2 : ThemeManager.AccentBrush1);
+                var hPen = DisplayMode == ExpDisMode.Shadow ? shadowHPen : (selectedNoteIds.Contains(note.Id) ? ThemeManager.AccentPen2Thickness3 : ThemeManager.AccentPen1Thickness3);
+                var vPen = DisplayMode == ExpDisMode.Shadow ? shadowVPen : (selectedNoteIds.Contains(note.Id) ? ThemeManager.AccentPen2Thickness3 : ThemeManager.AccentPen1Thickness3);
+                var brush = DisplayMode == ExpDisMode.Shadow ? ThemeManager.NeutralAccentBrush : (selectedNoteIds.Contains(note.Id) ? ThemeManager.AccentBrush2 : ThemeManager.AccentBrush1);
                 
                 var (value, overriden) = phoneme.GetExpression(project, track, Key);
                 double x1 = Math.Round(viewModel.TickToneToPoint(phoneme.position, 0).X);

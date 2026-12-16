@@ -5,6 +5,7 @@ using System.Numerics;
 using OpenUtau.Classic;
 using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Util;
 
 namespace OpenUtau.Core.Pipeline {
     /// <summary>
@@ -21,6 +22,7 @@ namespace OpenUtau.Core.Pipeline {
         public readonly int Tuning;
         public readonly float AdjustedTone;
         public readonly double DurationMs;
+        public readonly bool OverlapError;
         // Index into PhraseSource.Notes, or -1.
         public readonly int Prev;
         public readonly int Next;
@@ -41,6 +43,7 @@ namespace OpenUtau.Core.Pipeline {
             Tuning = note.tuning;
             AdjustedTone = note.AdjustedTone;
             DurationMs = axis.MsBetweenTickPos(partPosition + note.position, partPosition + note.End);
+            OverlapError = note.OverlapError;
             Prev = prev;
             Next = next;
             Extends = extends;
@@ -233,7 +236,8 @@ namespace OpenUtau.Core.Pipeline {
 
         internal PhonemeSource(UPhoneme phoneme, int noteIndex, TimeAxis axis,
                 int partPosition, UTrack track, UProject project,
-                string trackResampler, bool xsyAvailable, IReadOnlyList<UExpressionDescriptor>? graphExpressions) {
+                string trackResampler, bool xsyAvailable, IReadOnlyList<UExpressionDescriptor> flagExpressions,
+                IReadOnlyList<UExpressionDescriptor>? graphExpressions) {
             Position = phoneme.position;
             Duration = phoneme.Duration;
             End = phoneme.End;
@@ -275,7 +279,7 @@ namespace OpenUtau.Core.Pipeline {
                 && !string.IsNullOrEmpty(engDescriptor.options[eng])) {
                 Resampler = engDescriptor.options[eng];
             }
-            Flags = phoneme.GetResamplerFlags(project, track);
+            Flags = UPhoneme.BuildResamplerFlags(flagExpressions, abbr => phoneme.GetExpression(project, track, abbr).Item1);
             string voiceColor = phoneme.GetVoiceColor(project, track);
             Suffix = track.Singer.Subbanks
                 .FirstOrDefault(subbank => subbank.Color == voiceColor)?.Suffix ?? string.Empty;
@@ -313,6 +317,45 @@ namespace OpenUtau.Core.Pipeline {
                     Oto2 = secondaryOto;
                 }
             }
+        }
+
+        internal PhonemeSource(NoteSource note, TimeAxis axis, int partPosition, string phoneme) {
+            Position = note.Position;
+            Duration = note.Duration;
+            End = note.End;
+            PositionMs = axis.TickPosToMsPos(partPosition + note.Position);
+            EndMs = axis.TickPosToMsPos(partPosition + note.End);
+            DurationMs = EndMs - PositionMs;
+            Preutter = 0;
+            Overlap = 0;
+            TailIntrude = 0;
+            TailOverlap = 0;
+            Leading = 0;
+            PrevAdjacent = false;
+            NextAdjacent = false;
+
+            Phoneme = phoneme;
+            Tone = note.Tone;
+            NoteIndex = note.Index;
+            Tempos = axis.TemposBetweenTicks(partPosition + note.Position, partPosition + note.End);
+            NoteTempos = Tempos;
+            Tempo = Tempos.Length > 0 ? Tempos[0].bpm : 120;
+            AdjustedTempo = Tempo;
+
+            Resampler = null;
+            Flags = Array.Empty<Tuple<string, int?, string>>();
+            Suffix = string.Empty;
+            Suffix2 = null;
+            Volume = 1;
+            Velocity = 1;
+            Modulation = 0;
+            Direct = false;
+            ToneShift = 0;
+            Envelope = Array.Empty<Vector2>();
+            VelRaw = 100;
+            ModpRaw = 0;
+            Oto = null;
+            Oto2 = null;
         }
 
         /// <summary>
@@ -357,7 +400,7 @@ namespace OpenUtau.Core.Pipeline {
     /// (<see cref="UVoicePart.renderPhrases"/>) filled from the result.
     /// </summary>
     public sealed class PhraseSource {
-        public readonly PartId PartId;
+        public readonly Guid PartId;
         public readonly DocRevision Revision;
         /// <summary>Monotonic per-part build generation; stale results are dropped.</summary>
         public readonly long Generation;
@@ -389,8 +432,8 @@ namespace OpenUtau.Core.Pipeline {
         public readonly IReadOnlyDictionary<string, UMaskedRun[]>? MaskedCurves;
         /// <summary>The per-phoneme values graph inputs read. Only set when the track has a graph.</summary>
         public readonly ExpressionGraph.PhonemeAnchors? PhonemeAnchors;
-        /// <summary>The track's expressions in flag order. Only set when the track has a graph.</summary>
-        public readonly UExpressionDescriptor[] FlagExpressions = Array.Empty<UExpressionDescriptor>();
+        /// <summary>The track's expressions in flag order.</summary>
+        public readonly UExpressionDescriptor[] FlagExpressions;
         /// <summary>The per-phoneme expressions a graph can drive, by abbreviation.</summary>
         public readonly IReadOnlyDictionary<string, UExpressionDescriptor> DrivablePhonemeExpressions =
             new Dictionary<string, UExpressionDescriptor>();
@@ -399,9 +442,11 @@ namespace OpenUtau.Core.Pipeline {
         public readonly PhonemeSource[] Phonemes;
         /// <summary>Half-open [start, end) index ranges into <see cref="Phonemes"/>.</summary>
         public readonly (int Start, int End)[] PhraseGroups;
+        // Shared by graph contexts for this immutable snapshot; unused graphs pay no indexing cost.
+        internal readonly Lazy<int[][]> PhraseNoteIndex;
 
         internal PhraseSource(
-                PartId partId, DocRevision revision, long generation,
+                Guid partId, DocRevision revision, long generation,
                 UProject project, UTrack track, UVoicePart part,
                 List<UPhoneme> phonemes, (int Start, int End)[] groups) {
             PartId = partId;
@@ -444,9 +489,9 @@ namespace OpenUtau.Core.Pipeline {
                 .Where(d => d.type == UExpressionType.Curve)
                 .ToDictionary(d => d.abbr, d => (int)d.defaultValue);
             ExpressionGraph = OpenUtau.Core.ExpressionGraph.ExpressionGraphProgram.ForTrack(project, track);
+            FlagExpressions = UPhoneme.GetExpressionDescriptors(project, track).ToArray();
             List<UExpressionDescriptor>? graphExpressions = null;
             if (ExpressionGraph != null) {
-                FlagExpressions = UPhoneme.GetExpressionDescriptors(project, track).ToArray();
                 graphExpressions = FlagExpressions
                     .Where(d => d.type is UExpressionType.Numerical or UExpressionType.Options)
                     .ToList();
@@ -458,15 +503,36 @@ namespace OpenUtau.Core.Pipeline {
                     .ToDictionary(d => d.abbr);
             }
 
-            Phonemes = new PhonemeSource[phonemes.Count];
-            for (int i = 0; i < phonemes.Count; i++) {
-                var p = phonemes[i];
-                Phonemes[i] = new PhonemeSource(p,
-                    p.Parent != null ? noteIndexByNote[p.Parent] : -1,
-                    Axis, part.position, track, project, Resampler, XsyAvailable, graphExpressions);
+            bool sine = Renderer is SineRenderer;
+            if (sine) {
+                var sinePhonemes = new List<PhonemeSource>();
+                var phraseGroups = new List<(int Start, int End)>();
+                int groupStart = 0;
+                foreach (var note in Notes.Where(n => !n.OverlapError)) {
+                    if (!(note.Extends != -1 && IsSlur(note.Lyric)) && sinePhonemes.Count > groupStart) {
+                        phraseGroups.Add((groupStart, sinePhonemes.Count));
+                        groupStart = sinePhonemes.Count;
+                    }
+                    sinePhonemes.Add(new PhonemeSource(note, Axis, part.position, "sine"));
+                }
+                if (sinePhonemes.Count > groupStart) {
+                    phraseGroups.Add((groupStart, sinePhonemes.Count));
+                }
+                Phonemes = sinePhonemes.ToArray();
+                PhraseGroups = phraseGroups.ToArray();
+            } else {
+                Phonemes = new PhonemeSource[phonemes.Count];
+                for (int i = 0; i < phonemes.Count; i++) {
+                    var p = phonemes[i];
+                    Phonemes[i] = new PhonemeSource(p,
+                        p.Parent != null ? noteIndexByNote[p.Parent] : -1,
+                        Axis, part.position, track, project, Resampler, XsyAvailable, FlagExpressions, graphExpressions);
+                }
+                PhraseGroups = groups;
             }
-            PhraseGroups = groups;
-            if (ExpressionGraph != null) {
+            PhraseNoteIndex = new Lazy<int[][]>(() => PhraseGroups
+                .Select(g => PhraseNotes(g.Start, g.End).ToArray()).ToArray());
+            if (!sine && ExpressionGraph != null) {
                 // Options expressions are indices, not values; the graph neither reads nor drives them.
                 var numerical = graphExpressions!.Where(d => d.type == UExpressionType.Numerical).Select(d => d.abbr);
                 PhonemeAnchors = new ExpressionGraph.PhonemeAnchors(
@@ -485,28 +551,60 @@ namespace OpenUtau.Core.Pipeline {
             var phonemes = part.phonemes
                 .Where(phoneme => !phoneme.Error)
                 .ToList();
-            if (phonemes.Count == 0) {
+            var renderer = track.RendererSettings.Renderer;
+            bool sine = renderer is SineRenderer;
+            if (sine ? part.notes.Count == 0 : phonemes.Count == 0) {
                 return null;
             }
-            var renderer = track.RendererSettings.Renderer;
+            float maxMergeMs = Preferences.Default.MergePhrasesSec * 1000;
             var groups = new List<(int, int)>();
-            int start = 0;
-            for (int i = 1; i < phonemes.Count; ++i) {
-                // A gap normally starts a new phrase, but the renderer may ask
-                // to keep adjacent phrases together when their padded audio
-                // would overlap (e.g. DiffSinger input padding).
-                if (phonemes[i - 1].End != phonemes[i].position
-                    && !renderer.ShouldMergePhrases(project, track, phonemes[i - 1], phonemes[i])) {
-                    groups.Add((start, i));
-                    start = i;
+            if (!sine) {
+                int start = 0;
+                for (int i = 1; i < phonemes.Count; ++i) {
+                    if (phonemes[i - 1].End == phonemes[i].position) {
+                        continue;   // No gap: same phrase
+                    }
+                    // A gap normally starts a new phrase, but the renderer may ask to keep
+                    // adjacent phrases together when their padded audio would overlap
+                    // (e.g. DiffSinger input padding). The merged phrase is capped so a run
+                    // of short gaps cannot chain into one huge render unit.
+                    bool merge = renderer.ShouldMergePhrases(project, track, phonemes[i - 1], phonemes[i])
+                        && (maxMergeMs <= 0 || phonemes[i].EndMs - phonemes[start].PositionMs <= maxMergeMs);
+                    if (!merge) {
+                        groups.Add((start, i));
+                        start = i;
+                    }
                 }
+                groups.Add((start, phonemes.Count));
             }
-            groups.Add((start, phonemes.Count));
             return new PhraseSource(
                 part.Id,
                 DocManager.Inst.Revision,
                 generation, project, track, part, phonemes,
                 groups.Select(g => (g.Item1, g.Item2)).ToArray());
+        }
+
+        // The musical notes of a phrase, including extension notes but not pitch-context neighbors.
+        static bool IsSlur(string? lyric) {
+            return lyric != null && (lyric.StartsWith("+~") || lyric.StartsWith("+*"));
+        }
+
+        internal List<int> PhraseNotes(int start, int end) {
+            var result = new List<int> { Phonemes[start].NoteIndex };
+            int last = Phonemes[end - 1].NoteIndex;
+            while (Notes[last].Next != -1 && Notes[Notes[last].Next].Extends != -1) {
+                last = Notes[last].Next;
+            }
+            while (result.Last() != last) {
+                result.Add(Notes[result.Last()].Next);
+            }
+            int tail = result.Last();
+            int next = Notes[tail].Next;
+            while (next != -1 && Notes[next].Extends == tail) {
+                result.Add(next);
+                next = Notes[next].Next;
+            }
+            return result;
         }
 
         public RenderPhrase[] BuildPhrases() {

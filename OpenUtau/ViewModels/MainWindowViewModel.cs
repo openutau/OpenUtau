@@ -28,6 +28,20 @@ namespace OpenUtau.App.ViewModels {
         public IEnumerable<MenuItemViewModel> PartApplyPitchMenuItems { get; set; } = new List<MenuItemViewModel>();
     }
 
+    public class WarningItem {
+        public string Key { get; }
+        public string Title { get; }
+        public string? Detail { get; }
+
+        public WarningItem(WarningNotification warning) {
+            Key = warning.Key;
+            Title = string.Format(ThemeManager.GetString(warning.TitleKey), warning.Args);
+            Detail = warning.DetailKey == null
+                ? null
+                : string.Format(ThemeManager.GetString(warning.DetailKey), warning.Args);
+        }
+    }
+
     public class RecentFileInfo {
         public string Name { get; }
         public string PathName { get; }
@@ -69,6 +83,9 @@ namespace OpenUtau.App.ViewModels {
         public ObservableCollectionExtended<MenuItemViewModel> OpenTemplatesMenuItems => openTemplatesMenuItems;
         public ObservableCollectionExtended<MenuItemViewModel> TimelineContextMenuItems { get; }
             = new ObservableCollectionExtended<MenuItemViewModel>();
+        public ObservableCollectionExtended<WarningItem> Warnings { get; }
+            = new ObservableCollectionExtended<WarningItem>();
+        [Reactive] public partial bool HasWarnings { get; set; }
 
         [Reactive] public partial string ClearCacheHeader { get; set; }
         public bool ProjectSaved => !string.IsNullOrEmpty(DocManager.Inst.Project.FilePath) && DocManager.Inst.Project.Saved;
@@ -136,6 +153,8 @@ namespace OpenUtau.App.ViewModels {
             PartDeleteCommand = ReactiveCommand.Create<UPart>(part => {
                 TracksViewModel.DeleteSelectedParts();
             });
+            // Warnings raised before the window existed, e.g. by the startup singer search.
+            RefreshWarnings();
             DocManager.Inst.AddSubscriber(this);
 
             this.WhenAnyValue(vm => vm.ShowPianoRoll)
@@ -213,10 +232,7 @@ namespace OpenUtau.App.ViewModels {
             var defaultTemplate = Path.Combine(PathManager.Inst.TemplatesPath, "default.ustx");
             if (File.Exists(defaultTemplate)) {
                 try {
-                    OpenProject(new[] { defaultTemplate });
-                    DocManager.Inst.Project.Saved = false;
-                    DocManager.Inst.Project.FilePath = string.Empty;
-                    this.RaisePropertyChanged(nameof(Title));
+                    OpenTemplateProject(defaultTemplate);
                     return;
                 } catch (Exception e) {
                     var customEx = new MessageCustomizableException("Failed to load default template", "<translate:errors.failed.load>: default template", e);
@@ -224,6 +240,18 @@ namespace OpenUtau.App.ViewModels {
                 }
             }
             DocManager.Inst.ExecuteCmd(new LoadProjectNotification(Core.Format.Ustx.Create()));
+            DocManager.Inst.Recovered = false;
+        }
+
+        private void OpenTemplateProject(string file) {
+            DocManager.Inst.ExecuteCmd(new LoadingNotification(typeof(MainWindow), true, "project"));
+            try {
+                Core.Format.Formats.LoadTemplate(file);
+                DocManager.Inst.ExecuteCmd(new VoiceColorRemappingNotification(-1, true));
+                this.RaisePropertyChanged(nameof(Title));
+            } finally {
+                DocManager.Inst.ExecuteCmd(new LoadingNotification(typeof(MainWindow), false, "project"));
+            }
             DocManager.Inst.Recovered = false;
         }
 
@@ -257,23 +285,21 @@ namespace OpenUtau.App.ViewModels {
 
         public void OpenTemplate(string file) {
             try {
-                OpenProject(new string[] { file });
+                OpenTemplateProject(file);
                 Page = 1;
-                DocManager.Inst.Project.Saved = false;
-                DocManager.Inst.Project.FilePath = string.Empty;
-                this.RaisePropertyChanged(nameof(Title));
             } catch (Exception e) {
                 var customEx = new MessageCustomizableException("Failed to open template", "<translate:errors.failed.openfile>: project template", e);
                 DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
             }
         }
 
-        public void SaveProject(string file = "") {
+        public async Task<bool> SaveProjectAsync(string file = "") {
             if (file == null) {
-                return;
+                return false;
             }
-            DocManager.Inst.ExecuteCmd(new SaveProjectNotification(file));
+            bool saved = await DocManager.Inst.SaveProjectAsync(file);
             this.RaisePropertyChanged(nameof(Title));
+            return saved;
         }
 
         public void ImportTracks(UProject[] loadedProjects, bool importTempo){
@@ -329,6 +355,16 @@ namespace OpenUtau.App.ViewModels {
                 DocManager.Inst.ExecuteCmd(new AddPartCommand(project, part));
             }
             DocManager.Inst.EndUndoGroup();
+        }
+
+        public void ClearWarnings(string? key = null) {
+            DocManager.Inst.ExecuteCmd(new ClearWarningsNotification(key));
+        }
+
+        private void RefreshWarnings() {
+            Warnings.Clear();
+            Warnings.AddRange(DocManager.Inst.Warnings.Select(w => new WarningItem(w)));
+            HasWarnings = Warnings.Count > 0;
         }
 
         public void RefreshOpenRecent() {
@@ -465,10 +501,14 @@ namespace OpenUtau.App.ViewModels {
                     Progress = progressBarNotification.Progress;
                     ProgressText = progressBarNotification.Info;
                 }, DispatcherPriority.Background);
+            } else if (cmd is WarningNotification || cmd is ClearWarningsNotification) {
+                RefreshWarnings();
             } else if (cmd is LoadProjectNotification loadProject) {
                 Preferences.AddRecentFileIfEnabled(loadProject.project.FilePath);
             } else if (cmd is SaveProjectNotification saveProject) {
                 Preferences.AddRecentFileIfEnabled(saveProject.Path);
+            } else if (cmd is PackagesChangedNotification) {
+                App.ReloadPackages();
             }
             SetUndoState();
             this.RaisePropertyChanged(nameof(Title));

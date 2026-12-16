@@ -19,7 +19,7 @@ namespace OpenUtau.App {
         private static int NSAppInitState;
         #endif
         public static FilePickerFileType ProjectFiles { get; } = new("Project Files") {
-            Patterns = new[] { "*.ustx", "*.vsqx", "*.ust", "*.mid", "*.midi", "*.ufdata", "*.musicxml", "*.svp" },
+            Patterns = new[] { "*.ustx", "*.vsqx", "*.ust", "*.mid", "*.midi", "*.ufdata", "*.musicxml", "*.svp", "*.vvproj" },
         };
         public static FilePickerFileType USTX { get; } = new("USTX") {
             Patterns = new[] { "*.ustx" },
@@ -42,8 +42,14 @@ namespace OpenUtau.App {
         public static FilePickerFileType SVP { get; } = new("SVP") {
             Patterns = new[] { "*.svp" },
         };
+        public static FilePickerFileType VVPROJ { get; } = new("VVPROJ") {
+            Patterns = new[] { "*.vvproj" },
+        };
         public static FilePickerFileType AudioFiles { get; } = new("Audio Files") {
             Patterns = new[] { "*.wav", "*.mp3", "*.ogg", "*.opus", "*.flac", "*.m4a" },
+        };
+        public static FilePickerFileType FontFiles { get; } = new("Font Files") {
+            Patterns = new[] { "*.ttf", "*.otf" },
         };
         public static FilePickerFileType WAV { get; } = new("WAV") {
             Patterns = new[] { "*.wav" },
@@ -70,6 +76,9 @@ namespace OpenUtau.App {
         };
         public static FilePickerFileType DS { get; } = new("DS") {
             Patterns = new[] { "*.ds" },
+        };
+        public static FilePickerFileType ExpressionGraph { get; } = new("Expression Graph") {
+            Patterns = new[] { "*.ougraph" },
         };
         public static FilePickerFileType OUDEP { get; } = new("OpenUtau dependency") {
             Patterns = new[] { "*.oudep" },

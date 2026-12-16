@@ -15,6 +15,11 @@ namespace OpenUtau.Core.Render {
         public readonly int tuning;
         public readonly float adjustedTone;
 
+        /// <summary>Index of the note in the part's note list.</summary>
+        public readonly int noteIndex;
+        /// <summary>Part note index of the note this one extends with "+", or -1.</summary>
+        public readonly int extends;
+
         public readonly int position;
         public readonly int duration;
         public readonly int end;
@@ -28,6 +33,8 @@ namespace OpenUtau.Core.Render {
             tone = note.Tone;
             tuning = note.Tuning;
             adjustedTone = note.AdjustedTone;
+            noteIndex = note.Index;
+            extends = note.Extends;
 
             position = partPosition + note.Position - phrasePosition;
             duration = note.Duration;
@@ -54,8 +61,10 @@ namespace OpenUtau.Core.Render {
 
         public readonly string phoneme;
         public readonly int tone;
-        // Index of the parent note in the part's note list (same as PhonemeSource.NoteIndex),
-        // not an index into RenderPhrase.notes. Map with RenderPhrase.noteIndexes.
+        /// <summary>
+        /// Index of the owning note in the part's note list (same as PhonemeSource.NoteIndex), or -1.
+        /// Not an index into RenderPhrase.notes; map with RenderPhrase.noteIndexes.
+        /// </summary>
         public readonly int noteIndex;
         public readonly double tempo;
         public readonly UTempo[] tempos;
@@ -232,20 +241,7 @@ namespace OpenUtau.Core.Render {
                 .Take(phraseEnd - phraseStart)
                 .ToList();
             var notesOf = source.Notes;
-            var uNotes = new List<int> { phrasePhonemes.First().NoteIndex };
-            int endNote = phrasePhonemes.Last().NoteIndex;
-            while (notesOf[endNote].Next != -1 && notesOf[notesOf[endNote].Next].Extends != -1) {
-                endNote = notesOf[endNote].Next;
-            }
-            while (uNotes.Last() != endNote) {
-                uNotes.Add(notesOf[uNotes.Last()].Next);
-            }
-            int tail = uNotes.Last();
-            int next = notesOf[tail].Next;
-            while (next != -1 && notesOf[next].Extends == tail) {
-                uNotes.Add(next);
-                next = notesOf[next].Next;
-            }
+            var uNotes = source.PhraseNotes(phraseStart, phraseEnd);
             if (notesOf[uNotes.First()].Prev != -1
                 && notesOf[notesOf[uNotes.First()].Prev].End == notesOf[uNotes.First()].Position) {
                 uNotes.Insert(0, notesOf[uNotes.First()].Prev);
@@ -479,7 +475,7 @@ namespace OpenUtau.Core.Render {
                 }
                 var phrasePitch = new ExpressionGraph.PhrasePitch(pitchStart, pitchInterval,
                     pitchBend, vibrato, modPlus, pitchesBeforeVibrato);
-                var context = new ExpressionGraph.GraphContext(source, phrasePitch);
+                var context = new ExpressionGraph.GraphContext(source, phrasePitch, phraseStart);
                 var drivenPitch = source.ExpressionGraph.EvaluatePitch(context, ticks);
                 if (drivenPitch != null) {
                     Array.Copy(drivenPitch, pitches, pitches.Length);
@@ -581,7 +577,7 @@ namespace OpenUtau.Core.Render {
         private ulong Hash(bool postEffect) {
             using (var stream = new MemoryStream()) {
                 using (var writer = new BinaryWriter(stream)) {
-                    writer.Write(singer.Id);
+                    writer.Write(singer?.Id ?? string.Empty);
                     writer.Write(renderer?.ToString() ?? "");
                     writer.Write(wavtool ?? "");
                     writer.Write(timeAxis.Timestamp);

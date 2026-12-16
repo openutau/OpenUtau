@@ -10,6 +10,11 @@ using System.Threading.Tasks;
 using static OpenUtau.Api.Phonemizer;
 using System.Collections;
 using OpenUtau.Core;
+using YamlDotNet.Core;
+using YamlDotNet.Core.Events;
+using YamlDotNet.Serialization;
+using YamlDotNet.Serialization.EventEmitters;
+using YamlDotNet.Serialization.NamingConventions;
 
 namespace OpenUtau.Plugin.Builtin {
     /// <summary>
@@ -95,7 +100,7 @@ namespace OpenUtau.Plugin.Builtin {
             public string nextBasePhoneme;
 
             public string NextVowel => nextV ?? string.Empty;
-            public string[] NextCC => nextCc ?? Array.Empty<string>();
+            public string[] NextCC => nextCc ?? [];
             public string PrevBasePhoneme => prevBasePhoneme ?? string.Empty;
             public string NextBasePhoneme => nextBasePhoneme ?? string.Empty;
 
@@ -165,13 +170,13 @@ namespace OpenUtau.Plugin.Builtin {
         // YAML watcher
         private static int globalSbpGeneration = 0;
         private int localSbpGeneration = 0;
-        public static YamlWatcher singerYamlWatcher;
-        public static YamlWatcher pluginYamlWatcher;
-        public static string currentlyWatchedSingerDir;
-        public static string currentlyWatchedPluginDir;
+        public static YamlWatcher? singerYamlWatcher;
+        public static YamlWatcher? pluginYamlWatcher;
+        public static string? currentlyWatchedSingerDir;
+        public static string? currentlyWatchedPluginDir;
         private bool _singerLoaded = false;
 
-        private void SetupYamlWatchers(string singerDir, string pluginDir) {
+        private void SetupYamlWatchers(string? singerDir, string pluginDir) {
             if (!string.IsNullOrEmpty(singerDir) && currentlyWatchedSingerDir != singerDir) {
                 singerYamlWatcher?.Dispose();
                 singerYamlWatcher = null;
@@ -238,7 +243,7 @@ namespace OpenUtau.Plugin.Builtin {
             runtimeGlides.Clear();
 
             // Lookahead to next ending if available
-            Ending? nextEnding = nextNeighbour.HasValue ? MakeEnding(new[] { nextNeighbour.Value }) : null;
+            Ending? nextEnding = nextNeighbour.HasValue ? MakeEnding([nextNeighbour.Value]) : null;
             var syllables = MakeSyllables(notes, MakeEnding(prevNeighbours), nextEnding);
             if (syllables == null) {
                 return HandleError();
@@ -247,7 +252,7 @@ namespace OpenUtau.Plugin.Builtin {
             string[] predictedBases = new string[syllables.Length];
             for (int i = 0; i < syllables.Length; i++) {
                 var mod = ApplyBoundaryReplacements(syllables[i]);
-                if (tails.Contains(mod.v)) {
+                if (tails.Contains(mod.v, StringComparer.Ordinal)) {
                     predictedBases[i] = mod.v;
                 } else {
                     var tempPhonemes = ProcessSyllable(mod);
@@ -268,11 +273,11 @@ namespace OpenUtau.Plugin.Builtin {
 
                 // If it's a slur and the vowel is identical to the previous note, 
                 // bypass boundary replacements so YAML does not insert split consonants/glides!
-                var modifiedSyllable = (isSlurNote && syllable.prevV == syllable.v)
+                var modifiedSyllable = (isSlurNote && string.Equals(syllable.prevV, syllable.v, StringComparison.Ordinal))
                     ? syllable
                     : ApplyBoundaryReplacements(syllable);
 
-                if (tails.Contains(modifiedSyllable.v)) {
+                if (tails.Contains(modifiedSyllable.v, StringComparer.Ordinal)) {
                     var ending = new Ending {
                         prevV = modifiedSyllable.prevV,
                         cc = modifiedSyllable.cc,
@@ -316,7 +321,7 @@ namespace OpenUtau.Plugin.Builtin {
 
             var workingAttributes = mainNote.phonemeAttributes != null
                 ? mainNote.phonemeAttributes.ToList()
-                : new List<PhonemeAttributes>();
+                : [];
 
             SyncAttributes(notes, allPhonemeSymbols, 0, workingAttributes);
 
@@ -347,7 +352,8 @@ namespace OpenUtau.Plugin.Builtin {
                 if (hasSustain) {
                     string mappedSustain = ValidateAliasIfNeeded(sustainData.sustain, bucket.tone);
                     if (HasOto(mappedSustain, bucket.tone) || HasOto(sustainData.sustain, bucket.tone)) {
-                        int offsetTicks = MsToTick(GetTransitionBasicLengthMsByConstant() * sustainData.offset);
+                        
+                        int offsetTicks = timeAxis.MsPosToTickPos(GetTransitionBasicLengthMsByConstant() * sustainData.offset);
                         madePhonemes.Add(new Phoneme {
                             phoneme = sustainData.sustain,
                             position = basePhoneme.position + offsetTicks,
@@ -377,7 +383,7 @@ namespace OpenUtau.Plugin.Builtin {
             };
         }
 
-        protected virtual Phoneme[] AssignAllAffixes(List<Phoneme> phonemes, Note[] notes, Note[] prevs, List<PhonemeAttributes> dynamicAttributes = null) {
+        protected virtual Phoneme[] AssignAllAffixes(List<Phoneme> phonemes, Note[] notes, Note[] prevs, List<PhonemeAttributes>? dynamicAttributes = null) {
             int noteIndex = 0;
             for (int i = 0; i < phonemes.Count; i++) {
                 var attr = dynamicAttributes?.FirstOrDefault(a => a.index == i) 
@@ -387,7 +393,7 @@ namespace OpenUtau.Plugin.Builtin {
                 var phoneme = phonemes[i];
 
                 int? altValue = attr.alternate ?? GetParentAlternate();
-                string alt = altValue?.ToString();
+                string? alt = altValue?.ToString();
 
                 if (string.IsNullOrEmpty(alt) && phoneme.expressions != null) {
                     var altExpr = phoneme.expressions.FirstOrDefault(e => e.abbr == "alt");
@@ -418,9 +424,10 @@ namespace OpenUtau.Plugin.Builtin {
                 var validatedAlias = phoneme.phoneme;
                 if (validatedAlias != null) {
                     validatedAlias = ValidateAliasIfNeeded(validatedAlias, tone + toneShift);
+                    
                     string mapped = MapPhoneme(validatedAlias, tone + toneShift, color, alt, singer);
 
-                    if (!string.IsNullOrEmpty(alt) && alt != "0" && mapped == validatedAlias) {
+                    if (!string.IsNullOrEmpty(alt) && alt != "0" && string.Equals(mapped, validatedAlias, StringComparison.Ordinal)) {
                         if (singer.TryGetMappedOto($"{validatedAlias}{alt}", tone + toneShift, color, out var altOto)) {
                             mapped = altOto.Alias;
                         }
@@ -439,7 +446,11 @@ namespace OpenUtau.Plugin.Builtin {
                         phoneme.expressions = exprList;
                     }
                 } else {
+                    #pragma warning disable CS8625 
+                    // a warning is being given for phoneme.phoneme being set to null
+                    // but it seems to work, sooooo....
                     phoneme.phoneme = null;
+                    #pragma warning restore CS8625 
                     phoneme.position = 0;
                 }
 
@@ -450,11 +461,11 @@ namespace OpenUtau.Plugin.Builtin {
 
         private Result HandleError() {
             return new Result {
-                phonemes = new Phoneme[] {
+                phonemes = [
                     new Phoneme() {
                         phoneme = error
                     }
-                }
+                ]
             };
         }
 
@@ -466,26 +477,277 @@ namespace OpenUtau.Plugin.Builtin {
 
         private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime lastModified, YAMLData data)> YamlCache = new();
 
-        private static string ReadVersionFast(string filePath) {
+        /// <summary>
+        /// Core version parser that reads line-by-line from any TextReader stream.
+        /// </summary>
+        private static string ReadVersionFast(TextReader reader) {
+            if (reader == null) return string.Empty;
             try {
-                using var reader = new StreamReader(filePath, Encoding.UTF8);
-                string line;
+                string? line;
                 while ((line = reader.ReadLine()) != null) {
                     var trimmed = line.Trim();
-                    if (trimmed.StartsWith("version:", StringComparison.OrdinalIgnoreCase)) {
-                        var parts = trimmed.Split(new[] { ':' }, 2);
-                        if (parts.Length > 1) {
-                            return parts[1].Trim().Trim('"', '\'');
-                        }
+                    if (!trimmed.StartsWith("version:", StringComparison.OrdinalIgnoreCase)) {
+                        continue;
+                    }
+                    var parts = trimmed.Split([':'], 2);
+                    if (parts.Length > 1) {
+                        return parts[1].Trim().Trim('"', '\'');
                     }
                 }
             } catch {
-                // Fall back if file reading fails
+                // Fallback if parsing fails
             }
             return string.Empty;
         }
+        /// Overload for byte[].
+        private static string ReadVersionFast(byte[] bytes) {
+            if (bytes == null || bytes.Length == 0) return string.Empty;
+            using var ms = new MemoryStream(bytes);
+            using var reader = new StreamReader(ms, Encoding.UTF8);
+            return ReadVersionFast(reader);
+        }
+        /// Overload for file paths
+        private static string ReadVersionFast(string filePath) {
+            if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath)) return string.Empty;
+            try {
+                using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var reader = new StreamReader(stream, Encoding.UTF8);
+                return ReadVersionFast(reader);
+            } catch {
+                return string.Empty;
+            }
+        }
 
-        private static YAMLData LoadYamlCached(string filePath) {
+        private void CheckAndUpdateYamls(string globalFile, string? singerFile) {
+            if (YamlTemplate == null) return;
+
+            string targetVersion = ReadVersionFast(YamlTemplate);
+            if (string.IsNullOrEmpty(targetVersion)) {
+                targetVersion = YamlVersion ?? "1.0"; 
+            }
+
+            // Global Plugin YAML
+            UpdateYamlIfNeeded(globalFile, targetVersion, isGlobal: true);
+            // Singer Local YAML
+            if (!string.IsNullOrEmpty(singerFile)) {
+                UpdateYamlIfNeeded(singerFile, targetVersion, isGlobal: false);
+            }
+        }
+
+        private void UpdateYamlIfNeeded(string filePath, string targetVersion, bool isGlobal) {
+            if (string.IsNullOrEmpty(filePath)) return;
+
+            bool isOutdated = false;
+            string currentVersion = string.Empty;
+
+            if (!File.Exists(filePath) && !isGlobal) return; //Singer files remain optional
+            if (!File.Exists(filePath)) { // isGlobal
+                // Initial creation of global template if missing
+                try { 
+                    #pragma warning disable //Warning is for intended error to catch
+                    string? dir = Path.GetDirectoryName(filePath);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    File.WriteAllBytes(filePath, YamlTemplate);
+                    Log.Information($"[YamlUpdate] Created new global template at '{filePath}' (v{targetVersion})");
+                    #pragma warning restore
+                } catch (Exception ex) {
+                    Log.Error(ex, $"[YamlUpdate] Failed to write global template to '{filePath}'");
+                }
+                return;                
+            }
+
+            try { // filePathExists
+                currentVersion = ReadVersionFast(filePath);
+
+                if (string.IsNullOrEmpty(currentVersion)) {
+                    string initialBaseline = YamlVersion ?? "1.0";
+
+                    if (System.Version.TryParse(targetVersion, out System.Version? targetV) &&
+                        System.Version.TryParse(initialBaseline, out System.Version? initV)) {
+                        if (targetV > initV) {
+                            isOutdated = true; // Version bump detected in template
+                        }
+                    } else if (!string.IsNullOrEmpty(targetVersion) && 
+                        !string.Equals(targetVersion, initialBaseline, StringComparison.OrdinalIgnoreCase)) {
+                        isOutdated = true;
+                    }
+                } else if (System.Version.TryParse(currentVersion, out System.Version? currV) &&
+                        System.Version.TryParse(targetVersion, out System.Version? targetV)) {
+                    if (currV < targetV) {
+                        isOutdated = true;
+                    }
+                } else if (!string.Equals(currentVersion, targetVersion, StringComparison.OrdinalIgnoreCase)) {
+                    isOutdated = true;
+                }
+            } catch (Exception ex) {
+                Log.Error(ex, $"[YamlUpdate] Syntax error in '{filePath}'. Skipping auto-update.");
+                return;
+            }
+
+            if (!isOutdated) return; // Exits untouched if unversioned and targetVersion == initial baseline
+            bool migrated = MigrateAndWriteYaml(filePath, currentVersion, targetVersion);
+            if (migrated) return;
+            #pragma warning disable
+            try {
+                string backupVersion = string.IsNullOrEmpty(currentVersion) ? "unversioned" : currentVersion;
+                string backupFile = Path.Combine(
+                    Path.GetDirectoryName(filePath) ?? string.Empty,
+                    $"{Path.GetFileNameWithoutExtension(filePath)}_backup({backupVersion}).yaml"
+                );
+
+                File.Copy(filePath, backupFile, overwrite: true);
+                File.WriteAllBytes(filePath, YamlTemplate);
+                Log.Information($"[YamlUpdate] Updated '{filePath}' to template version {targetVersion}");
+            #pragma warning restore
+            } catch (Exception ex) {
+                Log.Error(ex, $"[YamlUpdate] Failed to update '{filePath}'");
+            }
+        }
+
+        /// <summary>
+        /// Forces mapping items inside list sequences to format in compact Flow style: - {from: a, to: b}
+        /// </summary>
+        private class SbpFlowStyleEventEmitter : ChainedEventEmitter {
+            private int _sequenceDepth = 0;
+            public SbpFlowStyleEventEmitter(IEventEmitter next) : base(next) { }
+
+            public override void Emit(MappingStartEventInfo eventInfo, IEmitter emitter) {
+                if (_sequenceDepth > 0) {
+                    eventInfo.Style = MappingStyle.Flow;
+                }
+                base.Emit(eventInfo, emitter);
+            }
+            public override void Emit(SequenceStartEventInfo eventInfo, IEmitter emitter) {
+                if (_sequenceDepth > 0) {
+                    eventInfo.Style = SequenceStyle.Flow;
+                }
+                _sequenceDepth++;
+                base.Emit(eventInfo, emitter);
+            }
+            public override void Emit(SequenceEndEventInfo eventInfo, IEmitter emitter) {
+                _sequenceDepth--;
+                base.Emit(eventInfo, emitter);
+            }
+        }
+
+        private bool MigrateAndWriteYaml(string filePath, string currentVersion, string targetVersion) {
+            #pragma warning disable
+            try {
+                if (YamlTemplate == null || YamlTemplate.Length == 0) return false;
+
+                var userYaml = LoadYamlCached(filePath);
+                var newTemplate = TolerantDeserializer.Deserialize<YAMLData>(Encoding.UTF8.GetString(YamlTemplate));
+
+                if (userYaml == null || newTemplate == null) return false;
+
+                // Merge Timings
+                var mergedTimings = newTemplate.timings?.ToList() ?? new List<YAMLData.Timings>();
+                if (userYaml.timings != null) {
+                    foreach (var ut in userYaml.timings) {
+                        mergedTimings.RemoveAll(t => string.Equals(t.symbol, ut.symbol, StringComparison.Ordinal));
+                        mergedTimings.Add(ut);
+                    }
+                }
+
+                // Merge Replacements & normalize default 'where: inside'
+                var mergedReplacements = newTemplate.replacements?.ToList() ?? new List<Replacement>();
+                if (userYaml.replacements != null) {
+                    foreach (var ur in userYaml.replacements) {
+                        mergedReplacements.RemoveAll(r => GetReplacementKey(r) == GetReplacementKey(ur));
+                        mergedReplacements.Add(ur);
+                    }
+                }
+                foreach (var r in mergedReplacements) {
+                    if (r.where == "inside") r.where = null;
+                }
+
+                // Merge Fallbacks
+                var mergedFallbacks = newTemplate.fallbacks?.ToList() ?? new List<Replacement>();
+                if (userYaml.fallbacks != null) {
+                    foreach (var uf in userYaml.fallbacks) {
+                        mergedFallbacks.RemoveAll(f => GetReplacementKey(f) == GetReplacementKey(uf));
+                        mergedFallbacks.Add(uf);
+                    }
+                }
+                foreach (var f in mergedFallbacks) {
+                    if (f.where == "inside") f.where = null;
+                }
+
+                // Merge Vowel Sustains
+                var mergedSustains = newTemplate.vowelsustains?.ToList() ?? new List<YAMLData.VowelSustainData>();
+                if (userYaml.vowelsustains != null) {
+                    foreach (var us in userYaml.vowelsustains) {
+                        mergedSustains.RemoveAll(s => string.Equals(s.symbol, us.symbol, StringComparison.Ordinal));
+                        mergedSustains.Add(us);
+                    }
+                }
+
+                // Merge Symbols (User symbols override defaults by symbol name)
+                var mergedSymbols = newTemplate.symbols?.ToList() ?? new List<YAMLData.SymbolData>();
+                if (userYaml.symbols != null) {
+                    foreach (var usym in userYaml.symbols) {
+                        mergedSymbols.RemoveAll(s => string.Equals(s.symbol, usym.symbol, StringComparison.Ordinal));
+                        mergedSymbols.Add(usym);
+                    }
+                }
+
+                // Set properties on new template base
+                newTemplate.version = targetVersion;
+                newTemplate.timings = mergedTimings.ToArray();
+                newTemplate.replacements = mergedReplacements.ToArray();
+                newTemplate.fallbacks = mergedFallbacks.ToArray();
+                newTemplate.vowelsustains = mergedSustains.ToArray();
+                newTemplate.symbols = mergedSymbols.ToArray();
+
+                // Create safety backup
+                string backupVersion = string.IsNullOrEmpty(currentVersion) ? "unknown" : currentVersion;
+                string backupFile = Path.Combine(
+                    Path.GetDirectoryName(filePath) ?? string.Empty,
+                    $"{Path.GetFileNameWithoutExtension(filePath)}_backup({backupVersion}).yaml"
+                );
+                File.Copy(filePath, backupFile, overwrite: true);
+
+                var serializer = new YamlDotNet.Serialization.SerializerBuilder()
+                    .WithNamingConvention(YamlDotNet.Serialization.NamingConventions.UnderscoredNamingConvention.Instance)
+                    .ConfigureDefaultValuesHandling(
+                        YamlDotNet.Serialization.DefaultValuesHandling.OmitNull | 
+                        YamlDotNet.Serialization.DefaultValuesHandling.OmitEmptyCollections
+                    )
+                    .WithIndentedSequences()
+                    .WithEventEmitter(next => new SbpFlowStyleEventEmitter(next))
+                    .Build();
+
+                string tempYaml = serializer.Serialize(newTemplate);
+
+                // Merge custom dynamic fields (ExtensionData)
+                var mergedMap = TolerantDeserializer.Deserialize<Dictionary<string, object>>(tempYaml) 
+                                ?? new Dictionary<string, object>(StringComparer.Ordinal);
+
+                if (userYaml.ExtensionData != null) {
+                    foreach (var kvp in userYaml.ExtensionData) {
+                        mergedMap[kvp.Key] = kvp.Value;
+                    }
+                }
+
+                string finalOutput = serializer.Serialize(mergedMap);
+                File.WriteAllText(filePath, finalOutput, Encoding.UTF8);
+
+                Log.Information($"[Migration] Successfully migrated '{filePath}' from v{currentVersion} to v{targetVersion}");
+                return true;
+            #pragma warning restore
+            } catch (Exception ex) {
+                Log.Error(ex, $"[Migration] Failed migrating '{filePath}'.");
+                return false;
+            }
+        }
+        
+        private static string GetReplacementKey(Replacement r) {
+            if (r == null) return string.Empty;
+            string fromStr = string.Join(",", r.FromList);
+            return $"{fromStr}:{r.where}";
+        }
+
+        private static YAMLData? LoadYamlCached(string filePath) {
             string fullPath = Path.GetFullPath(filePath);
             var lastWrite = File.GetLastWriteTimeUtc(fullPath);
 
@@ -493,19 +755,44 @@ namespace OpenUtau.Plugin.Builtin {
                 return cached.data;
             }
 
+            #pragma warning disable
             try {
                 using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
                 using var reader = new StreamReader(stream, Encoding.UTF8);
                 var parsed = TolerantDeserializer.Deserialize<YAMLData>(reader);
+
+                if (parsed != null) {
+                    try {
+                        stream.Position = 0;
+                        using var rawReader = new StreamReader(stream, Encoding.UTF8);
+                        var rawMap = TolerantDeserializer.Deserialize<Dictionary<string, object>>(rawReader);
+
+                        if (rawMap != null) {
+                            var knownKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+                                "version", "isglides", "symbols", "replacements", "fallbacks",
+                                "timings", "diphthongs", "vowelsustains"
+                            };
+                            parsed.ExtensionData.Clear();
+                            foreach (var kvp in rawMap) {
+                                if (!knownKeys.Contains(kvp.Key)) {
+                                    parsed.ExtensionData[kvp.Key] = kvp.Value;
+                                }
+                            }
+                        }
+                    } catch {
+                        // Ignores raw map errors if custom parsing fails
+                    }
+                }
                 YamlCache[fullPath] = (lastWrite, parsed);
                 return parsed;
+            #pragma warning restore
             } catch (Exception ex) {
                 Log.Error(ex, $"Failed to deserialize YAML at '{fullPath}'");
                 return null;
             }
         }
 
-        public override void SetSinger(USinger singer) {
+        public override void SetSinger(USinger? singer) {
             if (_singerLoaded && this.singer == singer && localSbpGeneration == globalSbpGeneration) {
                 return;
             }
@@ -518,8 +805,9 @@ namespace OpenUtau.Plugin.Builtin {
                     _singerLoaded = false;
                     return;
                 }
-
-                string singerFolder = (!string.IsNullOrEmpty(singer.Location)) ? singer.Location : null;
+                #pragma warning disable CS8602 // if singer == null then this.singer == null
+                string? singerFolder = (!string.IsNullOrEmpty(singer.Location)) ? singer.Location : null;
+                #pragma warning restore CS8602
                 SetupYamlWatchers(singerFolder, PluginDir);
 
                 if (string.IsNullOrEmpty(YamlFileName)) {
@@ -546,74 +834,12 @@ namespace OpenUtau.Plugin.Builtin {
 
                 // file paths
                 string globalFile = Path.Combine(PluginDir, YamlFileName);
-                string singerFile = (singer != null && singer.Found && singer.Loaded && !string.IsNullOrEmpty(singer.Location)) 
+                string? singerFile = (singer != null && singer.Found && singer.Loaded && !string.IsNullOrEmpty(singer.Location)) 
                     ? Path.Combine(singer.Location, YamlFileName) 
                     : null;
 
                 // Local helper function to update and backup YAML files safely
-                void UpdateYamlIfNeeded(string filePath, bool isGlobal) {
-                    if (string.IsNullOrEmpty(filePath)) return;
-
-                    bool shouldWriteTemplate = false;
-                    bool shouldBackupOldFile = false;
-                    string currentVersion = "unknown";
-
-                    if (File.Exists(filePath)) {
-                        if (YamlTemplate != null && !string.IsNullOrEmpty(YamlVersion)) {
-                            try {
-                                currentVersion = ReadVersionFast(filePath);
-
-                                // Update if missing, or if the parsed decimal is strictly lower than the target YamlVersion
-                                if (string.IsNullOrEmpty(currentVersion)) {
-                                    shouldWriteTemplate = true;
-                                    shouldBackupOldFile = true;
-                                } else if (Version.TryParse(currentVersion, out Version currV) && 
-                                        Version.TryParse(YamlVersion, out Version targetV)) {
-                                    if (currV < targetV) {
-                                        shouldWriteTemplate = true;
-                                        shouldBackupOldFile = true;
-                                    }
-                                } else if (currentVersion != YamlVersion && !double.TryParse(currentVersion, out _)) {
-                                    // Fallback string check if version formats aren't purely numeric (e.g., "1.3b")
-                                    shouldWriteTemplate = true;
-                                    shouldBackupOldFile = true;
-                                }
-                            } catch (Exception ex) {
-                                Log.Error(ex, $"Syntax error detected in '{filePath}'. Skipping template update to protect data.");
-                                return; 
-                            }
-                        }
-                    } else if (isGlobal && YamlTemplate != null) {
-                        shouldWriteTemplate = true;
-                    }
-
-                    if (shouldBackupOldFile && File.Exists(filePath)) {
-                        try {
-                            // Include the version in the backup file name, e.g., arpa_backup(1.2).yaml
-                            string safeVersion = string.IsNullOrEmpty(currentVersion) ? "unknown" : currentVersion;
-                            string backupFile = Path.Combine(Path.GetDirectoryName(filePath), $"{Path.GetFileNameWithoutExtension(YamlFileName)}_backup({safeVersion}){Path.GetExtension(YamlFileName)}");
-                            
-                            if (File.Exists(backupFile)) File.Delete(backupFile);
-                            File.Move(filePath, backupFile);
-                            Log.Information($"Old {YamlFileName} backed up to {backupFile}");
-                        } catch (Exception e) {
-                            Log.Error(e, $"Failed to back up {filePath}. Aborting overwrite.");
-                            return;
-                        }
-                    }
-
-                    if (shouldWriteTemplate) {
-                        try {
-                            File.WriteAllBytes(filePath, YamlTemplate);
-                            Log.Information($"'{filePath}' created or updated to version {YamlVersion ?? "default"}");
-                        } catch (Exception e) {
-                            Log.Error(e, $"Failed to write template to {filePath}");
-                        }
-                    }
-                }
-
-                UpdateYamlIfNeeded(globalFile, true);
-                UpdateYamlIfNeeded(singerFile, false);
+                CheckAndUpdateYamls(globalFile, singerFile);
 
                 // add to parsing list (Global first, Singer second)
                 var filesToParse = new List<string>();
@@ -621,25 +847,25 @@ namespace OpenUtau.Plugin.Builtin {
                 if (!string.IsNullOrEmpty(singerFile) && File.Exists(singerFile)) filesToParse.Add(singerFile);
 
                 // backups of hardcoded defaults exist
-                if (backupVowels == null) backupVowels = GetVowels() ?? Array.Empty<string>();
-                if (backupConsonants == null) backupConsonants = GetConsonants() ?? Array.Empty<string>();
-                if (backupDictionaryReplacements == null) backupDictionaryReplacements = new Dictionary<string, string>(dictionaryReplacements);
-                if (backupDiphthongTails == null) backupDiphthongTails = new Dictionary<string, string>(diphthongTails);
-                if (backupDiphthongSplits == null) backupDiphthongSplits = new Dictionary<string, string[]>(diphthongSplits);
+                backupVowels ??= GetVowels() ?? [];
+                backupConsonants ??= GetConsonants() ?? [];
+                backupDictionaryReplacements ??= new Dictionary<string,string>(dictionaryReplacements, StringComparer.Ordinal);
+                backupDiphthongTails ??= new Dictionary<string, string>(diphthongTails, StringComparer.Ordinal);
+                backupDiphthongSplits ??= new Dictionary<string, string[]>(diphthongSplits, StringComparer.Ordinal);
 
                 // reset live arrays/lists back to defaults before stacking
                 vowels = backupVowels;
                 consonants = backupConsonants;
                 tails = "-".Split(','); 
 
-                fricative = Array.Empty<string>();
-                aspirate = Array.Empty<string>();
-                semivowel = Array.Empty<string>();
-                liquid = Array.Empty<string>();
-                nasal = Array.Empty<string>();
-                stop = Array.Empty<string>();
-                tap = Array.Empty<string>();
-                affricate = Array.Empty<string>();
+                fricative = [];
+                aspirate = [];
+                semivowel = [];
+                liquid = [];
+                nasal = [];
+                stop = [];
+                tap = [];
+                affricate = [];
 
                 dictionaryReplacements.Clear();
                 foreach (var kvp in backupDictionaryReplacements) dictionaryReplacements[kvp.Key] = kvp.Value;
@@ -654,61 +880,64 @@ namespace OpenUtau.Plugin.Builtin {
                 splittingReplacements.Clear();
                 yamlFallbacks.Clear();
                 PhonemeOverrides.Clear();
-                if (backupVowelSustains == null) backupVowelSustains = new Dictionary<string, (string, double)>(vowelSustains);
+                if (backupVowelSustains == null) backupVowelSustains = new Dictionary<string, (string, double)>(vowelSustains, StringComparer.Ordinal);
                 vowelSustains.Clear();
                 foreach (var kvp in backupVowelSustains) vowelSustains[kvp.Key] = kvp.Value;
 
                 // parse the files sequentially (Singer configs seamlessly overwrite global configs)
                 foreach (var file in filesToParse) {
                     try {
+                        #pragma warning disable CS8619,CS8604 
+                        // disabling bc of the try/catch but I wanted to mark out
+                        // specifically what the warnings were anwyay
                         var data = LoadYamlCached(file);
                         if (data == null) continue;
                         
                         if (data.symbols != null && data.symbols.Length > 0) {
                             var symbolLookup = data.symbols
                                 .Where(s => !string.IsNullOrEmpty(s.symbol) && !string.IsNullOrEmpty(s.type))
-                                .ToLookup(s => s.type, s => s.symbol);
+                                .ToLookup(s => s.type, s => s.symbol, StringComparer.OrdinalIgnoreCase);
 
                             var yamlVowels = symbolLookup["vowel"].Concat(symbolLookup["diphthong"]).ToArray();
-                            vowels = yamlVowels.Concat(vowels).Distinct().ToArray();
+                            vowels = yamlVowels.Concat(vowels).Distinct(StringComparer.Ordinal).ToArray();
 
                             var yamlTails = symbolLookup["tail"].ToArray();
-                            tails = yamlTails.Concat(tails).Distinct().ToArray();
+                            tails = yamlTails.Concat(tails).Distinct(StringComparer.Ordinal).ToArray();
 
                             var yFricative = symbolLookup["fricative"].ToArray();
-                            fricative = yFricative.Concat(fricative).Distinct().ToArray();
+                            fricative = yFricative.Concat(fricative).Distinct(StringComparer.Ordinal).ToArray();
 
                             var yAspirate = symbolLookup["aspirate"].ToArray();
-                            aspirate = yAspirate.Concat(aspirate).Distinct().ToArray();
+                            aspirate = yAspirate.Concat(aspirate).Distinct(StringComparer.Ordinal).ToArray();
 
                             var ySemivowel = symbolLookup["semivowel"].ToArray();
-                            semivowel = ySemivowel.Concat(semivowel).Distinct().ToArray();
+                            semivowel = ySemivowel.Concat(semivowel).Distinct(StringComparer.Ordinal).ToArray();
 
                             var yLiquid = symbolLookup["liquid"].ToArray();
-                            liquid = yLiquid.Concat(liquid).Distinct().ToArray();
+                            liquid = yLiquid.Concat(liquid).Distinct(StringComparer.Ordinal).ToArray();
 
                             var yNasal = symbolLookup["nasal"].ToArray();
-                            nasal = yNasal.Concat(nasal).Distinct().ToArray();
+                            nasal = yNasal.Concat(nasal).Distinct(StringComparer.Ordinal).ToArray();
 
                             var yStop = symbolLookup["stop"].ToArray();
-                            stop = yStop.Concat(stop).Distinct().ToArray();
+                            stop = yStop.Concat(stop).Distinct(StringComparer.Ordinal).ToArray();
 
                             var yTap = symbolLookup["tap"].ToArray();
-                            tap = yTap.Concat(tap).Distinct().ToArray();
+                            tap = yTap.Concat(tap).Distinct(StringComparer.Ordinal).ToArray();
 
                             var yAffricate = symbolLookup["affricate"].ToArray();
-                            affricate = yAffricate.Concat(affricate).Distinct().ToArray();
+                            affricate = yAffricate.Concat(affricate).Distinct(StringComparer.Ordinal).ToArray();
 
                             var yamlConsonants = yFricative.Concat(yAspirate).Concat(ySemivowel).Concat(yLiquid)
                                 .Concat(yNasal).Concat(yStop).Concat(yTap).Concat(yAffricate).ToArray();
-                            consonants = yamlConsonants.Concat(consonants).Distinct().ToArray();
+                            consonants = yamlConsonants.Concat(consonants).Distinct(StringComparer.Ordinal).ToArray();
 
                             // DIPHTHONG AUTO-TAIL DETECTION
-                            var yamlDiphthongs = symbolLookup["diphthong"].Distinct().ToArray();
+                            var yamlDiphthongs = symbolLookup["diphthong"].Distinct(StringComparer.Ordinal).ToArray();
                             var dynamicTails = consonants.OrderByDescending(c => c.Length).ToArray();
 
                             foreach (var d in yamlDiphthongs) {
-                                var customMapping = data.diphthongs?.FirstOrDefault(dt => dt.from == d);
+                                var customMapping = data.diphthongs?.FirstOrDefault(dt => string.Equals(dt.from, d, StringComparison.Ordinal));
                                 if (customMapping != null && !string.IsNullOrEmpty(customMapping.to)) {
                                     diphthongTails[d] = customMapping.to;
                                 } else {
@@ -716,7 +945,7 @@ namespace OpenUtau.Plugin.Builtin {
                                 }
                             }
                         }
-                        
+                        #pragma warning restore CS8619,CS8604
                         if (data?.isglides != null) enableGlides = data.isglides.Value; 
 
                         // OVERRIDES & DICTIONARIES (Singer keys overwrite global keys)
@@ -737,8 +966,8 @@ namespace OpenUtau.Plugin.Builtin {
 
                             foreach (var rawReplacement in data.replacements) {
                                 string fromKey = GetFromKey(rawReplacement.from);
-                                mergingReplacements.RemoveAll(r => GetFromKey(r.from) == fromKey);
-                                splittingReplacements.RemoveAll(r => GetFromKey(r.from) == fromKey);
+                                mergingReplacements.RemoveAll(r => string.Equals(GetFromKey(r.from), fromKey, StringComparison.Ordinal));
+                                splittingReplacements.RemoveAll(r => string.Equals(GetFromKey(r.from), fromKey, StringComparison.Ordinal));
                                 
                                 if (rawReplacement.from is string fromStr) {
                                     dictionaryReplacements.Remove(fromStr);
@@ -804,7 +1033,7 @@ namespace OpenUtau.Plugin.Builtin {
             _singerLoaded = true;
         }
 
-        protected USinger singer;
+        protected USinger? singer;
         protected bool hasDictionary => dictionaries.ContainsKey(GetType());
         protected IG2p dictionary => dictionaries[GetType()];
         protected bool isDictionaryLoading => dictionaries[GetType()] == null;
@@ -813,13 +1042,13 @@ namespace OpenUtau.Plugin.Builtin {
         private Dictionary<Type, IG2p> dictionaries = new Dictionary<Type, IG2p>();
         private const string FORCED_ALIAS_SYMBOL = "?";
         private string error = "";
-        private readonly string[] wordSeparators = new[] { " ", "_" };
-        private readonly string[] wordSeparator = new[] { "  " };
+        private readonly string[] wordSeparators = [" ", "_"];
+        private readonly string[] wordSeparator = ["  "];
 
         /// <summary>
         /// A tracker to identify which phonemes were marked as glides dynamically.
         /// </summary>
-        protected HashSet<string> runtimeGlides = new HashSet<string>();
+        protected HashSet<string> runtimeGlides = new(StringComparer.Ordinal);
 
         /// <summary>
         /// Flag a specific generated string as a glide during your ProcessSyllable / ProcessEnding loops.
@@ -859,7 +1088,7 @@ namespace OpenUtau.Plugin.Builtin {
         /// simple alias to alias fallback
         /// </summary>
         /// <returns></returns>
-        protected virtual Dictionary<string, string> GetAliasesFallback() { return null; }
+        protected virtual Dictionary<string, string>? GetAliasesFallback() { return null; }
 
         /// <summary>
         /// Use to some custom init, if needed
@@ -871,7 +1100,7 @@ namespace OpenUtau.Plugin.Builtin {
         /// If missing or can't be read, phonetic input is used
         /// </summary>
         /// <returns></returns>
-        protected virtual string GetDictionaryName() { return null; }
+        protected virtual string? GetDictionaryName() { return null; }
 
         /// <summary>
         /// Greedy tokenization: identifies longest matching consonants/vowels first (e.g., "kwh", "sh", "dx")
@@ -881,14 +1110,14 @@ namespace OpenUtau.Plugin.Builtin {
             var tokens = new List<string>();
             if (string.IsNullOrEmpty(raw)) return tokens;
 
-            var knownVowels = GetVowels() ?? Array.Empty<string>();
-            var knownConsonants = (consonants != null && consonants.Length > 0) ? consonants : (GetConsonants() ?? Array.Empty<string>());
+            var knownVowels = GetVowels() ?? [];
+            var knownConsonants = (consonants != null && consonants.Length > 0) ? consonants : (GetConsonants() ?? []);
             
             var allKnown = knownVowels
                 .Concat(knownConsonants)
-                .Concat(tails ?? Array.Empty<string>())
+                .Concat(tails ?? [])
                 .Where(s => !string.IsNullOrEmpty(s))
-                .Distinct()
+                .Distinct(StringComparer.Ordinal)
                 .OrderByDescending(s => s.Length)
                 .ToArray();
 
@@ -918,19 +1147,19 @@ namespace OpenUtau.Plugin.Builtin {
         /// </summary>
         /// <param name="note"></param>
         /// <returns></returns>
-        protected virtual string[] GetSymbols(Note note) {
+        protected virtual string[]? GetSymbols(Note note) {
             string[] getSymbolsRaw(string lyrics) {
                 if (string.IsNullOrEmpty(lyrics)) {
-                    return Array.Empty<string>();
+                    return [];
                 }
 
                 // Fallback: standard space-delimited splitting
                 if (!EnablePhonemeTokenization) {
-                    return lyrics.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                    return lyrics.Split([' '], StringSplitOptions.RemoveEmptyEntries);
                 }
 
                 if (lyrics.Contains(" ")) {
-                    var parts = lyrics.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                    var parts = lyrics.Split([' '], StringSplitOptions.RemoveEmptyEntries);
                     var resultList = new List<string>();
                     foreach (var part in parts) {
                         resultList.AddRange(TokenizePhonemes(part));
@@ -940,39 +1169,35 @@ namespace OpenUtau.Plugin.Builtin {
                 return TokenizePhonemes(lyrics).ToArray();
             }
 
-            if (tails.Contains(note.lyric)) {
-                return new string[] { note.lyric };
+            if (tails.Contains(note.lyric, StringComparer.Ordinal)) {
+                return [note.lyric];
             }
 
-            if (hasDictionary) {
-                if (!string.IsNullOrEmpty(note.phoneticHint)) {
-                    return getSymbolsRaw(note.phoneticHint);
-                }
+            if (!hasDictionary) return getSymbolsRaw(note.lyric);
 
-                var result = new List<string>();
-                foreach (var subword in note.lyric.Trim().ToLowerInvariant().Split(wordSeparators, StringSplitOptions.RemoveEmptyEntries)) {
-                    var subResult = dictionary.Query(subword);
+            if (!string.IsNullOrEmpty(note.phoneticHint)) {
+                return getSymbolsRaw(note.phoneticHint);
+            }
+
+            var result = new List<string>();
+            foreach (var subword in note.lyric.Trim().Split(wordSeparators, StringSplitOptions.RemoveEmptyEntries)) {
+                // First try exact casing query in case dictionary has case distinctions
+                var subResult = dictionary.Query(subword) ?? dictionary.Query(subword.ToLowerInvariant());
+                if (subResult == null) {
+                    subResult = HandleWordNotFound(note);
                     if (subResult == null) {
-                        subResult = HandleWordNotFound(note);
-                        if (subResult == null) {
-                            return null;
-                        }
-                    } else {
-                        for (int i = 0; i < subResult.Length; i++) {
-                            string phoneme = subResult[i];
-                            if (dictionaryReplacements.TryGetValue(phoneme, out string replaced)) {
-                                subResult[i] = replaced;
-                            } else if (dictionaryReplacements.TryGetValue(subResult[i], out string replacedExact)) {
-                                subResult[i] = replacedExact;
-                            }
-                        }
+                        return null;
                     }
-                    result.AddRange(subResult);
                 }
-                return result.ToArray();
-            } else {
-                return getSymbolsRaw(note.lyric);
+                for (int i = 0; i < subResult.Length; i++) {
+                    string phoneme = subResult[i];
+                    if (dictionaryReplacements.TryGetValue(phoneme, out string? replaced)) {
+                        subResult[i] = replaced;
+                    }
+                }
+                result.AddRange(subResult);
             }
+            return result.ToArray();
         }
 
         /// <summary>
@@ -991,15 +1216,15 @@ namespace OpenUtau.Plugin.Builtin {
         /// </summary>
         /// <returns></returns>
         protected virtual Dictionary<string, string> GetDictionaryPhonemesReplacement() {
-            return dictionaryReplacements ?? new Dictionary<string, string>();
+            return dictionaryReplacements ?? new Dictionary<string, string>(StringComparer.Ordinal);
         }
-        private string[] backupVowels = null;
-        private string[] backupConsonants = null;
-        private Dictionary<string, string> backupDiphthongTails = null;
-        private Dictionary<string, string[]> backupDiphthongSplits = null;
-        private Dictionary<string, string> backupDictionaryReplacements = null;
-        protected Dictionary<string, (string sustain, double offset)> vowelSustains = new Dictionary<string, (string, double)>();
-        private Dictionary<string, (string sustain, double offset)> backupVowelSustains = null;
+        private string[]? backupVowels = null;
+        private string[]? backupConsonants = null;
+        private Dictionary<string, string>? backupDiphthongTails = null;
+        private Dictionary<string, string[]>? backupDiphthongSplits = null;
+        private Dictionary<string, string>? backupDictionaryReplacements = null;
+        protected Dictionary<string, (string sustain, double offset)> vowelSustains = new Dictionary<string, (string, double)>(StringComparer.Ordinal);
+        private Dictionary<string, (string sustain, double offset)>? backupVowelSustains = null;
 
         /// <summary>
         /// separates symbols to syllables, without an ending.
@@ -1007,7 +1232,7 @@ namespace OpenUtau.Plugin.Builtin {
         /// <param name="inputNotes"></param>
         /// <param name="prevWord"></param>
         /// <returns></returns>
-        protected virtual Syllable[] MakeSyllables(Note[] inputNotes, Ending? prevEnding, Ending? nextEnding = null) {
+        protected virtual Syllable[]? MakeSyllables(Note[] inputNotes, Ending? prevEnding, Ending? nextEnding = null) {
             (var symbols, var vowelIds, var notes) = GetSymbolsAndVowels(inputNotes);
             if (symbols == null || vowelIds == null || notes == null) {
                 return null;
@@ -1060,36 +1285,36 @@ namespace OpenUtau.Plugin.Builtin {
             for (; lastSymbolI < symbols.Length & noteI < notes.Length; lastSymbolI++) {
                 if (!vowelIds.Contains(lastSymbolI)) {
                     ccs.Add(symbols[lastSymbolI]);
-                } else {
-                    position += notes[noteI - 1].duration;
-                    syllables[noteI] = new Syllable() {
-                        prevV = syllables[noteI - 1].v,
-                        cc = ccs.ToArray(),
-                        v = symbols[lastSymbolI],
-                        tone = notes[noteI - 1].tone,
-                        attr = notes[noteI - 1].phonemeAttributes,
-                        duration = notes[noteI - 1].duration,
-                        position = position,
-                        vowelTone = notes[noteI].tone,
-                        vowelAttr = notes[noteI].phonemeAttributes,
-                        canAliasBeExtended = true
-                    };
-                    ccs = new List<string>();
-                    noteI++;
+                    continue;
                 }
+                position += notes[noteI - 1].duration;
+                syllables[noteI] = new Syllable() {
+                    prevV = syllables[noteI - 1].v,
+                    cc = ccs.ToArray(),
+                    v = symbols[lastSymbolI],
+                    tone = notes[noteI - 1].tone,
+                    attr = notes[noteI - 1].phonemeAttributes,
+                    duration = notes[noteI - 1].duration,
+                    position = position,
+                    vowelTone = notes[noteI].tone,
+                    vowelAttr = notes[noteI].phonemeAttributes,
+                    canAliasBeExtended = true
+                };
+                ccs = new List<string>();
+                noteI++;
             }
 
             // Assign NextVowel (nextV) and NextCC (nextCc)
             for (int i = 0; i < syllables.Length; i++) {
                 if (i < syllables.Length - 1) {
                     syllables[i].nextV = syllables[i + 1].v;
-                    syllables[i].nextCc = syllables[i + 1].cc ?? Array.Empty<string>();
+                    syllables[i].nextCc = syllables[i + 1].cc ?? [];
                 } else if (nextEnding.HasValue) {
                     syllables[i].nextV = nextEnding.Value.prevV;
-                    syllables[i].nextCc = nextEnding.Value.cc ?? Array.Empty<string>();
+                    syllables[i].nextCc = nextEnding.Value.cc ?? [];
                 } else {
                     syllables[i].nextV = string.Empty;
-                    syllables[i].nextCc = Array.Empty<string>();
+                    syllables[i].nextCc = [];
                 }
             }
 
@@ -1126,14 +1351,14 @@ namespace OpenUtau.Plugin.Builtin {
         /// </summary>
         /// <param name="notes"></param>
         /// <returns></returns>
-        private (string[], int[], Note[]) GetSymbolsAndVowels(Note[] notes) {
+        private (string[]?, int[]?, Note[]?) GetSymbolsAndVowels(Note[] notes) {
             var mainNote = notes[0];
             var symbols = GetSymbols(mainNote);
             if (symbols == null) {
                 return (null, null, null);
             }
             if (symbols.Length == 0) {
-                symbols = new string[] { "" };
+                symbols = [""];
             }
 
             symbols = ApplyReplacements(symbols.ToList(), false).ToArray();
@@ -1180,7 +1405,8 @@ namespace OpenUtau.Plugin.Builtin {
         /// </summary>
         /// <param name="word"></param>
         /// <returns></returns>
-        protected virtual string[] HandleWordNotFound(Note note) {
+        protected virtual string[]? HandleWordNotFound(Note note) {
+            if (singer == null) { error = "word not found"; return null; } // this gets the warning to shut up
             var attr = note.phonemeAttributes?.FirstOrDefault(attr => attr.index == 0) ?? default;
             string alt = (attr.alternate ?? GetParentAlternate())?.ToString() ?? string.Empty;
             string color = attr.voiceColor ?? GetParentVoiceColor();
@@ -1212,7 +1438,11 @@ namespace OpenUtau.Plugin.Builtin {
             return phonemesString.Split(' ');
         }
 
-        protected virtual string ReplacePhoneme(string phoneme, int tone) {
+        /// <summary>
+        /// Replaces an individual phoneme symbol using dictionary replacements.
+        /// Preserved for child phonemizer compatibility and updated with exact case sensitivity.
+        /// </summary>
+        protected virtual string ReplacePhoneme(string phoneme, int tone = 0) {
             if (string.IsNullOrEmpty(phoneme)) return "";
             if (dictionaryReplacements.TryGetValue(phoneme, out var replaced)) {
                 return replaced;
@@ -1221,50 +1451,76 @@ namespace OpenUtau.Plugin.Builtin {
         }
 
         /// <summary>
+        /// Hook for child phonemizers to supply their hardcoded/contextual fallbacks.
+        /// If a token is in suppressedTokens (defined as from == to in YAML fallbacks),
+        /// child implementations must not alter that token.
+        /// </summary>
+        protected virtual string? GetHardcodedFallback(string alias, int tone, HashSet<string> suppressedTokens) {
+            return null;
+        }
+
+        /// <summary>
         /// Validates formatted aliases. 
-        /// If the alias is missing in OTO, it applies character/phoneme substring replacements from YAML fallbacks.
+        /// Prioritizes YAML fallbacks and allows YAML rules like "- {from: ng, to: ng}" to suppress
+        /// any child hardcoded fallbacks for that phoneme.
         /// </summary>
         protected virtual string ValidateAlias(string alias, int tone = 0) {
             if (string.IsNullOrEmpty(alias)) return alias;
             if (singer == null || !singer.Loaded) return alias;
             if (HasOto(alias, tone)) return alias;
 
+            // Collect single-token YAML rules
             var singleRules = yamlFallbacks
                 .Where(r => r.FromList.Count == 1)
                 .OrderByDescending(r => r.FromList[0].Length)
                 .ToList();
 
-            // Exact direct substitution check
-            // Try replacing ONLY the exact missing token first (e.g. "x uw" -> "sh uw")
+            var suppressedTokens = new HashSet<string>(StringComparer.Ordinal);
+            bool hasCustomOverride = false;
+
+            foreach (var rule in singleRules) {
+                string fromToken = rule.FromList[0].Trim('(', ')');
+                if (!alias.Contains(fromToken, StringComparison.Ordinal)) continue;
+                // Suppression convention: if to == from (e.g. {from: ng, to: ng}), user explicitly disables fallbacks for this token
+                if (rule.ToList.Count == 1 && string.Equals(rule.ToList[0], fromToken, StringComparison.Ordinal)) {
+                    suppressedTokens.Add(fromToken);
+                } else if (rule.ToList.Count > 0) {
+                    hasCustomOverride = true;
+                }
+            }
+
+            // Direct YAML fallback substitution (for rules where to != from)
             foreach (var rule in singleRules) {
                 string fromStr = rule.FromList[0].Trim('(', ')');
-                if (alias.Contains(fromStr)) {
-                    foreach (var target in rule.ToList) {
-                        string candidate = alias.Replace(fromStr, target);
-                        if (HasOto(candidate, tone)) {
-                            return candidate;
-                        }
+                if (suppressedTokens.Contains(fromStr)) continue;
+
+                if (!alias.Contains(fromStr, StringComparison.Ordinal)) continue;
+                foreach (var target in rule.ToList) {
+                    string candidate = alias.Replace(fromStr, target, StringComparison.Ordinal);
+                    if (HasOto(candidate, tone)) {
+                        return candidate;
                     }
                 }
             }
 
-            // Multi-rule cascaded fallback (only if Stage 1 failed completely)
+            // Cascaded YAML fallback
             string cascadedAlias = alias;
             bool changed = false;
 
             foreach (var rule in singleRules) {
                 string fromStr = rule.FromList[0].Trim('(', ')');
-                if (cascadedAlias.Contains(fromStr)) {
-                    foreach (var target in rule.ToList) {
-                        string candidate = cascadedAlias.Replace(fromStr, target);
-                        if (HasOto(candidate, tone)) {
-                            return candidate;
-                        }
+                if (suppressedTokens.Contains(fromStr)) continue;
+
+                if (!cascadedAlias.Contains(fromStr, StringComparison.Ordinal)) continue;
+                foreach (var target in rule.ToList) {
+                    string candidate = cascadedAlias.Replace(fromStr, target, StringComparison.Ordinal);
+                    if (HasOto(candidate, tone)) {
+                        return candidate;
                     }
-                    if (rule.ToList.Count > 0) {
-                        cascadedAlias = cascadedAlias.Replace(fromStr, rule.ToList[0]);
-                        changed = true;
-                    }
+                }
+                if (rule.ToList.Count > 0) {
+                    cascadedAlias = cascadedAlias.Replace(fromStr, rule.ToList[0], StringComparison.Ordinal);
+                    changed = true;
                 }
             }
 
@@ -1272,10 +1528,27 @@ namespace OpenUtau.Plugin.Builtin {
                 return cascadedAlias;
             }
 
+            // If user explicitly suppressed this token and defined no alternative, stop here!
+            if (suppressedTokens.Count > 0 && !hasCustomOverride) {
+                if (suppressedTokens.Any(t => alias.Contains(t, StringComparison.Ordinal))) {
+                    return alias;
+                }
+            }
+
+            // Child phonemizer-specific hardcoded/contextual fallbacks
+            string? childFallback = GetHardcodedFallback(alias, tone, suppressedTokens);
+            if (!string.IsNullOrEmpty(childFallback) && !string.Equals(childFallback, alias, StringComparison.Ordinal)) {
+                if (HasOto(childFallback, tone)) {
+                    return childFallback;
+                }
+            }
+
+            // Legacy dictionary fallbacks
             var legacyFallbacks = GetAliasesFallback();
             if (legacyFallbacks != null && legacyFallbacks.TryGetValue(alias, out var legacyTarget)) {
-                if (HasOto(legacyTarget, tone)) return legacyTarget;
-                return legacyTarget;
+                if (!suppressedTokens.Any(t => alias.Contains(t, StringComparison.Ordinal))) {
+                    if (HasOto(legacyTarget, tone)) return legacyTarget;
+                }
             }
 
             return changed ? cascadedAlias : alias;
@@ -1323,7 +1596,7 @@ namespace OpenUtau.Plugin.Builtin {
             var mappedAlias = MapPhoneme(validatedAlias, tone + toneShift, color, alt, singer);
 
             // Direct OTO lookup fallback for non-subbank numeric alternates
-            if (!string.IsNullOrEmpty(alt) && alt != "0" && mappedAlias == validatedAlias) {
+            if (!string.IsNullOrEmpty(alt) && alt != "0" && string.Equals(mappedAlias, validatedAlias, StringComparison.Ordinal)) {
                 if (singer.TryGetMappedOto($"{validatedAlias}{alt}", tone + toneShift, color, out var altOto)) {
                     mappedAlias = altOto.Alias;
                 }
@@ -1348,7 +1621,7 @@ namespace OpenUtau.Plugin.Builtin {
         }
 
         protected virtual IG2p[] GetBaseG2ps() {
-            return Array.Empty<IG2p>();
+            return [];
         }
 
         protected virtual IG2p LoadBaseDictionary() {
@@ -1420,15 +1693,12 @@ namespace OpenUtau.Plugin.Builtin {
         /// <param name="builder"></param>
         protected virtual void ParseDictionary(string dictionaryText, G2pDictionary.Builder builder) {
             var replacements = GetDictionaryPhonemesReplacement();
-            foreach (var line in dictionaryText.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries)) {
-                if (line.StartsWith(";;;")) {
-                    continue;
-                }
+            foreach (var line in dictionaryText.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries)) {
+                if (line.StartsWith(";;;")) continue;
                 var parts = line.Trim().Split(wordSeparator, StringSplitOptions.None);
-                if (parts.Length != 2) {
-                    continue;
-                }
-                string key = parts[0].ToLowerInvariant();
+                if (parts.Length != 2) continue;
+
+                string key = parts[0];
                 var values = GetDictionaryWordPhonemes(parts[1]).Select(
                         n => replacements != null && replacements.ContainsKey(n) ? replacements[n] : n);
                 lock (builder) {
@@ -1469,10 +1739,11 @@ namespace OpenUtau.Plugin.Builtin {
         /// <param name="syllable"></param>
         /// <returns></returns>
         protected bool IsShort(Syllable syllable) {
-            return syllable.duration != -1 && TickToMs(syllable.duration) < GetTransitionBasicLengthMs() * 2;
+            
+            return syllable.duration != -1 && timeAxis.TickPosToMsPos(syllable.duration) < GetTransitionBasicLengthMs() * 2;
         }
         protected bool IsShort(Ending ending) {
-            return TickToMs(ending.duration) < GetTransitionBasicLengthMs() * 2;
+            return timeAxis.TickPosToMsPos(ending.duration) < GetTransitionBasicLengthMs() * 2;
         }
 
         /// <summary>
@@ -1534,11 +1805,10 @@ namespace OpenUtau.Plugin.Builtin {
         /// </summary>
         protected bool TryAddPhoneme(List<string> sourcePhonemes, int tone, bool isGlide, params string[] targetPhonemes) {
             foreach (var phoneme in targetPhonemes) {
-                if (HasOto(phoneme, tone)) {
-                    sourcePhonemes.Add(phoneme);
-                    if (isGlide) glides(phoneme);
-                    return true;
-                }
+                if (!HasOto(phoneme, tone)) continue;
+                sourcePhonemes.Add(phoneme);
+                if (isGlide) glides(phoneme);
+                return true;
             }
             return false;
         }
@@ -1549,7 +1819,7 @@ namespace OpenUtau.Plugin.Builtin {
         /// <param name="syllable"></param>
         /// <returns></returns>
         protected bool CanMakeAliasExtension(Syllable syllable) {
-            return syllable.canAliasBeExtended && syllable.prevV == syllable.v && syllable.cc.Length == 0;
+            return syllable.canAliasBeExtended && string.Equals(syllable.prevV, syllable.v, StringComparison.Ordinal) && syllable.cc.Length == 0;
         }
 
         /// <summary>
@@ -1584,59 +1854,71 @@ namespace OpenUtau.Plugin.Builtin {
         /// </summary>
         protected virtual bool EnablePhonemeTokenization => false;
 
-        protected virtual string YamlFileName => null;
-        protected virtual byte[] YamlTemplate => null;
-        protected virtual string YamlVersion => null;
+        protected virtual string? YamlFileName => null;
+        protected virtual byte[]? YamlTemplate => null;
+        protected virtual string? YamlVersion => null;
 
-        protected string[] vowels = Array.Empty<string>();
-        protected string[] consonants = Array.Empty<string>();
+        protected string[] vowels = [];
+        protected string[] consonants = [];
         protected string[] tails = "-,R".Split(',');
-        protected string[] affricate = Array.Empty<string>();
-        protected string[] fricative = Array.Empty<string>();
-        protected string[] aspirate = Array.Empty<string>();
-        protected string[] semivowel = Array.Empty<string>();
-        protected string[] liquid = Array.Empty<string>();
-        protected string[] nasal = Array.Empty<string>();
-        protected string[] stop = Array.Empty<string>();
-        protected string[] tap = Array.Empty<string>();
+        protected string[] affricate = [];
+        protected string[] fricative = [];
+        protected string[] aspirate = [];
+        protected string[] semivowel = [];
+        protected string[] liquid = [];
+        protected string[] nasal = [];
+        protected string[] stop = [];
+        protected string[] tap = [];
 
-        protected Dictionary<string, string> dictionaryReplacements = new Dictionary<string, string>();
-        protected Dictionary<string, double> PhonemeOverrides = new Dictionary<string, double>();
-        protected List<Replacement> yamlFallbacks = new List<Replacement>();
-        protected List<string> consExceptions = new List<string>();
+        protected Dictionary<string, string> dictionaryReplacements = new(StringComparer.Ordinal);
+        protected Dictionary<string, double> PhonemeOverrides = new(StringComparer.Ordinal);
+        protected List<Replacement> yamlFallbacks = [];
+        protected List<string> consExceptions = [];
 
-        protected Dictionary<string, string> diphthongTails = new Dictionary<string, string>();
-        protected Dictionary<string, string[]> diphthongSplits = new Dictionary<string, string[]>();
+        protected Dictionary<string, string> diphthongTails = new(StringComparer.Ordinal);
+
+        protected Dictionary<string, string[]> diphthongSplits = new(StringComparer.Ordinal);
 
         public class YAMLData {
-            public string version { get; set; }
+            public string? version { get; set; }
             public bool? isglides { get; set; }
-            public SymbolData[] symbols { get; set; } = Array.Empty<SymbolData>();
-            public Replacement[] replacements { get; set; } = Array.Empty<Replacement>();
-            public Replacement[] fallbacks { get; set; } = Array.Empty<Replacement>();
-            public Timings[] timings { get; set; } = Array.Empty<Timings>();
-            public DiphthongData[] diphthongs { get; set; } = Array.Empty<DiphthongData>();
-            public VowelSustainData[] vowelsustains { get; set; } = Array.Empty<VowelSustainData>();
+            public SymbolData[] symbols { get; set; } = [];
+            public Replacement[] replacements { get; set; } = [];
+            public Replacement[] fallbacks { get; set; } = [];
+            public Timings[] timings { get; set; } = [];
+            public DiphthongData[] diphthongs { get; set; } = [];
+            public VowelSustainData[] vowelsustains { get; set; } = [];
+            public EntryData[] entries { get; set; } = [];
 
-            public class SymbolData { public string symbol { get; set; } public string type { get; set; } }
-            public class Timings { public string symbol { get; set; } public double value { get; set; } }
-            public class DiphthongData { public string from { get; set; } public string to { get; set; } }
-            public class VowelSustainData { public string symbol { get; set; } public string sustain { get; set; } public double offset { get; set; } }
+            /// <summary>
+            /// Automatically captures child-specific or custom YAML fields (e.g., wanakana, vcVowels etc)
+            /// so they are preserved and written back out during migration.
+            /// </summary>
+            [YamlDotNet.Serialization.YamlIgnore]
+            public Dictionary<string, object> ExtensionData { get; set; } = new Dictionary<string, object>(StringComparer.Ordinal);
+
+            public class SymbolData { public string? symbol { get; set; } public string? type { get; set; } }
+            public class Timings { public required string symbol { get; set; } public required double value { get; set; } }
+            public class DiphthongData { public string? from { get; set; } public string? to { get; set; } }
+            public class VowelSustainData { public string? symbol { get; set; } public string? sustain { get; set; } public double offset { get; set; } }
+            public class EntryData { public required string grapheme { get; set; } public required string[] phonemes { get; set; } }
         }
 
         public class Replacement {
-            public object from { get; set; }
-            public object to { get; set; }
+            public required object from { get; set; }
+            public required object to { get; set; }
             public string where { get; set; } = "inside";
 
+            [YamlDotNet.Serialization.YamlIgnore]
             public List<string> FromList {
                 get {
-                    if (from is string s) return new List<string> { s };
+                    if (from is string s) return [s];
                     if (from is IEnumerable<object> list) return list.Select(x => x.ToString() ?? "null").ToList();
-                    return new List<string>();
+                    return [];
                 }
             }
 
+            [YamlDotNet.Serialization.YamlIgnore]
             public List<string> ToList {
                 get {
                     if (to is string s) return new List<string> { s };
@@ -1646,27 +1928,32 @@ namespace OpenUtau.Plugin.Builtin {
             }
         }
 
-        protected List<Replacement> mergingReplacements = new List<Replacement>();
-        protected List<Replacement> splittingReplacements = new List<Replacement>();
+        protected List<Replacement> mergingReplacements = [];
+        protected List<Replacement> splittingReplacements = [];
 
         protected virtual bool IsGroupKeyword(string rulePhoneme) {
+            if (string.IsNullOrEmpty(rulePhoneme)) return false;
             // Trim parentheses so "(vowel)" evaluates identically to "vowel"
             string cleanRule = rulePhoneme.Trim('(', ')');
-            string baseGroup = cleanRule.Split(new[] { '!', '=', '&' })[0];
+            string baseGroup = cleanRule.Split(['!', '=', '&'])[0].ToLowerInvariant();
             return new[] { "vowel", "vowels", "consonant", "consonants", 
                            "affricate", "fricative", "aspirate", "semivowel", 
                            "liquid", "nasal", "stop", "tap" }.Contains(baseGroup);
         }
 
         protected virtual bool IsGroupMatch(string rulePhoneme, string actualPhoneme) {
+            if (string.IsNullOrEmpty(rulePhoneme) || string.IsNullOrEmpty(actualPhoneme)) return false;
+
             string cleanRule = rulePhoneme.Trim('(', ')');
-            string baseGroup = cleanRule.Split(new[] { '!', '=', '&' })[0];
+            string baseGroup = cleanRule.Split(['!', '=', '&'])[0].ToLowerInvariant();
             
             // Replaced '+' with '&' for group addition
-            if (cleanRule.Contains("&")) {
-                string added = cleanRule.Substring(cleanRule.IndexOf('&') + 1).Split(new[] { '!', '=' })[0];
+            if (cleanRule.Contains('&')) {
+                string added = cleanRule.Substring(cleanRule.IndexOf('&') + 1).Split(['!', '='])[0];
                 foreach (string inc in added.Split(',')) {
-                    if (IsGroupKeyword(inc) ? IsGroupMatch(inc, actualPhoneme) : inc == actualPhoneme) {
+                    string trimmedInc = inc.Trim();
+                    // Literal matches must use strict ordinal (case-sensitive) equality
+                    if (IsGroupKeyword(trimmedInc) ? IsGroupMatch(trimmedInc, actualPhoneme) : string.Equals(trimmedInc, actualPhoneme, StringComparison.Ordinal)) {
                         return true;
                     }
                 }
@@ -1674,37 +1961,48 @@ namespace OpenUtau.Plugin.Builtin {
 
             bool inBaseGroup = false;
             switch (baseGroup) {
-                case "vowel": case "vowels": inBaseGroup = GetVowels().Contains(actualPhoneme); break;
-                case "consonant": case "consonants": inBaseGroup = (consonants.Length > 0 ? consonants : GetConsonants()).Contains(actualPhoneme); break;
-                case "affricate": inBaseGroup = affricate.Contains(actualPhoneme); break;
-                case "fricative": inBaseGroup = fricative.Contains(actualPhoneme); break;
-                case "aspirate": inBaseGroup = aspirate.Contains(actualPhoneme); break;
-                case "semivowel": inBaseGroup = semivowel.Contains(actualPhoneme); break;
-                case "liquid": inBaseGroup = liquid.Contains(actualPhoneme); break;
-                case "nasal": inBaseGroup = nasal.Contains(actualPhoneme); break;
-                case "stop": inBaseGroup = stop.Contains(actualPhoneme); break;
-                case "tap": inBaseGroup = tap.Contains(actualPhoneme); break;
+                case "vowel": case "vowels": 
+                    inBaseGroup = GetVowels().Contains(actualPhoneme, StringComparer.Ordinal); 
+                    break;
+                case "consonant": case "consonants": 
+                    var cons = consonants.Length > 0 ? consonants : GetConsonants();
+                    inBaseGroup = cons != null && cons.Contains(actualPhoneme, StringComparer.Ordinal); 
+                    break;
+                case "affricate": inBaseGroup = affricate.Contains(actualPhoneme, StringComparer.Ordinal); break;
+                case "fricative": inBaseGroup = fricative.Contains(actualPhoneme, StringComparer.Ordinal); break;
+                case "aspirate": inBaseGroup = aspirate.Contains(actualPhoneme, StringComparer.Ordinal); break;
+                case "semivowel": inBaseGroup = semivowel.Contains(actualPhoneme, StringComparer.Ordinal); break;
+                case "liquid": inBaseGroup = liquid.Contains(actualPhoneme, StringComparer.Ordinal); break;
+                case "nasal": inBaseGroup = nasal.Contains(actualPhoneme, StringComparer.Ordinal); break;
+                case "stop": inBaseGroup = stop.Contains(actualPhoneme, StringComparer.Ordinal); break;
+                case "tap": inBaseGroup = tap.Contains(actualPhoneme, StringComparer.Ordinal); break;
             }
 
             if (!inBaseGroup) return false;
 
-            if (cleanRule.Contains("!")) {
-                string excluded = cleanRule.Substring(cleanRule.IndexOf('!') + 1).Split(new[] { '=', '&' })[0];
-                if (excluded.Split(',').Contains(actualPhoneme)) return false;
+            // Exclusions: check with exact case sensitivity
+            if (cleanRule.Contains('!')) {
+                string excluded = cleanRule.Substring(cleanRule.IndexOf('!') + 1).Split(['=', '&'])[0];
+                if (excluded.Split(',').Select(s => s.Trim()).Contains(actualPhoneme, StringComparer.Ordinal)) {
+                    return false;
+                }
             }
 
-            if (cleanRule.Contains("=")) {
-                string restricted = cleanRule.Substring(cleanRule.IndexOf('=') + 1).Split(new[] { '!', '&' })[0];
-                if (!restricted.Split(',').Contains(actualPhoneme)) return false;
+            // Restrictions: check with exact case sensitivity
+            if (cleanRule.Contains('=')) {
+                string restricted = cleanRule[(cleanRule.IndexOf('=') + 1)..].Split(['!', '&'])[0];
+                if (!restricted.Split(',').Select(s => s.Trim()).Contains(actualPhoneme, StringComparer.Ordinal)) {
+                    return false;
+                }
             }
 
             return true;
         }
 
         protected virtual List<string> ApplyReplacements(List<string> inputPhonemes, bool isBoundary) {
-            if (!mergingReplacements.Any() && !splittingReplacements.Any()) return inputPhonemes;
+            if (mergingReplacements.Count == 0 && splittingReplacements.Count == 0) return inputPhonemes;
 
-            List<string> finalPhonemes = new List<string>();
+            List<string> finalPhonemes = [];
             int idx = 0;
             
             // Sort validRules by the length of the matching array descending.
@@ -1725,88 +2023,89 @@ namespace OpenUtau.Plugin.Builtin {
                 
                 foreach (var rule in validRules) {
                     List<string> fromArray = rule.FromList;
+                    if (fromArray == null || fromArray.Count == 0 || idx + fromArray.Count > inputPhonemes.Count) continue;
                     
-                    if (fromArray != null && fromArray.Count > 0 && idx + fromArray.Count <= inputPhonemes.Count) {
-                        bool match = true;
-                        var captures = new Dictionary<string, List<string>>();
+                    bool match = true;
+                    var captures = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+                    
+                    for (int j = 0; j < fromArray.Count; j++) {
+                        string rulePh = fromArray[j];
+                        string actualPh = inputPhonemes[idx + j];
                         
-                        for (int j = 0; j < fromArray.Count; j++) {
-                            string rulePh = fromArray[j];
-                            string actualPh = inputPhonemes[idx + j];
-                            
-                            string cleanRulePh = rulePh.Trim('(', ')');
-                            string baseRulePh = cleanRulePh.Split(new[] { '!', '=', '&' })[0];
-                            
-                            if (IsGroupKeyword(baseRulePh)) {
-                                if (IsGroupMatch(rulePh, actualPh)) {
-                                    if (!captures.ContainsKey(baseRulePh)) captures[baseRulePh] = new List<string>();
-                                    captures[baseRulePh].Add(actualPh);
-                                } else {
-                                    match = false; break;
-                                }
-                            } else if (rulePh != actualPh) {
-                                match = false; break;
-                            }
+                        string cleanRulePh = rulePh.Trim('(', ')');
+                        string baseRulePh = cleanRulePh.Split(['!', '=', '&'])[0];
+                        
+                        if (!IsGroupKeyword(baseRulePh) && !string.Equals(rulePh, actualPh, StringComparison.Ordinal)) {
+                            match = false; break;                            
                         }
-                        
-                        if (match) {
-                            List<string> toArray = rule.ToList;
 
-                            if (toArray != null && toArray.Count > 0) {
-                                var captureIndices = new Dictionary<string, int>();
-                                
-                                foreach (string toPh in toArray) {
-                                    // Split by + for concatenation
-                                    string[] parts = toPh.Split('+');
-                                    string[] cleanParts = new string[parts.Length];
-                                    string baseGroupTo = null;
+                        if (IsGroupKeyword(baseRulePh)) {
+                            if (!IsGroupMatch(rulePh, actualPh)) { match = false; break; }
+                            //IsGroupMatch
 
-                                    for (int k = 0; k < parts.Length; k++) {
-                                        // Strip parenthesis to find the base group cleanly
-                                        string partNoParens = parts[k].Trim('(', ')');
-                                        int cutoff = partNoParens.IndexOfAny(new[] { '!', '=', '&' });
-                                        string potentialGroup = cutoff >= 0 ? partNoParens.Substring(0, cutoff) : partNoParens;
-                                        
-                                        if (baseGroupTo == null && IsGroupKeyword(potentialGroup)) {
-                                            baseGroupTo = potentialGroup;
-                                            cleanParts[k] = potentialGroup; // Store just the base group name
-                                        } else {
-                                            cleanParts[k] = partNoParens; // Store literals
-                                        }
-                                    }
-
-                                    if (baseGroupTo != null && captures.ContainsKey(baseGroupTo) && captures[baseGroupTo].Count > 0) {
-                                        if (!captureIndices.ContainsKey(baseGroupTo)) captureIndices[baseGroupTo] = 0;
-                                        int cIdx = captureIndices[baseGroupTo];
-                                        if (cIdx >= captures[baseGroupTo].Count) cIdx = captures[baseGroupTo].Count - 1;
-                                        
-                                        string capturedPhoneme = captures[baseGroupTo][cIdx];
-                                        
-                                        string reconstructed = "";
-                                        for (int k = 0; k < cleanParts.Length; k++) {
-                                            if (cleanParts[k] == baseGroupTo) {
-                                                reconstructed += capturedPhoneme;
-                                            } else {
-                                                reconstructed += cleanParts[k]; 
-                                            }
-                                        }
-                                        finalPhonemes.Add(reconstructed);
-                                        captureIndices[baseGroupTo]++;
-                                    } else {
-                                        finalPhonemes.Add(string.Join("", cleanParts));
-                                    }
-                                }
-                            }
-                            
-                            idx += fromArray.Count;
-                            replaced = true;
-                            break;
+                            if (!captures.ContainsKey(baseRulePh)) captures[baseRulePh] = new List<string>();
+                            captures[baseRulePh].Add(actualPh);
                         }
                     }
+                    
+                    if (!match) continue;
+                    List<string> toArray = rule.ToList;
+                    if (toArray == null || toArray.Count == 0) {
+                        idx += fromArray.Count;
+                        replaced = true;
+                        break;
+                    }       
+                    var captureIndices = new Dictionary<string, int>(StringComparer.Ordinal);
+                    
+                    foreach (string toPh in toArray) {
+                        // Split by + for concatenation
+                        string[] parts = toPh.Split('+');
+                        string[] cleanParts = new string[parts.Length];
+                        string? baseGroupTo = null;
+
+                        for (int k = 0; k < parts.Length; k++) {
+                            // Strip parenthesis to find the base group cleanly
+                            string partNoParens = parts[k].Trim('(', ')');
+                            int cutoff = partNoParens.IndexOfAny(['!', '=', '&']);
+                            string potentialGroup = cutoff >= 0 ? partNoParens.Substring(0, cutoff) : partNoParens;
+                            
+                            if (baseGroupTo == null && IsGroupKeyword(potentialGroup)) {
+                                baseGroupTo = potentialGroup;
+                                cleanParts[k] = potentialGroup; // Store just the base group name
+                            } else {
+                                cleanParts[k] = partNoParens; // Store literals
+                            }
+                        }
+                        if (baseGroupTo == null || !captures.TryGetValue(baseGroupTo, out var value) || value.Count <= 0) {
+                            finalPhonemes.Add(string.Join("", cleanParts));
+                            continue;                                
+                        }
+
+                        if (!captureIndices.ContainsKey(baseGroupTo)) captureIndices[baseGroupTo] = 0;
+                        int cIdx = captureIndices[baseGroupTo];
+                        if (cIdx >= captures[baseGroupTo].Count) cIdx = captures[baseGroupTo].Count - 1;
+                        
+                        string capturedPhoneme = captures[baseGroupTo][cIdx];
+                        
+                        string reconstructed = "";
+                        for (int k = 0; k < cleanParts.Length; k++) {
+                            if (string.Equals(cleanParts[k], baseGroupTo, StringComparison.Ordinal)) {
+                                reconstructed += capturedPhoneme;
+                            } else {
+                                reconstructed += cleanParts[k]; 
+                            }
+                        }
+                        finalPhonemes.Add(reconstructed);
+                        captureIndices[baseGroupTo]++;
+                        }
+                    
+                        idx += fromArray.Count;
+                        replaced = true;
+                        break;
                 }
 
                 // Fallback for single-phoneme splitting rules
-                if (!replaced && validSplits.Any()) {
+                if (!replaced && validSplits.Count > 0) {
                     string currentPhoneme = inputPhonemes[idx];
                     bool singleReplaced = false;
                     foreach (var rule in validSplits) {
@@ -1815,50 +2114,52 @@ namespace OpenUtau.Plugin.Builtin {
 
                         string rulePh = fromArray[0];
                         string cleanRulePh = rulePh.Trim('(', ')');
-                        string baseRulePh = cleanRulePh.Split(new[] { '!', '=', '&' })[0];
+                        string baseRulePh = cleanRulePh.Split(['!', '=', '&'])[0];
 
-                        if (IsGroupKeyword(baseRulePh) ? IsGroupMatch(rulePh, currentPhoneme) : rulePh == currentPhoneme) {
-                            
-                            List<string> toArray = rule.ToList;
+                        if (IsGroupKeyword(baseRulePh) ? !IsGroupMatch(rulePh, currentPhoneme) : !string.Equals(rulePh, currentPhoneme, StringComparison.Ordinal)) continue;
+                        List<string> toArray = rule.ToList;
+                        if (toArray == null || toArray.Count == 0) continue;
 
-                            if (toArray != null && toArray.Count > 0) {
-                                foreach(string toPh in toArray) {
-                                    string[] parts = toPh.Split('+');
-                                    string[] cleanParts = new string[parts.Length];
-                                    string baseGroupTo = null;
+                        foreach(string toPh in toArray) {
+                            string[] parts = toPh.Split('+');
+                            string[] cleanParts = new string[parts.Length];
+                            string? baseGroupTo = null;
 
-                                    for (int k = 0; k < parts.Length; k++) {
-                                        string partNoParens = parts[k].Trim('(', ')');
-                                        int cutoff = partNoParens.IndexOfAny(new[] { '!', '=', '&' });
-                                        string potentialGroup = cutoff >= 0 ? partNoParens.Substring(0, cutoff) : partNoParens;
-                                        
-                                        if (baseGroupTo == null && IsGroupKeyword(potentialGroup)) {
-                                            baseGroupTo = potentialGroup;
-                                            cleanParts[k] = potentialGroup;
-                                        } else {
-                                            cleanParts[k] = partNoParens;
-                                        }
-                                    }
-
-                                    if (baseGroupTo != null) {
-                                        string reconstructed = "";
-                                        for (int k = 0; k < cleanParts.Length; k++) {
-                                            if (cleanParts[k] == baseGroupTo) {
-                                                reconstructed += currentPhoneme;
-                                            } else {
-                                                reconstructed += cleanParts[k];
-                                            }
-                                        }
-                                        finalPhonemes.Add(reconstructed);
-                                    } else {
-                                        finalPhonemes.Add(string.Join("", cleanParts));
-                                    }
+                            for (int k = 0; k < parts.Length; k++) {
+                                string partNoParens = parts[k].Trim('(', ')');
+                                int cutoff = partNoParens.IndexOfAny(['!', '=', '&']);
+                                string potentialGroup = cutoff >= 0 ? partNoParens.Substring(0, cutoff) : partNoParens;
+                                
+                                if (baseGroupTo == null && IsGroupKeyword(potentialGroup)) {
+                                    baseGroupTo = potentialGroup;
+                                    cleanParts[k] = potentialGroup;
+                                } else {
+                                    cleanParts[k] = partNoParens;
                                 }
-                                singleReplaced = true;
-                                break;
                             }
+
+                            if (baseGroupTo == null) {
+                                finalPhonemes.Add(string.Join("", cleanParts));
+                                continue;
+                            }
+
+                            string reconstructed = "";
+                            for (int k = 0; k < cleanParts.Length; k++) {
+                                if (string.Equals(cleanParts[k], baseGroupTo, StringComparison.Ordinal)) {
+                                    reconstructed += currentPhoneme;
+                                } else {
+                                    reconstructed += cleanParts[k];
+                                }
+                            }
+                            finalPhonemes.Add(reconstructed);
                         }
+
+                        singleReplaced = true;
+                        break;
                     }
+
+
+
                     if (!singleReplaced) finalPhonemes.Add(inputPhonemes[idx]);
                     idx++;
                 } else if (!replaced) {
@@ -1870,9 +2171,9 @@ namespace OpenUtau.Plugin.Builtin {
         }
 
         private Syllable ApplyBoundaryReplacements(Syllable syllable) {
-            if (!mergingReplacements.Any() && !splittingReplacements.Any()) return syllable;
+            if (mergingReplacements.Count == 0 && splittingReplacements.Count == 0) return syllable;
 
-            List<string> currentPhonemes = new List<string>();
+            List<string> currentPhonemes = [];
             bool hasPrevV = !string.IsNullOrEmpty(syllable.prevV);
             bool hasV = !string.IsNullOrEmpty(syllable.v);
 
@@ -1886,35 +2187,45 @@ namespace OpenUtau.Plugin.Builtin {
 
             string newPrevV = "";
             string newV = "";
-            List<string> newCc = new List<string>();
+            List<string> newCc = [];
 
-            if (finalPhonemes.Count > 0) {
-                string firstPh = finalPhonemes[0];
-                
-                if (firstPh == "null") {
-                    newPrevV = "";
-                    finalPhonemes.RemoveAt(0);
-                } else {
-                    newPrevV = firstPh;
-                    finalPhonemes.RemoveAt(0);
+            if (finalPhonemes.Count == 0) {
+                syllable.prevV = newPrevV;
+                syllable.cc = newCc.ToArray();
+                syllable.v = newV;
+                return syllable;
+            }
+
+            string firstPh = finalPhonemes[0];
+            
+            if (firstPh == "null") {
+                newPrevV = "";
+                finalPhonemes.RemoveAt(0);
+            } else {
+                newPrevV = firstPh;
+                finalPhonemes.RemoveAt(0);
+            }
+
+            if (!hasV || finalPhonemes.Count == 0) {
+                newCc.AddRange(finalPhonemes);
+                syllable.prevV = newPrevV;
+                syllable.cc = newCc.ToArray();
+                syllable.v = newV;
+                return syllable;                
+            }
+
+            var vowelsList = GetVowels();
+            int vIndex = finalPhonemes.Count - 1;
+            
+            for (int i = finalPhonemes.Count - 1; i >= 0; i--) {
+                if (vowelsList.Contains(finalPhonemes[i], StringComparer.Ordinal)) {
+                    vIndex = i;
+                    break;
                 }
-                if (hasV && finalPhonemes.Count > 0) {
-                    var vowelsList = GetVowels();
-                    int vIndex = finalPhonemes.Count - 1;
-                    
-                    for (int i = finalPhonemes.Count - 1; i >= 0; i--) {
-                        if (vowelsList.Contains(finalPhonemes[i])) {
-                            vIndex = i;
-                            break;
-                        }
-                    }
-                    newV = finalPhonemes[vIndex];
-                    for (int i = 0; i < vIndex; i++) {
-                        newCc.Add(finalPhonemes[i]);
-                    }
-                } else {
-                    newCc.AddRange(finalPhonemes);
-                }
+            }
+            newV = finalPhonemes[vIndex];
+            for (int i = 0; i < vIndex; i++) {
+                newCc.Add(finalPhonemes[i]);
             }
             
             syllable.prevV = newPrevV;
@@ -1924,9 +2235,9 @@ namespace OpenUtau.Plugin.Builtin {
         }
 
         private Ending ApplyBoundaryReplacements(Ending ending) {
-            if (!mergingReplacements.Any() && !splittingReplacements.Any()) return ending;
+            if (mergingReplacements.Count == 0 && splittingReplacements.Count == 0) return ending;
 
-            List<string> currentPhonemes = new List<string>();
+            List<string> currentPhonemes = [];
             
             bool hasPrevV = !string.IsNullOrEmpty(ending.prevV);
             currentPhonemes.Add(hasPrevV ? ending.prevV : "null");
@@ -1940,7 +2251,7 @@ namespace OpenUtau.Plugin.Builtin {
 
             string newPrevV = "";
             string newTail = "";
-            List<string> newCc = new List<string>();
+            List<string> newCc = [];
 
             if (finalPhonemes.Count > 0) {
                 // The first item is always the previous vowel (or empty if null)
@@ -1987,7 +2298,9 @@ namespace OpenUtau.Plugin.Builtin {
                 return;
             }
             try {
+                #pragma warning disable CS8604 // that what this is testing for yes
                 ReadDictionary(dictionaryName);
+                #pragma warning restore CS8604
                 Init();
             } catch (Exception ex) {
                 Log.Error(ex, $"Failed to read dictionary {dictionaryName}");
@@ -1996,7 +2309,7 @@ namespace OpenUtau.Plugin.Builtin {
 
         private void ReadDictionary(string dictionaryName) {
             try {
-                var phonemeSymbols = new Dictionary<string, bool>();
+                var phonemeSymbols = new Dictionary<string, bool>(StringComparer.Ordinal);
                 
                 foreach (var vowel in GetVowels()) {
                     phonemeSymbols[vowel] = true; 
@@ -2005,8 +2318,8 @@ namespace OpenUtau.Plugin.Builtin {
                     phonemeSymbols[consonant] = false;
                 }
 
-                var childDict = GetDictionaryPhonemesReplacement() ?? new Dictionary<string, string>();
-                var safeDict = new Dictionary<string, string>();
+                var childDict = GetDictionaryPhonemesReplacement() ?? new Dictionary<string, string>(StringComparer.Ordinal);
+                var safeDict = new Dictionary<string, string>(StringComparer.Ordinal);
                 
                 foreach (var kvp in childDict) {
                     safeDict[kvp.Key] = kvp.Value;
@@ -2049,14 +2362,14 @@ namespace OpenUtau.Plugin.Builtin {
             var vowelIds = new List<int>();
             var vowels = GetVowels();
             for (var i = 0; i < symbols.Length; i++) {
-                if (vowels.Contains(symbols[i])) {
+                if (vowels.Contains(symbols[i], StringComparer.Ordinal)) {
                     vowelIds.Add(i);
                 }
             }
             return vowelIds;
         }
         
-        private Phoneme[] MakePhonemes(List<string> phonemeSymbols, int containerLength, int position, bool isEnding, int tone = 0, PhonemeAttributes[] attributes = null, int globalStartIndex = 0) {
+        private Phoneme[] MakePhonemes(List<string> phonemeSymbols, int containerLength, int position, bool isEnding, int tone = 0, PhonemeAttributes[]? attributes = null, int globalStartIndex = 0) {
             var phonemes = new Phoneme[phonemeSymbols.Count];
             
             int[] trueLengths = new int[phonemeSymbols.Count];
@@ -2082,8 +2395,7 @@ namespace OpenUtau.Plugin.Builtin {
                 } else {
                     baseLengthMs = GetTransitionBasicLengthMs(nextAlias, tone, nextPAttr);
                 }
-                
-                trueLengths[i] = MsToTick(baseLengthMs * stretch);
+                trueLengths[i] = timeAxis.MsPosToTickPos(baseLengthMs * stretch);
             }
 
             // IsGlide
@@ -2100,69 +2412,80 @@ namespace OpenUtau.Plugin.Builtin {
                 var globalIndex = globalStartIndex + phonemeI;
                 var validatedAlias = phonemeSymbols[phonemeI];
                 var pAttr = attributes?.FirstOrDefault(a => a.index == globalIndex) ?? default;
-
-                if (validatedAlias != null) {
-                    var exprList = new List<PhonemeExpression>();
-                    if (pAttr.consonantStretchRatio.HasValue) {
-                        float vel = (float)(100.0 - 100.0 * Math.Log2(pAttr.consonantStretchRatio.Value));
-                        exprList.Add(new PhonemeExpression { abbr = "vel", value = vel });
-                    }
-                    if (pAttr.alternate.HasValue && pAttr.alternate.Value > 0) {
-                        exprList.Add(new PhonemeExpression { abbr = "alt", value = pAttr.alternate.Value });
-                    }
-
-                    phonemes[phonemeI] = new Phoneme {
-                        phoneme = validatedAlias,
-                        index = globalIndex,
-                        expressions = exprList.Count > 0 ? exprList : null
-                    };
-                    
-                    if (i == 0) {
-                        if (isEnding) {
-                            double baseLengthMs;
-                            double stretch = pAttr.consonantStretchRatio ?? 1.0;
-                            
-                            double overrideRatio = phonemes[phonemeI].phoneme != null ? GetTransitionMultiplier(phonemes[phonemeI].phoneme) : 1.0;
-
-                            if (overrideRatio != 1.0) {
-                                // YAML Override active: Use the multiplier and bypass NoGap entirely
-                                baseLengthMs = GetTransitionBasicLengthMsByConstant();
-                                phonemes[phonemeI].position = MsToTick(baseLengthMs * stretch * overrideRatio);
-                            } else {
-                                // Default behavior
-                                baseLengthMs = GetTransitionBasicLengthMsByOto(phonemes[phonemeI].phoneme, tone, pAttr);
-
-                                if (NoGap) {
-                                    // Snapped mode: Use a visible 50-tick anchor capped at 1/3 of the note
-                                    int targetTicks = 50; 
-                                    int maxAllowed = containerLength / 3;
-                                    phonemes[phonemeI].position = System.Math.Min(targetTicks, maxAllowed);
-                                } else {
-                                    // Natural mode: Use the full Preutterance
-                                    phonemes[phonemeI].position = MsToTick(baseLengthMs);
-                                }
-                            }
-                        } else {
-                            int sum = 0;
-                            for (int k = 1; k <= anchorI; k++) {
-                                sum += trueLengths[k];
-                            }
-                            phonemes[phonemeI].position = -sum;
-                        }
-                    } else {
-                        // VC transitions keep their full stretched length
-                        phonemes[phonemeI].position = trueLengths[i];
-                    }
-                } else {
+                
+                if (validatedAlias == null) {
                     // Initialize empty slots properly to avoid null crashes
                     phonemes[phonemeI] = new Phoneme {
+                        #pragma warning disable CS8625
+                        // Don't fix what's not broken ig? (warns for phoneme = null)
                         phoneme = null,
+                        #pragma warning restore CS8625
                         position = 0,
                         index = globalIndex
                     };
+                    continue;
                 }
-            }
-            
+                // validatedAlias != null
+
+                var exprList = new List<PhonemeExpression>();
+                if (pAttr.consonantStretchRatio.HasValue) {
+                    float vel = (float)(100.0 - 100.0 * Math.Log2(pAttr.consonantStretchRatio.Value));
+                    exprList.Add(new PhonemeExpression { abbr = "vel", value = vel });
+                }
+                if (pAttr.alternate.HasValue && pAttr.alternate.Value > 0) {
+                    exprList.Add(new PhonemeExpression { abbr = "alt", value = pAttr.alternate.Value });
+                }
+
+                phonemes[phonemeI] = new Phoneme {
+                    phoneme = validatedAlias,
+                    index = globalIndex,
+                    #pragma warning disable CS8601
+                    // if it ain't broke...
+                    expressions = exprList.Count > 0 ? exprList : null
+                    #pragma warning restore CS8601
+                };
+
+                if (i != 0) {
+                    // VC transitions keep their full stretched length
+                    phonemes[phonemeI].position = trueLengths[i];
+                    continue;                    
+                }
+                // i = 0
+
+                if (!isEnding) {
+                    int sum = 0;
+                    for (int k = 1; k <= anchorI; k++) {
+                        sum += trueLengths[k];
+                    }
+                    phonemes[phonemeI].position = -sum;
+                    continue;
+                }
+                // isEnding
+
+                double baseLengthMs;
+                double stretch = pAttr.consonantStretchRatio ?? 1.0;
+                
+                double overrideRatio = phonemes[phonemeI].phoneme != null ? GetTransitionMultiplier(phonemes[phonemeI].phoneme) : 1.0;
+
+                if (overrideRatio != 1.0) {
+                    // YAML Override active: Use the multiplier and bypass NoGap entirely
+                    baseLengthMs = GetTransitionBasicLengthMsByConstant();
+                    phonemes[phonemeI].position = timeAxis.MsPosToTickPos(baseLengthMs * stretch * overrideRatio);
+                    continue;
+                }
+                // Default behavior
+                baseLengthMs = GetTransitionBasicLengthMsByOto(phonemes[phonemeI].phoneme, tone, pAttr);
+
+                if (NoGap) {
+                    // Snapped mode: Use a visible 50-tick anchor capped at 1/3 of the note
+                    int targetTicks = 50; 
+                    int maxAllowed = containerLength / 3;
+                    phonemes[phonemeI].position = System.Math.Min(targetTicks, maxAllowed);
+                    continue;
+                }
+                // Natural mode: Use the full Preutterance
+                phonemes[phonemeI].position = timeAxis.MsPosToTickPos(baseLengthMs);
+            }            
             return ScalePhonemes(phonemes, position, isEnding ? phonemeSymbols.Count - 1 : phonemeSymbols.Count - 1, containerLength);
         }
 
@@ -2195,8 +2518,9 @@ namespace OpenUtau.Plugin.Builtin {
 
             return phonemes.Where(n => n.phoneme != null).ToArray();
         }
-
-        string[] IG2pSymbols.GetSymbols(Note note) {
+        #pragma warning disable CS8768 // disabled bc this matches the type of SBP's GetSymbols
+        // And not having ? gives a different warning so there's no winning here trust me
+        string[]? IG2pSymbols.GetSymbols(Note note) {
             return GetSymbols(note); // public API to allow access to internal plugins.
         }
 

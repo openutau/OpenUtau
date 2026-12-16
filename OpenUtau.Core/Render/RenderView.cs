@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using OpenUtau.Core.Execution;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 
@@ -17,7 +18,9 @@ namespace OpenUtau.Core.Render {
     /// UI thread only: projections read the document. Render-pass and playback
     /// invalidations are marshalled here through the command path.
     /// </summary>
-    public sealed class RenderView : SingletonBase<RenderView> {
+    public sealed class RenderView {
+        public static RenderView Inst => Execution.AppSession.Current.RenderView;
+
         const int MinIntervalMs = 16; // at most 60 Hz delivery
 
         private readonly object lockObj = new object();
@@ -26,11 +29,15 @@ namespace OpenUtau.Core.Render {
         private readonly List<Action<RenderProjection>> observers =
             new List<Action<RenderProjection>>();
         private MixPlanner plannerForTest;
-        private Task pump = null;
-        private bool dirty;
-        // -MinIntervalMs so the first delivery is immediate, not delayed.
-        private int lastDeliver = -MinIntervalMs;
+        private readonly ThrottledPump pump;
         private long revision;
+
+        public RenderView() {
+            pump = new ThrottledPump(
+                MinIntervalMs,
+                () => AppSession.Current.Lanes.Ui.RunAsync(DoDeliver).AsTask(),
+                "Failed to deliver RenderView projection.");
+        }
 
         private MixPlanner Planner => plannerForTest ?? PlaybackManager.Inst.MixPlanner;
 
@@ -77,15 +84,7 @@ namespace OpenUtau.Core.Render {
         /// </summary>
         public void InvalidateAll() {
             ThreadGuard.AssertUi();
-            Task start = null;
-            lock (lockObj) {
-                dirty = true;
-                if (pump == null || pump.IsCompleted) {
-                    pump = new Task(Pump);
-                    start = pump;
-                }
-            }
-            start?.Start(TaskScheduler.Default);
+            pump.Request();
         }
 
         // ==================== internals ====================
@@ -101,7 +100,9 @@ namespace OpenUtau.Core.Render {
                 }
                 return new RenderProjection(part, ++revision, Array.Empty<PhraseView>(), false);
             }
-            var phrases = ((UVoicePart)part).renderPhrases;
+            IReadOnlyList<RenderPhrase> phrases = AppSession.Current.WorkGraph.TryGetRenderPhrases(part.Id, out var graphPhrases)
+                ? graphPhrases
+                : ((UVoicePart)part).renderPhrases;
             var views = new PhraseView[phrases.Count];
             bool ready = phrases.Count > 0;
             for (int i = 0; i < phrases.Count; ++i) {
@@ -113,37 +114,6 @@ namespace OpenUtau.Core.Render {
                 views[i] = new PhraseView(phrase.hash, phrase.Layout, rendered);
             }
             return new RenderProjection(part, ++revision, views, ready);
-        }
-
-        private void Pump() {
-            while (true) {
-                lock (lockObj) {
-                    var deadline = Math.Max(lastDeliver + MinIntervalMs, Environment.TickCount);
-                    while (Environment.TickCount < deadline) {
-                        Monitor.Wait(lockObj, 10);
-                    }
-                    if (!dirty) {
-                        // Nothing was invalidated in time: the pump retires.
-                        pump = null;
-                        return;
-                    }
-                    dirty = false;
-                    lastDeliver = Environment.TickCount;
-                }
-                Deliver();
-            }
-        }
-
-        // Deliver reads the document: it must run on the UI thread. Test hosts
-        // without a scheduler run it inline.
-        private void Deliver() {
-            var scheduler = DocManager.Inst.MainScheduler;
-            if (scheduler != null && TaskScheduler.Current != scheduler) {
-                Task.Factory.StartNew(
-                    _ => DoDeliver(), null, CancellationToken.None, TaskCreationOptions.None, scheduler);
-            } else {
-                DoDeliver();
-            }
         }
 
         private void DoDeliver() {

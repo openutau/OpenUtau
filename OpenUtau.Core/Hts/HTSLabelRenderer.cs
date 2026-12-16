@@ -504,7 +504,7 @@ namespace OpenUtau.Core.Hts {
             return next.PositionMs - prev.EndMs < barMs * 2;   // tail 1小節 + head 1小節
         }
 
-        public abstract Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender = false, RenderPhraseEvents? renderEvents = null);
+        public abstract RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender = false, RenderPhraseEvents? renderEvents = null);
 
         public abstract UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings);
 

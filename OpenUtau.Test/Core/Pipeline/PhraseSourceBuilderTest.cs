@@ -43,7 +43,7 @@ namespace OpenUtau.Core.Pipeline {
                 positionMs = phrase.positionMs,
                 estimatedLengthMs = phrase.durationMs + phrase.leadingMs,
             };
-            public Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo,
+            public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo,
                     CancellationTokenSource cancellation, bool isPreRender = false,
                     RenderPhraseEvents? renderEvents = null) => throw new NotImplementedException();
             public RenderPitchResult LoadRenderedPitch(RenderPhrase phrase) => null;
@@ -99,23 +99,36 @@ namespace OpenUtau.Core.Pipeline {
             return (project, track, part);
         }
 
-        readonly PhraseSourceBuilder builder;
+        readonly bool previousBackgroundEnabled;
         readonly UProject previousProject;
 
         public PhraseSourceBuilderTest() {
-            builder = new PhraseSourceBuilder(TaskScheduler.Default);
+            var workGraph = Execution.AppSession.Current.WorkGraph;
+            previousBackgroundEnabled = workGraph.BackgroundDocWorkerEnabled;
+            workGraph.BackgroundDocWorkerEnabled = true;
             var (project, _, _) = BuildFixture();
             previousProject = DocManager.Inst.TakeProjectForTest(project);
         }
 
         public void Dispose() {
             DocManager.Inst.TakeProjectForTest(previousProject);
-            builder.Dispose();
+            var workGraph = Execution.AppSession.Current.WorkGraph;
+            workGraph.BackgroundDocWorkerEnabled = previousBackgroundEnabled;
+            workGraph.ClearAll();
+        }
+
+        static bool PushPhraseBuild(PhraseSource source, UVoicePart part) {
+            return Execution.AppSession.Current.WorkGraph.SchedulePhraseBuild(source, (s, phrases) => {
+                if (DocManager.Inst.Project?.parts.Contains(part) != true) {
+                    return;
+                }
+                part.ApplyPhraseSourceResult(s, phrases);
+            });
         }
 
         static bool WaitUntil(Func<bool> condition, int timeoutMs) {
-            var deadline = Environment.TickCount + timeoutMs;
-            while (Environment.TickCount < deadline) {
+            var deadline = Environment.TickCount64 + timeoutMs;
+            while (Environment.TickCount64 < deadline) {
                 if (condition()) {
                     return true;
                 }
@@ -137,7 +150,7 @@ namespace OpenUtau.Core.Pipeline {
             Assert.NotNull(source);
             var expected = source.BuildPhrases()[0].hash;
             part.phraseGate.MarkPending(generation);
-            Assert.True(builder.Push(source, part));
+            Assert.True(PushPhraseBuild(source, part));
 
             Assert.True(WaitUntil(() => part.phraseAppliedGeneration == generation
                     && part.renderPhrases.Count == 1
@@ -164,8 +177,8 @@ namespace OpenUtau.Core.Pipeline {
             Assert.NotEqual(source1.BuildPhrases()[0].hash, source2.BuildPhrases()[0].hash);
 
             part.phraseGate.MarkPending(generation2);
-            builder.Push(source1, part);
-            builder.Push(source2, part);
+            PushPhraseBuild(source1, part);
+            PushPhraseBuild(source2, part);
 
             var latestHash = source2.BuildPhrases()[0].hash;
             Assert.True(WaitUntil(() => part.phraseAppliedGeneration == generation2
@@ -184,7 +197,7 @@ namespace OpenUtau.Core.Pipeline {
             // The part is not in the installed project, so the result is dropped.
             Assert.DoesNotContain(part, DocManager.Inst.Project.parts);
             part.phraseGate.MarkPending(generation);
-            builder.Push(source, part);
+            PushPhraseBuild(source, part);
             // Let the worker run and drain.
             Thread.Sleep(1000);
             Assert.NotEqual(generation, part.phraseAppliedGeneration);
@@ -229,12 +242,12 @@ namespace OpenUtau.Core.Pipeline {
     public class DocumentSnapshotStoreTest {
         const int TrackNo = 9999;
         readonly DocumentSnapshotStore store = DocumentSnapshotStore.Inst;
-        readonly PartId partId = PartId.New();
-        readonly PartId otherPartId = PartId.New();
+        readonly Guid partId = Guid.NewGuid();
+        readonly Guid otherPartId = Guid.NewGuid();
 
         UVoicePart MakePart() {
             var part = new UVoicePart { trackNo = TrackNo };
-            part.Id = PartId.New();
+            part.Id = Guid.NewGuid();
             return part;
         }
 
