@@ -1319,7 +1319,7 @@ namespace OpenUtau.App.Views {
         private readonly UTrack track;
         private readonly List<(UPhoneme phoneme, int value)> targets = new List<(UPhoneme, int)>();
 
-        protected override bool ShowValueTip => true;
+        protected override bool ShowValueTip => targets.Count > 0;
         protected override string? commandNameKey => "command.exp.edit";
 
         public PhonemeExpTransformState(
@@ -1333,19 +1333,20 @@ namespace OpenUtau.App.Views {
         }
 
         public override void Begin(IPointer pointer, Point point) {
-            base.Begin(pointer, point);
             targets.Clear();
             var notesVm = vm.NotesViewModel;
-            if (notesVm.Part == null || notesVm.Selection.Count == 0) {
-                return;
-            }
-            foreach (var phoneme in notesVm.Part.phonemes) {
-                if (notesVm.Selection.Contains(phoneme.Parent)) {
-                    float value = phoneme.GetExpression(notesVm.Project, track, descriptor.abbr).Item1;
-                    targets.Add((phoneme, (int)value));
+            if (notesVm.Part != null && notesVm.Selection.Count > 0) {
+                foreach (var phoneme in notesVm.Part.phonemes) {
+                    if (notesVm.Selection.Contains(phoneme.Parent)) {
+                        float value = phoneme.GetExpression(notesVm.Project, track, descriptor.abbr).Item1;
+                        targets.Add((phoneme, (int)value));
+                    }
                 }
             }
-            OnBegin(targets.Select(t => t.value).ToList());
+            base.Begin(pointer, point);
+            if (targets.Count > 0) {
+                OnBegin(targets.Select(t => t.value).ToList());
+            }
         }
 
         public override void End(IPointer pointer, Point point) {
@@ -1378,9 +1379,11 @@ namespace OpenUtau.App.Views {
 
         private double PointToValue(Point point) {
             if (control.Bounds.Height <= 0) {
-                return descriptor.CustomDefaultValue;
+                return Math.Clamp(descriptor.CustomDefaultValue, descriptor.min, descriptor.max);
             }
-            return Math.Round(descriptor.min + (descriptor.max - descriptor.min) * (1 - point.Y / control.Bounds.Height));
+            return Math.Clamp(
+                Math.Round(descriptor.min + (descriptor.max - descriptor.min) * (1 - point.Y / control.Bounds.Height)),
+                descriptor.min, descriptor.max);
         }
     }
 
@@ -1409,7 +1412,7 @@ namespace OpenUtau.App.Views {
         protected override void OnBegin(IReadOnlyList<int> values) {
             center = values.Count == 0
                 ? descriptor.CustomDefaultValue
-                : (values.Min() + values.Max()) / 2;
+                : (values.Min() + values.Max()) / 2.0;
         }
 
         protected override double TransformValue(int value, double deltaValue) {
