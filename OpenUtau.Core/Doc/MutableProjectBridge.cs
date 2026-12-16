@@ -388,7 +388,7 @@ namespace OpenUtau.Core.Doc {
                 part.fileDurationMs, part.skip, part.trim, part.fadein, part.fadeout);
         }
 
-        private static NoteDoc FromMutable(UNote note, NoteDoc? previous) {
+        internal static NoteDoc FromMutable(UNote note, NoteDoc? previous = null) {
             if (previous != null && NoteEquals(previous, note)) {
                 return previous;
             }

@@ -469,6 +469,36 @@ namespace OpenUtau.Core.Doc {
             });
         }
 
+        public static ProjectDoc UpdateNotePhonemeOverride(
+            ProjectDoc doc,
+            Guid partId,
+            Guid noteId,
+            int phonemeIndex,
+            Func<PhonemeOverrideDoc, PhonemeOverrideDoc> transform) {
+            ArgumentNullException.ThrowIfNull(transform);
+            return UpdateNote(doc, partId, noteId, note => {
+                int idx = -1;
+                for (int i = 0; i < note.PhonemeOverrides.Length; i++) {
+                    if (note.PhonemeOverrides[i].Index == phonemeIndex) {
+                        idx = i;
+                        break;
+                    }
+                }
+                var current = idx >= 0
+                    ? note.PhonemeOverrides[idx]
+                    : new PhonemeOverrideDoc(phonemeIndex, null, null, null, null, null, null);
+                var updated = transform(current);
+                if (idx >= 0) {
+                    return updated == current
+                        ? note
+                        : note with { PhonemeOverrides = note.PhonemeOverrides.SetItem(idx, updated) };
+                }
+                return updated == current
+                    ? note
+                    : note with { PhonemeOverrides = note.PhonemeOverrides.Add(updated) };
+            });
+        }
+
         // --- Curves ---
 
         public static ProjectDoc SetCurve(ProjectDoc doc, Guid partId, CurveDoc curve) {

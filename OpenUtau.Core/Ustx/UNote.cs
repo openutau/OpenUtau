@@ -284,12 +284,9 @@ namespace OpenUtau.Core.Ustx {
             this.oldOverride = note.PhonemizerOverride;
         }
         public override string ToString() => "Change note phonemizer";
-        public override void Execute() {
-            _note.PhonemizerOverride = newOverride;
-        }
-        public override void Unexecute() {
-            _note.PhonemizerOverride = oldOverride;
-        }
+        public override Doc.ProjectDoc Reduce(Doc.ProjectDoc doc) =>
+            Doc.ProjectDocReducers.UpdateNote(doc, Part.Id, _note.Id,
+                n => n.PhonemizerOverride == newOverride ? n : n with { PhonemizerOverride = newOverride });
     }
     public class UVibrato {
         // Vibrato percentage of note length.
