@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Execution;
 using OpenUtau.Core.Render;
 using OpenUtau.Core.Format;
@@ -216,15 +217,23 @@ namespace OpenUtau.App.Controls {
         }
 
         public override void Render(DrawingContext context) {
+            var doc = AppSession.Current.DocStore.Doc;
+            doc.TryGetPart(part.Id, out var partDoc);
+            var voicePartDoc = partDoc as VoicePartDoc;
+            var wavePartDoc = partDoc as WavePartDoc;
             var backgroundBrush = Selected ? ThemeManager.AccentBrush2 : ThemeManager.AccentBrush1;
             // Background
-            if (Preferences.Default.RenderStatusInTrackBar && part is UVoicePart { notes.Count: > 0 }) {
+            bool hasVoiceNotes = part is UVoicePart vp &&
+                (voicePartDoc != null ? !voicePartDoc.Notes.IsDefaultOrEmpty : vp.notes.Count > 0);
+            if (Preferences.Default.RenderStatusInTrackBar && hasVoiceNotes) {
                 context.DrawRectangle(Selected ? ThemeManager.AccentBrush2Semi : ThemeManager.AccentBrush1Semi, null, new Rect(1, 0, Width - 1, Height - 1), 4, 4);
             } else {
                 context.DrawRectangle(backgroundBrush, null, new Rect(1, 0, Width - 1, Height - 1), 4, 4);
             }
 
             if (part is UVoicePart voicePart) {
+                int partPos = voicePartDoc?.Position ?? part.position;
+                int partEnd = voicePartDoc?.End ?? part.End;
                 // Note Render Status
                 if (Preferences.Default.RenderStatusInTrackBar) {
                     List<Rect> phraseRects = [];
@@ -234,10 +243,10 @@ namespace OpenUtau.App.Controls {
                         var (phrase, rendered) = phraseBlocks[i];
 
                         int startX = (int) phraseRects.ElementAtOrDefault(i-1).Right;
-                        int endX = (int)((phrase.end - part.position) * tickWidth);
+                        int endX = (int)((phrase.end - partPos) * tickWidth);
 
                         // Extend to end of part if notes aren't at end of part.
-                        if (i == phraseBlocks.Length - 1) endX = (int)((part.End - part.position) * tickWidth);
+                        if (i == phraseBlocks.Length - 1) endX = (int)((partEnd - partPos) * tickWidth);
 
                         Point topLeft = new Point(startX, 1);
                         Point bottomRight = new Point(endX + 0.5f, Height - 1);
@@ -260,7 +269,30 @@ namespace OpenUtau.App.Controls {
                     }
                 }
                 // Notes
-                if (voicePart.notes.Count > 0) {
+                if (voicePartDoc != null) {
+                    var notes = voicePartDoc.Notes;
+                    if (!notes.IsDefaultOrEmpty) {
+                        int maxTone = int.MinValue;
+                        int minTone = int.MaxValue;
+                        for (int i = 0; i < notes.Length; i++) {
+                            int tone = notes[i].Tone;
+                            if (tone > maxTone) maxTone = tone;
+                            if (tone < minTone) minTone = tone;
+                        }
+                        if (maxTone - minTone < 52) {
+                            int additional = (52 - (maxTone - minTone)) / 2;
+                            minTone -= additional;
+                            maxTone += additional;
+                        }
+                        using var pushedState = context.PushTransform(Matrix.CreateScale(1, trackHeight / (maxTone - minTone)));
+                        for (int i = 0; i < notes.Length; i++) {
+                            var note = notes[i];
+                            var start = new Point((int)(note.Position * tickWidth), maxTone - note.Tone);
+                            var end = new Point((int)(note.End * tickWidth), maxTone - note.Tone);
+                            context.DrawLine(notePen, start, end);
+                        }
+                    }
+                } else if (voicePart.notes.Count > 0) {
                     int maxTone = voicePart.notes.Max(note => note.tone);
                     int minTone = voicePart.notes.Min(note => note.tone);
                     if (maxTone - minTone < 52) {
@@ -278,23 +310,25 @@ namespace OpenUtau.App.Controls {
             } else if (part is UWavePart wavePart) {
                 // Waveform
                 try {
-                    DrawWaveform(context, wavePart);
+                    DrawWaveform(context, wavePart, wavePartDoc, doc.TimeAxis);
                 } catch (Exception e) {
                     Log.Error(e, "failed to draw waveform");
                 }
                 // Fade
+                int fadeInTicks = wavePartDoc?.FadeIn ?? wavePart.fadein;
+                int fadeOutTicks = wavePartDoc?.FadeOut ?? wavePart.fadeout;
                 var brush = Brushes.White;
                 var pen = Selected ? ThemeManager.AccentPen2 : ThemeManager.AccentPen1;
                 using (var state = context.PushTransform(Matrix.CreateTranslation(FadeIn, 0))) {
                     context.DrawGeometry(brush, pen, pointGeometry);
                 }
-                if (wavePart.fadein > 0) {
+                if (fadeInTicks > 0) {
                     context.DrawLine(fadePen, new Point(2, Height - 2), new Point(FadeIn + 1, 2));
                 }
                 using (var state = context.PushTransform(Matrix.CreateTranslation(FadeOut - 6, 0))) {
                     context.DrawGeometry(brush, pen, pointGeometry);
                 }
-                if (wavePart.fadeout > 0) {
+                if (fadeOutTicks > 0) {
                     context.DrawLine(fadePen, new Point(Width - 1, Height - 2), new Point(FadeOut, 2));
                 }
             }
@@ -309,27 +343,29 @@ namespace OpenUtau.App.Controls {
 
         // The file's channels as lanes, on a grid from the part's start: scrolling
         // moves the whole control, so it never re-bins the samples.
-        private void DrawWaveform(DrawingContext context, UWavePart wavePart) {
+        private void DrawWaveform(DrawingContext context, UWavePart wavePart, WavePartDoc? wavePartDoc, TimeAxisDoc timeAxis) {
             WavePeaks? peaks = AppSession.Current.WorkGraph.TryGetWaveData(wavePart.Id, out var waveData)
                 ? waveData.Peaks
                 : (wavePart.Peaks is { IsCompletedSuccessfully: true, Result: WavePeaks fallback } ? fallback : null);
             if (peaks == null) {
                 return;
             }
-            var project = Core.DocManager.Inst.Project;
+            int partPos = wavePartDoc?.Position ?? wavePart.position;
+            int partDuration = wavePartDoc?.Duration ?? wavePart.Duration;
+            int skip = wavePartDoc?.Skip ?? wavePart.skip;
             double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
             // Everything below is in device pixels. left is where the part starts,
             // from the left edge of the canvas.
             double pixelsPerTick = TickWidth * scale;
             double left = Bounds.X * scale;
-            int columns = (int)Math.Ceiling(wavePart.Duration * pixelsPerTick);
+            int columns = (int)Math.Ceiling(partDuration * pixelsPerTick);
             int visibleStart = Math.Clamp((int)Math.Floor(-left), 0, columns);
             int visibleEnd = Math.Clamp((int)Math.Ceiling(ViewWidth * scale - left) + 1, visibleStart, columns);
             if (visibleEnd <= visibleStart) {
                 return;
             }
-            double fileStartMs = project.timeAxis.TickPosToMsPos(wavePart.position) - wavePart.GetSkipMs(project);
-            waveform.Update(project.timeAxis, (peaks, fileStartMs), wavePart.position, pixelsPerTick,
+            double fileStartMs = timeAxis.TickPosToMsPos(partPos) - timeAxis.MsBetweenTickPos(partPos - skip, partPos);
+            waveform.Update(timeAxis, (peaks, fileStartMs), partPos, pixelsPerTick,
                 Lanes(peaks.Channels, Math.Round(Bounds.Height * scale), scale), visibleStart, visibleEnd, 0, columns,
                 (edges, min, max) => FillColumns(peaks, fileStartMs, edges, min, max));
             // Snap the columns to whole device pixels of the canvas.

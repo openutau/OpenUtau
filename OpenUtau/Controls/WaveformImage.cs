@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using OpenUtau.App.ViewModels;
 using OpenUtau.Core;
+using OpenUtau.Core.Execution;
 using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.App.Controls {
@@ -78,18 +79,18 @@ namespace OpenUtau.App.Controls {
                 !ShowWaveform || viewModel.TickWidth <= ViewConstants.PianoRollTickWidthShowDetails) {
                 return;
             }
-            var project = viewModel.Project;
             var part = viewModel.Part;
             double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
             // Everything below is in device pixels.
             int width = (int)Math.Ceiling(Bounds.Width * scale);
             double height = Math.Round(Bounds.Height * scale);
-            if (project == null || part == null || width <= 0 || height <= 0) {
+            if (viewModel.Project == null || part == null || width <= 0 || height <= 0) {
                 return;
             }
+            var timeAxis = AppSession.Current.DocStore.Doc.TimeAxis;
             double offsetPx = viewModel.TickOffset * viewModel.TickWidth * scale;
             int firstColumn = (int)Math.Floor(offsetPx);
-            envelope.Update(project.timeAxis, part, viewModel.TickOrigin, viewModel.TickWidth * scale,
+            envelope.Update(timeAxis, part, viewModel.TickOrigin, viewModel.TickWidth * scale,
                 new[] { (0.0, height) }, firstColumn, firstColumn + width + 1, int.MinValue, int.MaxValue,
                 (edges, min, max) => FillColumns(part, edges, min[0], max[0]));
             envelope.Draw(context, Bounds.Size, scale, Math.Round(-offsetPx), Fill);

@@ -540,6 +540,7 @@ namespace OpenUtau.Core {
             if (pendingValidate is ValidateOptions options) {
                 pendingValidate = null;
                 Project.Validate(options);
+                PublishProjectDoc();
             }
         }
 
