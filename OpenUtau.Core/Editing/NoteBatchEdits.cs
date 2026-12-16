@@ -930,7 +930,7 @@ namespace OpenUtau.Core.Editing {
                 }
             }
             //Clear MOD+ expressions for selected notes
-            docManager.ExecuteCmd(new SetNotesSameExpressionCommand(DocManager.Inst.Project, project.tracks[part.trackNo], part, notes, "mod+", null));
+            docManager.ExecuteCmd(new SetNotesSameExpressionCommand(project, project.tracks[part.trackNo], part, notes, "mod+", null));
             docManager.EndUndoGroup();
         }
     }

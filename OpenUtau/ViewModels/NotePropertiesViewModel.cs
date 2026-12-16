@@ -254,9 +254,8 @@ namespace OpenUtau.App.ViewModels {
             var items = new List<MenuItemViewModel>();
 
             string defaultHeader = "Default";
-            if (Part != null) {
-                var track = DocManager.Inst.Project.tracks[Part.trackNo];
-                string trackId = track.Phonemizer.Id ?? "";
+            if (Part != null && DocManager.Inst.ProjectDoc.GetTrackByNo(Part.trackNo) is { } trackDoc) {
+                string trackId = trackDoc.PhonemizerName ?? "";
                 defaultHeader = $"Default ({GetPhonemizerDisplayName(trackId)})";
             }
             items.Add(new MenuItemViewModel() {
@@ -406,9 +405,6 @@ namespace OpenUtau.App.ViewModels {
                     }
                 } else if (cmd is ChangeNotePhonemizerCommand) {
                     PhonemizerOverride = note.PhonemizerOverride ?? "";
-                    if (Part != null) {
-                        DocManager.Inst.Project.Validate(new ValidateOptions { Part = Part });
-                    }
                 }
             } else if (cmd is ExpCommand) {
                 if (cmd is PitchExpCommand) {
