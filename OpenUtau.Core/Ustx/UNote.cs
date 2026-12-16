@@ -430,7 +430,14 @@ namespace OpenUtau.Core.Ustx {
         }
 
         public void GetPeriodStartEnd(UProject project, UNote note, out Vector2 start, out Vector2 end) {
-            float periodTick = project.timeAxis.TicksBetweenMsPos(note.PositionMs, note.PositionMs + period);
+            GetPeriodStartEnd(project.timeAxis.TicksBetweenMsPos(note.PositionMs, note.PositionMs + period), note, out start, out end);
+        }
+
+        public void GetPeriodStartEnd(Doc.TimeAxisDoc timeAxis, UNote note, out Vector2 start, out Vector2 end) {
+            GetPeriodStartEnd(timeAxis.TicksBetweenMsPos(note.PositionMs, note.PositionMs + period), note, out start, out end);
+        }
+
+        private void GetPeriodStartEnd(float periodTick, UNote note, out Vector2 start, out Vector2 end) {
             float shiftTick = periodTick * shift / 100f;
             start = new Vector2(
                 note.position + note.duration * NormalizedStart + shiftTick,

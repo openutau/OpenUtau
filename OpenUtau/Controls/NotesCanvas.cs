@@ -864,7 +864,7 @@ namespace OpenUtau.App.Controls {
             using (var state = context.PushTransform(Matrix.CreateTranslation(fadeOut))) {
                 context.DrawGeometry(pen.Brush, pen, pointGeometry);
             }
-            vibrato.GetPeriodStartEnd(DocManager.Inst.Project, note, out var periodStartPos, out var periodEndPos);
+            vibrato.GetPeriodStartEnd(DocManager.Inst.ProjectDoc.TimeAxis, note, out var periodStartPos, out var periodEndPos);
             Point periodStart = viewModel.TickToneToPoint(periodStartPos);
             Point periodEnd = viewModel.TickToneToPoint(periodEndPos);
             float height = (float)TrackHeight / 3;

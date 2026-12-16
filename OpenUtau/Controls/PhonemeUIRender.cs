@@ -9,8 +9,17 @@ using OpenUtau.Core.Util;
 namespace OpenUtau.App.Controls {
     static class PhonemeUIRender {
         public static bool SupportsPhonemeEnvelope(UVoicePart part) {
-            var track = DocManager.Inst.Project.tracks[part.trackNo];
-            return track.RendererSettings.Renderer?.SupportsPhonemeEnvelope ?? true;
+            var trackDoc = DocManager.Inst.ProjectDoc.GetTrackByNo(part.trackNo);
+            if (trackDoc == null) {
+                return true;
+            }
+            var rendererName = trackDoc.RendererSettings.Renderer;
+            if (string.IsNullOrEmpty(rendererName) &&
+                !string.IsNullOrEmpty(trackDoc.SingerId) &&
+                Core.Execution.AppSession.Current.Singers.TryGet(trackDoc.SingerId, out var singerSnap)) {
+                rendererName = Core.Render.Renderers.GetDefaultRenderer(singerSnap.SingerType);
+            }
+            return (string.IsNullOrEmpty(rendererName) ? null : Core.Render.Renderers.GetOrCreate(rendererName))?.SupportsPhonemeEnvelope ?? true;
         }
 
         public static string getLangCode(UVoicePart part) {

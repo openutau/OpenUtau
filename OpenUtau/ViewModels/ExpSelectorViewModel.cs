@@ -73,6 +73,7 @@ namespace OpenUtau.App.ViewModels {
                 var project = DocManager.Inst.Project;
                 project.expSecondary = project.expPrimary;
                 project.expPrimary = Index;
+                DocManager.Inst.SyncProjectDoc();
             }
         }
 
@@ -82,6 +83,7 @@ namespace OpenUtau.App.ViewModels {
             }
             if (!string.IsNullOrEmpty(Abbr)) {
                 DocManager.Inst.Project.expSelectors[Index] = Abbr;
+                DocManager.Inst.SyncProjectDoc();
             }
         }
 

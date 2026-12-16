@@ -129,6 +129,15 @@ namespace OpenUtau.Core {
         public PhonemizerFactory[] PhonemizerFactories { get; private set; }
         public UProject Project { get; private set; }
         public Doc.ProjectDoc ProjectDoc => Execution.AppSession.Current.DocStore.Doc;
+
+        /// <summary>
+        /// Publishes non-undoable UI-thread state updates (e.g. mute/solo, expression selector
+        /// indices) to <see cref="Doc.DocStore"/> so <see cref="ProjectDoc"/> stays in sync.
+        /// </summary>
+        public void SyncProjectDoc() {
+            Execution.ThreadGuard.AssertUi();
+            PublishProjectDoc();
+        }
         public bool HasOpenUndoGroup => undoGroup != null;
         public List<UPart>? PartsClipboard { get; set; }
         public List<UNote>? NotesClipboard { get; set; }
