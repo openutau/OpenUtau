@@ -754,7 +754,8 @@ namespace OpenUtau.Core {
                 cmd is AddTempoChangeCommand ||
                 cmd is DelTempoChangeCommand ||
                 cmd is AddTimeSigCommand ||
-                cmd is DelTimeSigCommand) {
+                cmd is DelTimeSigCommand ||
+                cmd is ValidateProjectNotification) {
                 if (PlayingMaster && Metronome) {
                     metronomeEngine.UpdateSchedule(DocManager.Inst.Project.timeAxis, DocManager.Inst.playPosTick);
                 }

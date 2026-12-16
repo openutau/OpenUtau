@@ -82,6 +82,26 @@ namespace OpenUtau.Core.Doc {
             return doc with { TimeAxis = timeAxis };
         }
 
+        public static ProjectDoc RemoveTimeSignature(ProjectDoc doc, int barPosition) {
+            ArgumentNullException.ThrowIfNull(doc);
+            if (barPosition == 0) {
+                return doc;
+            }
+            int idx = -1;
+            for (int i = 0; i < doc.TimeAxis.TimeSignatures.Length; i++) {
+                if (doc.TimeAxis.TimeSignatures[i].BarPosition == barPosition) {
+                    idx = i;
+                    break;
+                }
+            }
+            if (idx < 0) {
+                return doc;
+            }
+            var timeSigs = doc.TimeAxis.TimeSignatures.RemoveAt(idx);
+            var timeAxis = TimeAxisDoc.Create(doc.TimeAxis.Resolution, timeSigs, doc.TimeAxis.Tempos);
+            return doc with { TimeAxis = timeAxis };
+        }
+
         public static ProjectDoc SetKey(ProjectDoc doc, int key) {
             ArgumentNullException.ThrowIfNull(doc);
             return doc.Key == key ? doc : doc with { Key = key };
@@ -166,10 +186,21 @@ namespace OpenUtau.Core.Doc {
                 p.Duration == duration ? p : p with { Duration = duration });
         }
 
+        public static ProjectDoc RenamePart(ProjectDoc doc, Guid partId, string name) {
+            return UpdatePart(doc, partId, p =>
+                p.Name == name ? p : p with { Name = name });
+        }
+
         public static ProjectDoc UpdateVoicePart(ProjectDoc doc, Guid partId, Func<VoicePartDoc, VoicePartDoc> transform) {
             ArgumentNullException.ThrowIfNull(doc);
             ArgumentNullException.ThrowIfNull(transform);
             return UpdatePart(doc, partId, p => p is VoicePartDoc vp ? transform(vp) : p);
+        }
+
+        public static ProjectDoc UpdateWavePart(ProjectDoc doc, Guid partId, Func<WavePartDoc, WavePartDoc> transform) {
+            ArgumentNullException.ThrowIfNull(doc);
+            ArgumentNullException.ThrowIfNull(transform);
+            return UpdatePart(doc, partId, p => p is WavePartDoc wp ? transform(wp) : p);
         }
 
         // --- Notes ---
@@ -233,6 +264,32 @@ namespace OpenUtau.Core.Doc {
                 if (deltaPos != 0) {
                     list.Sort(CompareNotes);
                 }
+                return vp with { Notes = list.ToImmutableArray() };
+            });
+        }
+
+        public static ProjectDoc ResizeNotes(ProjectDoc doc, Guid partId, IReadOnlySet<Guid> noteIds, int deltaDur) {
+            ArgumentNullException.ThrowIfNull(doc);
+            ArgumentNullException.ThrowIfNull(noteIds);
+            if (noteIds.Count == 0 || deltaDur == 0) {
+                return doc;
+            }
+            return UpdateVoicePart(doc, partId, vp => {
+                var list = new List<NoteDoc>(vp.Notes.Length);
+                bool changed = false;
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    var n = vp.Notes[i];
+                    if (noteIds.Contains(n.Id)) {
+                        list.Add(n with { Duration = n.Duration + deltaDur });
+                        changed = true;
+                    } else {
+                        list.Add(n);
+                    }
+                }
+                if (!changed) {
+                    return vp;
+                }
+                list.Sort(CompareNotes);
                 return vp with { Notes = list.ToImmutableArray() };
             });
         }

@@ -146,9 +146,9 @@ namespace OpenUtau.App.ViewModels {
 
             Keys = new List<MenuItemViewModel>();
             SetKeyCommand = ReactiveCommand.Create<int>(key => {
-                DocManager.Inst.StartUndoGroup("command.project.key");
-                DocManager.Inst.ExecuteCmd(new KeyCommand(Project, key));
-                DocManager.Inst.EndUndoGroup();
+                DocManager.Inst.ExecuteDocEdit(
+                    doc => Core.Doc.ProjectDocReducers.SetKey(doc, key),
+                    nameKey: "command.project.key");
                 UpdateKey();
             });
 
@@ -1293,6 +1293,7 @@ namespace OpenUtau.App.ViewModels {
                     if (Part != null) {
                         LoadPortrait(Part, Project);
                     }
+                    UpdateKey();
                     OnPartModified();
                     RebuildPlaybackNoteIndex();
                     MessageBus.Current.SendMessage(new NotesRefreshEvent());

@@ -764,7 +764,7 @@ namespace OpenUtau.Core.DawIntegration {
             // it serialized its init baseline at, to catch edits it would otherwise miss. This
             // stream is only subscribed while some connection is live, so an edit made during
             // the very first handshake is not counted; it reaches the plugin with the next edit.
-            if (cmd is not UNotification || cmd is LoadProjectNotification) {
+            if (cmd is not UNotification || cmd is LoadProjectNotification || cmd is ValidateProjectNotification) {
                 Interlocked.Increment(ref documentEdits);
             }
             if (cmd is SaveProjectNotification || cmd is LoadProjectNotification) {
@@ -795,6 +795,11 @@ namespace OpenUtau.Core.DawIntegration {
                     // Saving for the first time is what turns an unsaved project syncable, and
                     // the file name is what the plugins' info windows show.
                     scheduler.Touch(DawSyncKind.ProjectInfo, now);
+                    break;
+                case ValidateProjectNotification:
+                    scheduler.Touch(DawSyncKind.Tracks, now);
+                    scheduler.Touch(DawSyncKind.Ustx, now);
+                    scheduler.Touch(DawSyncKind.PartLayout, now);
                     break;
                 case UNotification:
                     // Transient UI state — play position, selection, progress. Not project data.
