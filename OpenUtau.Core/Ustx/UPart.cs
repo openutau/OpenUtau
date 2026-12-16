@@ -320,6 +320,7 @@ namespace OpenUtau.Core.Ustx {
                     }
                     phoneme.Validate(options, project, track, this, note);
                 }
+                PublishLivePhonemes();
             }
         // Snapshot on the UI thread; the heavy phrase build runs off-thread
         // and fills renderPhrases when it lands.
@@ -345,6 +346,11 @@ namespace OpenUtau.Core.Ustx {
                 Log.Error(e, "Failed to build phrase source {part}", Id);
                 ApplyPhraseSourceResult(source, null);
             }
+        }
+
+        private void PublishLivePhonemes() {
+            Execution.AppSession.Current.WorkGraph.PublishLivePhonemes(
+                Id, WorkGraph.LivePhonemeSnapshot.FromPart(this));
         }
 
         private void ClearLivePhrases() {

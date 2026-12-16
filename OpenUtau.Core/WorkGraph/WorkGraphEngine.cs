@@ -42,6 +42,8 @@ namespace OpenUtau.Core.WorkGraph {
             new ConcurrentDictionary<(Guid PartId, string Name), Phonemizer>();
         private readonly ConcurrentDictionary<Guid, ImmutableArray<RenderPhrase>> liveRenderPhrases =
             new ConcurrentDictionary<Guid, ImmutableArray<RenderPhrase>>();
+        private readonly ConcurrentDictionary<Guid, LivePhonemeSnapshot> livePhonemes =
+            new ConcurrentDictionary<Guid, LivePhonemeSnapshot>();
         private int disposed;
 
         /// <summary>
@@ -164,6 +166,23 @@ namespace OpenUtau.Core.WorkGraph {
                     ? ImmutableArray<RenderPhrase>.Empty
                     : ImmutableArray.CreateRange(part.renderPhrases);
             }
+        }
+
+        public void PublishLivePhonemes(Guid partId, LivePhonemeSnapshot snapshot) {
+            ArgumentNullException.ThrowIfNull(snapshot);
+            livePhonemes[partId] = snapshot;
+            session.NotifyStateChanged();
+        }
+
+        public bool TryGetLivePhonemes(Guid partId, [NotNullWhen(true)] out LivePhonemeSnapshot? snapshot) {
+            return livePhonemes.TryGetValue(partId, out snapshot);
+        }
+
+        public LivePhonemeSnapshot GetLivePhonemes(UVoicePart part) {
+            ArgumentNullException.ThrowIfNull(part);
+            return livePhonemes.TryGetValue(part.Id, out var snapshot)
+                ? snapshot
+                : LivePhonemeSnapshot.FromPart(part);
         }
 
         // --- Unified DocWorker Phonemize -> Phrase Build ---
@@ -387,6 +406,12 @@ namespace OpenUtau.Core.WorkGraph {
                     pruned.Add(partId);
                 }
             }
+            foreach (var partId in livePhonemes.Keys) {
+                if (!active.Contains(partId)) {
+                    livePhonemes.TryRemove(partId, out _);
+                    pruned.Add(partId);
+                }
+            }
             foreach (var partId in pruned) {
                 phonemizeCoalescer.Cancel(partId);
                 phraseBuildCoalescer.Cancel(partId);
@@ -405,6 +430,7 @@ namespace OpenUtau.Core.WorkGraph {
             waveCoalescer.CancelAll();
             overridePhonemizers.Clear();
             liveRenderPhrases.Clear();
+            livePhonemes.Clear();
             layoutCache.Clear();
             phonemeCache.Clear();
             phraseCache.Clear();
@@ -424,6 +450,7 @@ namespace OpenUtau.Core.WorkGraph {
             waveCoalescer.CancelAll();
             overridePhonemizers.Clear();
             liveRenderPhrases.Clear();
+            livePhonemes.Clear();
             layoutCache.Clear();
             phonemeCache.Clear();
             phraseCache.Clear();
@@ -449,6 +476,7 @@ namespace OpenUtau.Core.WorkGraph {
             waveCoalescer.Dispose();
             overridePhonemizers.Clear();
             liveRenderPhrases.Clear();
+            livePhonemes.Clear();
         }
     }
 }
