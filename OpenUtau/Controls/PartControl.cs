@@ -425,7 +425,7 @@ namespace OpenUtau.App.Controls {
                 select phraseBlock.phrase)
                 .ToList();
 
-            foreach (var partPhrase in voicePart.renderPhrases) {
+            foreach (var partPhrase in Core.Execution.AppSession.Current.WorkGraph.GetRenderPhrases(voicePart)) {
                 bool rendered = false;
                 // Search for rendered phrase that exists in voicePart
                 foreach (var renderedPhrase in renderedPhrases) {

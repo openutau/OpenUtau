@@ -570,14 +570,18 @@ namespace OpenUtau.App.Views {
 
         async void OnMenuExportDsTo(object sender, RoutedEventArgs e) {
             var project = DocManager.Inst.Project;
+            var workGraph = Core.Execution.AppSession.Current.WorkGraph;
             bool allRendered = project.parts
                 .OfType<UVoicePart>()
-                .All(part => part.renderPhrases.Count > 0 &&
-                    part.renderPhrases.All(phrase => {
-                        var hashStr = $"{phrase.hash:x16}";
-                        return Directory.EnumerateFiles(
-                            PathManager.Inst.CachePath, $"*{hashStr}*.wav").Any();
-                    }));
+                .All(part => {
+                    var phrases = workGraph.GetRenderPhrases(part);
+                    return phrases.Count > 0 &&
+                        phrases.All(phrase => {
+                            var hashStr = $"{phrase.hash:x16}";
+                            return Directory.EnumerateFiles(
+                                PathManager.Inst.CachePath, $"*{hashStr}*.wav").Any();
+                        });
+                });
             if (!allRendered) {
                 await MessageBox.Show(
                     this,

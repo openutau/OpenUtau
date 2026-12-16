@@ -1051,6 +1051,7 @@ The voicebank may not work on another OS.</system:String>
   <system:String x:Key="themeeditor.color.ticklinecolor">Tick Line Color</system:String>
   <system:String x:Key="themeeditor.color.trackbackgroundaltcolor">Track Background Alt Color</system:String>
   <system:String x:Key="themeeditor.color.transparency">Transparency</system:String>
+  <system:String x:Key="themeeditor.color.warningcolor">Warning Color</system:String>
   <system:String x:Key="themeeditor.color.whitekeycolorleft">White Key Color Left</system:String>
   <system:String x:Key="themeeditor.color.whitekeycolorright">White Key Color Right</system:String>
   <system:String x:Key="themeeditor.color.whitekeynamecolor">White Key Name Color</system:String>

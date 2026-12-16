@@ -89,7 +89,7 @@ namespace OpenUtau.Core.DiffSinger {
                     project.tracks[part.trackNo].RendererSettings.Renderer is not DiffSingerRenderer) {
                     return Array.Empty<RealCurveUpdate>();
                 }
-                phrases = part.renderPhrases.ToArray();
+                phrases = AppSession.Current.WorkGraph.GetRenderPhrases(part).ToArray();
             }
             if (phrases.Length == 0) {
                 return Array.Empty<RealCurveUpdate>();

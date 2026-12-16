@@ -153,7 +153,7 @@ namespace OpenUtau.Core.Render {
         }
 
         public static IReadOnlyList<IResampler> GetSupportedResamplers(IWavtool? wavtool) {
-            if (wavtool is SharpWavtool) {
+            if (wavtool is SharpWavtool or SharpWavtoolCoalesce) {
                 return ToolsManager.Inst.Resamplers;
             } else {
                 return ToolsManager.Inst.Resamplers

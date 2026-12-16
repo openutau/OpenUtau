@@ -436,8 +436,8 @@ namespace OpenUtau.Core.DawIntegration {
         /// so tests can observe what is published.
         /// </summary>
         public Action<UCommand> PublishCommand { get; set; } = cmd => {
-            if (DocManager.Inst.MainScheduler != null) {
-                DocManager.Inst.ExecuteCmd(cmd);
+            if (DocManager.Inst.HasUiHost) {
+                DocManager.Inst.Post(cmd);
             }
         };
 
@@ -676,15 +676,10 @@ namespace OpenUtau.Core.DawIntegration {
         }
 
         /// <summary>
-        /// Runs work on the document thread. <see cref="DocManager.MainScheduler"/> is null until
-        /// the UI calls <c>Initialize</c>, which is the case in tests; then the work runs inline.
+        /// Runs work on the UI/document lane (inline in headless tests).
         /// </summary>
         private Task<T> OnDocumentThreadAsync<T>(Func<T> work) {
-            var docScheduler = DocManager.Inst.MainScheduler;
-            if (docScheduler == null) {
-                return Task.FromResult(work());
-            }
-            return Task.Factory.StartNew(work, CancellationToken.None, TaskCreationOptions.None, docScheduler);
+            return Execution.AppSession.Current.Lanes.Ui.RunAsync(work).AsTask();
         }
 
         private void Subscribe() {
@@ -1014,7 +1009,7 @@ namespace OpenUtau.Core.DawIntegration {
         /// tests can observe it.
         /// </summary>
         public Func<bool> MarkTrackIdsUnsaved { get; set; } = () => {
-            if (DocManager.Inst.MainScheduler == null || DocManager.Inst.Recovered) {
+            if (!DocManager.Inst.HasUiHost || DocManager.Inst.Recovered) {
                 return false;
             }
             DocManager.Inst.Recovered = true;

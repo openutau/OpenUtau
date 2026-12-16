@@ -66,7 +66,10 @@ namespace OpenUtau.Classic {
         public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo,
                 CancellationTokenSource cancellation, bool isPreRender,
                 RenderPhraseEvents? renderEvents = null) {
-            if (resamplerOverride != null || phrase.wavtool == SharpWavtool.nameConvergence || phrase.wavtool == SharpWavtool.nameSimple) {
+            if (resamplerOverride != null ||
+                    phrase.wavtool == SharpWavtool.nameConvergence ||
+                    phrase.wavtool == SharpWavtool.nameSimple ||
+                    phrase.wavtool == SharpWavtoolCoalesce.nameCoalesce) {
                 return RenderInternal(phrase, progress, trackNo, cancellation, isPreRender);
             } else {
                 return RenderExternal(phrase, progress, trackNo, cancellation, isPreRender);
@@ -102,7 +105,7 @@ namespace OpenUtau.Classic {
                     progress.Complete(1, $"Track {trackNo + 1}: {item.resampler} \"{item.phone.phoneme}\"");
                 });
                 var result = Layout(phrase);
-                var wavtool = new SharpWavtool(phrase.wavtool == SharpWavtool.nameConvergence);
+                var wavtool = ToolsManager.Inst.GetWavtool(phrase.wavtool);
                 result.samples = wavtool.Concatenate(resamplerItems, string.Empty, cancellation);
                 if (result.samples != null) {
                     Renderers.ApplyDynamics(phrase, result);
