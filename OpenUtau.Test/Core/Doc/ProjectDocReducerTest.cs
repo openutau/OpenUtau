@@ -128,5 +128,38 @@ namespace OpenUtau.Core.Doc.Tests {
             Assert.Same(d2, u2);
             Assert.False(stack.TryUndo(out _));
         }
+
+        [Fact]
+        public void DocUndoStackTracksMonotonicEntryIdsAndTagsAcrossBranches() {
+            var stack = new DocUndoStack(() => 10);
+            var d0 = ProjectDoc.Empty;
+            Assert.Equal(0, stack.CurrentEntryId);
+
+            var d1 = ProjectDocReducers.SetKey(d0, 1);
+            stack.BeginGroup(d0, "edit1");
+            Assert.True(stack.CommitGroup(d1, tag: "tag1"));
+            long id1 = stack.CurrentEntryId;
+            Assert.True(id1 > 0);
+
+            Assert.True(stack.TryUndoEntry(out var undone));
+            Assert.Equal(id1, undone.Id);
+            Assert.Equal("tag1", undone.Tag);
+            Assert.Same(d0, undone.Before);
+            Assert.Same(d1, undone.After);
+            Assert.Equal(0, stack.CurrentEntryId);
+
+            Assert.True(stack.TryRedoEntry(out var redone));
+            Assert.Equal(id1, redone.Id);
+            Assert.Equal("tag1", redone.Tag);
+            Assert.Equal(id1, stack.CurrentEntryId);
+
+            // Undo back and create a new branch: new entry gets a strictly greater id so savedEntryId != new branch.
+            Assert.True(stack.TryUndoEntry(out _));
+            var d2 = ProjectDocReducers.SetKey(d0, 2);
+            stack.BeginGroup(d0, "edit2");
+            Assert.True(stack.CommitGroup(d2, tag: "tag2"));
+            Assert.True(stack.CurrentEntryId > id1);
+            Assert.Equal(0, stack.RedoCount);
+        }
     }
 }

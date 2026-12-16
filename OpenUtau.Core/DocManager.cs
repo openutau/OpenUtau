@@ -10,7 +10,6 @@ using OpenUtau.Api;
 using OpenUtau.Classic;
 using OpenUtau.Core.DiffSinger;
 using OpenUtau.Core.Editing;
-using OpenUtau.Core.Lib;
 using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
@@ -54,6 +53,16 @@ namespace OpenUtau.Core {
         private void BumpRevision() {
             Revision = new Pipeline.DocRevision(Revision.Value + 1);
             Pipeline.DocumentSnapshotStore.Inst.SetRevision(Revision);
+        }
+
+        private Doc.ProjectDoc EnsureDocSynced() {
+            var session = Execution.AppSession.Current;
+            var currentDoc = session.DocStore.Doc;
+            if (currentDoc.Id != Project.Id) {
+                PublishProjectDoc();
+                currentDoc = session.DocStore.Doc;
+            }
+            return currentDoc;
         }
 
         private void PublishProjectDoc() {
@@ -221,19 +230,18 @@ namespace OpenUtau.Core {
 
         #region Command Queue
 
-        readonly Deque<UCommandGroup> undoQueue = new Deque<UCommandGroup>();
-        readonly Deque<UCommandGroup> redoQueue = new Deque<UCommandGroup>();
+        readonly Doc.DocUndoStack undoStack = new Doc.DocUndoStack();
         UCommandGroup? undoGroup = null;
         // Validation owed by the commands since the last frame, merged into one.
         ValidateOptions? pendingValidate;
-        UCommandGroup? savedPoint = null;
-        UCommandGroup? autosavedPoint = null;
+        long savedEntryId = 0;
+        long autosavedEntryId = 0;
         public bool Recovered { get; set; } = false; // Flag to not overwrite backup file
 
         public bool ChangesSaved {
             get {
                 return (Project.Saved || (Project.tracks.Count <= 1 && Project.parts.Count == 0)) &&
-                    (undoQueue.Count > 0 && savedPoint == undoQueue.Last() || undoQueue.Count == 0 && savedPoint == null) &&
+                    undoStack.CurrentEntryId == savedEntryId &&
                     !Recovered;
             }
         }
@@ -263,7 +271,7 @@ namespace OpenUtau.Core {
             if (string.IsNullOrEmpty(targetPath)) {
                 return false;
             }
-            var capturedUndo = undoQueue.Count > 0 ? undoQueue.Last() : null;
+            long capturedEntryId = undoStack.CurrentEntryId;
             var published = Execution.AppSession.Current.DocStore.PublishFromMutable(Project);
             var docToSave = published.Doc.FilePath == targetPath
                 ? published.Doc
@@ -281,10 +289,8 @@ namespace OpenUtau.Core {
                 Project.FilePath = targetPath;
                 Project.Saved = true;
                 Recovered = false;
-                if (capturedUndo != null) {
-                    savedPoint = capturedUndo;
-                    autosavedPoint = capturedUndo;
-                }
+                savedEntryId = capturedEntryId;
+                autosavedEntryId = capturedEntryId;
                 Preferences.Default.RecoveryPath = string.Empty;
                 Preferences.Save();
                 PublishProjectDoc();
@@ -316,12 +322,12 @@ namespace OpenUtau.Core {
 
         /// <returns>Returns translatable key for progress bar, or empty string.</returns>
         public string AutoSave() {
-            if (Project == null || undoQueue.LastOrDefault() == autosavedPoint) {
+            if (Project == null || undoStack.CurrentEntryId == autosavedEntryId) {
                 return string.Empty;
             }
             Doc.PublishedDoc published;
             string backup;
-            UCommandGroup? capturedUndo;
+            long capturedEntryId;
             try {
                 published = Execution.AppSession.Current.DocStore.Current;
                 if (published.Doc.Id != Project.Id) {
@@ -332,7 +338,7 @@ namespace OpenUtau.Core {
                     Log.Information("Editing autosave file, not autosaving.");
                     return "errors.failed.autosave.isautosavefile";
                 }
-                capturedUndo = undoQueue.LastOrDefault();
+                capturedEntryId = undoStack.CurrentEntryId;
             } catch (Exception e) {
                 Log.Error(e, "Failed to prepare autosave.");
                 return string.Empty;
@@ -352,7 +358,7 @@ namespace OpenUtau.Core {
                     Log.Information($"Autosaved {backup}.");
                     await Execution.AppSession.Current.Lanes.Ui.RunAsync(() => {
                         if (Project?.Id == capturedProjectId) {
-                            autosavedPoint = capturedUndo;
+                            autosavedEntryId = capturedEntryId;
                         }
                     }).ConfigureAwait(false);
                 } catch (OperationCanceledException) {
@@ -401,12 +407,11 @@ namespace OpenUtau.Core {
                     _ = SaveProjectAsync(saveProjectNotif.Path);
                     return;
                 } else if (cmd is LoadProjectNotification notification) {
-                    undoQueue.Clear();
-                    redoQueue.Clear();
+                    undoStack.Clear();
                     undoGroup = null;
                     pendingValidate = null;
-                    savedPoint = null;
-                    autosavedPoint = null;
+                    savedEntryId = 0;
+                    autosavedEntryId = 0;
                     if (autoSaveCoalescer.IsValueCreated) {
                         autoSaveCoalescer.Value.CancelAll();
                     }
@@ -585,6 +590,8 @@ namespace OpenUtau.Core {
                 Log.Error("undoGroup already started");
                 EndUndoGroup();
             }
+            var beforeDoc = EnsureDocSynced();
+            undoStack.BeginGroup(beforeDoc, nameKey);
             undoGroup = new UCommandGroup(nameKey, deferValidate);
             Log.Debug("undoGroup started");
         }
@@ -595,28 +602,26 @@ namespace OpenUtau.Core {
                 return;
             }
             FlushValidation();
-            if (undoGroup.Commands.Count > 0) {
-                // The group is committed: bump the document revision. Regular
-                // groups already invalidated per command before their
-                // validates; deferred groups invalidate once below.
+            bool hasCommands = undoGroup.Commands.Count > 0;
+            if (hasCommands) {
+                // The group is committed: bump the document revision before any
+                // deferred validate stamps PartSnapshots. Regular groups already
+                // invalidated per command before their validates; deferred groups
+                // invalidate once below.
                 BumpRevision();
-                undoQueue.AddToBack(undoGroup);
-                redoQueue.Clear();
-            }
-            while (undoQueue.Count > Util.Preferences.Default.UndoLimit) {
-                undoQueue.RemoveFromFront();
             }
             if (undoGroup.DeferValidate) {
-                // Deferred groups validated nothing per command: invalidate
-                // once, right before the single validate that follows.
                 InvalidateGroup(undoGroup.Commands);
                 ValidateAndRefresh();
             }
-            if (undoGroup.Commands.Count > 0) {
+            if (hasCommands) {
                 PublishProjectDoc();
                 Log.Information("Undo group {Name}: {Commands}", undoGroup.NameKey, DescribeCommands(undoGroup.Commands));
+                undoGroup.Merge();
+                undoStack.CommitGroup(Execution.AppSession.Current.DocStore.Doc, tag: undoGroup, recordIfUnchanged: true);
+            } else {
+                undoStack.RollbackGroup();
             }
-            undoGroup.Merge();
             ScheduleRealCurveRefresh(undoGroup.Commands);
             undoGroup = null;
             ExecuteCmd(new PreRenderNotification());
@@ -659,6 +664,7 @@ namespace OpenUtau.Core {
                 Log.Error("No active undoGroup to rollback.");
                 return;
             }
+            undoStack.RollbackGroup();
             BumpRevision();
             InvalidateGroup(undoGroup.Commands);
             for (int i = undoGroup.Commands.Count - 1; i >= 0; i--) {
@@ -670,6 +676,7 @@ namespace OpenUtau.Core {
                 Publish(cmd, true);
             }
             PublishProjectDoc();
+            undoStack.BeginGroup(Execution.AppSession.Current.DocStore.Doc, undoGroup.NameKey);
             ScheduleRealCurveRefresh(undoGroup.Commands);
             undoGroup.Commands.Clear();
             ExecuteCmd(new PreRenderNotification());
@@ -677,66 +684,56 @@ namespace OpenUtau.Core {
 
         public void Undo() {
             FlushValidation();
-            if (undoQueue.Count == 0) {
+            if (!undoStack.TryUndoEntry(out var entry)) {
                 return;
             }
-            var group = undoQueue.RemoveFromBack();
             BumpRevision();
-            InvalidateGroup(group.Commands);
-            for (int i = group.Commands.Count - 1; i >= 0; i--) {
-                var cmd = group.Commands[i];
-                cmd.Unexecute();
-                if (i == 0) {
-                    ValidateAndRefresh();
+            if (entry.Tag is UCommandGroup group) {
+                InvalidateGroup(group.Commands);
+                for (int i = group.Commands.Count - 1; i >= 0; i--) {
+                    var cmd = group.Commands[i];
+                    cmd.Unexecute();
+                    if (i == 0) {
+                        ValidateAndRefresh();
+                    }
+                    Publish(cmd, true);
                 }
-                Publish(cmd, true);
+                PublishProjectDoc();
+                ScheduleRealCurveRefresh(group.Commands);
+            } else {
+                Execution.AppSession.Current.DocStore.Publish(entry.Before);
+                ValidateAndRefresh();
             }
-            redoQueue.AddToBack(group);
-            PublishProjectDoc();
-            ScheduleRealCurveRefresh(group.Commands);
             ExecuteCmd(new PreRenderNotification());
         }
 
         public void Redo() {
             FlushValidation();
-            if (redoQueue.Count == 0) {
+            if (!undoStack.TryRedoEntry(out var entry)) {
                 return;
             }
-            var group = redoQueue.RemoveFromBack();
             BumpRevision();
-            InvalidateGroup(group.Commands);
-            for (var i = 0; i < group.Commands.Count; i++) {
-                var cmd = group.Commands[i];
-                cmd.Execute();
-                if (i == group.Commands.Count - 1) {
-                    ValidateAndRefresh();
+            if (entry.Tag is UCommandGroup group) {
+                InvalidateGroup(group.Commands);
+                for (var i = 0; i < group.Commands.Count; i++) {
+                    var cmd = group.Commands[i];
+                    cmd.Execute();
+                    if (i == group.Commands.Count - 1) {
+                        ValidateAndRefresh();
+                    }
+                    Publish(cmd);
                 }
-                Publish(cmd);
+                PublishProjectDoc();
+                ScheduleRealCurveRefresh(group.Commands);
+            } else {
+                Execution.AppSession.Current.DocStore.Publish(entry.After);
+                ValidateAndRefresh();
             }
-            undoQueue.AddToBack(group);
-            PublishProjectDoc();
-            ScheduleRealCurveRefresh(group.Commands);
             ExecuteCmd(new PreRenderNotification());
         }
 
-        public bool GetUndoState(out string? key) {
-            key = null;
-            if (undoQueue.Count > 0) {
-                key = undoQueue.Last().NameKey;
-                return true;
-            } else {
-                return false;
-            }
-        }
-        public bool GetRedoState(out string? key) {
-            key = null;
-            if (redoQueue.Count > 0) {
-                key = redoQueue.Last().NameKey;
-                return true;
-            } else {
-                return false;
-            }
-        }
+        public bool GetUndoState(out string? key) => undoStack.TryGetUndoName(out key);
+        public bool GetRedoState(out string? key) => undoStack.TryGetRedoName(out key);
 
         # endregion
 
