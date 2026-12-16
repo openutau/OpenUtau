@@ -44,7 +44,10 @@ namespace OpenUtau.App.ViewModels {
                 .Subscribe(SelectionChanged);
             this.WhenAnyValue(x => x.Index, x => x.Descriptors)
                 .Subscribe(tuple => {
-                    SetExp(DocManager.Inst.Project.expSelectors[tuple.Item1]);
+                    var selectors = DocManager.Inst.ProjectDoc.ExpSelectors;
+                    if (tuple.Item1 >= 0 && tuple.Item1 < selectors.Length) {
+                        SetExp(selectors[tuple.Item1]);
+                    }
                 });
             MessageBus.Current.Listen<ThemeChangedEvent>()
                 .Subscribe(_ => RefreshBrushes());

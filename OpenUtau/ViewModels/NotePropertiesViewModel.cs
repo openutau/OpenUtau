@@ -43,9 +43,9 @@ namespace OpenUtau.App.ViewModels {
                 string? targetId = PhonemizerOverride;
                 bool isDefault = string.IsNullOrEmpty(targetId);
                 if (isDefault) {
-                    if (Part == null || Part.trackNo < 0 || Part.trackNo >= DocManager.Inst.Project.tracks.Count) return "Default";
-                    var track = DocManager.Inst.Project.tracks[Part.trackNo];
-                    string trackId = track.Phonemizer.Id ?? string.Empty;
+                    var trackDoc = Part != null ? DocManager.Inst.ProjectDoc.GetTrackByNo(Part.trackNo) : null;
+                    if (trackDoc == null) return "Default";
+                    string trackId = trackDoc.PhonemizerName ?? string.Empty;
                     return $"Default ({GetPhonemizerDisplayName(trackId)})";
                 }
                 var factory = OpenUtau.Api.PhonemizerFactory.GetAll().FirstOrDefault(f =>

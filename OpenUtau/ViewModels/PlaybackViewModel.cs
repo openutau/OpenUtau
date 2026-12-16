@@ -7,15 +7,15 @@ using ReactiveUI;
 namespace OpenUtau.App.ViewModels {
     public class TimeAxisChangedEvent { }
     public class PlaybackViewModel : ViewModelBase, ICmdSubscriber {
-        UProject Project => DocManager.Inst.Project;
-        public int BeatPerBar => Project.timeSignatures[0].beatPerBar;
-        public int BeatUnit => Project.timeSignatures[0].beatUnit;
-        public double Bpm => Project.tempos[0].bpm;
-        public int Key => Project.key;
+        Core.Doc.ProjectDoc Doc => DocManager.Inst.ProjectDoc;
+        public int BeatPerBar => Doc.TimeAxis.TimeSignatures[0].BeatPerBar;
+        public int BeatUnit => Doc.TimeAxis.TimeSignatures[0].BeatUnit;
+        public double Bpm => Doc.TimeAxis.Tempos[0].Bpm;
+        public int Key => Doc.Key;
         public string KeyName => MusicMath.KeysInOctave[Key].Item1;
-        public int Resolution => Project.resolution;
+        public int Resolution => Doc.Resolution;
         public int PlayPosTick => DocManager.Inst.playPosTick;
-        public TimeSpan PlayPosTime => TimeSpan.FromMilliseconds((int)Project.timeAxis.TickPosToMsPos(DocManager.Inst.playPosTick));
+        public TimeSpan PlayPosTime => TimeSpan.FromMilliseconds((int)Doc.TimeAxis.TickPosToMsPos(DocManager.Inst.playPosTick));
         public bool Metronome {
             get => PlaybackManager.Inst.Metronome;
             set {
@@ -48,7 +48,7 @@ namespace OpenUtau.App.ViewModels {
         }
         public void SeekEnd() {
             Pause();
-            DocManager.Inst.ExecuteCmd(new SeekPlayPosTickNotification(Project.EndTick));
+            DocManager.Inst.ExecuteCmd(new SeekPlayPosTickNotification(Doc.EndTick));
         }
         public void PlayOrPause(int tick = -1, int endTick = -1, int trackNo = -1) {
             PlaybackManager.Inst.PlayOrPause(tick: tick, endTick: endTick, trackNo: trackNo);
@@ -77,7 +77,7 @@ namespace OpenUtau.App.ViewModels {
 
         public void SetBpm(double bpm) {
             double clamped = Math.Clamp(bpm, 10, 1000);
-            if (clamped == DocManager.Inst.Project.tempos[0].bpm) {
+            if (clamped == Doc.TimeAxis.Tempos[0].Bpm) {
                 return;
             }
             DocManager.Inst.ExecuteDocEdit(
@@ -86,7 +86,7 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void SetKey(int key) {
-            if (key == DocManager.Inst.Project.key) {
+            if (key == Doc.Key) {
                 return;
             }
             DocManager.Inst.ExecuteDocEdit(

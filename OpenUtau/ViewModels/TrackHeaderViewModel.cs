@@ -394,7 +394,8 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void MoveUp() {
-            if (track == DocManager.Inst.Project.tracks.First()) {
+            var tracks = DocManager.Inst.ProjectDoc.Tracks;
+            if (tracks.Length == 0 || track.Id == tracks[0].Id) {
                 return;
             }
             DocManager.Inst.StartUndoGroup("command.track.order");
@@ -403,7 +404,8 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void MoveDown() {
-            if (track == DocManager.Inst.Project.tracks.Last()) {
+            var tracks = DocManager.Inst.ProjectDoc.Tracks;
+            if (tracks.Length == 0 || track.Id == tracks[^1].Id) {
                 return;
             }
             DocManager.Inst.StartUndoGroup("command.track.order");

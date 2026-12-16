@@ -398,7 +398,7 @@ namespace OpenUtau.App.ViewModels {
             if (info.BoundTrackId == null) {
                 return ThemeManager.GetString("dawintegration.binding.none");
             }
-            var track = DocManager.Inst.Project.tracks.FirstOrDefault(t => DawTrackIds.Of(t) == info.BoundTrackId);
+            var track = DocManager.Inst.ProjectDoc.Tracks.FirstOrDefault(t => DawTrackIds.Of(t) == info.BoundTrackId);
             return track?.TrackName ?? ThemeManager.GetString("dawintegration.binding.missing");
         }
 
@@ -412,7 +412,7 @@ namespace OpenUtau.App.ViewModels {
             if (shared == null) {
                 return string.Empty;
             }
-            var track = DocManager.Inst.Project.tracks.FirstOrDefault(t => DawTrackIds.Of(t) == shared.Key);
+            var track = DocManager.Inst.ProjectDoc.Tracks.FirstOrDefault(t => DawTrackIds.Of(t) == shared.Key);
             return string.Format(ThemeManager.GetString("dawintegration.binding.duplicate"),
                 shared.Count(), track?.TrackName ?? shared.Key);
         }
