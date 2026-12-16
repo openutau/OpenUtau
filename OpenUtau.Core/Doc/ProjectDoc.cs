@@ -373,7 +373,12 @@ namespace OpenUtau.Core.Doc {
         public static PitchDoc Empty { get; } = new PitchDoc(ImmutableArray<PitchPointDoc>.Empty, SnapFirst: true);
     }
 
-    public sealed record CurveDoc(string Abbr, ImmutableArray<int> Xs, ImmutableArray<int> Ys) {
+    public sealed record CurveDoc(
+        string Abbr,
+        ImmutableArray<int> Xs,
+        ImmutableArray<int> Ys,
+        ImmutableArray<int> RealXs = default,
+        ImmutableArray<int> RealYs = default) {
         public const int Interval = 5;
 
         public bool IsEmpty {

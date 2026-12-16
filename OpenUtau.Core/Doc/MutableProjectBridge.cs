@@ -501,7 +501,9 @@ namespace OpenUtau.Core.Doc {
             }
             var xs = curve.xs != null && curve.xs.Count > 0 ? ImmutableArray.CreateRange(curve.xs) : ImmutableArray<int>.Empty;
             var ys = curve.ys != null && curve.ys.Count > 0 ? ImmutableArray.CreateRange(curve.ys) : ImmutableArray<int>.Empty;
-            return new CurveDoc(curve.abbr ?? string.Empty, xs, ys);
+            var realXs = curve.realXs != null && curve.realXs.Count > 0 ? ImmutableArray.CreateRange(curve.realXs) : default;
+            var realYs = curve.realYs != null && curve.realYs.Count > 0 ? ImmutableArray.CreateRange(curve.realYs) : default;
+            return new CurveDoc(curve.abbr ?? string.Empty, xs, ys, realXs, realYs);
         }
 
         private static bool CurveEquals(CurveDoc doc, UCurve curve) {
@@ -517,6 +519,19 @@ namespace OpenUtau.Core.Doc {
                 return false;
             }
             if (yCount > 0 && !doc.Ys.AsSpan().SequenceEqual(CollectionsMarshal.AsSpan(curve.ys))) {
+                return false;
+            }
+            int rxCount = curve.realXs?.Count ?? 0;
+            int ryCount = curve.realYs?.Count ?? 0;
+            int docRxCount = doc.RealXs.IsDefault ? 0 : doc.RealXs.Length;
+            int docRyCount = doc.RealYs.IsDefault ? 0 : doc.RealYs.Length;
+            if (docRxCount != rxCount || docRyCount != ryCount) {
+                return false;
+            }
+            if (rxCount > 0 && !doc.RealXs.AsSpan().SequenceEqual(CollectionsMarshal.AsSpan(curve.realXs))) {
+                return false;
+            }
+            if (ryCount > 0 && !doc.RealYs.AsSpan().SequenceEqual(CollectionsMarshal.AsSpan(curve.realYs))) {
                 return false;
             }
             return true;
@@ -1086,10 +1101,21 @@ namespace OpenUtau.Core.Doc {
                                 existingNote.lyric = nd.Lyric;
                                 existingNote.PhonemizerOverride = nd.PhonemizerOverride;
                                 if (!wasInPart || prevNd == null || !ReferenceEquals(prevNd.Pitch, nd.Pitch)) {
-                                    existingNote.pitch = new UPitch {
-                                        snapFirst = nd.Pitch.SnapFirst,
-                                        data = nd.Pitch.Data.Select(p => new PitchPoint(p.X, p.Y, p.Shape)).ToList(),
-                                    };
+                                    if (existingNote.pitch != null && existingNote.pitch.data.Count == nd.Pitch.Data.Length) {
+                                        existingNote.pitch.snapFirst = nd.Pitch.SnapFirst;
+                                        for (int p = 0; p < nd.Pitch.Data.Length; p++) {
+                                            var pd = nd.Pitch.Data[p];
+                                            var pt = existingNote.pitch.data[p];
+                                            pt.X = pd.X;
+                                            pt.Y = pd.Y;
+                                            pt.shape = pd.Shape;
+                                        }
+                                    } else {
+                                        existingNote.pitch = new UPitch {
+                                            snapFirst = nd.Pitch.SnapFirst,
+                                            data = nd.Pitch.Data.Select(p => new PitchPoint(p.X, p.Y, p.Shape)).ToList(),
+                                        };
+                                    }
                                 }
                                 if (!wasInPart || prevNd == null || prevNd.Vibrato != nd.Vibrato) {
                                     existingNote.vibrato = new UVibrato {
@@ -1143,22 +1169,40 @@ namespace OpenUtau.Core.Doc {
                     vp.notes = nextNotes;
                 }
                 if (beforeVp == null || beforeVp.Curves != afterVp.Curves) {
+                    var beforeCurves = new Dictionary<string, CurveDoc>(beforeVp?.Curves.Length ?? 0);
+                    if (beforeVp != null) {
+                        foreach (var bc in beforeVp.Curves) {
+                            beforeCurves[bc.Abbr] = bc;
+                        }
+                    }
                     var existingCurves = new Dictionary<string, UCurve>(vp.curves.Count);
                     foreach (var c in vp.curves) {
                         existingCurves[c.abbr] = c;
                     }
                     var nextCurves = new List<UCurve>(afterVp.Curves.Length);
                     foreach (var cd in afterVp.Curves) {
+                        beforeCurves.TryGetValue(cd.Abbr, out var prevCd);
                         if (existingCurves.TryGetValue(cd.Abbr, out var existingCurve)) {
-                            existingCurve.xs = cd.Xs.ToList();
-                            existingCurve.ys = cd.Ys.ToList();
+                            if (prevCd == null || !ReferenceEquals(prevCd, cd)) {
+                                existingCurve.xs = cd.Xs.ToList();
+                                existingCurve.ys = cd.Ys.ToList();
+                                if (prevCd == null || prevCd.RealXs != cd.RealXs || prevCd.RealYs != cd.RealYs) {
+                                    existingCurve.realXs = cd.RealXs.IsDefault ? new List<int>() : cd.RealXs.ToList();
+                                    existingCurve.realYs = cd.RealYs.IsDefault ? new List<int>() : cd.RealYs.ToList();
+                                }
+                            }
                             nextCurves.Add(existingCurve);
                         } else {
-                            nextCurves.Add(new UCurve(cd.Abbr) {
+                            var createdCurve = new UCurve(cd.Abbr) {
                                 descriptor = ResolveExpressionDescriptor(project, after.TrackNo, cd.Abbr),
                                 xs = cd.Xs.ToList(),
                                 ys = cd.Ys.ToList(),
-                            });
+                            };
+                            if (!cd.RealXs.IsDefaultOrEmpty && !cd.RealYs.IsDefaultOrEmpty) {
+                                createdCurve.realXs = cd.RealXs.ToList();
+                                createdCurve.realYs = cd.RealYs.ToList();
+                            }
+                            nextCurves.Add(createdCurve);
                         }
                     }
                     vp.curves = nextCurves;
