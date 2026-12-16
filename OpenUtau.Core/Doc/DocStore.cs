@@ -37,6 +37,22 @@ namespace OpenUtau.Core.Doc {
         public long Version => Current.Version;
 
         /// <summary>
+        /// Returns the current published <see cref="ProjectDoc"/> if it corresponds to
+        /// <paramref name="project"/> (active in <see cref="DocManager"/> with matching id).
+        /// </summary>
+        public bool TryGetForProject(UProject? project, out ProjectDoc doc) {
+            if (project != null && ReferenceEquals(project, DocManager.Inst.Project)) {
+                var currentDoc = Doc;
+                if (currentDoc.Id == project.Id) {
+                    doc = currentDoc;
+                    return true;
+                }
+            }
+            doc = null!;
+            return false;
+        }
+
+        /// <summary>
         /// Publishes a new immutable <see cref="ProjectDoc"/> snapshot, bumps the session's
         /// monotonic <see cref="ProjectSession.StateVersion"/>, and notifies subscribers.
         /// </summary>

@@ -162,7 +162,7 @@ namespace OpenUtau.Core.DiffSinger {
             }
             var settings = GetSettings();
             var project = DocManager.Inst.Project;
-            if (!project.parts.Contains(part) || !IsDiffSingerPart(part)) {
+            if (!IsDiffSingerPartInProject(project, part)) {
                 return;
             }
             List<UNote> affectedNotes;
@@ -190,6 +190,21 @@ namespace OpenUtau.Core.DiffSinger {
             } catch (Exception e) {
                 Log.Warning(e, "Real-time pitch generation failed.");
             }
+        }
+
+        static bool IsDiffSingerPartInProject(UProject project, UVoicePart part) {
+            if (part == null) {
+                return false;
+            }
+            if (Execution.AppSession.Current.DocStore.TryGetForProject(project, out var doc)) {
+                if (!doc.TryGetPart(part.Id, out var partDoc) ||
+                    doc.GetTrackByNo(partDoc.TrackNo) is not { } trackDoc) {
+                    return false;
+                }
+                return string.IsNullOrEmpty(trackDoc.RendererSettings.Renderer) ||
+                    trackDoc.RendererSettings.Renderer == Render.Renderers.DIFFSINGER;
+            }
+            return project.parts.Contains(part) && IsDiffSingerPart(part);
         }
 
         static bool IsDiffSingerPart(UVoicePart part) {
