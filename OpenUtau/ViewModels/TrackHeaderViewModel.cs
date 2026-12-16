@@ -69,13 +69,20 @@ namespace OpenUtau.App.ViewModels {
                 var targetTracks = GetBatchTargetTracks()
                     .Where(t => t.Singer != singer)
                     .ToList();
-                if (targetTracks.Count > 0) {
+                if (targetTracks.Count == 1) {
+                    DocManager.Inst.StartUndoGroup("command.track.singer");
+                    ApplySingerToTrack(targetTracks[0], singer);
+                    DocManager.Inst.ExecuteCmd(new VoiceColorRemappingNotification(targetTracks[0].TrackNo, true));
+                    DocManager.Inst.EndUndoGroup();
+                } else if (targetTracks.Count > 1) {
                     DocManager.Inst.StartUndoGroup("command.track.singer");
                     foreach (var targetTrack in targetTracks) {
                         ApplySingerToTrack(targetTrack, singer);
-                        DocManager.Inst.ExecuteCmd(new VoiceColorRemappingNotification(targetTrack.TrackNo, true));
                     }
                     DocManager.Inst.EndUndoGroup();
+                    DocManager.Inst.ExecuteCmd(new VoiceColorRemappingNotification(-1, true));
+                }
+                if (targetTracks.Count > 0) {
                     UpdateRecentSingers(singer);
                     Preferences.Save();
                     MessageBus.Current.SendMessage(new PianorollRefreshEvent("Part"));
@@ -511,14 +518,15 @@ namespace OpenUtau.App.ViewModels {
         }
 
         /// <summary>
-        /// Copies this track's singer, phonemizer, renderer, mixer settings, color and expressions
-        /// to the other selected tracks (all other tracks when fewer than two are selected).
+        /// Copies this track's singer, phonemizer, renderer, color and expressions to the other
+        /// selected tracks. Mute, volume and pan are left alone. Does nothing unless this track is
+        /// part of a multi-track selection.
         /// </summary>
         public void StandardizeSettings() {
             var project = DocManager.Inst.Project;
             var targetTracks = GetBatchTargetTracks();
-            if (targetTracks.Count <= 1) {
-                targetTracks = project.tracks.ToList();
+            if (targetTracks.Count < 2) {
+                return;
             }
             var phonemizerFactory = PhonemizerFactory.Get(track.Phonemizer.Id);
             DocManager.Inst.StartUndoGroup("command.track.setting");
@@ -537,8 +545,6 @@ namespace OpenUtau.App.ViewModels {
                 }
                 DocManager.Inst.ExecuteCmd(new TrackChangeRenderSettingCommand(
                     project, targetTrack, track.RendererSettings.Clone()));
-                DocManager.Inst.ExecuteCmd(new TrackChangeSettingsCommand(
-                    project, targetTrack, track.Mute, track.Volume, track.Pan));
                 DocManager.Inst.ExecuteCmd(new ChangeTrackColorCommand(project, targetTrack, track.TrackColor));
                 DocManager.Inst.ExecuteCmd(new ConfigureExpressionsCommand(
                     project,
@@ -546,32 +552,43 @@ namespace OpenUtau.App.ViewModels {
                     targetTrack,
                     track.TrackExpressions.Select(exp => exp.Clone()).ToArray()));
             }
-            DocManager.Inst.ExecuteCmd(new VoiceColorRemappingNotification(-1, true));
             DocManager.Inst.EndUndoGroup();
+            DocManager.Inst.ExecuteCmd(new VoiceColorRemappingNotification(-1, true));
             MessageBus.Current.SendMessage(new TracksRefreshEvent());
             MessageBus.Current.SendMessage(new PianorollRefreshEvent("Part"));
             MessageBus.Current.SendMessage(new PianorollRefreshEvent("TrackColor"));
         }
 
         /// <summary>
-        /// Shifts singers one track along among the selected tracks (all tracks when fewer than two
-        /// are selected); the last track receives the first track's singer.
+        /// Shifts each selected track's singer, phonemizer and renderer settings one track along,
+        /// in track order; the last track receives the first track's. Does nothing unless this
+        /// track is part of a multi-track selection.
         /// </summary>
         public void RotateSelectedTrackSingers() {
+            var project = DocManager.Inst.Project;
             var targetTracks = GetBatchTargetTracks();
-            if (targetTracks.Count <= 1) {
-                targetTracks = DocManager.Inst.Project.tracks.ToList();
-            }
-            if (targetTracks.Count <= 1) {
+            if (targetTracks.Count < 2) {
                 return;
             }
             var singers = targetTracks.Select(t => t.Singer).ToList();
+            var sources = targetTracks.Select(t => (
+                singer: t.Singer ?? USinger.CreateMissing(string.Empty),
+                phonemizerId: t.Phonemizer?.Id,
+                renderSettings: t.RendererSettings.Clone())).ToList();
             DocManager.Inst.StartUndoGroup("command.track.singer");
             for (int i = 0; i < targetTracks.Count; i++) {
-                ApplySingerToTrack(targetTracks[i], singers[(i + 1) % singers.Count]);
+                var targetTrack = targetTracks[i];
+                var source = sources[(i + 1) % sources.Count];
+                if (targetTrack.Singer != source.singer) {
+                    DocManager.Inst.ExecuteCmd(new TrackChangeSingerCommand(project, targetTrack, source.singer));
+                }
+                if (source.phonemizerId != null && targetTrack.Phonemizer?.Id != source.phonemizerId) {
+                    TryChangePhonemizer(targetTrack, source.phonemizerId);
+                }
+                DocManager.Inst.ExecuteCmd(new TrackChangeRenderSettingCommand(project, targetTrack, source.renderSettings));
             }
-            DocManager.Inst.ExecuteCmd(new VoiceColorRemappingNotification(-1, true));
             DocManager.Inst.EndUndoGroup();
+            DocManager.Inst.ExecuteCmd(new VoiceColorRemappingNotification(-1, true));
             MessageBus.Current.SendMessage(new TracksRefreshEvent());
             MessageBus.Current.SendMessage(new PianorollRefreshEvent("Part"));
         }
