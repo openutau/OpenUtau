@@ -116,10 +116,13 @@ namespace OpenUtau.Core.DawIntegration {
             // manager's response path and the test's expected bytes read this planner.
             AddPhrase(built, built.tracks[0], lead, 0, 480);
             AddPhrase(built, built.tracks[1], harmony, 0, 960);
+            var workGraph = OpenUtau.Core.Execution.AppSession.Current.WorkGraph;
+            var leadPhrases = workGraph.GetRenderPhrases(lead);
+            var harmonyPhrases = workGraph.GetRenderPhrases(harmony);
             var planner = PlaybackManager.Inst.MixPlanner;
             planner.BeginSession(new[] {
-                new MixPlanner.SlotSpec(lead, 0, lead.renderPhrases[0].hash, 0, 2000, 2),
-                new MixPlanner.SlotSpec(harmony, 1, harmony.renderPhrases[0].hash, 0, 2000, 2),
+                new MixPlanner.SlotSpec(lead, 0, leadPhrases[0].hash, 0, 2000, 2),
+                new MixPlanner.SlotSpec(harmony, 1, harmonyPhrases[0].hash, 0, 2000, 2),
             });
             foreach (var part in new[] { lead, harmony }) {
                 int length = 2000 * DawAudio.SampleRate / 1000 * DawAudio.Channels;
@@ -127,7 +130,7 @@ namespace OpenUtau.Core.DawIntegration {
                 for (int i = 0; i < length; i++) {
                     ramp[i] = i;
                 }
-                planner.RegisterPcm(part, part.renderPhrases[0].hash, 0, 2000, 2, ramp);
+                planner.RegisterPcm(part, workGraph.GetRenderPhrases(part)[0].hash, 0, 2000, 2, ramp);
             }
             return built;
         }
@@ -146,7 +149,8 @@ namespace OpenUtau.Core.DawIntegration {
             if (phoneme.Error) {
                 throw new Exception($"phoneme failed to validate: {phoneme.ErrorException}");
             }
-            part.renderPhrases.AddRange(RenderPhrase.FromPart(project, track, part));
+            OpenUtau.Core.Execution.AppSession.Current.WorkGraph.PublishRenderPhrases(
+                part.Id, System.Collections.Immutable.ImmutableArray.CreateRange(RenderPhrase.FromPart(project, track, part)));
         }
 
         /// <summary>

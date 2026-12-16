@@ -128,6 +128,7 @@ namespace OpenUtau.Core {
         public Plugin[] Plugins { get; private set; }
         public PhonemizerFactory[] PhonemizerFactories { get; private set; }
         public UProject Project { get; private set; }
+        public Doc.ProjectDoc ProjectDoc => Execution.AppSession.Current.DocStore.Doc;
         public bool HasOpenUndoGroup => undoGroup != null;
         public List<UPart>? PartsClipboard { get; set; }
         public List<UNote>? NotesClipboard { get; set; }

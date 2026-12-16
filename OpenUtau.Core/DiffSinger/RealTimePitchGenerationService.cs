@@ -208,13 +208,23 @@ namespace OpenUtau.Core.DiffSinger {
         }
 
         static bool IsDiffSingerPart(UVoicePart part) {
-            if (part == null || part.trackNo < 0 || part.trackNo >= DocManager.Inst.Project.tracks.Count) {
+            if (part == null) {
                 return false;
             }
-            var renderer = DocManager.Inst.Project.tracks[part.trackNo].RendererSettings.Renderer;
-            return renderer != null
-                && renderer.SupportsRenderPitch
-                && renderer.SingerType == USingerType.DiffSinger;
+            var doc = DocManager.Inst.ProjectDoc;
+            if (doc.TryGetPart(part.Id, out var partDoc) && doc.GetTrackByNo(partDoc.TrackNo) is { } trackDoc) {
+                var rendererName = trackDoc.RendererSettings.Renderer;
+                if (string.IsNullOrEmpty(rendererName)) {
+                    return !string.IsNullOrEmpty(trackDoc.SingerId)
+                        && Execution.AppSession.Current.Singers.TryGet(trackDoc.SingerId, out var singerSnap)
+                        && singerSnap.SingerType == USingerType.DiffSinger;
+                }
+                var renderer = Render.Renderers.GetOrCreate(rendererName);
+                return renderer != null
+                    && renderer.SupportsRenderPitch
+                    && renderer.SingerType == USingerType.DiffSinger;
+            }
+            return false;
         }
     }
 }

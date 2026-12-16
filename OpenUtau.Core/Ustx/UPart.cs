@@ -53,7 +53,6 @@ namespace OpenUtau.Core.Ustx {
 
         [YamlIgnore] public List<UPhoneme> phonemes = new List<UPhoneme>();
         [YamlIgnore] public int phonemesRevision = 0;
-        [YamlIgnore] public List<RenderPhrase> renderPhrases = new List<RenderPhrase>();
 
         [YamlIgnore] private PhonemizerResponse phonemizerResponse;
         [YamlIgnore] private long notesTimestamp;
@@ -323,7 +322,7 @@ namespace OpenUtau.Core.Ustx {
                 PublishLivePhonemes();
             }
         // Snapshot on the UI thread; the heavy phrase build runs off-thread
-        // and fills renderPhrases when it lands.
+        // and publishes into WorkGraphEngine when it lands.
             if (!PhonemesUpToDate) {
                 ClearLivePhrases();
                 return;
@@ -358,7 +357,6 @@ namespace OpenUtau.Core.Ustx {
             lock (this) {
                 phraseGeneration = gen;
                 phraseAppliedGeneration = gen;
-                renderPhrases.Clear();
                 Execution.AppSession.Current.WorkGraph.ClearRenderPhrases(Id);
             }
             phraseGate.MarkCompleted(gen);
@@ -378,9 +376,7 @@ namespace OpenUtau.Core.Ustx {
                 applied = source.Generation > phraseAppliedGeneration;
                 if (applied) {
                     phraseAppliedGeneration = source.Generation;
-                    renderPhrases.Clear();
                     if (phrases != null) {
-                        renderPhrases.AddRange(phrases);
                         Execution.AppSession.Current.WorkGraph.PublishRenderPhrases(
                             Id, System.Collections.Immutable.ImmutableArray.Create(phrases));
                     } else {
@@ -421,16 +417,6 @@ namespace OpenUtau.Core.Ustx {
                 SkipPhonemizer = true,
             });
             DocManager.Inst.ExecuteCmd(new PhonemizedNotification(response.part));
-        }
-
-        internal RenderPartRequest GetRenderRequest() {
-            lock (this) {
-                return new RenderPartRequest() {
-                    part = this,
-                    trackNo = trackNo,
-                    phrases = renderPhrases.ToArray(),
-                };
-            }
         }
 
         public override UPart Clone() {

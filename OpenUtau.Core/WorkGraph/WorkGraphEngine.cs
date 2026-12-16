@@ -158,14 +158,9 @@ namespace OpenUtau.Core.WorkGraph {
 
         public IReadOnlyList<RenderPhrase> GetRenderPhrases(UVoicePart part) {
             ArgumentNullException.ThrowIfNull(part);
-            if (liveRenderPhrases.TryGetValue(part.Id, out var phrases)) {
-                return phrases;
-            }
-            lock (part) {
-                return part.renderPhrases.Count == 0
-                    ? ImmutableArray<RenderPhrase>.Empty
-                    : ImmutableArray.CreateRange(part.renderPhrases);
-            }
+            return liveRenderPhrases.TryGetValue(part.Id, out var phrases)
+                ? phrases
+                : ImmutableArray<RenderPhrase>.Empty;
         }
 
         public void PublishLivePhonemes(Guid partId, LivePhonemeSnapshot snapshot) {

@@ -152,11 +152,12 @@ namespace OpenUtau.Core.Pipeline {
             part.phraseGate.MarkPending(generation);
             Assert.True(PushPhraseBuild(source, part));
 
+            var workGraph = Execution.AppSession.Current.WorkGraph;
             Assert.True(WaitUntil(() => part.phraseAppliedGeneration == generation
-                    && part.renderPhrases.Count == 1
-                    && part.renderPhrases[0].hash == expected, 5000),
+                    && workGraph.GetRenderPhrases(part).Count == 1
+                    && workGraph.GetRenderPhrases(part)[0].hash == expected, 5000),
                 $"build did not land: gen={part.phraseAppliedGeneration} "
-                + $"count={part.renderPhrases.Count}");
+                + $"count={workGraph.GetRenderPhrases(part).Count}");
         }
 
         [Fact]
@@ -180,12 +181,13 @@ namespace OpenUtau.Core.Pipeline {
             PushPhraseBuild(source1, part);
             PushPhraseBuild(source2, part);
 
+            var workGraph = Execution.AppSession.Current.WorkGraph;
             var latestHash = source2.BuildPhrases()[0].hash;
             Assert.True(WaitUntil(() => part.phraseAppliedGeneration == generation2
-                    && part.renderPhrases.Count > 0
-                    && part.renderPhrases[0].hash == latestHash, 5000),
+                    && workGraph.GetRenderPhrases(part).Count > 0
+                    && workGraph.GetRenderPhrases(part)[0].hash == latestHash, 5000),
                 $"latest build did not land: gen={part.phraseAppliedGeneration} "
-                + $"count={part.renderPhrases.Count}");
+                + $"count={workGraph.GetRenderPhrases(part).Count}");
         }
 
         [Fact]
@@ -201,7 +203,7 @@ namespace OpenUtau.Core.Pipeline {
             // Let the worker run and drain.
             Thread.Sleep(1000);
             Assert.NotEqual(generation, part.phraseAppliedGeneration);
-            Assert.Empty(part.renderPhrases);
+            Assert.Empty(Execution.AppSession.Current.WorkGraph.GetRenderPhrases(part));
         }
     }
 

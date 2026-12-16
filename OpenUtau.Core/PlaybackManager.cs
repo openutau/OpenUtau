@@ -264,7 +264,7 @@ namespace OpenUtau.Core {
         public MixPlanner MixPlanner { get; } = new MixPlanner();
 
         double startMs;
-        public int StartTick => DocManager.Inst.Project.timeAxis.MsPosToTickPos(startMs);
+        public int StartTick => DocManager.Inst.ProjectDoc.TimeAxis.MsPosToTickPos(startMs);
         // Playback and pre-render share one lane: both publish into MixPlanner, so a
         // newer pass simply takes over from the older one. Export renders into its own
         // planner and keeps its own lane.
@@ -303,7 +303,7 @@ namespace OpenUtau.Core {
                 Preferences.Save();
                 metronomeEngine.SetEnabled(
                     value,
-                    PlayingMaster ? DocManager.Inst.Project.timeAxis : null,
+                    PlayingMaster ? DocManager.Inst.ProjectDoc.TimeAxis.CloneTimeAxis() : null,
                     PlayingMaster ? DocManager.Inst.playPosTick : -1);
             }
         }
@@ -456,7 +456,7 @@ namespace OpenUtau.Core {
         private void StartPlayback(double startMs, MasterAdapter masterAdapter) {
             toneGenerator.EndAllTones();
             this.startMs = startMs;
-            metronomeEngine.StartPlayback(DocManager.Inst.Project.timeAxis, StartTick);
+            metronomeEngine.StartPlayback(DocManager.Inst.ProjectDoc.TimeAxis.CloneTimeAxis(), StartTick);
             var start = TimeSpan.FromMilliseconds(startMs);
             Log.Information($"StartPlayback at {start}");
             masterMix = masterAdapter;
@@ -508,7 +508,7 @@ namespace OpenUtau.Core {
             if (AudioOutput != null && AudioOutput.PlaybackState == PlaybackState.Playing && PlayingMaster && masterMix != null) {
 
                 double ms = (AudioOutput.GetPosition() / sizeof(float) - masterMix.Waited / 2) * 1000.0 / 44100;
-                int tick = DocManager.Inst.Project.timeAxis.MsPosToTickPos(startMs + ms);
+                int tick = DocManager.Inst.ProjectDoc.TimeAxis.MsPosToTickPos(startMs + ms);
                 if (playbackRangeEndTick > 0 && tick >= playbackRangeEndTick) {
                     HandlePlaybackBoundary(hasPlaybackRange: true);
                     return;
@@ -538,7 +538,7 @@ namespace OpenUtau.Core {
                         endTick: playbackRangeEndTick);
                     return;
                 }
-                if (loopProjectOnPlaybackEnd && DocManager.Inst.Project.EndTick > 0) {
+                if (loopProjectOnPlaybackEnd && DocManager.Inst.ProjectDoc.EndTick > 0) {
                     Play(DocManager.Inst.Project, tick: 0);
                     return;
                 }
@@ -757,7 +757,7 @@ namespace OpenUtau.Core {
                 cmd is DelTimeSigCommand ||
                 cmd is ValidateProjectNotification) {
                 if (PlayingMaster && Metronome) {
-                    metronomeEngine.UpdateSchedule(DocManager.Inst.Project.timeAxis, DocManager.Inst.playPosTick);
+                    metronomeEngine.UpdateSchedule(DocManager.Inst.ProjectDoc.TimeAxis.CloneTimeAxis(), DocManager.Inst.playPosTick);
                 }
             } else if (cmd is LoadProjectNotification) {
                 StopPlaybackCore(runDeferredPreRender: false);

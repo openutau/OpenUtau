@@ -336,18 +336,14 @@ namespace OpenUtau.Core.Render {
             var workGraph = AppSession.Current.WorkGraph;
             var requests = new List<RenderPartRequest>(parts.Length);
             foreach (var (part, partTrackNo) in parts) {
-                if (workGraph.TryGetRenderPhrases(part.Id, out var graphPhrases)) {
-                    requests.Add(new RenderPartRequest() {
-                        part = part,
-                        trackNo = partTrackNo,
-                        phrases = graphPhrases.ToArray(),
-                    });
-                } else {
-                    var req = part.GetRenderRequest();
-                    if (req != null) {
-                        requests.Add(req);
-                    }
-                }
+                var phrases = workGraph.TryGetRenderPhrases(part.Id, out var graphPhrases)
+                    ? graphPhrases.ToArray()
+                    : Array.Empty<RenderPhrase>();
+                requests.Add(new RenderPartRequest() {
+                    part = part,
+                    trackNo = partTrackNo,
+                    phrases = phrases,
+                });
             }
             foreach (var request in requests) {
                 if (endTick != -1) {

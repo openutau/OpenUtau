@@ -31,28 +31,29 @@ namespace OpenUtau.Core {
             }
             return ids;
         }
+        protected static ProjectDoc EnsurePartDurationForLastNote(ProjectDoc doc, Guid partId, Guid lastNoteId) {
+            if (!doc.TryGetPart(partId, out var part) || part is not VoicePartDoc vp) {
+                return doc;
+            }
+            for (int i = vp.Notes.Length - 1; i >= 0; i--) {
+                if (vp.Notes[i].Id == lastNoteId) {
+                    doc.TimeAxis.TickPosToBarBeat(vp.Position + vp.Notes[i].End - 1, out int bar, out int _, out int _);
+                    int minDurTick = doc.TimeAxis.BarBeatToTickPos(bar + 2, 0) - vp.Position;
+                    return vp.Duration < minDurTick ? ProjectDocReducers.ResizePart(doc, partId, minDurTick) : doc;
+                }
+            }
+            return doc;
+        }
     }
 
     public class AddNoteCommand : NoteCommand {
         readonly UProject? project;
-        readonly int NewPartDuration;
         protected override UProject? TargetProject => project ?? DocManager.Inst.Project;
         public AddNoteCommand(UVoicePart part, UNote note, UProject? project = null) : base(part, note) {
             this.project = project;
-            int minDurTick = part.GetMinDurTickForNoteEdit(project ?? DocManager.Inst.Project, note.End);
-            if (part.Duration < minDurTick) {
-                NewPartDuration = minDurTick;
-            }
         }
         public AddNoteCommand(UVoicePart part, List<UNote> notes, UProject? project = null) : base(part, notes) {
             this.project = project;
-            var note = notes.LastOrDefault();
-            if (note != null) {
-                int minDurTick = part.GetMinDurTickForNoteEdit(project ?? DocManager.Inst.Project, note.End);
-                if (part.Duration < minDurTick) {
-                    NewPartDuration = minDurTick;
-                }
-            }
         }
         public override string ToString() => "Add note";
         public override ProjectDoc Reduce(ProjectDoc doc) {
@@ -84,8 +85,8 @@ namespace OpenUtau.Core {
                 noteDocs[i] = MutableProjectBridge.FromMutable(Notes[i]);
             }
             var nextDoc = ProjectDocReducers.AddNotes(doc, Part.Id, noteDocs);
-            if (NewPartDuration > 0) {
-                nextDoc = ProjectDocReducers.ResizePart(nextDoc, Part.Id, NewPartDuration);
+            if (Notes.Length > 0) {
+                nextDoc = EnsurePartDurationForLastNote(nextDoc, Part.Id, Notes[^1].Id);
             }
             return nextDoc;
         }
@@ -107,61 +108,37 @@ namespace OpenUtau.Core {
 
     public class MoveNoteCommand : NoteCommand {
         readonly int DeltaPos, DeltaNoteNum;
-        readonly int NewPartDuration;
         public MoveNoteCommand(UVoicePart part, UNote note, int deltaPos, int deltaNoteNum) : base(part, note) {
             DeltaPos = deltaPos;
             DeltaNoteNum = deltaNoteNum;
-            int minDurTick = part.GetMinDurTickForNoteEdit(DocManager.Inst.Project, note.End + deltaPos);
-            if (part.Duration < minDurTick) {
-                NewPartDuration = minDurTick;
-            }
         }
         public MoveNoteCommand(UVoicePart part, List<UNote> notes, int deltaPos, int deltaNoteNum) : base(part, notes) {
             DeltaPos = deltaPos;
             DeltaNoteNum = deltaNoteNum;
-            var note = notes.LastOrDefault();
-            if (note != null) {
-                int minDurTick = part.GetMinDurTickForNoteEdit(DocManager.Inst.Project, note.End + deltaPos);
-                if (part.Duration < minDurTick) {
-                    NewPartDuration = minDurTick;
-                }
-            }
         }
         public override string ToString() => $"Move {Notes.Length} notes";
         public override ProjectDoc Reduce(ProjectDoc doc) {
             var next = ProjectDocReducers.MoveNotes(doc, Part.Id, NoteIds(), DeltaPos, DeltaNoteNum);
-            if (NewPartDuration > 0) {
-                next = ProjectDocReducers.ResizePart(next, Part.Id, NewPartDuration);
+            if (Notes.Length > 0) {
+                next = EnsurePartDurationForLastNote(next, Part.Id, Notes[^1].Id);
             }
             return next;
         }
     }
 
     public class ResizeNoteCommand : NoteCommand {
-        readonly int NewPartDuration;
         readonly int DeltaDur;
         public ResizeNoteCommand(UVoicePart part, UNote note, int deltaDur) : base(part, note) {
             DeltaDur = deltaDur;
-            int minDurTick = part.GetMinDurTickForNoteEdit(DocManager.Inst.Project, note.End + deltaDur);
-            if (part.Duration < minDurTick) {
-                NewPartDuration = minDurTick;
-            }
         }
         public ResizeNoteCommand(UVoicePart part, List<UNote> notes, int deltaDur) : base(part, notes) {
             DeltaDur = deltaDur;
-            var note = notes.LastOrDefault();
-            if (note != null) {
-                int minDurTick = part.GetMinDurTickForNoteEdit(DocManager.Inst.Project, note.End + deltaDur);
-                if (part.Duration < minDurTick) {
-                    NewPartDuration = minDurTick;
-                }
-            }
         }
         public override string ToString() => $"Change {Notes.Length} notes duration";
         public override ProjectDoc Reduce(ProjectDoc doc) {
             var next = ProjectDocReducers.ResizeNotes(doc, Part.Id, NoteIds(), DeltaDur);
-            if (NewPartDuration > 0) {
-                next = ProjectDocReducers.ResizePart(next, Part.Id, NewPartDuration);
+            if (Notes.Length > 0) {
+                next = EnsurePartDurationForLastNote(next, Part.Id, Notes[^1].Id);
             }
             return next;
         }
