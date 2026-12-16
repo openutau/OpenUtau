@@ -58,11 +58,23 @@ namespace OpenUtau.Core {
         private Doc.ProjectDoc EnsureDocSynced() {
             var session = Execution.AppSession.Current;
             var currentDoc = session.DocStore.Doc;
-            if (currentDoc.Id != Project.Id) {
+            if (undoGroupDocDirty || currentDoc.Id != Project.Id) {
+                undoGroupDocDirty = false;
                 PublishProjectDoc();
                 currentDoc = session.DocStore.Doc;
             }
             return currentDoc;
+        }
+
+        private void ApplyDocEditCommand(DocEditCommand docCmd) {
+            var before = EnsureDocSynced();
+            var after = docCmd.Reduce(before);
+            if (!ReferenceEquals(before, after)) {
+                lock (Project) {
+                    Doc.MutableProjectBridge.ApplyToMutable(Project, before, after);
+                }
+                PublishReducedDoc(after);
+            }
         }
 
         private void PublishReducedDoc(Doc.ProjectDoc reduced) {
@@ -242,6 +254,7 @@ namespace OpenUtau.Core {
         readonly Doc.DocUndoStack undoStack = new Doc.DocUndoStack();
         UCommandGroup? undoGroup = null;
         bool undoGroupHasDocEdits = false;
+        bool undoGroupDocDirty = false;
         // Validation owed by the commands since the last frame, merged into one.
         ValidateOptions? pendingValidate;
         long savedEntryId = 0;
@@ -420,6 +433,7 @@ namespace OpenUtau.Core {
                     undoStack.Clear();
                     undoGroup = null;
                     undoGroupHasDocEdits = false;
+                    undoGroupDocDirty = false;
                     pendingValidate = null;
                     savedEntryId = 0;
                     autosavedEntryId = 0;
@@ -496,8 +510,16 @@ namespace OpenUtau.Core {
                 return;
             }
             undoGroup.Commands.Add(cmd);
-            lock (Project) {
-                cmd.Execute();
+            if (cmd is DocEditCommand docCmd) {
+                ApplyDocEditCommand(docCmd);
+                undoGroupHasDocEdits = true;
+            } else {
+                lock (Project) {
+                    cmd.Execute();
+                }
+                if (undoGroup.DeferValidate) {
+                    undoGroupDocDirty = true;
+                }
             }
             if (!cmd.Silent) {
                 // A drag runs one command per pointer move; EndUndoGroup logs the
@@ -508,7 +530,10 @@ namespace OpenUtau.Core {
             if (!undoGroup.DeferValidate) {
                 Pipeline.DocumentSnapshotStore.Inst.Invalidate(cmd.Impact);
                 QueueValidate(cmd.ValidateOptions);
-                PublishProjectDoc();
+                if (cmd is not DocEditCommand ||
+                    (!cmd.ValidateOptions.SkipTiming && RequestFrame == null && Project.parts.Any(p => p is UWavePart))) {
+                    PublishProjectDoc();
+                }
                 ScheduleRealCurveRefresh(cmd);
             }
         }
@@ -540,6 +565,7 @@ namespace OpenUtau.Core {
             var impact = notification?.Impact ?? Pipeline.ImpactSet.All;
             if (undoGroup != null) {
                 undoGroupHasDocEdits = true;
+                undoGroup.HasDirectDocEdits = true;
                 undoStack.Record(before, after, nameKey);
                 if (notification != null) {
                     Publish(notification);
@@ -659,6 +685,7 @@ namespace OpenUtau.Core {
             undoStack.BeginGroup(beforeDoc, nameKey);
             undoGroup = new UCommandGroup(nameKey, deferValidate);
             undoGroupHasDocEdits = false;
+            undoGroupDocDirty = false;
             Log.Debug("undoGroup started");
         }
 
@@ -687,10 +714,18 @@ namespace OpenUtau.Core {
             }
             if (undoGroupHasDocEdits) {
                 if (hasCommands) {
-                    PublishProjectDoc();
+                    if (undoGroup.Commands.Any(c => c is not DocEditCommand) ||
+                        undoGroup.DeferValidate ||
+                        Project.parts.Any(p => p is UWavePart)) {
+                        PublishProjectDoc();
+                    }
                     Log.Information("Undo group {Name}: {Commands}", undoGroup.NameKey, DescribeCommands(undoGroup.Commands));
+                    undoGroup.Merge();
+                    undoGroup.SnapshotUndo = true;
+                    undoStack.CommitGroup(Execution.AppSession.Current.DocStore.Doc, tag: undoGroup, recordIfUnchanged: true);
+                } else {
+                    undoStack.CommitGroup(Execution.AppSession.Current.DocStore.Doc);
                 }
-                undoStack.CommitGroup(Execution.AppSession.Current.DocStore.Doc);
             } else if (hasCommands) {
                 PublishProjectDoc();
                 Log.Information("Undo group {Name}: {Commands}", undoGroup.NameKey, DescribeCommands(undoGroup.Commands));
@@ -702,6 +737,7 @@ namespace OpenUtau.Core {
             ScheduleRealCurveRefresh(undoGroup.Commands);
             undoGroup = null;
             undoGroupHasDocEdits = false;
+            undoGroupDocDirty = false;
             ExecuteCmd(new PreRenderNotification());
         }
 
@@ -720,8 +756,13 @@ namespace OpenUtau.Core {
             RealTimePitchGenerationService.SuppressCallbacks = true;
             try {
                 foreach (var cmd in commandList) {
-                    lock (Project) {
-                        cmd.Execute();
+                    if (cmd is DocEditCommand docCmd) {
+                        ApplyDocEditCommand(docCmd);
+                    } else {
+                        lock (Project) {
+                            cmd.Execute();
+                        }
+                        undoGroupDocDirty = true;
                     }
                     Publish(cmd);
                 }
@@ -731,6 +772,7 @@ namespace OpenUtau.Core {
                         ExecuteCmd(new PreRenderNotification());
                     }
                 }
+                undoGroupDocDirty = false;
                 PublishProjectDoc();
             } finally {
                 RealTimePitchGenerationService.SuppressCallbacks = false;
@@ -742,7 +784,7 @@ namespace OpenUtau.Core {
                 Log.Error("No active undoGroup to rollback.");
                 return;
             }
-            var currentDoc = Execution.AppSession.Current.DocStore.Doc;
+            var currentDoc = EnsureDocSynced();
             var rollbackDoc = undoStack.RollbackGroup();
             BumpRevision();
             if (undoGroupHasDocEdits) {
@@ -753,7 +795,12 @@ namespace OpenUtau.Core {
                     }
                     PublishReducedDoc(rollbackDoc);
                     ValidateAndRefresh();
-                    Publish(new ValidateProjectNotification(), true);
+                    for (int i = undoGroup.Commands.Count - 1; i >= 0; i--) {
+                        Publish(undoGroup.Commands[i], true);
+                    }
+                    if (undoGroup.Commands.Count == 0 || undoGroup.HasDirectDocEdits) {
+                        Publish(new ValidateProjectNotification(), true);
+                    }
                 }
                 if (undoGroup.Commands.Count > 0) {
                     ScheduleRealCurveRefresh(undoGroup.Commands);
@@ -774,6 +821,8 @@ namespace OpenUtau.Core {
                 undoGroup.Commands.Clear();
             }
             undoGroupHasDocEdits = false;
+            undoGroupDocDirty = false;
+            undoGroup.HasDirectDocEdits = false;
             undoStack.BeginGroup(Execution.AppSession.Current.DocStore.Doc, undoGroup.NameKey);
             ExecuteCmd(new PreRenderNotification());
         }
@@ -784,7 +833,7 @@ namespace OpenUtau.Core {
                 return;
             }
             BumpRevision();
-            if (entry.Tag is UCommandGroup group) {
+            if (entry.Tag is UCommandGroup group && !group.SnapshotUndo) {
                 InvalidateGroup(group.Commands);
                 for (int i = group.Commands.Count - 1; i >= 0; i--) {
                     var cmd = group.Commands[i];
@@ -797,13 +846,27 @@ namespace OpenUtau.Core {
                 PublishProjectDoc();
                 ScheduleRealCurveRefresh(group.Commands);
             } else {
-                Pipeline.DocumentSnapshotStore.Inst.Invalidate(Pipeline.ImpactSet.All);
+                var snapGroup = entry.Tag as UCommandGroup;
+                var groupCommands = snapGroup?.Commands;
+                if (groupCommands != null && groupCommands.Count > 0 && !snapGroup!.HasDirectDocEdits) {
+                    InvalidateGroup(groupCommands);
+                } else {
+                    Pipeline.DocumentSnapshotStore.Inst.Invalidate(Pipeline.ImpactSet.All);
+                }
                 lock (Project) {
                     Doc.MutableProjectBridge.ApplyToMutable(Project, entry.After, entry.Before);
                 }
                 PublishReducedDoc(entry.Before);
                 ValidateAndRefresh();
-                Publish(new ValidateProjectNotification(), true);
+                if (groupCommands != null && groupCommands.Count > 0) {
+                    for (int i = groupCommands.Count - 1; i >= 0; i--) {
+                        Publish(groupCommands[i], true);
+                    }
+                    ScheduleRealCurveRefresh(groupCommands);
+                }
+                if (groupCommands == null || groupCommands.Count == 0 || snapGroup!.HasDirectDocEdits) {
+                    Publish(new ValidateProjectNotification(), true);
+                }
             }
             ExecuteCmd(new PreRenderNotification());
         }
@@ -814,7 +877,7 @@ namespace OpenUtau.Core {
                 return;
             }
             BumpRevision();
-            if (entry.Tag is UCommandGroup group) {
+            if (entry.Tag is UCommandGroup group && !group.SnapshotUndo) {
                 InvalidateGroup(group.Commands);
                 for (var i = 0; i < group.Commands.Count; i++) {
                     var cmd = group.Commands[i];
@@ -827,13 +890,27 @@ namespace OpenUtau.Core {
                 PublishProjectDoc();
                 ScheduleRealCurveRefresh(group.Commands);
             } else {
-                Pipeline.DocumentSnapshotStore.Inst.Invalidate(Pipeline.ImpactSet.All);
+                var snapGroup = entry.Tag as UCommandGroup;
+                var groupCommands = snapGroup?.Commands;
+                if (groupCommands != null && groupCommands.Count > 0 && !snapGroup!.HasDirectDocEdits) {
+                    InvalidateGroup(groupCommands);
+                } else {
+                    Pipeline.DocumentSnapshotStore.Inst.Invalidate(Pipeline.ImpactSet.All);
+                }
                 lock (Project) {
                     Doc.MutableProjectBridge.ApplyToMutable(Project, entry.Before, entry.After);
                 }
                 PublishReducedDoc(entry.After);
                 ValidateAndRefresh();
-                Publish(new ValidateProjectNotification());
+                if (groupCommands != null && groupCommands.Count > 0) {
+                    for (int i = 0; i < groupCommands.Count; i++) {
+                        Publish(groupCommands[i]);
+                    }
+                    ScheduleRealCurveRefresh(groupCommands);
+                }
+                if (groupCommands == null || groupCommands.Count == 0 || snapGroup!.HasDirectDocEdits) {
+                    Publish(new ValidateProjectNotification());
+                }
             }
             ExecuteCmd(new PreRenderNotification());
         }

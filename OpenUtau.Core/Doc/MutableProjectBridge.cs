@@ -559,7 +559,7 @@ namespace OpenUtau.Core.Doc {
             return true;
         }
 
-        private static ExpressionDescriptorDoc FromMutable(UExpressionDescriptor d, ExpressionDescriptorDoc? previous) {
+        internal static ExpressionDescriptorDoc FromMutable(UExpressionDescriptor d, ExpressionDescriptorDoc? previous = null) {
             if (previous != null && ExpressionDescriptorEquals(previous, d)) {
                 return previous;
             }
@@ -842,6 +842,15 @@ namespace OpenUtau.Core.Doc {
             if (before.FilePath != after.FilePath) project.FilePath = after.FilePath;
             if (before.Saved != after.Saved) project.Saved = after.Saved;
 
+            bool expressionsChanged = before.Expressions != after.Expressions;
+            if (expressionsChanged) {
+                var nextExprs = new Dictionary<string, UExpressionDescriptor>(after.Expressions.Length);
+                foreach (var kv in after.Expressions) {
+                    nextExprs[kv.Key] = ToMutable(kv.Value);
+                }
+                project.expressions = nextExprs;
+            }
+
             if (!ReferenceEquals(before.TimeAxis, after.TimeAxis)) {
                 project.timeSignatures = after.TimeAxis.TimeSignatures
                     .Select(ts => new UTimeSignature(ts.BarPosition, ts.BeatPerBar, ts.BeatUnit))
@@ -853,6 +862,10 @@ namespace OpenUtau.Core.Doc {
             }
 
             if (before.Tracks != after.Tracks) {
+                var beforeTracks = new Dictionary<Guid, TrackDoc>(before.Tracks.Length);
+                foreach (var bt in before.Tracks) {
+                    beforeTracks[bt.Id] = bt;
+                }
                 var existingTracks = new Dictionary<Guid, UTrack>(project.tracks.Count);
                 foreach (var t in project.tracks) {
                     existingTracks[t.Id] = t;
@@ -860,6 +873,7 @@ namespace OpenUtau.Core.Doc {
                 var nextTracks = new List<UTrack>(after.Tracks.Length);
                 List<UTrack>? createdTracks = null;
                 foreach (var td in after.Tracks) {
+                    beforeTracks.TryGetValue(td.Id, out var prevTd);
                     if (existingTracks.TryGetValue(td.Id, out var track)) {
                         track.TrackNo = td.TrackNo;
                         track.TrackName = td.TrackName;
@@ -870,6 +884,10 @@ namespace OpenUtau.Core.Doc {
                         track.Volume = td.Volume;
                         track.Pan = td.Pan;
                         track.ExpressionGraph = td.ExpressionGraph;
+                        if (prevTd == null || prevTd.TrackExpressions != td.TrackExpressions) {
+                            track.TrackExpressions = td.TrackExpressions.Select(ToMutable).ToList();
+                            expressionsChanged = true;
+                        }
                         nextTracks.Add(track);
                     } else {
                         var createdTrack = CreateTrackFromDoc(td);
@@ -919,6 +937,14 @@ namespace OpenUtau.Core.Doc {
                     }
                 }
                 project.parts = nextParts;
+            }
+
+            if (expressionsChanged) {
+                foreach (var part in project.parts) {
+                    if (part is UVoicePart && part.trackNo >= 0 && part.trackNo < project.tracks.Count) {
+                        part.AfterLoad(project, project.tracks[part.trackNo]);
+                    }
+                }
             }
         }
 

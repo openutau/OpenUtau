@@ -107,6 +107,20 @@ namespace OpenUtau.Core.Doc {
             return doc.Key == key ? doc : doc with { Key = key };
         }
 
+        public static ProjectDoc ConfigureExpressions(
+            ProjectDoc doc,
+            ImmutableArray<KeyValuePair<string, ExpressionDescriptorDoc>> projectExpressions,
+            Guid? trackId = null,
+            ImmutableArray<ExpressionDescriptorDoc>? trackExpressions = null) {
+            ArgumentNullException.ThrowIfNull(doc);
+            var next = doc with { Expressions = projectExpressions };
+            if (trackId.HasValue && trackExpressions.HasValue) {
+                var trackExps = trackExpressions.Value;
+                next = UpdateTrack(next, trackId.Value, t => t with { TrackExpressions = trackExps });
+            }
+            return next;
+        }
+
         // --- Tracks ---
 
         public static ProjectDoc AddTrack(ProjectDoc doc, TrackDoc track) {
