@@ -110,6 +110,24 @@ namespace OpenUtau.Core {
         }
 
         [Fact]
+        public void PlatformCommandOverridesTheDefault() {
+            // Python is "python3" on Unix and "python" on Windows; one manifest serves both.
+            WriteManifest("name: Py\ncommand: python3\ncommand_windows: python\n");
+            var tool = StemSeparatorRegistry.Load(root, "py", "stem-separator.yaml")!;
+
+            var expected = OperatingSystem.IsWindows() ? "python" : "python3";
+            Assert.Equal(expected, tool.PlatformCommand());
+            Assert.Equal(expected, tool.CreateStartInfo("/in.wav", "/out").FileName);
+        }
+
+        [Fact]
+        public void MissingPlatformOverrideFallsBack() {
+            WriteManifest(ManifestYaml);
+            var tool = StemSeparatorRegistry.Load(root, "vocal-remover", "stem-separator.yaml")!;
+            Assert.Equal("python3", tool.PlatformCommand());
+        }
+
+        [Fact]
         public void BareCommandsStayOnPath() {
             WriteManifest(ManifestYaml);
             var tool = StemSeparatorRegistry.Load(root, "vocal-remover", "stem-separator.yaml")!;

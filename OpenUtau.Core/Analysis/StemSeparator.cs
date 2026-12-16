@@ -42,6 +42,10 @@ namespace OpenUtau.Core.Analysis {
         public string name = string.Empty;
         /// <summary>Executable to run. A relative path is resolved against the package root.</summary>
         public string command = string.Empty;
+        /// <summary>Optional override of <see cref="command"/> for one platform, e.g. <c>python</c> on Windows.</summary>
+        public string command_linux = string.Empty;
+        public string command_macos = string.Empty;
+        public string command_windows = string.Empty;
         /// <summary>Arguments, one per list item. Placeholders are substituted, not shell-expanded.</summary>
         public string[] args = [];
         /// <summary>Upper bound for one separation; the process is killed when it expires.</summary>
@@ -68,7 +72,7 @@ namespace OpenUtau.Core.Analysis {
         /// </summary>
         public ProcessStartInfo CreateStartInfo(string inputPath, string outputDirectory) {
             var info = new ProcessStartInfo {
-                FileName = ResolveCommand(Manifest.command),
+                FileName = ResolveCommand(PlatformCommand()),
                 WorkingDirectory = PackagePath,
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -79,6 +83,15 @@ namespace OpenUtau.Core.Analysis {
                 info.ArgumentList.Add(Expand(arg, inputPath, outputDirectory));
             }
             return info;
+        }
+
+        /// <summary>The command to use on this platform, falling back to <see cref="StemSeparatorManifest.command"/>.</summary>
+        public string PlatformCommand() {
+            string overrideCommand =
+                OperatingSystem.IsWindows() ? Manifest.command_windows :
+                OperatingSystem.IsMacOS() ? Manifest.command_macos :
+                Manifest.command_linux;
+            return string.IsNullOrWhiteSpace(overrideCommand) ? Manifest.command : overrideCommand;
         }
 
         public string ResolveCommand(string command) {
