@@ -149,4 +149,7 @@
     <PropertyGroup>
         <DefineConstants Condition="$([MSBuild]::IsOSPlatform('OSX'))">$(DefineConstants);MACOS</DefineConstants>
     </PropertyGroup>
+    <PropertyGroup>
+        <NoWarn>$(NoWarn);AVLN3001</NoWarn>
+    </PropertyGroup>
 </Project>
