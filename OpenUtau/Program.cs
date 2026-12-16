@@ -88,7 +88,7 @@ namespace OpenUtau.App {
                 });
             
             if (OS.IsLinux() && Core.Util.Preferences.Default.UseWayland) {
-                builder.UseWaylandWithFallback();
+                builder = builder.UseWaylandWithFallback();
             }
             
             return builder.With(new X11PlatformOptions {
