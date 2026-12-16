@@ -117,6 +117,8 @@ namespace OpenUtau.App.Controls {
                     foreach (var (trackId, header) in trackHeaders) {
                         if (header.ViewModel != null) {
                             header.ViewModel.IsSelected = e.selectedTrackIds.Contains(trackId);
+                            header.ViewModel.IsInMultiSelection =
+                                header.ViewModel.IsSelected && e.selectedTrackIds.Count > 1;
                         }
                     }
                 });
@@ -193,6 +195,7 @@ namespace OpenUtau.App.Controls {
             var vm = new TrackHeaderViewModel(track);
             if (DataContext is TracksViewModel tracksViewModel) {
                 vm.IsSelected = tracksViewModel.SelectedTrackIds.Contains(track.Id);
+                vm.IsInMultiSelection = vm.IsSelected && tracksViewModel.SelectedTrackIds.Count > 1;
             }
             var header = new TrackHeader() {
                 DataContext = vm,

@@ -39,6 +39,7 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial bool Muted { get; set; }
         [Reactive] public partial bool Solo { get; set; }
         [Reactive] public partial bool IsSelected { get; set; }
+        [Reactive] public partial bool IsInMultiSelection { get; set; }
         [Reactive] public partial Bitmap? Avatar { get; set; }
         [Reactive] public partial double AvatarHeight { get; set; }
         [Reactive] public partial bool IsSingerVisible { get; set; }
@@ -570,7 +571,6 @@ namespace OpenUtau.App.ViewModels {
             if (targetTracks.Count < 2) {
                 return;
             }
-            var singers = targetTracks.Select(t => t.Singer).ToList();
             var sources = targetTracks.Select(t => (
                 singer: t.Singer ?? USinger.CreateMissing(string.Empty),
                 phonemizerId: t.Phonemizer?.Id,
