@@ -681,7 +681,7 @@ namespace OpenUtau.Core.Doc {
             return builder.MoveToImmutable();
         }
 
-        private static ExpressionGraphDoc FromMutable(UExpressionGraph g, ExpressionGraphDoc? previous) {
+        internal static ExpressionGraphDoc FromMutable(UExpressionGraph g, ExpressionGraphDoc? previous = null) {
             if (previous != null && ExpressionGraphEquals(previous, g)) {
                 return previous;
             }
@@ -905,6 +905,17 @@ namespace OpenUtau.Core.Doc {
             if (before.Key != after.Key) project.key = after.Key;
             if (before.FilePath != after.FilePath) project.FilePath = after.FilePath;
             if (before.Saved != after.Saved) project.Saved = after.Saved;
+
+            if (before.ExpressionGraphs != after.ExpressionGraphs) {
+                project.expressionGraphs = after.ExpressionGraphs.Length > 0
+                    ? after.ExpressionGraphs.Select(ToMutable).ToList()
+                    : null;
+            }
+            if (!ReferenceEquals(before.DefaultExpressionGraphs, after.DefaultExpressionGraphs)) {
+                project.defaultExpressionGraphs = after.DefaultExpressionGraphs.Count > 0
+                    ? new Dictionary<string, string>(after.DefaultExpressionGraphs)
+                    : null;
+            }
 
             bool expressionsChanged = before.Expressions != after.Expressions;
             if (expressionsChanged) {

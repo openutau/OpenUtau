@@ -10,6 +10,7 @@ namespace OpenUtau.Core {
         public readonly UNote[] Notes;
         public readonly UVoicePart Part;
         protected override UProject? TargetProject => DocManager.Inst.Project;
+        protected override UPart? TargetPart => Part;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
             Part = Part,

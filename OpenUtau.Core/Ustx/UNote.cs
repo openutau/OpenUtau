@@ -275,13 +275,11 @@ namespace OpenUtau.Core.Ustx {
     }
     public class ChangeNotePhonemizerCommand : NoteCommand {
         public readonly string? newOverride;
-        public readonly string? oldOverride;
         public readonly UNote _note;
 
         public ChangeNotePhonemizerCommand(UVoicePart part, UNote note, string? newOverride) : base(part, note) {
             this._note = note;
             this.newOverride = newOverride;
-            this.oldOverride = note.PhonemizerOverride;
         }
         public override string ToString() => "Change note phonemizer";
         public override Doc.ProjectDoc Reduce(Doc.ProjectDoc doc) =>

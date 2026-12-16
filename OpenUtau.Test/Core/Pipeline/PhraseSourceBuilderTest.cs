@@ -239,6 +239,7 @@ namespace OpenUtau.Core.Pipeline {
     /// ImpactSet-driven invalidation of the incremental snapshot store. Unique
     /// ids keep the shared singleton from interfering with other tests.
     /// </summary>
+    [Collection(RenderSingletonCollection.Name)]
     public class DocumentSnapshotStoreTest {
         const int TrackNo = 9999;
         readonly DocumentSnapshotStore store = DocumentSnapshotStore.Inst;

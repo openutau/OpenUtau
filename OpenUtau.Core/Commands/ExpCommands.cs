@@ -12,6 +12,7 @@ namespace OpenUtau.Core {
         public UNote Note;
         public string Key;
         protected override UProject? TargetProject => DocManager.Inst.Project;
+        protected override UPart? TargetPart => Part;
         public override Pipeline.ImpactSet Impact => Pipeline.ImpactSet.CurvesOf(Part, Key);
         public override ValidateOptions ValidateOptions
             => new ValidateOptions {
