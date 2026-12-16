@@ -83,7 +83,7 @@ namespace OpenUtau.App.Views {
                 if (!open.TryGetValue(track.Id, out var dialog) || dialog != this) {
                     return;
                 }
-                if (cmd is LoadProjectNotification || !DocManager.Inst.Project.tracks.Exists(t => t.Id == track.Id)) {
+                if (cmd is LoadProjectNotification || !DocManager.Inst.ProjectDoc.TryGetTrack(track.Id, out _)) {
                     revertOnClose = false;
                     Close();
                 } else {

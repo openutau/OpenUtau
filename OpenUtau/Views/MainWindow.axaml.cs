@@ -156,9 +156,8 @@ namespace OpenUtau.App.Views {
         }
 
         void OnEditTimeSignature(object sender, PointerPressedEventArgs args) {
-            var project = DocManager.Inst.Project;
-            var timeSig = project.timeSignatures[0];
-            var dialog = new TimeSignatureDialog(timeSig.beatPerBar, timeSig.beatUnit);
+            var timeSig = DocManager.Inst.ProjectDoc.TimeAxis.TimeSignatures[0];
+            var dialog = new TimeSignatureDialog(timeSig.BeatPerBar, timeSig.BeatUnit);
             dialog.OnOk = (beatPerBar, beatUnit) => {
                 viewModel.PlaybackViewModel.SetTimeSignature(beatPerBar, beatUnit);
             };
@@ -168,10 +167,9 @@ namespace OpenUtau.App.Views {
         }
 
         void OnEditBpm(object sender, PointerPressedEventArgs args) {
-            var project = DocManager.Inst.Project;
             var dialog = new TypeInDialog();
             dialog.Title = "BPM";
-            dialog.SetText(project.tempos[0].bpm.ToString());
+            dialog.SetText(DocManager.Inst.ProjectDoc.TimeAxis.Tempos[0].Bpm.ToString());
             dialog.TextBox.AddHandler(PointerWheelChangedEvent, (s, e) => {
                 if (double.TryParse(dialog.TextBox.Text, out double bpm)) {
                     dialog.SetText(HandleBpmScroll(bpm, e).ToString());
@@ -282,8 +280,8 @@ namespace OpenUtau.App.Views {
 
         private void AddTimeSigChange(int bar) {
             var project = DocManager.Inst.Project;
-            var timeSig = project.timeAxis.TimeSignatureAtBar(bar);
-            var dialog = new TimeSignatureDialog(timeSig.beatPerBar, timeSig.beatUnit);
+            var timeSig = DocManager.Inst.ProjectDoc.TimeAxis.TimeSignatureAtBar(bar);
+            var dialog = new TimeSignatureDialog(timeSig.BeatPerBar, timeSig.BeatUnit);
             dialog.OnOk = (beatPerBar, beatUnit) => {
                 DocManager.Inst.StartUndoGroup("command.project.timesignature");
                 DocManager.Inst.ExecuteCmd(new AddTimeSigCommand(
@@ -474,7 +472,7 @@ namespace OpenUtau.App.Views {
                     return;
                 }
                 // Imports tempo for new projects, otherwise asks the user.
-                bool importTempo = DocManager.Inst.Project.parts.Count == 0;
+                bool importTempo = DocManager.Inst.ProjectDoc.Parts.Length == 0;
                 if (!importTempo && loadedProjects[0].tempos.Count > 0) {
                     var tempoString = string.Join("\n",
                         loadedProjects[0].tempos
@@ -1093,10 +1091,10 @@ namespace OpenUtau.App.Views {
                 switch (args.Key) {
                     // solo
                     case Key.S: {
-                        var tracks = DocManager.Inst.Project.tracks;
+                        var tracks = DocManager.Inst.ProjectDoc.Tracks;
                         var trackNos = viewModel.TracksViewModel.SelectedParts
                             .Select(p => p.trackNo)
-                            .Where(n => n >= 0 && n < tracks.Count)
+                            .Where(n => n >= 0 && n < tracks.Length)
                             .Distinct()
                             .ToList();
                         if (trackNos.Count > 0) {
@@ -1114,10 +1112,10 @@ namespace OpenUtau.App.Views {
                     }
                     // mute
                     case Key.M: {
-                        var tracks = DocManager.Inst.Project.tracks;
+                        var tracks = DocManager.Inst.ProjectDoc.Tracks;
                         var trackNos = viewModel.TracksViewModel.SelectedParts
                             .Select(p => p.trackNo)
-                            .Where(n => n >= 0 && n < tracks.Count)
+                            .Where(n => n >= 0 && n < tracks.Length)
                             .Distinct()
                             .ToList();
                         if (trackNos.Count > 0) {
@@ -1231,7 +1229,7 @@ namespace OpenUtau.App.Views {
                         try {
                             var loadedProjects = Formats.ReadProjects(projectFiles);
                             // Imports tempo for new projects, otherwise asks the user.
-                            bool importTempo = DocManager.Inst.Project.parts.Count == 0;
+                            bool importTempo = DocManager.Inst.ProjectDoc.Parts.Length == 0;
                             if (!importTempo && loadedProjects[0].tempos.Count > 0) {
                                 var tempoString = string.Join("\n",
                                     loadedProjects[0].tempos
@@ -2327,7 +2325,7 @@ namespace OpenUtau.App.Views {
                 }
                 notificationManager.Show(ToastControl.GetNotification(toast, this));
             } else if (cmd is VoiceColorRemappingNotification voicecolorNotif) {
-                if (voicecolorNotif.TrackNo < 0 || DocManager.Inst.Project.tracks.Count <= voicecolorNotif.TrackNo) {
+                if (voicecolorNotif.TrackNo < 0 || DocManager.Inst.ProjectDoc.Tracks.Length <= voicecolorNotif.TrackNo) {
                     // Verify whether remapping is required when the voice color lineup changes
                     ValidateTracksVoiceColor();
                 } else {
