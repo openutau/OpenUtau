@@ -2,43 +2,36 @@
 using System.Collections.Generic;
 using System.Linq;
 using OpenUtau.Api;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.Core {
-    public abstract class TrackCommand : UCommand {
+    public abstract class TrackCommand : DocEditCommand {
         public UProject project;
         public UTrack track;
+        protected override UProject? TargetProject => project;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
         };
-        public void UpdateTrackNo() {
-            Dictionary<int, int> trackNoRemapTable = new Dictionary<int, int>();
-            for (int i = 0; i < project.tracks.Count; i++) {
-                if (project.tracks[i].TrackNo != i) {
-                    trackNoRemapTable.Add(project.tracks[i].TrackNo, i);
-                    project.tracks[i].TrackNo = i;
-                }
-            }
-
-            foreach (var part in project.parts) {
-                if (trackNoRemapTable.Keys.Contains(part.trackNo))
-                    part.trackNo = trackNoRemapTable[part.trackNo];
-            }
-        }
     }
 
     public class AddTrackCommand : TrackCommand {
-        public AddTrackCommand(UProject project, UTrack track) { this.project = project; this.track = track; }
-        public override string ToString() { return "Add track"; }
-        public override void Execute() {
-            if (track.TrackNo < project.tracks.Count) project.tracks.Insert(track.TrackNo, track);
-            else project.tracks.Add(track);
-            if (project.tracks.Any(other => other != track && other.Id == track.Id)) {
+        public AddTrackCommand(UProject project, UTrack track) {
+            this.project = project;
+            this.track = track;
+        }
+        public override string ToString() => "Add track";
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            if (doc.Tracks.Any(t => t.Id == track.Id)) {
                 track.Id = Guid.NewGuid();
             }
-            UpdateTrackNo();
+            MutableProjectBridge.RegisterTrackInstance(project, track);
+            int insertAt = track.TrackNo >= 0 && track.TrackNo < doc.Tracks.Length
+                ? track.TrackNo
+                : doc.Tracks.Length;
+            var trackDoc = MutableProjectBridge.FromMutable(track, insertAt);
+            return ProjectDocReducers.InsertTrack(doc, trackDoc, insertAt);
         }
-        public override void Unexecute() { project.tracks.Remove(track); UpdateTrackNo(); }
     }
 
     public class RemoveTrackCommand : TrackCommand {
@@ -47,36 +40,13 @@ namespace OpenUtau.Core {
             this.project = project;
             this.track = track;
             foreach (var part in project.parts) {
-                if (part.trackNo == track.TrackNo)
+                if (part.trackNo == track.TrackNo) {
                     removedParts.Add(part);
-            }
-        }
-        public override string ToString() { return "Remove track"; }
-        public override void Execute() {
-            project.tracks.Remove(track);
-            foreach (var part in removedParts) {
-                project.parts.Remove(part);
-                if (part is UVoicePart voicePart) {
-                    project.UntrackNoteIds(voicePart.notes);
-                }
-                part.trackNo = -1;
-            }
-            UpdateTrackNo();
-        }
-        public override void Unexecute() {
-            if (track.TrackNo < project.tracks.Count)
-                project.tracks.Insert(track.TrackNo, track);
-            else
-                project.tracks.Add(track);
-            foreach (var part in removedParts) {
-                project.parts.Add(part);
-                if (part is UVoicePart voicePart) {
-                    project.TrackNoteIds(voicePart.notes);
                 }
             }
-            track.TrackNo = -1;
-            UpdateTrackNo();
         }
+        public override string ToString() => "Remove track";
+        public override ProjectDoc Reduce(ProjectDoc doc) => ProjectDocReducers.RemoveTrack(doc, track.Id);
     }
 
     public class MoveTrackCommand : TrackCommand {
@@ -87,14 +57,7 @@ namespace OpenUtau.Core {
             index = track.TrackNo + (up ? -1 : 0);
         }
         public override string ToString() => "Move track";
-        public override void Execute() {
-            project.tracks.Reverse(index, 2);
-            UpdateTrackNo();
-        }
-        public override void Unexecute() {
-            project.tracks.Reverse(index, 2);
-            UpdateTrackNo();
-        }
+        public override ProjectDoc Reduce(ProjectDoc doc) => ProjectDocReducers.SwapTracks(doc, index, index + 1);
     }
 
     public class SetTrackNoCommand : TrackCommand {
@@ -107,93 +70,76 @@ namespace OpenUtau.Core {
             oldIndex = track.TrackNo;
         }
         public override string ToString() => "Set track number";
-        public override void Execute() {
-            UTrack item = project.tracks[oldIndex];
-            project.tracks.RemoveAt(oldIndex);
-            project.tracks.Insert(newIndex, item);
-            UpdateTrackNo();
-        }
-        public override void Unexecute() {
-            UTrack item = project.tracks[newIndex];
-            project.tracks.RemoveAt(newIndex);
-            project.tracks.Insert(oldIndex, item);
-            UpdateTrackNo();
-        }
+        public override ProjectDoc Reduce(ProjectDoc doc) => ProjectDocReducers.MoveTrack(doc, oldIndex, newIndex);
     }
 
     public class RenameTrackCommand : TrackCommand {
-        readonly string newName, oldName;
+        readonly string newName;
         public RenameTrackCommand(UProject project, UTrack track, string name) {
             this.project = project;
             this.track = track;
             newName = name;
-            oldName = track.TrackName;
         }
         public override string ToString() => "Rename track";
-        public override void Execute() => track.TrackName = newName;
-        public override void Unexecute() => track.TrackName = oldName;
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.UpdateTrack(doc, track.Id, t => t.TrackName == newName ? t : t with { TrackName = newName });
     }
 
     public class ChangeTrackColorCommand : TrackCommand {
-        readonly string newName, oldName;
+        readonly string newName;
         public ChangeTrackColorCommand(UProject project, UTrack track, string colorName) {
             this.project = project;
             this.track = track;
             newName = colorName;
-            oldName = track.TrackColor;
         }
         public override string ToString() => "Change track color";
-        public override void Execute() => track.TrackColor = newName;
-        public override void Unexecute() => track.TrackColor = oldName;
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.UpdateTrack(doc, track.Id, t => t.TrackColor == newName ? t : t with { TrackColor = newName });
     }
 
     public class TrackChangeSingerCommand : TrackCommand {
-        readonly USinger newSinger, oldSinger;
+        readonly USinger? newSinger;
         public TrackChangeSingerCommand(UProject project, UTrack track, USinger newSinger) {
             this.project = project;
             this.track = track;
             this.newSinger = newSinger;
-            this.oldSinger = track.Singer;
         }
-        public override string ToString() { return "Change singer"; }
-        public override void Execute() { track.Singer = newSinger; }
-        public override void Unexecute() { track.Singer = oldSinger; }
+        public override string ToString() => "Change singer";
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            MutableProjectBridge.RegisterSingerInstance(project, track.Singer);
+            MutableProjectBridge.RegisterSingerInstance(project, newSinger);
+            string? singerId = newSinger?.Id;
+            return ProjectDocReducers.UpdateTrack(doc, track.Id, t => t.SingerId == singerId ? t : t with { SingerId = singerId });
+        }
     }
 
     public class TrackChangePhonemizerCommand : TrackCommand {
-        readonly Phonemizer newPhonemizer, oldPhonemizer;
+        readonly Phonemizer? newPhonemizer;
         public TrackChangePhonemizerCommand(UProject project, UTrack track, Phonemizer newPhonemizer) {
             this.project = project;
             this.track = track;
             this.newPhonemizer = newPhonemizer;
-            this.oldPhonemizer = track.Phonemizer;
         }
-        public override string ToString() { return "Change phonemizer"; }
-        public override void Execute() {
-            track.Phonemizer = newPhonemizer;
-        }
-        public override void Unexecute() {
-            track.Phonemizer = oldPhonemizer;
+        public override string ToString() => "Change phonemizer";
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            MutableProjectBridge.RegisterPhonemizerInstance(project, track.Id, track.Phonemizer);
+            MutableProjectBridge.RegisterPhonemizerInstance(project, track.Id, newPhonemizer);
+            string? phonemizerId = newPhonemizer?.Id;
+            return ProjectDocReducers.UpdateTrack(doc, track.Id,
+                t => t.PhonemizerName == phonemizerId ? t : t with { PhonemizerName = phonemizerId });
         }
     }
 
     public class TrackChangeRenderSettingCommand : TrackCommand {
-        readonly URenderSettings newSettings;
-        readonly URenderSettings oldSettings;
+        readonly RenderSettingsDoc newSettings;
         public TrackChangeRenderSettingCommand(UProject project, UTrack track, URenderSettings newSettings) {
             this.project = project;
             this.track = track;
-            this.newSettings = newSettings.Clone();
-            this.oldSettings = track.RendererSettings.Clone();
+            this.newSettings = new RenderSettingsDoc(newSettings.renderer, newSettings.resampler, newSettings.wavtool);
         }
-        public override string ToString() { return "Change render setting"; }
-        public override void Execute() {
-            track.RendererSettings = newSettings.Clone();
-            track.RendererSettings.Validate(track);
-        }
-        public override void Unexecute() {
-            track.RendererSettings = oldSettings.Clone();
-            track.RendererSettings.Validate(track);
-        }
+        public override string ToString() => "Change render setting";
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.UpdateTrack(doc, track.Id,
+                t => t.RendererSettings.Equals(newSettings) ? t : t with { RendererSettings = newSettings });
     }
 }

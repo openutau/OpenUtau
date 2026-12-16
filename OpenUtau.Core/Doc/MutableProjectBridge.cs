@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using OpenUtau.Api;
 using OpenUtau.Core.ExpressionGraph;
 using OpenUtau.Core.Ustx;
 
@@ -189,7 +191,7 @@ namespace OpenUtau.Core.Doc {
             return true;
         }
 
-        private static TrackDoc FromMutable(UTrack track, int trackNo, TrackDoc? previous) {
+        internal static TrackDoc FromMutable(UTrack track, int trackNo, TrackDoc? previous = null) {
             string? singerId = track.Singer?.Id ?? track.singer;
             string? phonemizerName = track.Phonemizer?.Id ?? track.phonemizer;
             var renderSettings = track.RendererSettings == null
@@ -822,6 +824,52 @@ namespace OpenUtau.Core.Doc {
             return project;
         }
 
+        private sealed class MutableInstancePool {
+            public readonly Dictionary<Guid, UTrack> Tracks = new Dictionary<Guid, UTrack>();
+            public readonly Dictionary<Guid, UPart> Parts = new Dictionary<Guid, UPart>();
+            public readonly Dictionary<Guid, UNote> Notes = new Dictionary<Guid, UNote>();
+            public readonly Dictionary<string, USinger> Singers = new Dictionary<string, USinger>();
+            public readonly Dictionary<(Guid TrackId, string PhonemizerId), Phonemizer> Phonemizers =
+                new Dictionary<(Guid, string), Phonemizer>();
+        }
+
+        private static readonly ConditionalWeakTable<UProject, MutableInstancePool> instancePools =
+            new ConditionalWeakTable<UProject, MutableInstancePool>();
+
+        internal static void RegisterTrackInstance(UProject project, UTrack track) {
+            var pool = instancePools.GetOrCreateValue(project);
+            pool.Tracks[track.Id] = track;
+            if (track.Singer != null && track.Singer.Id != null) {
+                pool.Singers[track.Singer.Id] = track.Singer;
+            }
+            if (track.Phonemizer != null && track.Phonemizer.Id != null) {
+                pool.Phonemizers[(track.Id, track.Phonemizer.Id)] = track.Phonemizer;
+            }
+        }
+
+        internal static void RegisterPartInstance(UProject project, UPart part) {
+            instancePools.GetOrCreateValue(project).Parts[part.Id] = part;
+        }
+
+        internal static void RegisterNoteInstances(UProject project, IEnumerable<UNote> notes) {
+            var pool = instancePools.GetOrCreateValue(project);
+            foreach (var note in notes) {
+                pool.Notes[note.Id] = note;
+            }
+        }
+
+        internal static void RegisterSingerInstance(UProject project, USinger? singer) {
+            if (singer != null && singer.Id != null) {
+                instancePools.GetOrCreateValue(project).Singers[singer.Id] = singer;
+            }
+        }
+
+        internal static void RegisterPhonemizerInstance(UProject project, Guid trackId, Phonemizer? phonemizer) {
+            if (phonemizer != null && phonemizer.Id != null) {
+                instancePools.GetOrCreateValue(project).Phonemizers[(trackId, phonemizer.Id)] = phonemizer;
+            }
+        }
+
         /// <summary>
         /// Incrementally applies differences between <paramref name="before"/> and <paramref name="after"/>
         /// onto the live mutable <paramref name="project"/> in-place, preserving runtime objects
@@ -835,6 +883,7 @@ namespace OpenUtau.Core.Doc {
             if (ReferenceEquals(before, after)) {
                 return;
             }
+            var pool = instancePools.GetOrCreateValue(project);
 
             if (before.Name != after.Name) project.name = after.Name;
             if (before.Comment != after.Comment) project.comment = after.Comment;
@@ -869,12 +918,14 @@ namespace OpenUtau.Core.Doc {
                 var existingTracks = new Dictionary<Guid, UTrack>(project.tracks.Count);
                 foreach (var t in project.tracks) {
                     existingTracks[t.Id] = t;
+                    pool.Tracks[t.Id] = t;
                 }
                 var nextTracks = new List<UTrack>(after.Tracks.Length);
                 List<UTrack>? createdTracks = null;
                 foreach (var td in after.Tracks) {
                     beforeTracks.TryGetValue(td.Id, out var prevTd);
-                    if (existingTracks.TryGetValue(td.Id, out var track)) {
+                    if (existingTracks.TryGetValue(td.Id, out var track) ||
+                        pool.Tracks.TryGetValue(td.Id, out track)) {
                         track.TrackNo = td.TrackNo;
                         track.TrackName = td.TrackName;
                         track.TrackColor = td.TrackColor;
@@ -884,6 +935,48 @@ namespace OpenUtau.Core.Doc {
                         track.Volume = td.Volume;
                         track.Pan = td.Pan;
                         track.ExpressionGraph = td.ExpressionGraph;
+                        bool singerChanged = prevTd != null
+                            ? prevTd.SingerId != td.SingerId
+                            : (track.Singer?.Id ?? track.singer) != td.SingerId;
+                        if (singerChanged) {
+                            if (td.SingerId == null) {
+                                track.Singer = null;
+                            } else if (pool.Singers.TryGetValue(td.SingerId, out var pooledSinger)) {
+                                track.Singer = pooledSinger;
+                            } else {
+                                track.Singer = SingerManager.Inst.GetSinger(td.SingerId)
+                                    ?? USinger.CreateMissing(td.SingerId);
+                            }
+                            track.singer = td.SingerId;
+                        }
+                        bool phonemizerChanged = prevTd != null
+                            ? prevTd.PhonemizerName != td.PhonemizerName
+                            : (track.Phonemizer?.Id ?? track.phonemizer) != td.PhonemizerName;
+                        if (phonemizerChanged) {
+                            if (td.PhonemizerName != null &&
+                                pool.Phonemizers.TryGetValue((td.Id, td.PhonemizerName), out var pooledPhonemizer)) {
+                                track.Phonemizer = pooledPhonemizer;
+                            } else {
+                                var factory = PhonemizerFactory.Get(td.PhonemizerName)
+                                    ?? PhonemizerFactory.Get(typeof(DefaultPhonemizer));
+                                track.Phonemizer = factory.Create();
+                            }
+                            track.phonemizer = td.PhonemizerName;
+                        }
+                        bool renderSettingsChanged = prevTd != null
+                            ? !prevTd.RendererSettings.Equals(td.RendererSettings)
+                            : track.RendererSettings == null ||
+                              track.RendererSettings.renderer != td.RendererSettings.Renderer ||
+                              track.RendererSettings.resampler != td.RendererSettings.Resampler ||
+                              track.RendererSettings.wavtool != td.RendererSettings.Wavtool;
+                        if (renderSettingsChanged) {
+                            track.RendererSettings = new URenderSettings {
+                                renderer = td.RendererSettings.Renderer,
+                                resampler = td.RendererSettings.Resampler,
+                                wavtool = td.RendererSettings.Wavtool,
+                            };
+                            track.RendererSettings.Validate(track);
+                        }
                         if (prevTd == null || prevTd.TrackExpressions != td.TrackExpressions) {
                             track.TrackExpressions = td.TrackExpressions.Select(ToMutable).ToList();
                             expressionsChanged = true;
@@ -891,6 +984,7 @@ namespace OpenUtau.Core.Doc {
                         nextTracks.Add(track);
                     } else {
                         var createdTrack = CreateTrackFromDoc(td);
+                        pool.Tracks[createdTrack.Id] = createdTrack;
                         createdTracks ??= new List<UTrack>();
                         createdTracks.Add(createdTrack);
                         nextTracks.Add(createdTrack);
@@ -912,6 +1006,7 @@ namespace OpenUtau.Core.Doc {
                 var existingParts = new Dictionary<Guid, UPart>(project.parts.Count);
                 foreach (var p in project.parts) {
                     existingParts[p.Id] = p;
+                    pool.Parts[p.Id] = p;
                 }
                 var retainedIds = new HashSet<Guid>(after.Parts.Length);
                 var nextParts = new List<UPart>(after.Parts.Length);
@@ -920,11 +1015,18 @@ namespace OpenUtau.Core.Doc {
                     beforeParts.TryGetValue(pd.Id, out var prevPd);
                     if (existingParts.TryGetValue(pd.Id, out var existing)) {
                         if (!ReferenceEquals(prevPd, pd)) {
-                            ApplyPartToMutable(project, existing, prevPd, pd);
+                            ApplyPartToMutable(project, existing, prevPd, pd, pool);
                         }
                         nextParts.Add(existing);
+                    } else if (pool.Parts.TryGetValue(pd.Id, out var pooledPart)) {
+                        ApplyPartToMutable(project, pooledPart, prevPd, pd, pool);
+                        if (pooledPart is UVoicePart restoredVp) {
+                            project.TrackNoteIds(restoredVp.notes);
+                        }
+                        nextParts.Add(pooledPart);
                     } else {
                         var created = CreatePartFromDoc(pd, project);
+                        pool.Parts[created.Id] = created;
                         if (created is UVoicePart createdVp) {
                             project.TrackNoteIds(createdVp.notes);
                         }
@@ -948,7 +1050,7 @@ namespace OpenUtau.Core.Doc {
             }
         }
 
-        private static void ApplyPartToMutable(UProject project, UPart target, PartDoc? before, PartDoc after) {
+        private static void ApplyPartToMutable(UProject project, UPart target, PartDoc? before, PartDoc after, MutableInstancePool pool) {
             target.name = after.Name;
             target.comment = after.Comment;
             target.trackNo = after.TrackNo;
@@ -967,26 +1069,29 @@ namespace OpenUtau.Core.Doc {
                     var existingNotes = new Dictionary<Guid, UNote>(vp.notes.Count);
                     foreach (var n in vp.notes) {
                         existingNotes[n.Id] = n;
+                        pool.Notes[n.Id] = n;
                     }
                     var retainedNoteIds = new HashSet<Guid>(afterVp.Notes.Length);
                     var nextNotes = new SortedSet<UNote>();
                     foreach (var nd in afterVp.Notes) {
                         retainedNoteIds.Add(nd.Id);
-                        if (existingNotes.TryGetValue(nd.Id, out var existingNote)) {
-                            if (!beforeNotes.TryGetValue(nd.Id, out var prevNd) || !ReferenceEquals(prevNd, nd)) {
+                        bool wasInPart = existingNotes.TryGetValue(nd.Id, out var existingNote);
+                        if (wasInPart || pool.Notes.TryGetValue(nd.Id, out existingNote)) {
+                            if (!wasInPart || !beforeNotes.TryGetValue(nd.Id, out var prevNd) || !ReferenceEquals(prevNd, nd)) {
+                                beforeNotes.TryGetValue(nd.Id, out prevNd);
                                 existingNote.position = nd.Position;
                                 existingNote.duration = nd.Duration;
                                 existingNote.tone = nd.Tone;
                                 existingNote.tuning = nd.Tuning;
                                 existingNote.lyric = nd.Lyric;
                                 existingNote.PhonemizerOverride = nd.PhonemizerOverride;
-                                if (prevNd == null || !ReferenceEquals(prevNd.Pitch, nd.Pitch)) {
+                                if (!wasInPart || prevNd == null || !ReferenceEquals(prevNd.Pitch, nd.Pitch)) {
                                     existingNote.pitch = new UPitch {
                                         snapFirst = nd.Pitch.SnapFirst,
                                         data = nd.Pitch.Data.Select(p => new PitchPoint(p.X, p.Y, p.Shape)).ToList(),
                                     };
                                 }
-                                if (prevNd == null || prevNd.Vibrato != nd.Vibrato) {
+                                if (!wasInPart || prevNd == null || prevNd.Vibrato != nd.Vibrato) {
                                     existingNote.vibrato = new UVibrato {
                                         length = nd.Vibrato.Length,
                                         period = nd.Vibrato.Period,
@@ -998,14 +1103,14 @@ namespace OpenUtau.Core.Doc {
                                         volLink = nd.Vibrato.VolLink,
                                     };
                                 }
-                                if (prevNd == null || prevNd.PhonemeExpressions != nd.PhonemeExpressions) {
+                                if (!wasInPart || prevNd == null || prevNd.PhonemeExpressions != nd.PhonemeExpressions) {
                                     existingNote.phonemeExpressions = nd.PhonemeExpressions
                                         .OrderBy(e => e.Index)
                                         .ThenBy(e => e.Abbr)
                                         .Select(e => CreateExpressionFromDoc(e, project, after.TrackNo))
                                         .ToList();
                                 }
-                                if (prevNd == null || prevNd.PhonemeOverrides != nd.PhonemeOverrides) {
+                                if (!wasInPart || prevNd == null || prevNd.PhonemeOverrides != nd.PhonemeOverrides) {
                                     existingNote.phonemeOverrides = nd.PhonemeOverrides
                                         .Select(o => new UPhonemeOverride {
                                             index = o.Index,
@@ -1020,8 +1125,12 @@ namespace OpenUtau.Core.Doc {
                                 }
                             }
                             nextNotes.Add(existingNote);
+                            if (!wasInPart) {
+                                project.TrackNoteIds(new[] { existingNote });
+                            }
                         } else {
                             var created = CreateNoteFromDoc(nd, project, after.TrackNo);
+                            pool.Notes[created.Id] = created;
                             nextNotes.Add(created);
                             project.TrackNoteIds(new[] { created });
                         }

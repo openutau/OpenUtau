@@ -130,6 +130,106 @@ namespace OpenUtau.Core.Doc {
             return doc with { Tracks = doc.Tracks.Add(normalized) };
         }
 
+        public static ProjectDoc InsertTrack(ProjectDoc doc, TrackDoc track, int index) {
+            ArgumentNullException.ThrowIfNull(doc);
+            ArgumentNullException.ThrowIfNull(track);
+            int insertAt = index >= 0 && index < doc.Tracks.Length ? index : doc.Tracks.Length;
+            var nextTracks = ImmutableArray.CreateBuilder<TrackDoc>(doc.Tracks.Length + 1);
+            for (int i = 0; i < insertAt; i++) {
+                var t = doc.Tracks[i];
+                nextTracks.Add(t.TrackNo == i ? t : t with { TrackNo = i });
+            }
+            nextTracks.Add(track.TrackNo == insertAt ? track : track with { TrackNo = insertAt });
+            for (int i = insertAt; i < doc.Tracks.Length; i++) {
+                var t = doc.Tracks[i];
+                int newNo = i + 1;
+                nextTracks.Add(t.TrackNo == newNo ? t : t with { TrackNo = newNo });
+            }
+            var nextParts = ImmutableArray.CreateBuilder<PartDoc>(doc.Parts.Length);
+            bool partsChanged = false;
+            for (int i = 0; i < doc.Parts.Length; i++) {
+                var p = doc.Parts[i];
+                if (p.TrackNo >= insertAt) {
+                    nextParts.Add(p with { TrackNo = p.TrackNo + 1 });
+                    partsChanged = true;
+                } else {
+                    nextParts.Add(p);
+                }
+            }
+            return doc with {
+                Tracks = nextTracks.MoveToImmutable(),
+                Parts = partsChanged ? nextParts.MoveToImmutable() : doc.Parts,
+            };
+        }
+
+        public static ProjectDoc SwapTracks(ProjectDoc doc, int indexA, int indexB) {
+            ArgumentNullException.ThrowIfNull(doc);
+            if (indexA == indexB || indexA < 0 || indexB < 0 ||
+                indexA >= doc.Tracks.Length || indexB >= doc.Tracks.Length) {
+                return doc;
+            }
+            var trackA = doc.Tracks[indexA];
+            var trackB = doc.Tracks[indexB];
+            var nextTracks = doc.Tracks
+                .SetItem(indexA, trackB with { TrackNo = indexA })
+                .SetItem(indexB, trackA with { TrackNo = indexB });
+            var nextParts = ImmutableArray.CreateBuilder<PartDoc>(doc.Parts.Length);
+            bool partsChanged = false;
+            for (int i = 0; i < doc.Parts.Length; i++) {
+                var p = doc.Parts[i];
+                if (p.TrackNo == indexA) {
+                    nextParts.Add(p with { TrackNo = indexB });
+                    partsChanged = true;
+                } else if (p.TrackNo == indexB) {
+                    nextParts.Add(p with { TrackNo = indexA });
+                    partsChanged = true;
+                } else {
+                    nextParts.Add(p);
+                }
+            }
+            return doc with {
+                Tracks = nextTracks,
+                Parts = partsChanged ? nextParts.MoveToImmutable() : doc.Parts,
+            };
+        }
+
+        public static ProjectDoc MoveTrack(ProjectDoc doc, int oldIndex, int newIndex) {
+            ArgumentNullException.ThrowIfNull(doc);
+            if (oldIndex == newIndex || oldIndex < 0 || newIndex < 0 ||
+                oldIndex >= doc.Tracks.Length || newIndex >= doc.Tracks.Length) {
+                return doc;
+            }
+            var list = new List<TrackDoc>(doc.Tracks);
+            var item = list[oldIndex];
+            list.RemoveAt(oldIndex);
+            list.Insert(newIndex, item);
+
+            var remap = new int[doc.Tracks.Length];
+            var nextTracks = ImmutableArray.CreateBuilder<TrackDoc>(list.Count);
+            for (int i = 0; i < list.Count; i++) {
+                var t = list[i];
+                if (t.TrackNo >= 0 && t.TrackNo < remap.Length) {
+                    remap[t.TrackNo] = i;
+                }
+                nextTracks.Add(t.TrackNo == i ? t : t with { TrackNo = i });
+            }
+            var nextParts = ImmutableArray.CreateBuilder<PartDoc>(doc.Parts.Length);
+            bool partsChanged = false;
+            for (int i = 0; i < doc.Parts.Length; i++) {
+                var p = doc.Parts[i];
+                if (p.TrackNo >= 0 && p.TrackNo < remap.Length && remap[p.TrackNo] != p.TrackNo) {
+                    nextParts.Add(p with { TrackNo = remap[p.TrackNo] });
+                    partsChanged = true;
+                } else {
+                    nextParts.Add(p);
+                }
+            }
+            return doc with {
+                Tracks = nextTracks.MoveToImmutable(),
+                Parts = partsChanged ? nextParts.MoveToImmutable() : doc.Parts,
+            };
+        }
+
         public static ProjectDoc RemoveTrack(ProjectDoc doc, Guid trackId) {
             ArgumentNullException.ThrowIfNull(doc);
             int idx = IndexOfTrack(doc.Tracks, trackId);
