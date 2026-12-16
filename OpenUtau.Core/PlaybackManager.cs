@@ -309,18 +309,14 @@ namespace OpenUtau.Core {
         }
 
         public void PlayTestSound() {
-            masterMix = null;
-            PlayingMaster = false;
-            AudioOutput.Stop();
+            StopPlayback();
             AudioOutput.Init(new SignalGenerator(44100, 1).Take(TimeSpan.FromSeconds(1)));
             AudioOutput.Play();
         }
 
         public void PlayMetronomeClick() {
-            masterMix = null;
-            PlayingMaster = false;
+            StopPlayback();
             toneGenerator.EndAllTones();
-            AudioOutput.Stop();
             AudioOutput.Init(new MixingSampleProvider(new[] {
                 CreateMetronomePreviewTone(Preferences.Default.MetronomeHighFrequency, TimeSpan.Zero),
                 CreateMetronomePreviewTone(Preferences.Default.MetronomeLowFrequency, TimeSpan.FromMilliseconds(300)),
@@ -350,7 +346,7 @@ namespace OpenUtau.Core {
 
             // If nothing is playing, start editing mix
             if (!OutputActive) {
-                AudioOutput.Stop();
+                StopPlayback();
                 AudioOutput.Init(editingMix);
                 AudioOutput.Play();
             }
@@ -365,10 +361,7 @@ namespace OpenUtau.Core {
         }
 
         public void PlayFile(string file) {
-            masterMix = null;
-            if (AudioOutput.PlaybackState == PlaybackState.Playing) {
-                AudioOutput.Stop();
-            }
+            StopPlayback();
             try{
                 var playSound = Wave.OpenFile(file);
                 AudioOutput.Init(playSound.ToSampleProvider());
@@ -428,6 +421,10 @@ namespace OpenUtau.Core {
         }
 
         public void StopPlayback() {
+            StopPlaybackCore(runDeferredPreRender: true);
+        }
+
+        private void StopPlaybackCore(bool runDeferredPreRender) {
             AudioOutput.Stop();
             StartingToPlay = false;
             masterMix = null;
@@ -437,8 +434,14 @@ namespace OpenUtau.Core {
             playbackEndTick = -1;
             playbackMix = null;
             loopProjectOnPlaybackEnd = false;
-            // A pass deferred while playback was paused has nothing to protect any more.
-            RunDeferredPreRender();
+            if (runDeferredPreRender) {
+                // A pass deferred while playback was paused has nothing to protect any more.
+                RunDeferredPreRender();
+            } else {
+                lock (preRenderGate) {
+                    preRenderDeferred = false;
+                }
+            }
         }
 
         public void PausePlayback() {
@@ -756,7 +759,7 @@ namespace OpenUtau.Core {
                     metronomeEngine.UpdateSchedule(DocManager.Inst.Project.timeAxis, DocManager.Inst.playPosTick);
                 }
             } else if (cmd is LoadProjectNotification) {
-                StopPlayback();
+                StopPlaybackCore(runDeferredPreRender: false);
                 CancelAllRenders();
                 MixPlanner.Clear();
                 DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
@@ -778,8 +781,15 @@ namespace OpenUtau.Core {
                 if (preRender.focusTick >= 0) {
                     preRenderFocusTick = preRender.focusTick;
                 }
+                if (!PlayingMaster && playbackMix != null) {
+                    // An edit invalidates a paused playback session; drop it so pre-render
+                    // runs for the updated document and resuming plays the edited audio.
+                    StopPlaybackCore(runDeferredPreRender: false);
+                }
             }
-            if (cmd is PreRenderNotification || cmd is LoadProjectNotification) {
+            if (cmd is PreRenderNotification ||
+                cmd is LoadProjectNotification ||
+                (cmd is PhonemizedNotification && !DocManager.Inst.HasOpenUndoGroup)) {
                 if (Util.Preferences.Default.PreRender) {
                     SchedulePreRender();
                 }
