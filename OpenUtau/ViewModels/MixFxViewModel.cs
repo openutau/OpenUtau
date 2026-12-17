@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
+using OpenUtau.Core;
 using OpenUtau.Core.SignalChain.Effects;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
@@ -161,6 +162,7 @@ namespace OpenUtau.App.ViewModels {
             Changed.Subscribe(_ => {
                 if (track != null) {
                     track.MixFx = BuildUMixFx();
+                    DocManager.Inst.SyncProjectDoc();
                 }
             });
 
@@ -325,6 +327,7 @@ namespace OpenUtau.App.ViewModels {
         public void Revert() {
             if (track != null) {
                 track.MixFx = original!;
+                DocManager.Inst.SyncProjectDoc();
             }
         }
 
@@ -332,6 +335,7 @@ namespace OpenUtau.App.ViewModels {
         public void Apply() {
             if (track != null) {
                 track.MixFx = BuildUMixFx();
+                DocManager.Inst.SyncProjectDoc();
             }
             Preferences.Default.MixFxApplyOnExportMixdown = ApplyOnExportMixdown;
             Preferences.Save();

@@ -222,21 +222,21 @@ namespace OpenUtau.App.Controls {
             Children.Remove(control);
         }
 
-        public void HandlePhraseRenderStateEvent(UVoicePart part, int startTick, int endTick, bool rendered) {
-            if (partControls.TryGetValue(part.Id, out var control)) {
+        public void HandlePhraseRenderStateEvent(Guid partId, int startTick, int endTick, bool rendered) {
+            if (partControls.TryGetValue(partId, out var control)) {
                 control.UpdateRenderStatus(startTick, endTick, rendered);
             }
         }
 
-        public void HandlePhraseRenderStateEvent(UVoicePart part, RenderPhrase phrase, bool rendered) {
-            if (partControls.TryGetValue(part.Id, out var control)) {
+        public void HandlePhraseRenderStateEvent(Guid partId, RenderPhrase phrase, bool rendered) {
+            if (partControls.TryGetValue(partId, out var control)) {
                 control.UpdateRenderStatus(phrase, rendered);
             }
         }
 
-        public void HandleRebuildPhraseBlocksEvent(UVoicePart part) {
-            if (partControls.TryGetValue(part.Id, out var control)) {
-                if (control.RebuildPhraseBlocks(part)) {
+        public void HandleRebuildPhraseBlocksEvent(Guid partId) {
+            if (partControls.TryGetValue(partId, out var control) && control.part is UVoicePart voicePart) {
+                if (control.RebuildPhraseBlocks(voicePart)) {
                     control.InvalidateVisual();
                 }
             }

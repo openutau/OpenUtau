@@ -116,30 +116,29 @@ namespace OpenUtau.Core.SignalChain {
             var scenario = MakeScenario();
             var planner = new MixPlanner();
             var specs = new List<MixPlanner.SlotSpec>();
-            var pcm = new List<(UPart part, ulong hash, float[] samples)>();
+            var pcm = new List<(Guid partId, ulong hash, float[] samples)>();
             foreach (var tr in scenario) {
                 foreach (var part in tr.Parts) {
-                    var up = new UVoicePart { trackNo = tr.TrackNo };
+                    var partId = Guid.NewGuid();
                     ulong hash = 1;
                     foreach (var ph in part) {
-                        specs.Add(new MixPlanner.SlotSpec(up, tr.TrackNo, hash, ph.OffsetMs, ph.DurMs, 1));
-                        pcm.Add((up, hash, ph.Samples));
+                        specs.Add(new MixPlanner.SlotSpec(partId, tr.TrackNo, hash, ph.OffsetMs, ph.DurMs, 1));
+                        pcm.Add((partId, hash, ph.Samples));
                         hash++;
                     }
                 }
                 if (tr.Wave != null) {
-                    // A wave part is a UPart with hash 0 and its own channel count.
-                    var wavePart = new UVoicePart { trackNo = tr.TrackNo };
-                    specs.Add(new MixPlanner.SlotSpec(wavePart, tr.TrackNo, 0, tr.Wave.OffsetMs, tr.Wave.DurMs, 2));
-                    pcm.Add((wavePart, 0, tr.Wave.Samples));
+                    var wavePartId = Guid.NewGuid();
+                    specs.Add(new MixPlanner.SlotSpec(wavePartId, tr.TrackNo, 0, tr.Wave.OffsetMs, tr.Wave.DurMs, 2));
+                    pcm.Add((wavePartId, 0, tr.Wave.Samples));
                 }
             }
             planner.BeginSession(specs);
             Assert.False(planner.GetTrackSource(0).IsReady(0, 4410));
 
-            foreach (var (part, hash, samples) in pcm) {
+            foreach (var (partId, hash, samples) in pcm) {
                 // channels here only feeds the cache entry; session slots use the spec's channels.
-                planner.RegisterPcm(part, hash, 0, 0, 1, samples);
+                planner.RegisterPcm(partId, hash, 0, 0, 1, samples);
             }
             Assert.True(planner.GetTrackSource(0).IsReady(0, 4410));
             Assert.True(planner.GetTrackSource(1).IsReady(0, 4410));
@@ -158,29 +157,29 @@ namespace OpenUtau.Core.SignalChain {
         [Fact]
         public void PlannerFailedEvictAndReRegister() {
             var planner = new MixPlanner();
-            var part = new UVoicePart { trackNo = 0 };
+            var partId = Guid.NewGuid();
             planner.BeginSession(new[] {
-                new MixPlanner.SlotSpec(part, 0, 1, 0, 100, 1),   // interleaved [0, 8820)
-                new MixPlanner.SlotSpec(part, 0, 2, 500, 100, 1), // interleaved [44100, 61380)
+                new MixPlanner.SlotSpec(partId, 0, 1, 0, 100, 1),   // interleaved [0, 8820)
+                new MixPlanner.SlotSpec(partId, 0, 2, 500, 100, 1), // interleaved [44100, 61380)
             });
             var src = planner.GetTrackSource(0);
             Assert.False(src.IsReady(0, 4410)); // slot 1 pending inside the window
 
-            planner.MarkFailed(part, 1);
+            planner.MarkFailed(partId, 1);
             // slot 1 failed (ready), slot 2 is after the window -> track ready
             Assert.True(src.IsReady(0, 4410));
             var buffer = new float[4410];
             src.Mix(0, buffer, 0, buffer.Length);
             Assert.True(buffer.All(x => x == 0f)); // failed phrase reads as silence
 
-            planner.EvictPart(part);
+            planner.EvictPart(partId);
             Assert.False(src.IsReady(0, 4410)); // everything back to pending
 
             var samples = new float[4410];
             for (int i = 0; i < samples.Length; i++) {
                 samples[i] = 0.25f;
             }
-            planner.RegisterPcm(part, 1, 0, 100, 1, samples);
+            planner.RegisterPcm(partId, 1, 0, 100, 1, samples);
             Assert.True(src.IsReady(0, 4410));
             src.Mix(0, buffer, 0, buffer.Length);
             Assert.True(buffer.Take(4410).All(x => x == 0.25f)); // mono duplicated to stereo
@@ -189,16 +188,16 @@ namespace OpenUtau.Core.SignalChain {
         [Fact]
         public void PlannerSeedsSessionFromCache() {
             var planner = new MixPlanner();
-            var part = new UVoicePart { trackNo = 0 };
+            var partId = Guid.NewGuid();
             // A pre-render pass with no session only fills the cache.
             var samples = new float[4410];
             for (int i = 0; i < samples.Length; i++) {
                 samples[i] = 0.5f;
             }
-            planner.RegisterPcm(part, 42, 0, 100, 1, samples);
+            planner.RegisterPcm(partId, 42, 0, 100, 1, samples);
 
             // A new session with the same (part, hash) starts Ready.
-            planner.BeginSession(new[] { new MixPlanner.SlotSpec(part, 0, 42, 0, 100, 1) });
+            planner.BeginSession(new[] { new MixPlanner.SlotSpec(partId, 0, 42, 0, 100, 1) });
             var src = planner.GetTrackSource(0);
             Assert.True(src.IsReady(0, 4410));
             var buffer = new float[4410];
@@ -208,7 +207,7 @@ namespace OpenUtau.Core.SignalChain {
             // The same phrase moved on the timeline: same hash, new placement.
             // The slot must use the fresh placement with the cached pcm.
             // A new session publishes fresh track sources — refetch.
-            planner.BeginSession(new[] { new MixPlanner.SlotSpec(part, 0, 42, 200, 100, 1) });
+            planner.BeginSession(new[] { new MixPlanner.SlotSpec(partId, 0, 42, 200, 100, 1) });
             src = planner.GetTrackSource(0);
             Assert.True(src.IsReady(0, 4410));
             var before = new float[17640];
@@ -222,30 +221,30 @@ namespace OpenUtau.Core.SignalChain {
         [Fact]
         public void PhrasePcmStoreIsContentAddressed() {
             var planner = new MixPlanner();
-            var part = new UVoicePart { trackNo = 0 };
-            Assert.False(planner.TryGetPhrasePcm(part, 7, out _));
+            var partId = Guid.NewGuid();
+            Assert.False(planner.TryGetPhrasePcm(partId, 7, out _));
 
-            planner.RegisterPcm(part, 7, 100, 200, 1, new float[] { 0.1f, 0.2f });
-            Assert.True(planner.TryGetPhrasePcm(part, 7, out var p));
+            planner.RegisterPcm(partId, 7, 100, 200, 1, new float[] { 0.1f, 0.2f });
+            Assert.True(planner.TryGetPhrasePcm(partId, 7, out var p));
             Assert.Equal(100, p.posMs);
             Assert.Equal(200, p.durMs);
             Assert.Equal(1, p.channels);
             Assert.Equal(new float[] { 0.1f, 0.2f }, p.pcm.Buffer);
 
             planner.Clear();
-            Assert.False(planner.TryGetPhrasePcm(part, 7, out _));
+            Assert.False(planner.TryGetPhrasePcm(partId, 7, out _));
         }
 
         [Fact]
         public void PlacementsFollowCurrentPhrasesOnly() {
             var planner = new MixPlanner();
-            var part = new UVoicePart { trackNo = 0 };
+            var partId = Guid.NewGuid();
 
             // The store holds a current phrase (1), plus stale entries from earlier
             // edits (2, 4). The current phrase set is 1 and an unrendered 3.
-            planner.RegisterPcm(part, 1, 0, 100, 1, new float[] { 0.5f });
-            planner.RegisterPcm(part, 2, 500, 100, 1, new float[] { 0.25f });
-            planner.RegisterPcm(part, 4, 1500, 100, 1, new float[] { 0.5f });
+            planner.RegisterPcm(partId, 1, 0, 100, 1, new float[] { 0.5f });
+            planner.RegisterPcm(partId, 2, 500, 100, 1, new float[] { 0.25f });
+            planner.RegisterPcm(partId, 4, 1500, 100, 1, new float[] { 0.5f });
             var phrases = new (ulong hash, double startMs, double endMs)[] {
                 (1, 10, 110),
                 (3, 900, 1000),
@@ -253,7 +252,7 @@ namespace OpenUtau.Core.SignalChain {
 
             // Only the current, rendered phrase appears, at the caller's live
             // range (10..110), not the store's (0..100).
-            Assert.True(MixPlanner.TryGetPartPlacements(planner, part, phrases, out var list));
+            Assert.True(MixPlanner.TryGetPartPlacements(planner, partId, isWavePart: false, phrases, out var list));
             Assert.Single(list);
             Assert.Equal(10, list[0].posMs);
             Assert.Equal(100, list[0].durMs);
@@ -261,22 +260,22 @@ namespace OpenUtau.Core.SignalChain {
             Assert.Equal(new float[] { 0.5f }, list[0].pcm.Buffer);
 
             // A playback session running on top changes nothing for display.
-            planner.BeginSession(new[] { new MixPlanner.SlotSpec(part, 0, 1, 0, 100, 1) });
-            Assert.True(MixPlanner.TryGetPartPlacements(planner, part, phrases, out list));
+            planner.BeginSession(new[] { new MixPlanner.SlotSpec(partId, 0, 1, 0, 100, 1) });
+            Assert.True(MixPlanner.TryGetPartPlacements(planner, partId, isWavePart: false, phrases, out list));
             Assert.Single(list);
             Assert.Equal(10, list[0].posMs);
 
             // Nothing rendered: blank, whatever the store holds.
-            var empty = new UVoicePart { trackNo = 1 };
-            Assert.False(MixPlanner.TryGetPartPlacements(planner, empty, Array.Empty<(ulong, double, double)>(), out _));
+            var emptyId = Guid.NewGuid();
+            Assert.False(MixPlanner.TryGetPartPlacements(planner, emptyId, isWavePart: false, Array.Empty<(ulong, double, double)>(), out _));
         }
 
         [Fact]
         public void PlacementsServeWavePartsFromHashZero() {
             var planner = new MixPlanner();
-            var wave = new UWavePart { trackNo = 0 };
-            planner.RegisterWavePcm(wave, 300, 800, 2, new float[] { 0.1f, 0.2f, 0.3f, 0.4f });
-            Assert.True(MixPlanner.TryGetPartPlacements(planner, wave, null, out var list));
+            var waveId = Guid.NewGuid();
+            planner.RegisterWavePcm(waveId, 300, 800, 2, new float[] { 0.1f, 0.2f, 0.3f, 0.4f });
+            Assert.True(MixPlanner.TryGetPartPlacements(planner, waveId, isWavePart: true, null, out var list));
             Assert.Single(list);
             Assert.Equal(300, list[0].posMs);
             Assert.Equal(800, list[0].durMs);

@@ -120,8 +120,8 @@ namespace OpenUtau.Core.DawIntegration {
             var harmonyPhrases = workGraph.GetRenderPhrases(harmony);
             var planner = PlaybackManager.Inst.MixPlanner;
             planner.BeginSession(new[] {
-                new MixPlanner.SlotSpec(lead, 0, leadPhrases[0].hash, 0, 2000, 2),
-                new MixPlanner.SlotSpec(harmony, 1, harmonyPhrases[0].hash, 0, 2000, 2),
+                new MixPlanner.SlotSpec(lead.Id, 0, leadPhrases[0].hash, 0, 2000, 2),
+                new MixPlanner.SlotSpec(harmony.Id, 1, harmonyPhrases[0].hash, 0, 2000, 2),
             });
             foreach (var part in new[] { lead, harmony }) {
                 int length = 2000 * DawAudio.SampleRate / 1000 * DawAudio.Channels;
@@ -129,7 +129,7 @@ namespace OpenUtau.Core.DawIntegration {
                 for (int i = 0; i < length; i++) {
                     ramp[i] = i;
                 }
-                planner.RegisterPcm(part, workGraph.GetRenderPhrases(part)[0].hash, 0, 2000, 2, ramp);
+                planner.RegisterPcm(part.Id, workGraph.GetRenderPhrases(part)[0].hash, 0, 2000, 2, ramp);
             }
             return built;
         }

@@ -1107,12 +1107,12 @@ namespace OpenUtau.App.ViewModels {
                                             && rnote.duration == note.duration)))
                     .ToList();
                 // The slot registry's per-part cache and session slots go back to pending.
-                PlaybackManager.Inst.MixPlanner.EvictPart(part);
+                PlaybackManager.Inst.MixPlanner.EvictPart(part.Id);
                 DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
                 Core.Execution.AppSession.Current.Lanes.Io.TryPost(() => {
                     foreach (var phrase in phrases) {
                         phrase.DeleteCacheFiles();
-                        DocManager.Inst.Post(new PhraseRenderStateNotification(part, phrase, false));
+                        DocManager.Inst.Post(new PhraseRenderStateNotification(part.Id, phrase, false));
                     }
                     DocManager.Inst.Post(new ProgressBarNotification(0, cacheClearedMsg));
                 });
@@ -1301,9 +1301,9 @@ namespace OpenUtau.App.ViewModels {
                     OnPartModified();
                     RebuildPlaybackNoteIndex();
                     MessageBus.Current.SendMessage(new NotesRefreshEvent());
-                } else if (notif is RealCurvesUpdatedNotification && notif.part == Part) {
+                } else if (notif is RealCurvesUpdatedNotification realCurvesNotif && Part != null && realCurvesNotif.PartId == Part.Id) {
                     MessageBus.Current.SendMessage(new RealCurveRefreshEvent());
-                } else if (notif is RealCurveCoverageNotification && notif.part == Part) {
+                } else if (notif is RealCurveCoverageNotification coverageNotif && Part != null && coverageNotif.PartId == Part.Id) {
                     MessageBus.Current.SendMessage(new RealCurveRefreshEvent());
                 }
             } else if (cmd is PartCommand partCommand) {

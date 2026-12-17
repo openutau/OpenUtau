@@ -109,7 +109,7 @@ namespace OpenUtau.App.Controls {
             }
             Array.Clear(sampleData, 0, sampleCount);
 
-            var projection = OpenUtau.Core.Render.RenderView.Inst.Current(part);
+            var projection = OpenUtau.Core.Render.RenderView.Inst.Current(part.Id, isWave: false);
             var phraseView = new (ulong hash, double startMs, double endMs)[projection.Phrases.Count];
             for (int p = 0; p < projection.Phrases.Count; ++p) {
                 var view = projection.Phrases[p];
@@ -118,7 +118,7 @@ namespace OpenUtau.App.Controls {
             // Only phrases whose pcm has rendered appear, so a part still
             // rendering draws only what has finished.
             var planner = OpenUtau.Core.PlaybackManager.Inst.MixPlanner;
-            if (!MixPlanner.TryGetPartPlacements(planner, part, phraseView, out var pcmList)) {
+            if (!MixPlanner.TryGetPartPlacements(planner, part.Id, isWavePart: false, phraseView, out var pcmList)) {
                 return false;
             }
             var slots = new OpenUtau.Core.SignalChain.SampleSlot[pcmList.Count];

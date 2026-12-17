@@ -149,12 +149,19 @@ namespace OpenUtau.App.ViewModels {
                     track.Solo = solo;
                 });
             this.WhenAnyValue(x => x.MixFxEnabled)
+                .Skip(1)
                 .Subscribe(enabled => {
                     if (track.MixFx != null) {
+                        if (track.MixFx.Enabled == enabled) {
+                            return;
+                        }
                         track.MixFx.Enabled = enabled;
                     } else if (enabled) {
                         track.MixFx = new UMixFx { Enabled = true };
+                    } else {
+                        return;
                     }
+                    DocManager.Inst.SyncProjectDoc();
                 });
             this.WhenAnyValue(x => x.IsSelected)
                 .Subscribe(_ => RefreshSelectionStyle());

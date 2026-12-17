@@ -2345,18 +2345,18 @@ namespace OpenUtau.App.Views {
             } else if (cmd is PhraseRenderStateNotification phraseRenderNotif) {
                 if (phraseRenderNotif.Phrase != null) {
                     partsCanvas.HandlePhraseRenderStateEvent(
-                        phraseRenderNotif.Part,
+                        phraseRenderNotif.PartId,
                         phraseRenderNotif.Phrase,
                         phraseRenderNotif.Rendered);
                 } else {
                     partsCanvas.HandlePhraseRenderStateEvent(
-                        phraseRenderNotif.Part,
+                        phraseRenderNotif.PartId,
                         phraseRenderNotif.StartTick,
                         phraseRenderNotif.EndTick,
                         phraseRenderNotif.Rendered);
                 }
             } else if (cmd is RebuildPhraseBlocksNotification phraseBlocksNotif) {
-                partsCanvas.HandleRebuildPhraseBlocksEvent(phraseBlocksNotif.Part);
+                partsCanvas.HandleRebuildPhraseBlocksEvent(phraseBlocksNotif.PartId);
             } else if (cmd is TrackChangeSingerCommand changeSingerCommand) {
                 partsCanvas.SetAllRenderPhrases(changeSingerCommand.track, false);
             } else if (cmd is MovePartCommand movePartCommand) {

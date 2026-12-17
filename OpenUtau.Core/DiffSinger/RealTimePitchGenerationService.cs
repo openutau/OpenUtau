@@ -31,9 +31,9 @@ namespace OpenUtau.Core.DiffSinger {
         };
 
         readonly object scheduleLock = new();
-        readonly Dictionary<UVoicePart, CancellationTokenSource> debounceTokens = new();
-        readonly Dictionary<UVoicePart, HashSet<UNote>> pendingNotesByPart = new();
-        readonly HashSet<UVoicePart> lyricPendingParts = new();
+        readonly Dictionary<Guid, CancellationTokenSource> debounceTokens = new();
+        readonly Dictionary<Guid, HashSet<UNote>> pendingNotesByPart = new();
+        readonly HashSet<Guid> lyricPendingParts = new();
         readonly LoadRenderedPitch pitchLoader = new();
 
         readonly struct RealtimePitchSettings {
@@ -79,62 +79,64 @@ namespace OpenUtau.Core.DiffSinger {
             }
             var settings = GetSettings();
             if (cmd is ChangeNoteLyricCommand lyricCmd) {
+                var partId = lyricCmd.Part.Id;
                 lock (scheduleLock) {
-                    lyricPendingParts.Add(lyricCmd.Part);
-                    TrackAffectedNotes(lyricCmd.Part, lyricCmd.Notes);
+                    lyricPendingParts.Add(partId);
+                    TrackAffectedNotes(partId, lyricCmd.Notes);
                 }
-                SchedulePart(lyricCmd.Part, settings.LyricFallbackMs);
+                SchedulePart(partId, settings.LyricFallbackMs);
                 return;
             }
             if (cmd is PhonemizedNotification phonemized) {
                 bool schedule;
                 lock (scheduleLock) {
-                    schedule = lyricPendingParts.Remove(phonemized.part);
+                    schedule = lyricPendingParts.Remove(phonemized.PartId);
                 }
                 if (schedule) {
-                    SchedulePart(phonemized.part, settings.AfterPhonemizeMs);
+                    SchedulePart(phonemized.PartId, settings.AfterPhonemizeMs);
                 }
                 return;
             }
             if (cmd is NoteCommand noteCmd && TriggerCommandTypes.Contains(cmd.GetType())) {
+                var partId = noteCmd.Part.Id;
                 lock (scheduleLock) {
-                    TrackAffectedNotes(noteCmd.Part, noteCmd.Notes);
+                    TrackAffectedNotes(partId, noteCmd.Notes);
                 }
-                SchedulePart(noteCmd.Part, settings.DebounceMs);
+                SchedulePart(partId, settings.DebounceMs);
             }
         }
 
-        void TrackAffectedNotes(UVoicePart part, UNote[] notes) {
+        void TrackAffectedNotes(Guid partId, UNote[] notes) {
             if (notes == null || notes.Length == 0) {
                 return;
             }
-            if (!pendingNotesByPart.TryGetValue(part, out var set)) {
+            if (!pendingNotesByPart.TryGetValue(partId, out var set)) {
                 set = new HashSet<UNote>();
-                pendingNotesByPart[part] = set;
+                pendingNotesByPart[partId] = set;
             }
             foreach (var note in notes) {
                 set.Add(note);
             }
         }
 
-        void SchedulePart(UVoicePart part, int delayMs) {
-            if (!IsDiffSingerPart(part)) {
+        void SchedulePart(Guid partId, int delayMs) {
+            if (!IsDiffSingerPart(DocManager.Inst.ProjectDoc, partId)) {
                 return;
             }
             CancellationTokenSource cts;
             lock (scheduleLock) {
-                if (debounceTokens.TryGetValue(part, out var existing)) {
+                if (debounceTokens.TryGetValue(partId, out var existing)) {
                     existing.Cancel();
                     existing.Dispose();
                 }
                 cts = new CancellationTokenSource();
-                debounceTokens[part] = cts;
+                debounceTokens[partId] = cts;
             }
             var token = cts.Token;
-            _ = SchedulePartAsync(part, cts, token, delayMs);
+            _ = SchedulePartAsync(partId, cts, token, delayMs);
         }
 
-        async Task SchedulePartAsync(UVoicePart part, CancellationTokenSource cts, CancellationToken token, int delayMs) {
+        async Task SchedulePartAsync(Guid partId, CancellationTokenSource cts, CancellationToken token, int delayMs) {
             try {
                 await Task.Delay(delayMs, token).ConfigureAwait(false);
             } catch (OperationCanceledException) {
@@ -144,34 +146,45 @@ namespace OpenUtau.Core.DiffSinger {
                 return;
             }
             lock (scheduleLock) {
-                if (debounceTokens.TryGetValue(part, out var current) && current == cts) {
-                    debounceTokens.Remove(part);
+                if (debounceTokens.TryGetValue(partId, out var current) && current == cts) {
+                    debounceTokens.Remove(partId);
                 }
             }
             try {
                 await Execution.AppSession.Current.Lanes.Inference
-                    .RunAsync(() => RunForPart(part, token), token)
+                    .RunAsync(() => RunForPart(partId, token), token)
                     .ConfigureAwait(false);
             } catch (OperationCanceledException) {
             }
         }
 
-        void RunForPart(UVoicePart part, CancellationToken cancellationToken) {
+        void RunForPart(Guid partId, CancellationToken cancellationToken) {
             if (cancellationToken.IsCancellationRequested || !IsEnabled) {
                 return;
             }
             var settings = GetSettings();
+            var doc = DocManager.Inst.ProjectDoc;
+            if (!IsDiffSingerPart(doc, partId)) {
+                return;
+            }
             var project = DocManager.Inst.Project;
-            if (!IsDiffSingerPartInProject(project, part)) {
+            if (project == null) {
+                return;
+            }
+            UVoicePart? part;
+            lock (project) {
+                part = project.parts.OfType<UVoicePart>().FirstOrDefault(p => p.Id == partId);
+            }
+            if (part == null) {
                 return;
             }
             List<UNote> affectedNotes;
             lock (scheduleLock) {
-                if (!pendingNotesByPart.TryGetValue(part, out var set) || set.Count == 0) {
+                if (!pendingNotesByPart.TryGetValue(partId, out var set) || set.Count == 0) {
                     return;
                 }
                 affectedNotes = set.ToList();
-                pendingNotesByPart.Remove(part);
+                pendingNotesByPart.Remove(partId);
             }
             affectedNotes = affectedNotes
                 .Where(n => n != null)
@@ -192,27 +205,8 @@ namespace OpenUtau.Core.DiffSinger {
             }
         }
 
-        static bool IsDiffSingerPartInProject(UProject project, UVoicePart part) {
-            if (part == null) {
-                return false;
-            }
-            if (Execution.AppSession.Current.DocStore.TryGetForProject(project, out var doc)) {
-                if (!doc.TryGetPart(part.Id, out var partDoc) ||
-                    doc.GetTrackByNo(partDoc.TrackNo) is not { } trackDoc) {
-                    return false;
-                }
-                return string.IsNullOrEmpty(trackDoc.RendererSettings.Renderer) ||
-                    trackDoc.RendererSettings.Renderer == Render.Renderers.DIFFSINGER;
-            }
-            return project.parts.Contains(part) && IsDiffSingerPart(part);
-        }
-
-        static bool IsDiffSingerPart(UVoicePart part) {
-            if (part == null) {
-                return false;
-            }
-            var doc = DocManager.Inst.ProjectDoc;
-            if (doc.TryGetPart(part.Id, out var partDoc) && doc.GetTrackByNo(partDoc.TrackNo) is { } trackDoc) {
+        static bool IsDiffSingerPart(Doc.ProjectDoc doc, Guid partId) {
+            if (doc.TryGetPart(partId, out var partDoc) && doc.GetTrackByNo(partDoc.TrackNo) is { } trackDoc) {
                 var rendererName = trackDoc.RendererSettings.Renderer;
                 if (string.IsNullOrEmpty(rendererName)) {
                     return !string.IsNullOrEmpty(trackDoc.SingerId)

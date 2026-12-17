@@ -62,7 +62,7 @@ namespace OpenUtau.Core.DiffSinger {
                     .RunAsync(() => LoadPartUpdates(project, part, ct), ct)
                     .ConfigureAwait(false);
                 if (updates.Count > 0 && !ct.IsCancellationRequested) {
-                    DocManager.Inst.Post(new RealCurvesUpdatedNotification(part, updates));
+                    DocManager.Inst.Post(new RealCurvesUpdatedNotification(part.Id, updates));
                 }
             } catch (OperationCanceledException) {
             } catch (Exception e) {
@@ -92,15 +92,13 @@ namespace OpenUtau.Core.DiffSinger {
                     return Array.Empty<RealCurveUpdate>();
                 }
             } else {
-                lock (project) {
-                    if (!project.parts.Contains(part) ||
-                        part.trackNo < 0 ||
-                        part.trackNo >= project.tracks.Count ||
-                        project.tracks[part.trackNo].RendererSettings.Renderer is not DiffSingerRenderer) {
-                        return Array.Empty<RealCurveUpdate>();
-                    }
-                    phrases = AppSession.Current.WorkGraph.GetRenderPhrases(part).ToArray();
+                if (!project.parts.Contains(part) ||
+                    part.trackNo < 0 ||
+                    part.trackNo >= project.tracks.Count ||
+                    project.tracks[part.trackNo].RendererSettings.Renderer is not DiffSingerRenderer) {
+                    return Array.Empty<RealCurveUpdate>();
                 }
+                phrases = AppSession.Current.WorkGraph.GetRenderPhrases(part).ToArray();
             }
             if (phrases.Length == 0) {
                 return Array.Empty<RealCurveUpdate>();

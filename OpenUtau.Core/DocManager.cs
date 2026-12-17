@@ -237,13 +237,11 @@ namespace OpenUtau.Core {
                 Log.Error(e, "Failed to search JavaScript phonemizers.");
             }
             PhonemizerFactory.BuildList();
+            Execution.AppSession.Current.WorkGraph.ResetPhonemizers();
             foreach (var track in Project.tracks) {
                 if (track.Phonemizer is Js.JsPhonemizer && PhonemizerFactory.Get(track.Phonemizer.Id) is PhonemizerFactory factory) {
                     track.Phonemizer = factory.Create();
                 }
-            }
-            foreach (var part in Project.parts.OfType<UVoicePart>()) {
-                part.ResetOverridePhonemizers();
             }
         }
 
@@ -474,11 +472,11 @@ namespace OpenUtau.Core {
                 } else if (cmd is ClearWarningsNotification clearWarnings) {
                     warnings.RemoveAll(w => clearWarnings.key == null || w.Key == clearWarnings.key);
                 } else if (cmd is RealCurvesUpdatedNotification realCurvesNotif) {
-                    if (realCurvesNotif.part is UVoicePart voicePart) {
+                    if (Project.parts.FirstOrDefault(p => p.Id == realCurvesNotif.PartId) is UVoicePart voicePart) {
                         RealCurveUpdater.Apply(Project, voicePart, realCurvesNotif.updates);
                     }
                 } else if (cmd is RealCurveCoverageNotification coverageNotif) {
-                    if (coverageNotif.part is UVoicePart coveragePart) {
+                    if (Project.parts.FirstOrDefault(p => p.Id == coverageNotif.PartId) is UVoicePart coveragePart) {
                         RealCurveUpdater.TrimToCoverage(Project, coveragePart, coverageNotif.ranges);
                     }
                 } else if (cmd is SingersChangedNotification) {
@@ -490,6 +488,7 @@ namespace OpenUtau.Core {
                 } else if (cmd is ValidateProjectNotification) {
                     ValidateAndRefresh();
                 } else if (cmd is SingersRefreshedNotification || cmd is OtoChangedNotification) {
+                    Execution.AppSession.Current.WorkGraph.ResetPhonemizers();
                     foreach (var track in Project.tracks) {
                         track.OnSingerRefreshed();
                     }

@@ -135,10 +135,6 @@ namespace OpenUtau.Core.Ustx {
             curves.RemoveAll(curve => curve.descriptor == null);
         }
 
-        [YamlIgnore] internal long phraseGeneration;
-        [YamlIgnore] internal long phraseAppliedGeneration;
-        [YamlIgnore] internal readonly Pipeline.PhraseBuildGate phraseGate = new Pipeline.PhraseBuildGate();
-
         /// <summary>
         /// Drops the phonemizers made for notes' phonemizer overrides, so the next validate makes new ones.
         /// </summary>
@@ -197,7 +193,9 @@ namespace OpenUtau.Core.Ustx {
                     timestamp = DateTime.Now.ToFileTimeUtc(),
                     noteIndexes = noteIndexes.ToArray(),
                     notes = groups.ToArray(),
-                    trackPhonemizer = track.Phonemizer,
+                    trackId = track.Id,
+                    trackNo = track.TrackNo,
+                    trackPhonemizerId = track.Phonemizer?.Id ?? track.phonemizer,
                     notePhonemizerOverrides = notePhonemizerOverrides.ToArray(),
                     timeAxis = project.timeAxis.Clone(),
                 };
@@ -326,15 +324,15 @@ namespace OpenUtau.Core.Ustx {
                 return;
             }
             long generation = Execution.AppSession.Current.NextPhraseGeneration();
-            Volatile.Write(ref phraseGeneration, generation);
             var source = Pipeline.PhraseSource.FromPart(project, track, this, generation);
             if (source == null) {
                 ClearLivePhrases();
                 return;
             }
             Pipeline.DocumentSnapshotStore.Inst.SetPart(this, source);
-            phraseGate.MarkPending(generation);
-            if (Execution.AppSession.Current.WorkGraph.SchedulePhraseBuild(source, ApplyPhraseBuildOnUi)) {
+            var workGraph = Execution.AppSession.Current.WorkGraph;
+            workGraph.MarkPhraseBuildPending(Id, generation);
+            if (workGraph.SchedulePhraseBuild(source, ApplyPhraseBuildOnUi)) {
                 return;
             }
             // No background DocWorker (headless unit tests): build inline.
@@ -351,25 +349,16 @@ namespace OpenUtau.Core.Ustx {
                 Id, WorkGraph.LivePhonemeSnapshot.FromPart(this));
         }
 
-        private static void AdvanceMax(ref long target, long value) {
-            long current = Volatile.Read(ref target);
-            while (value > current && Interlocked.CompareExchange(ref target, value, current) != current) {
-                current = Volatile.Read(ref target);
-            }
-        }
-
         private void ClearLivePhrases() {
             long gen = Execution.AppSession.Current.NextPhraseGeneration();
-            Volatile.Write(ref phraseGeneration, gen);
-            if (Execution.AppSession.Current.WorkGraph.TryPublishRenderPhrases(Id, gen, null, cancelPending: true)) {
-                AdvanceMax(ref phraseAppliedGeneration, gen);
-            }
-            phraseGate.MarkCompleted(gen);
+            var workGraph = Execution.AppSession.Current.WorkGraph;
+            workGraph.TryPublishRenderPhrases(Id, gen, null, cancelPending: true);
+            workGraph.MarkPhraseBuildCompleted(Id, gen);
         }
 
         private void ApplyPhraseBuildOnUi(Pipeline.PhraseSource source, RenderPhrase[]? phrases) {
             if (DocManager.Inst.Project?.parts.Contains(this) != true) {
-                phraseGate.MarkCompleted(source.Generation);
+                Execution.AppSession.Current.WorkGraph.MarkPhraseBuildCompleted(Id, source.Generation);
                 return;
             }
             ApplyPhraseSourceResult(source, phrases);
@@ -379,22 +368,14 @@ namespace OpenUtau.Core.Ustx {
             System.Collections.Immutable.ImmutableArray<RenderPhrase>? array = phrases != null
                 ? System.Collections.Immutable.ImmutableArray.Create(phrases)
                 : null;
-            if (!Execution.AppSession.Current.WorkGraph.TryPublishRenderPhrases(Id, source.Generation, array, cancelPending: false)) {
+            var workGraph = Execution.AppSession.Current.WorkGraph;
+            if (!workGraph.TryPublishRenderPhrases(Id, source.Generation, array, cancelPending: false)) {
                 return;
             }
-            AdvanceMax(ref phraseAppliedGeneration, source.Generation);
-            phraseGate.MarkCompleted(source.Generation);
+            workGraph.MarkPhraseBuildCompleted(Id, source.Generation);
             if (DocManager.Inst.HasUiHost) {
                 RenderView.Inst.InvalidateAll();
             }
-        }
-
-        /// <summary>
-        /// Bounded wait for the latest phrase-source build to land. Must not
-        /// be called while holding the project lock.
-        /// </summary>
-        internal bool WaitPhraseSource(TimeSpan timeout) {
-            return phraseGate.WaitFor(Volatile.Read(ref phraseGeneration), timeout);
         }
 
         internal void SetPhonemizerResponse(PhonemizerResponse response) {
@@ -410,7 +391,7 @@ namespace OpenUtau.Core.Ustx {
                 Part = response.part,
                 SkipPhonemizer = true,
             });
-            DocManager.Inst.ExecuteCmd(new PhonemizedNotification(response.part));
+            DocManager.Inst.ExecuteCmd(new PhonemizedNotification(response.part.Id));
         }
 
         public override UPart Clone() {
@@ -548,43 +529,6 @@ namespace OpenUtau.Core.Ustx {
                 }
             }
             Load(project);
-        }
-
-        /// <summary>
-        /// The wave part's placement and trimmed pcm (fades applied to a copy; the
-        /// document's <see cref="Samples"/> is never mutated). Used by the slot-based
-        /// transport (playback and export).
-        /// </summary>
-        public (double offsetMs, double estimatedLengthMs, int channels, float[] pcm) GetTrimmedSamples(UProject project) {
-            double offsetMs = project.timeAxis.TickPosToMsPos(position);
-            double estimatedLengthMs = project.timeAxis.TickPosToMsPos(End) - offsetMs;
-            int skipCount = (int)(GetSkipMs(project) * sampleRate / 1000) * channels;
-            int trimCount = (int)(GetTrimMs(project) * sampleRate / 1000) * channels;
-            int remainingCount = Samples.Length - skipCount - trimCount;
-            if (remainingCount <= 0) {
-                return (offsetMs, estimatedLengthMs, channels, new float[0]);
-            }
-            float[] trimmedSamples = new float[remainingCount];
-            Array.Copy(Samples, skipCount, trimmedSamples, 0, remainingCount);
-
-            int fadeinFrames = (int)(project.timeAxis.MsBetweenTickPos(position, position + fadein) * sampleRate / 1000);
-            for (int i = 0; i < fadeinFrames && i * channels < remainingCount; i++) {
-                float gain = (float)i / fadeinFrames;
-                for (int j = 0; j < channels; j++) {
-                    trimmedSamples[i * channels + j] *= gain;
-                }
-            }
-            int fadeoutFrames = (int)(project.timeAxis.MsBetweenTickPos(End - fadeout, End) * sampleRate / 1000);
-            for (int i = 0; i < fadeoutFrames && i * channels < remainingCount; i++) {
-                float gain = (float)i / fadeoutFrames;
-                for (int j = 0; j < channels; j++) {
-                    int targetIdx = remainingCount - 1 - (i * channels + (channels - 1 - j));
-                    if (targetIdx >= 0) {
-                        trimmedSamples[targetIdx] *= gain;
-                    }
-                }
-            }
-            return (offsetMs, estimatedLengthMs, channels, trimmedSamples);
         }
 
     }

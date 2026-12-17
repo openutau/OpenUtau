@@ -26,11 +26,14 @@ namespace OpenUtau.Core.Render {
     }
 
     public static class RealCurveUpdater {
-        public static RealCurveUpdate[] LoadPhraseUpdates(UVoicePart part, RenderPhrase phrase) {
+        public static RealCurveUpdate[] LoadPhraseUpdates(UVoicePart part, RenderPhrase phrase) =>
+            LoadPhraseUpdates(part.position, phrase);
+
+        public static RealCurveUpdate[] LoadPhraseUpdates(int partPosition, RenderPhrase phrase) {
             if (!phrase.renderer.SupportsRealCurve) {
                 return Array.Empty<RealCurveUpdate>();
             }
-            return BuildUpdates(part, phrase, phrase.renderer.LoadRenderedRealCurves(phrase));
+            return BuildUpdates(partPosition, phrase.position, phrase.hash, phrase.renderer.LoadRenderedRealCurves(phrase));
         }
 
         internal static RealCurveUpdate[] BuildUpdates(

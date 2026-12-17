@@ -145,18 +145,18 @@ namespace OpenUtau.Core.Pipeline {
             DocManager.Inst.Project.parts.Add(part);
             part.trackNo = 0;
 
-            long generation = ++part.phraseGeneration;
+            long generation = Execution.AppSession.Current.NextPhraseGeneration();
             var source = PhraseSource.FromPart(project, track, part, generation);
             Assert.NotNull(source);
             var expected = source.BuildPhrases()[0].hash;
-            part.phraseGate.MarkPending(generation);
+            var workGraph = Execution.AppSession.Current.WorkGraph;
+            workGraph.MarkPhraseBuildPending(part.Id, generation);
             Assert.True(PushPhraseBuild(source, part));
 
-            var workGraph = Execution.AppSession.Current.WorkGraph;
-            Assert.True(WaitUntil(() => part.phraseAppliedGeneration == generation
+            Assert.True(WaitUntil(() => workGraph.GetAppliedPhraseGeneration(part.Id) == generation
                     && workGraph.GetRenderPhrases(part).Count == 1
                     && workGraph.GetRenderPhrases(part)[0].hash == expected, 5000),
-                $"build did not land: gen={part.phraseAppliedGeneration} "
+                $"build did not land: gen={workGraph.GetAppliedPhraseGeneration(part.Id)} "
                 + $"count={workGraph.GetRenderPhrases(part).Count}");
         }
 
@@ -167,43 +167,44 @@ namespace OpenUtau.Core.Pipeline {
             DocManager.Inst.Project.parts.Add(part);
             part.trackNo = 0;
 
-            long generation1 = ++part.phraseGeneration;
+            long generation1 = Execution.AppSession.Current.NextPhraseGeneration();
             var source1 = PhraseSource.FromPart(project, track, part, generation1);
             // Edit the part and take a newer snapshot.
             part.notes.First().tone = 70;
-            long generation2 = ++part.phraseGeneration;
+            long generation2 = Execution.AppSession.Current.NextPhraseGeneration();
             var source2 = PhraseSource.FromPart(project, track, part, generation2);
             Assert.NotNull(source1);
             Assert.NotNull(source2);
             Assert.NotEqual(source1.BuildPhrases()[0].hash, source2.BuildPhrases()[0].hash);
 
-            part.phraseGate.MarkPending(generation2);
+            var workGraph = Execution.AppSession.Current.WorkGraph;
+            workGraph.MarkPhraseBuildPending(part.Id, generation2);
             PushPhraseBuild(source1, part);
             PushPhraseBuild(source2, part);
 
-            var workGraph = Execution.AppSession.Current.WorkGraph;
             var latestHash = source2.BuildPhrases()[0].hash;
-            Assert.True(WaitUntil(() => part.phraseAppliedGeneration == generation2
+            Assert.True(WaitUntil(() => workGraph.GetAppliedPhraseGeneration(part.Id) == generation2
                     && workGraph.GetRenderPhrases(part).Count > 0
                     && workGraph.GetRenderPhrases(part)[0].hash == latestHash, 5000),
-                $"latest build did not land: gen={part.phraseAppliedGeneration} "
+                $"latest build did not land: gen={workGraph.GetAppliedPhraseGeneration(part.Id)} "
                 + $"count={workGraph.GetRenderPhrases(part).Count}");
         }
 
         [Fact]
         public void DropsResultForDeletedPart() {
             var (project, track, part) = BuildFixture();
-            long generation = ++part.phraseGeneration;
+            long generation = Execution.AppSession.Current.NextPhraseGeneration();
             var source = PhraseSource.FromPart(project, track, part, generation);
             Assert.NotNull(source);
             // The part is not in the installed project, so the result is dropped.
             Assert.DoesNotContain(part, DocManager.Inst.Project.parts);
-            part.phraseGate.MarkPending(generation);
+            var workGraph = Execution.AppSession.Current.WorkGraph;
+            workGraph.MarkPhraseBuildPending(part.Id, generation);
             PushPhraseBuild(source, part);
             // Let the worker run and drain.
             Thread.Sleep(1000);
-            Assert.NotEqual(generation, part.phraseAppliedGeneration);
-            Assert.Empty(Execution.AppSession.Current.WorkGraph.GetRenderPhrases(part));
+            Assert.NotEqual(generation, workGraph.GetAppliedPhraseGeneration(part.Id));
+            Assert.Empty(workGraph.GetRenderPhrases(part));
         }
     }
 
