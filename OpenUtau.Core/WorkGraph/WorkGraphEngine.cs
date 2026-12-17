@@ -50,6 +50,8 @@ namespace OpenUtau.Core.WorkGraph {
             new ConcurrentDictionary<Guid, PhraseBuildGate>();
         private readonly ConcurrentDictionary<Guid, LivePhonemeSnapshot> livePhonemes =
             new ConcurrentDictionary<Guid, LivePhonemeSnapshot>();
+        private readonly ConcurrentDictionary<Guid, PartPhonemeState> partStates =
+            new ConcurrentDictionary<Guid, PartPhonemeState>();
         private int disposed;
 
         /// <summary>
@@ -89,6 +91,15 @@ namespace OpenUtau.Core.WorkGraph {
             var built = PartNoteLayout.Build(voicePart, doc.TimeAxis, singer);
             layoutCache.Set(partId, key, built);
             return built;
+        }
+
+        // --- Pure ProjectDoc Validation Pipeline ---
+
+        internal PartPhonemeState GetOrCreatePartState(Guid partId) =>
+            partStates.GetOrAdd(partId, _ => new PartPhonemeState());
+
+        public void ValidateProject(ProjectDoc doc, ValidateOptions options) {
+            DocValidationPipeline.ValidateProject(this, session, doc, options);
         }
 
         // --- Live DocWorker Phonemization ---
@@ -508,6 +519,12 @@ namespace OpenUtau.Core.WorkGraph {
                     pruned.Add(partId);
                 }
             }
+            foreach (var partId in partStates.Keys) {
+                if (!active.Contains(partId)) {
+                    partStates.TryRemove(partId, out _);
+                    pruned.Add(partId);
+                }
+            }
             foreach (var partId in phraseGates.Keys) {
                 if (!active.Contains(partId)) {
                     pruned.Add(partId);
@@ -548,6 +565,7 @@ namespace OpenUtau.Core.WorkGraph {
             }
             ClearPhraseGates();
             livePhonemes.Clear();
+            partStates.Clear();
             layoutCache.Clear();
             phonemeCache.Clear();
             phraseCache.Clear();
@@ -573,6 +591,7 @@ namespace OpenUtau.Core.WorkGraph {
             }
             ClearPhraseGates();
             livePhonemes.Clear();
+            partStates.Clear();
             layoutCache.Clear();
             phonemeCache.Clear();
             phraseCache.Clear();
@@ -604,6 +623,7 @@ namespace OpenUtau.Core.WorkGraph {
             }
             ClearPhraseGates();
             livePhonemes.Clear();
+            partStates.Clear();
         }
     }
 }

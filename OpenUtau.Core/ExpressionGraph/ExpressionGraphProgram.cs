@@ -423,6 +423,12 @@ namespace OpenUtau.Core.ExpressionGraph {
         }
 
         /// <summary>Compiles the track's effective graph, or null when it has none or it can't run.</summary>
+        public static ExpressionGraphProgram? ForTrack(Doc.ProjectDoc doc, Doc.TrackDoc track) {
+            var graphDoc = GetEffectiveGraph(doc, track);
+            return graphDoc == null ? null : Compile(Doc.MutableProjectBridge.ToMutable(graphDoc), out _);
+        }
+
+        /// <summary>Compiles the track's effective graph, or null when it has none or it can't run.</summary>
         public static ExpressionGraphProgram? ForTrack(UProject project, UTrack track) {
             var graph = GetEffectiveGraph(project, track);
             return graph == null ? null : Compile(graph, out _);

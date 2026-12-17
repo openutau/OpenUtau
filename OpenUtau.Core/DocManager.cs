@@ -391,12 +391,17 @@ namespace OpenUtau.Core {
             return string.Empty;
         }
 
+        private void ValidateProjectInternal(ValidateOptions options) {
+            Project.ValidateTracksAndWaves(options);
+            Execution.AppSession.Current.WorkGraph.ValidateProject(ProjectDoc, options);
+        }
+
         // Every validate path: rebuild derived data, release unused singers,
         // mark the render projections stale.
         private void ValidateAndRefresh() {
             // A full validate covers anything pending.
             pendingValidate = null;
-            Project.ValidateFull();
+            ValidateProjectInternal(new ValidateOptions());
             SingerManager.Inst.ReleaseSingersNotInUse(Project);
             RenderView.Inst.InvalidateAll();
         }
@@ -446,7 +451,7 @@ namespace OpenUtau.Core {
                     PublishProjectDoc();
                     Execution.AppSession.Current.WorkGraph.ClearForProject(
                         Execution.AppSession.Current.DocStore.Doc);
-                    Project.ValidateFull();
+                    ValidateProjectInternal(new ValidateOptions());
                     DiffSingerRealCurveScheduler.CancelAll();
                 } else if (cmd is SetPlayPosTickNotification setPlayPosTickNotif) {
                     playPosTick = setPlayPosTickNotif.playPosTick;
@@ -555,7 +560,7 @@ namespace OpenUtau.Core {
                 }
             } else {
                 if (validateOptions != null) {
-                    Project.Validate(validateOptions.Value);
+                    ValidateProjectInternal(validateOptions.Value);
                     RenderView.Inst.InvalidateAll();
                 } else {
                     ValidateAndRefresh();
@@ -597,7 +602,7 @@ namespace OpenUtau.Core {
         /// </summary>
         void QueueValidate(ValidateOptions options) {
             if (RequestFrame == null) {
-                Project.Validate(options);
+                ValidateProjectInternal(options);
                 return;
             }
             if (pendingValidate is ValidateOptions pending) {
@@ -612,7 +617,7 @@ namespace OpenUtau.Core {
         public void FlushValidation() {
             if (pendingValidate is ValidateOptions options) {
                 pendingValidate = null;
-                Project.Validate(options);
+                ValidateProjectInternal(options);
                 PublishProjectDoc();
             }
         }
@@ -717,7 +722,7 @@ namespace OpenUtau.Core {
                 }
                 PublishReducedDoc(after);
                 if (validateOptions != null) {
-                    Project.Validate(validateOptions.Value);
+                    ValidateProjectInternal(validateOptions.Value);
                     RenderView.Inst.InvalidateAll();
                     if (preRender) {
                         ExecuteCmd(new PreRenderNotification());
@@ -751,7 +756,7 @@ namespace OpenUtau.Core {
                     Publish(docCmd);
                 }
                 if (validateOptions != null) {
-                    Project.Validate(validateOptions.Value);
+                    ValidateProjectInternal(validateOptions.Value);
                     if (preRender) {
                         ExecuteCmd(new PreRenderNotification());
                     }

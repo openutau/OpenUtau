@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using OpenUtau.Classic;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
+using OpenUtau.Core.WorkGraph;
 
 namespace OpenUtau.Core.Pipeline {
     /// <summary>
@@ -52,6 +54,31 @@ namespace OpenUtau.Core.Pipeline {
                 .Select(p => new PitchPoint(p.X, p.Y, p.shape, p.autoCompleted))
                 .ToList();
         }
+
+        internal NoteSource(int index, NoteDoc note, NoteLayoutEntry entry, TimeAxis axis, int partPosition) {
+            Index = index;
+            Position = note.Position;
+            Duration = entry.ClampedDuration;
+            End = note.Position + entry.ClampedDuration;
+            ExtendedDuration = entry.ExtendedDuration;
+            Lyric = note.Lyric;
+            Tone = note.Tone;
+            Tuning = note.Tuning;
+            AdjustedTone = note.AdjustedTone;
+            DurationMs = axis.MsBetweenTickPos(partPosition + note.Position, partPosition + End);
+            OverlapError = entry.OverlapError;
+            Prev = entry.PrevIndex;
+            Next = entry.NextIndex;
+            Extends = entry.ExtendsIndex;
+            Vibrato = new VibratoSource(note.Vibrato);
+            var pts = new List<PitchPoint>(note.Pitch.Data.Length);
+            for (int i = 0; i < note.Pitch.Data.Length; i++) {
+                var p = note.Pitch.Data[i];
+                float y = i == 0 && entry.SnappedFirstPitchY.HasValue ? entry.SnappedFirstPitchY.Value : p.Y;
+                pts.Add(new PitchPoint(p.X, y, p.Shape));
+            }
+            PitchPoints = pts;
+        }
     }
 
     /// <summary>
@@ -77,6 +104,17 @@ namespace OpenUtau.Core.Pipeline {
             Shift = source.shift;
             Drift = source.drift;
             VolLink = source.volLink;
+        }
+
+        public VibratoSource(VibratoDoc source) {
+            Length = source.Length;
+            Period = source.Period;
+            Depth = source.Depth;
+            In = source.In;
+            Out = source.Out;
+            Shift = source.Shift;
+            Drift = source.Drift;
+            VolLink = source.VolLink;
         }
 
         public float NormalizedStart => 1f - Length / 100f;
@@ -146,6 +184,15 @@ namespace OpenUtau.Core.Pipeline {
             Ys = curve.ys.ToArray();
             DefaultY = defaultY;
             Min = (float)(curve.descriptor?.min ?? 0f);
+            IsEmpty = curve.IsEmpty;
+        }
+
+        internal CurveSource(CurveDoc curve, int defaultY, float min) {
+            Abbr = curve.Abbr;
+            Xs = curve.Xs.IsDefault ? Array.Empty<int>() : curve.Xs.ToArray();
+            Ys = curve.Ys.IsDefault ? Array.Empty<int>() : curve.Ys.ToArray();
+            DefaultY = defaultY;
+            Min = min;
             IsEmpty = curve.IsEmpty;
         }
 
@@ -314,6 +361,110 @@ namespace OpenUtau.Core.Pipeline {
             if (Oto != null && !string.IsNullOrEmpty(targetColor)) {
                 string basePhoneme = Oto.Phonetic ?? phoneme.phoneme;
                 if (track.Singer.TryGetMappedOto(basePhoneme, note.tone, targetColor, out var secondaryOto)) {
+                    Oto2 = secondaryOto;
+                }
+            }
+        }
+
+        internal PhonemeSource(
+                PhonemeDoc phoneme, PhonemeDoc? prev, PhonemeDoc? next, NoteDoc? note, int noteIndex,
+                TimeAxis axis, int partPosition, ProjectDoc doc, TrackDoc track, VoicePartDoc part,
+                PartNoteLayout layout, USinger? singer, string[]? voiceColors,
+                string? trackResampler, bool xsyAvailable,
+                IReadOnlyList<UExpressionDescriptor> flagExpressions,
+                IReadOnlyList<UExpressionDescriptor>? graphExpressions) {
+            Position = phoneme.Position;
+            Duration = phoneme.Duration;
+            End = phoneme.End;
+            PositionMs = phoneme.PositionMs;
+            DurationMs = phoneme.DurationMs;
+            EndMs = phoneme.EndMs;
+            Preutter = phoneme.Preutter;
+            Overlap = phoneme.Overlap;
+            TailIntrude = phoneme.TailIntrude;
+            TailOverlap = phoneme.TailOverlap;
+            Leading = Math.Max(0, axis.TicksBetweenMsPos(PositionMs - phoneme.Preutter, PositionMs));
+            PrevAdjacent = prev != null && prev.End == phoneme.Position;
+            NextAdjacent = next != null && phoneme.End == next.Position;
+
+            Phoneme = phoneme.Phoneme;
+            Tone = note?.Tone ?? 0;
+            NoteIndex = noteIndex;
+            int absStart = partPosition + phoneme.Position;
+            int absEnd = partPosition + phoneme.End;
+            Tempos = axis.TemposBetweenTicks(absStart - Leading, absEnd);
+            NoteTempos = axis.TemposBetweenTicks(absStart, absEnd);
+            double fallbackBpm = doc.TimeAxis.Tempos.Length > 0 ? doc.TimeAxis.Tempos[0].Bpm : 120;
+            Tempo = NoteTempos.Length > 0 ? NoteTempos[0].bpm : fallbackBpm;
+
+            double actualTickDuration = 0;
+            for (int i = 0; i < NoteTempos.Length; i++) {
+                int tempoStart = Math.Max(absStart, NoteTempos[i].position);
+                int tempoEnd = i + 1 < NoteTempos.Length ? NoteTempos[i + 1].position : absEnd;
+                int tempoLength = tempoEnd - tempoStart;
+                actualTickDuration += (double)(tempoLength * (Tempo / NoteTempos[i].bpm));
+            }
+            AdjustedTempo = Duration / actualTickDuration * Tempo;
+
+            float GetExp(string abbr) => phoneme.GetExpression(doc, track, part, layout, abbr).Value;
+
+            int eng = (int)GetExp(Format.Ustx.ENG);
+            Resampler = trackResampler;
+            if (doc.TryGetTrackExpression(track.TrackNo, Format.Ustx.ENG, out var engDescriptor)
+                && !engDescriptor.Options.IsDefaultOrEmpty
+                && eng >= 0 && eng < engDescriptor.Options.Length
+                && !string.IsNullOrEmpty(engDescriptor.Options[eng])) {
+                Resampler = engDescriptor.Options[eng];
+            }
+            Flags = UPhoneme.BuildResamplerFlags(flagExpressions, GetExp);
+            string? voiceColor = null;
+            if (voiceColors != null && voiceColors.Length > 0) {
+                int clrIdx = (int)GetExp(Format.Ustx.CLR);
+                if (clrIdx >= 0 && clrIdx < voiceColors.Length) {
+                    voiceColor = voiceColors[clrIdx];
+                }
+            }
+            Suffix = singer?.Subbanks
+                .FirstOrDefault(subbank => subbank.Color == voiceColor)?.Suffix ?? string.Empty;
+            string? targetColor = null;
+            if (xsyAvailable && voiceColors != null && voiceColors.Length > 0) {
+                int clr2Idx = (int)GetExp(Format.Ustx.CLRY);
+                if (clr2Idx >= 0 && clr2Idx < voiceColors.Length) {
+                    targetColor = voiceColors[clr2Idx];
+                }
+            }
+            if (!string.IsNullOrEmpty(targetColor)) {
+                Suffix2 = singer?.Subbanks
+                    .FirstOrDefault(subbank => subbank.Color == targetColor)?.Suffix ?? string.Empty;
+            }
+            Volume = GetExp(Format.Ustx.VOL) * 0.01f;
+            float vel = GetExp(Format.Ustx.VEL);
+            VelRaw = vel;
+            Velocity = vel * 0.01f;
+            Modulation = GetExp(Format.Ustx.MOD) * 0.01f;
+            Direct = GetExp(Format.Ustx.DIR) == 1;
+            ToneShift = (int)GetExp(Format.Ustx.SHFT);
+            Envelope = phoneme.Envelope.IsDefault ? Array.Empty<Vector2>() : phoneme.Envelope.ToArray();
+            bool hasModp = doc.TryGetTrackExpression(track.TrackNo, Format.Ustx.MODP, out _);
+            ModpRaw = hasModp ? GetExp(Format.Ustx.MODP) : 0f;
+
+            if (graphExpressions != null) {
+                var values = new Dictionary<string, float>();
+                foreach (var descriptor in graphExpressions) {
+                    values[descriptor.abbr] = GetExp(descriptor.abbr);
+                }
+                Values = values;
+            }
+
+            if (singer != null) {
+                string alias = !string.IsNullOrEmpty(phoneme.PhonemeMapped) ? phoneme.PhonemeMapped : phoneme.Phoneme;
+                if (singer.TryGetOto(alias, out var foundOto)) {
+                    Oto = foundOto;
+                }
+            }
+            if (Oto != null && singer != null && note != null && !string.IsNullOrEmpty(targetColor)) {
+                string basePhoneme = Oto.Phonetic ?? phoneme.Phoneme;
+                if (singer.TryGetMappedOto(basePhoneme, note.Tone, targetColor, out var secondaryOto)) {
                     Oto2 = secondaryOto;
                 }
             }
@@ -578,6 +729,207 @@ namespace OpenUtau.Core.Pipeline {
                 part.Id,
                 generation, project, track, part, phonemes,
                 groups.Select(g => (g.Item1, g.Item2)).ToArray());
+        }
+
+        private PhraseSource(
+                Guid partId, long generation,
+                ProjectDoc doc, TrackDoc track, VoicePartDoc part,
+                PartNoteLayout layout, USinger? singer, IRenderer renderer,
+                string? resampler, string? wavtool, string[]? voiceColors,
+                List<PhonemeDoc> phonemes, (int Start, int End)[] groups) {
+            PartId = partId;
+            Generation = generation;
+            PartPosition = part.Position;
+            Axis = doc.TimeAxis.CloneTimeAxis();
+            DefaultBpm = doc.TimeAxis.Tempos.Length > 0 ? doc.TimeAxis.Tempos[0].Bpm : 120;
+            Singer = singer;
+            Renderer = renderer;
+            Resampler = resampler;
+            Wavtool = wavtool;
+            ClassicSinger = singer as ClassicSinger;
+            ModpSupported = doc.TryGetTrackExpression(track.TrackNo, Format.Ustx.MODP, out var modpDoc)
+                && renderer.SupportsExpression(MutableProjectBridge.ToMutable(modpDoc));
+            XsyAvailable = part.Curves.Any(c => c.Abbr == Format.Ustx.XSY);
+
+            Notes = new NoteSource[part.Notes.Length];
+            for (int i = 0; i < part.Notes.Length; i++) {
+                Notes[i] = new NoteSource(i, part.Notes[i], layout.Entries[i], Axis, part.Position);
+            }
+            Curves = new CurveSource[part.Curves.Length];
+            for (int i = 0; i < part.Curves.Length; i++) {
+                var c = part.Curves[i];
+                int defaultY = 0;
+                float min = 0f;
+                if (doc.TryGetTrackExpression(track.TrackNo, c.Abbr, out var desc)) {
+                    defaultY = (int)desc.DefaultValue;
+                    min = desc.Min;
+                }
+                Curves[i] = new CurveSource(c, defaultY, min);
+            }
+            var curveDescriptors = new List<UExpressionDescriptor>();
+            var curveDefaults = new Dictionary<string, int>();
+            var flagExpressions = new List<UExpressionDescriptor>();
+            var trackExpAbbrs = new HashSet<string>();
+            if (!track.TrackExpressions.IsDefaultOrEmpty) {
+                for (int i = 0; i < track.TrackExpressions.Length; i++) {
+                    trackExpAbbrs.Add(track.TrackExpressions[i].Abbr);
+                }
+            }
+            for (int i = 0; i < doc.Expressions.Length; i++) {
+                var d = doc.Expressions[i].Value;
+                var mut = MutableProjectBridge.ToMutable(d);
+                if (d.Type == UExpressionType.Curve) {
+                    curveDefaults[d.Abbr] = (int)d.DefaultValue;
+                    if (renderer.SupportsExpression(mut)) {
+                        curveDescriptors.Add(mut);
+                    }
+                }
+                if (!trackExpAbbrs.Contains(d.Abbr)) {
+                    flagExpressions.Add(mut);
+                }
+            }
+            if (!track.TrackExpressions.IsDefaultOrEmpty) {
+                for (int i = 0; i < track.TrackExpressions.Length; i++) {
+                    flagExpressions.Add(MutableProjectBridge.ToMutable(track.TrackExpressions[i]));
+                }
+            }
+            CurveDescriptors = curveDescriptors.ToArray();
+            Resolution = doc.Resolution;
+            CurveDefaults = curveDefaults;
+            ExpressionGraph = OpenUtau.Core.ExpressionGraph.ExpressionGraphProgram.ForTrack(doc, track);
+            FlagExpressions = flagExpressions.ToArray();
+            List<UExpressionDescriptor>? graphExpressions = null;
+            if (ExpressionGraph != null) {
+                graphExpressions = flagExpressions
+                    .Where(d => d.type is UExpressionType.Numerical or UExpressionType.Options)
+                    .ToList();
+                var masked = new Dictionary<string, UMaskedRun[]>();
+                if (!part.MaskedCurves.IsDefaultOrEmpty) {
+                    for (int i = 0; i < part.MaskedCurves.Length; i++) {
+                        var mc = part.MaskedCurves[i];
+                        if (!masked.ContainsKey(mc.Abbr)) {
+                            masked[mc.Abbr] = mc.Runs.Select(r => new UMaskedRun {
+                                x = r.X,
+                                ys = r.Ys.ToArray(),
+                            }).ToArray();
+                        }
+                    }
+                }
+                MaskedCurves = masked;
+                DrivablePhonemeExpressions = graphExpressions
+                    .Where(d => OpenUtau.Core.ExpressionGraph.GraphNodeTypes.CanDrivePhonemeExpression(d, renderer))
+                    .ToDictionary(d => d.abbr);
+            }
+
+            bool sine = renderer is SineRenderer;
+            if (sine) {
+                var sinePhonemes = new List<PhonemeSource>();
+                var phraseGroups = new List<(int Start, int End)>();
+                int groupStart = 0;
+                foreach (var note in Notes.Where(n => !n.OverlapError)) {
+                    if (!(note.Extends != -1 && IsSlur(note.Lyric)) && sinePhonemes.Count > groupStart) {
+                        phraseGroups.Add((groupStart, sinePhonemes.Count));
+                        groupStart = sinePhonemes.Count;
+                    }
+                    sinePhonemes.Add(new PhonemeSource(note, Axis, part.Position, "sine"));
+                }
+                if (sinePhonemes.Count > groupStart) {
+                    phraseGroups.Add((groupStart, sinePhonemes.Count));
+                }
+                Phonemes = sinePhonemes.ToArray();
+                PhraseGroups = phraseGroups.ToArray();
+            } else {
+                Phonemes = new PhonemeSource[phonemes.Count];
+                for (int i = 0; i < phonemes.Count; i++) {
+                    var p = phonemes[i];
+                    var prev = i > 0 ? phonemes[i - 1] : null;
+                    var next = i + 1 < phonemes.Count ? phonemes[i + 1] : null;
+                    int noteIdx = p.NoteIndex >= 0 && p.NoteIndex < part.Notes.Length && part.Notes[p.NoteIndex].Id == p.NoteId
+                        ? p.NoteIndex
+                        : (layout.TryGetEntry(p.NoteId, out var entry) ? entry.Index : -1);
+                    NoteDoc? noteDoc = noteIdx >= 0 && noteIdx < part.Notes.Length ? part.Notes[noteIdx] : null;
+                    Phonemes[i] = new PhonemeSource(
+                        p, prev, next, noteDoc, noteIdx,
+                        Axis, part.Position, doc, track, part, layout, singer, voiceColors,
+                        resampler, XsyAvailable, FlagExpressions, graphExpressions);
+                }
+                PhraseGroups = groups;
+            }
+            PhraseNoteIndex = new Lazy<int[][]>(() => PhraseGroups
+                .Select(g => PhraseNotes(g.Start, g.End).ToArray()).ToArray());
+            if (!sine && ExpressionGraph != null) {
+                var numerical = graphExpressions!.Where(d => d.type == UExpressionType.Numerical).Select(d => d.abbr);
+                PhonemeAnchors = new ExpressionGraph.PhonemeAnchors(
+                    Phonemes.Select(p => p.Position).ToArray(),
+                    numerical.ToDictionary(abbr => abbr, abbr => Phonemes.Select(p => p.Values![abbr]).ToArray()));
+            }
+        }
+
+        /// <summary>
+        /// Pure <see cref="ProjectDoc"/> entry point: builds an immutable <see cref="PhraseSource"/>
+        /// directly from <see cref="ProjectDoc"/>, <see cref="PartNoteLayout"/>, and <see cref="LivePhonemeSnapshot"/>
+        /// without reading mutable <c>UProject</c>/<c>UVoicePart</c>/<c>UPhoneme</c>.
+        /// </summary>
+        public static PhraseSource? FromDoc(
+                ProjectDoc doc, TrackDoc track, VoicePartDoc part,
+                PartNoteLayout layout, LivePhonemeSnapshot? livePhonemes, long generation) {
+            var singer = !string.IsNullOrEmpty(track.SingerId)
+                ? SingerManager.Inst.GetSinger(track.SingerId)
+                : null;
+            var renderer = Renderers.ResolveRenderer(track);
+            if (renderer == null) {
+                return null;
+            }
+            bool sine = renderer is SineRenderer;
+            var phonemes = new List<PhonemeDoc>();
+            if (!sine && livePhonemes != null) {
+                for (int i = 0; i < livePhonemes.Phonemes.Length; i++) {
+                    if (!livePhonemes.Phonemes[i].Error) {
+                        phonemes.Add(livePhonemes.Phonemes[i]);
+                    }
+                }
+            }
+            if (sine ? part.Notes.Length == 0 : phonemes.Count == 0) {
+                return null;
+            }
+            string? resampler = track.RendererSettings.Resampler;
+            string? wavtool = track.RendererSettings.Wavtool;
+            if (!sine && (track.RendererSettings.Renderer == Renderers.CLASSIC ||
+                (string.IsNullOrEmpty(track.RendererSettings.Renderer) && renderer is ClassicRenderer))) {
+                if (string.IsNullOrEmpty(resampler)) {
+                    Preferences.Default.DefaultResamplers.TryGetValue(Renderers.CLASSIC, out resampler);
+                }
+                resampler = ToolsManager.Inst.GetResampler(resampler)?.ToString() ?? resampler;
+                if (string.IsNullOrEmpty(wavtool)) {
+                    Preferences.Default.DefaultWavtools.TryGetValue(Renderers.CLASSIC, out wavtool);
+                }
+                wavtool = ToolsManager.Inst.GetWavtool(wavtool)?.ToString() ?? wavtool;
+            }
+            string[]? voiceColors = singer != null && singer.Found && singer.Loaded && singer.Subbanks.Count > 0
+                ? singer.Subbanks.Select(s => s.Color).Distinct().OrderBy(c => c).ToArray()
+                : (!track.VoiceColorNames.IsDefaultOrEmpty ? track.VoiceColorNames.ToArray() : null);
+
+            float maxMergeMs = Preferences.Default.MergePhrasesSec * 1000;
+            var groups = new List<(int Start, int End)>();
+            if (!sine) {
+                int start = 0;
+                for (int i = 1; i < phonemes.Count; ++i) {
+                    if (phonemes[i - 1].End == phonemes[i].Position) {
+                        continue;
+                    }
+                    bool merge = renderer.ShouldMergePhrases(singer, phonemes[i - 1], phonemes[i])
+                        && (maxMergeMs <= 0 || phonemes[i].EndMs - phonemes[start].PositionMs <= maxMergeMs);
+                    if (!merge) {
+                        groups.Add((start, i));
+                        start = i;
+                    }
+                }
+                groups.Add((start, phonemes.Count));
+            }
+            return new PhraseSource(
+                part.Id, generation, doc, track, part, layout,
+                singer, renderer, resampler, wavtool, voiceColors,
+                phonemes, groups.ToArray());
         }
 
         // The musical notes of a phrase, including extension notes but not pitch-context neighbors.

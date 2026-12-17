@@ -98,6 +98,11 @@ namespace OpenUtau.Core.DiffSinger {
                 && IRenderer.GapOverlapsPadding(this, track, prev, next);
         }
 
+        public bool ShouldMergePhrases(USinger singer, WorkGraph.PhonemeDoc prev, WorkGraph.PhonemeDoc next) {
+            return Preferences.Default.DiffSingerMergeNearbyPhrases
+                && IRenderer.GapOverlapsPadding(this, singer, prev, next);
+        }
+
         public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender, RenderPhraseEvents? renderEvents = null) {
             lock (lockObj) {
                 // The static lock serializes DiffSinger renders; the DirectML scope additionally

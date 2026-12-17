@@ -71,6 +71,10 @@ namespace OpenUtau.Core.Enunu {
             return prev != null && next != null && next.position - prev.End < mergeGapTicks;
         }
 
+        public bool ShouldMergePhrases(USinger singer, WorkGraph.PhonemeDoc prev, WorkGraph.PhonemeDoc next) {
+            return prev != null && next != null && next.Position - prev.End < mergeGapTicks;
+        }
+
         public RenderResult Layout(RenderPhrase phrase) {
             var (headMs, tailMs) = HeadTailMs(phrase);
             return new RenderResult() {

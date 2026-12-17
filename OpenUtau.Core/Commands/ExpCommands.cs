@@ -72,6 +72,9 @@ namespace OpenUtau.Core {
             if (!track.TryGetExpDescriptor(project, abbr, out _) || values.Length == 0) {
                 return doc;
             }
+            if (Execution.AppSession.Current.WorkGraph.TryGetLivePhonemes(partId, out var live) && live != null) {
+                return SetNoteExpressionInDoc(doc, partId, note.Id, abbr, values);
+            }
             var phonemeIndexes = note.phonemeIndexes;
             return ProjectDocReducers.UpdateNote(doc, partId, note.Id, n => {
                 var builder = ImmutableArray.CreateBuilder<NoteExpressionDoc>();

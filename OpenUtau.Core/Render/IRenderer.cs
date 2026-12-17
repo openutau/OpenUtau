@@ -139,6 +139,9 @@ namespace OpenUtau.Core.Render {
         bool ShouldMergePhrases(UProject project, UTrack track, UPhoneme prev, UPhoneme next)
             => GapOverlapsPadding(this, track, prev, next);
 
+        bool ShouldMergePhrases(USinger singer, WorkGraph.PhonemeDoc prev, WorkGraph.PhonemeDoc next)
+            => GapOverlapsPadding(this, singer, prev, next);
+
         /// <summary>
         /// Shared test behind <see cref="ShouldMergePhrases"/>: true when the gap
         /// between two phoneme groups is smaller than the renderer's tail + head
@@ -151,6 +154,15 @@ namespace OpenUtau.Core.Render {
             double gapMs = next.PositionMs - prev.EndMs;
             var (_, tailMs) = renderer.PhrasePadding(track.Singer, new[] { prev });
             var (headMs, _) = renderer.PhrasePadding(track.Singer, new[] { next });
+            return gapMs < headMs + tailMs;
+        }
+
+        static bool GapOverlapsPadding(IRenderer renderer, USinger singer, WorkGraph.PhonemeDoc prev, WorkGraph.PhonemeDoc next) {
+            if (prev == null || next == null) {
+                return false;
+            }
+            double gapMs = next.PositionMs - prev.EndMs;
+            var (headMs, tailMs) = renderer.PhrasePadding(singer, Array.Empty<UPhoneme>());
             return gapMs < headMs + tailMs;
         }
 
