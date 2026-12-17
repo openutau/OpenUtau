@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -147,9 +146,9 @@ namespace OpenUtau.App.ViewModels {
 
             Keys = new List<MenuItemViewModel>();
             SetKeyCommand = ReactiveCommand.Create<int>(key => {
-                DocManager.Inst.StartUndoGroup("command.project.key");
-                DocManager.Inst.ExecuteCmd(new KeyCommand(Project, key));
-                DocManager.Inst.EndUndoGroup();
+                DocManager.Inst.ExecuteDocEdit(
+                    doc => Core.Doc.ProjectDocReducers.SetKey(doc, key),
+                    nameKey: "command.project.key");
                 UpdateKey();
             });
 
@@ -944,7 +943,7 @@ namespace OpenUtau.App.ViewModels {
 
         public void PasteNotes() {
             if (Part != null && DocManager.Inst.NotesClipboard != null && DocManager.Inst.NotesClipboard.Count > 0) {
-                int snapUnit = DocManager.Inst.Project.resolution * 4 / SnapDiv;
+                int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / SnapDiv;
                 int left = (DocManager.Inst.playPosTick / snapUnit) * snapUnit;
                 int minPosition = DocManager.Inst.NotesClipboard.Select(note => note.position).Min();
                 //If PlayPos is before the beginning of the part, don't paste.
@@ -985,7 +984,7 @@ namespace OpenUtau.App.ViewModels {
             }
 
             if (Part != null && DocManager.Inst.NotesClipboard != null && DocManager.Inst.NotesClipboard.Count > 0) {
-                int snapUnit = DocManager.Inst.Project.resolution * 4 / SnapDiv;
+                int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / SnapDiv;
                 int left = (DocManager.Inst.playPosTick / snapUnit) * snapUnit;
                 int minPosition = DocManager.Inst.NotesClipboard.Select(note => note.position).Min();
                 //If PlayPos is before the beginning of the part, don't paste.
@@ -1073,27 +1072,49 @@ namespace OpenUtau.App.ViewModels {
             DocManager.Inst.EndUndoGroup();
         }
 
+        private string? activeCurvePreviewKey;
+        private UCurve? activeCurvePreview;
+
+        public void SetActiveCurvePreview(string key, UCurve curve) {
+            activeCurvePreviewKey = key;
+            activeCurvePreview = curve;
+        }
+
+        public void ClearActiveCurvePreview() {
+            activeCurvePreviewKey = null;
+            activeCurvePreview = null;
+        }
+
+        public bool TryGetActiveCurvePreview(string key, out UCurve? curve) {
+            if (activeCurvePreview != null && activeCurvePreviewKey == key) {
+                curve = activeCurvePreview;
+                return true;
+            }
+            curve = null;
+            return false;
+        }
+
         public void ClearPhraseCache() {
             if (Part != null && !Selection.IsEmpty) {
+                var part = Part;
+                var cacheClearedMsg = ThemeManager.GetString("progress.cachecleared");
                 DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, ThemeManager.GetString("progress.clearingcache")));
                 
                 var selectedNotes = Selection.ToList();
-                var phrases = Part.renderPhrases
+                var phrases = Core.Execution.AppSession.Current.WorkGraph.GetRenderPhrases(part)
                     .Where(phrase => selectedNotes.Any(note => 
-                        phrase.notes.Any(rnote => rnote.position == Part.position + note.position - phrase.position 
+                        phrase.notes.Any(rnote => rnote.position == part.position + note.position - phrase.position 
                                             && rnote.duration == note.duration)))
                     .ToList();
                 // The slot registry's per-part cache and session slots go back to pending.
-                PlaybackManager.Inst.MixPlanner.EvictPart(Part);
+                PlaybackManager.Inst.MixPlanner.EvictPart(part);
                 DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
-                Task.Run(() => {
+                Core.Execution.AppSession.Current.Lanes.Io.TryPost(() => {
                     foreach (var phrase in phrases) {
                         phrase.DeleteCacheFiles();
-                        DocManager.Inst.ExecuteCmd(new PhraseRenderStateNotification(Part, phrase, false));
+                        DocManager.Inst.Post(new PhraseRenderStateNotification(part, phrase, false));
                     }
-                    Task.Factory.StartNew(() => {
-                        DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, ThemeManager.GetString("progress.cachecleared")));
-                    }, CancellationToken.None, TaskCreationOptions.None, DocManager.Inst.MainScheduler);
+                    DocManager.Inst.Post(new ProgressBarNotification(0, cacheClearedMsg));
                 });
             }
         }
@@ -1231,8 +1252,12 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void OnNext(UCommand cmd, bool isUndo) {
+            if (cmd is ExpCommand) {
+                ClearActiveCurvePreview();
+            }
             if (cmd is UNotification notif) {
                 if (cmd is LoadPartNotification loadPart) {
+                    ClearActiveCurvePreview();
                     LoadPart(loadPart.part, loadPart.project);
                     double tickOffset = loadPart.tick - loadPart.part.position - Bounds.Width / TickWidth / 2;
                     // Centred on the tick, but within the part where it can be, so that opening a part
@@ -1242,6 +1267,7 @@ namespace OpenUtau.App.ViewModels {
                     TickOffset = ClampTickOffset(tickOffset);
                     PrimaryKeyNotSupported = !IsExpSupported(PrimaryKey);
                 } else if (cmd is LoadProjectNotification) {
+                    ClearActiveCurvePreview();
                     UnloadPart();
                     LoadPortrait(null, null);
                     PrimaryKeyNotSupported = !IsExpSupported(PrimaryKey);
@@ -1267,6 +1293,7 @@ namespace OpenUtau.App.ViewModels {
                     if (Part != null) {
                         LoadPortrait(Part, Project);
                     }
+                    UpdateKey();
                     OnPartModified();
                     RebuildPlaybackNoteIndex();
                     MessageBus.Current.SendMessage(new NotesRefreshEvent());

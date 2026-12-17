@@ -7,8 +7,6 @@ namespace OpenUtau.Core {
     public class UNotification : UCommand {
         public UProject project;
         public UPart part;
-        public override void Execute() { }
-        public override void Unexecute() { }
         public override string ToString() => "Notification";
     }
 

@@ -193,7 +193,7 @@ namespace OpenUtau.Test.Core.USTx {
         public void AddCommandsDeduplicateAndUndoPreservesOriginalIds() {
             var project = SampleProject();
             var dupTrack = new UTrack("Copy") { Id = project.tracks[0].Id, TrackNo = 2 };
-            new AddTrackCommand(project, dupTrack).Execute();
+            TestCommandRunner.Apply(project, new AddTrackCommand(project, dupTrack));
             Assert.NotEqual(project.tracks[0].Id, dupTrack.Id);
 
             var dupPart = new UVoicePart { Id = project.parts[0].Id, trackNo = 0, position = 1920, Duration = 480 };
@@ -202,7 +202,7 @@ namespace OpenUtau.Test.Core.USTx {
             var dupNoteInPart = project.CreateNote(65, 0, 240);
             dupNoteInPart.Id = existingNote.Id;
             dupPart.notes.Add(dupNoteInPart);
-            new AddPartCommand(project, dupPart).Execute();
+            TestCommandRunner.Apply(project, new AddPartCommand(project, dupPart));
             Assert.NotEqual(project.parts[0].Id, dupPart.Id);
             Assert.NotEqual(existingNote.Id, dupNoteInPart.Id);
 
@@ -211,25 +211,25 @@ namespace OpenUtau.Test.Core.USTx {
             var dupNoteCrossPart = project.CreateNote(67, 480, 240);
             dupNoteCrossPart.Id = existingNote.Id;
             var addNote = new AddNoteCommand(part1, dupNoteCrossPart, project);
-            addNote.Execute();
+            var addStep = TestCommandRunner.Apply(project, addNote);
             Assert.NotEqual(existingNote.Id, dupNoteCrossPart.Id);
             var assignedId = dupNoteCrossPart.Id;
-            addNote.Unexecute();
-            addNote.Execute();
+            TestCommandRunner.Revert(project, addStep);
+            TestCommandRunner.Apply(project, addNote);
             Assert.Equal(assignedId, dupNoteCrossPart.Id);
 
             // Undo of removals keeps original ids intact.
             var trackToRemove = project.tracks[1];
             var trackId = trackToRemove.Id;
             var removeTrack = new RemoveTrackCommand(project, trackToRemove);
-            removeTrack.Execute();
-            removeTrack.Unexecute();
+            var removeTrackStep = TestCommandRunner.Apply(project, removeTrack);
+            TestCommandRunner.Revert(project, removeTrackStep);
             Assert.Equal(trackId, project.tracks[1].Id);
 
             var noteId = existingNote.Id;
             var removeNote = new RemoveNoteCommand(part0, existingNote);
-            removeNote.Execute();
-            removeNote.Unexecute();
+            var removeNoteStep = TestCommandRunner.Apply(project, removeNote);
+            TestCommandRunner.Revert(project, removeNoteStep);
             Assert.Equal(noteId, part0.notes.First(n => n == existingNote).Id);
         }
 

@@ -264,7 +264,7 @@ namespace OpenUtau.Core {
         public MixPlanner MixPlanner { get; } = new MixPlanner();
 
         double startMs;
-        public int StartTick => DocManager.Inst.Project.timeAxis.MsPosToTickPos(startMs);
+        public int StartTick => DocManager.Inst.ProjectDoc.TimeAxis.MsPosToTickPos(startMs);
         // Playback and pre-render share one lane: both publish into MixPlanner, so a
         // newer pass simply takes over from the older one. Export renders into its own
         // planner and keeps its own lane.
@@ -303,24 +303,20 @@ namespace OpenUtau.Core {
                 Preferences.Save();
                 metronomeEngine.SetEnabled(
                     value,
-                    PlayingMaster ? DocManager.Inst.Project.timeAxis : null,
+                    PlayingMaster ? DocManager.Inst.ProjectDoc.TimeAxis.CloneTimeAxis() : null,
                     PlayingMaster ? DocManager.Inst.playPosTick : -1);
             }
         }
 
         public void PlayTestSound() {
-            masterMix = null;
-            PlayingMaster = false;
-            AudioOutput.Stop();
+            StopPlayback();
             AudioOutput.Init(new SignalGenerator(44100, 1).Take(TimeSpan.FromSeconds(1)));
             AudioOutput.Play();
         }
 
         public void PlayMetronomeClick() {
-            masterMix = null;
-            PlayingMaster = false;
+            StopPlayback();
             toneGenerator.EndAllTones();
-            AudioOutput.Stop();
             AudioOutput.Init(new MixingSampleProvider(new[] {
                 CreateMetronomePreviewTone(Preferences.Default.MetronomeHighFrequency, TimeSpan.Zero),
                 CreateMetronomePreviewTone(Preferences.Default.MetronomeLowFrequency, TimeSpan.FromMilliseconds(300)),
@@ -350,7 +346,7 @@ namespace OpenUtau.Core {
 
             // If nothing is playing, start editing mix
             if (!OutputActive) {
-                AudioOutput.Stop();
+                StopPlayback();
                 AudioOutput.Init(editingMix);
                 AudioOutput.Play();
             }
@@ -365,10 +361,7 @@ namespace OpenUtau.Core {
         }
 
         public void PlayFile(string file) {
-            masterMix = null;
-            if (AudioOutput.PlaybackState == PlaybackState.Playing) {
-                AudioOutput.Stop();
-            }
+            StopPlayback();
             try{
                 var playSound = Wave.OpenFile(file);
                 AudioOutput.Init(playSound.ToSampleProvider());
@@ -428,6 +421,10 @@ namespace OpenUtau.Core {
         }
 
         public void StopPlayback() {
+            StopPlaybackCore(runDeferredPreRender: true);
+        }
+
+        private void StopPlaybackCore(bool runDeferredPreRender) {
             AudioOutput.Stop();
             StartingToPlay = false;
             masterMix = null;
@@ -437,8 +434,14 @@ namespace OpenUtau.Core {
             playbackEndTick = -1;
             playbackMix = null;
             loopProjectOnPlaybackEnd = false;
-            // A pass deferred while playback was paused has nothing to protect any more.
-            RunDeferredPreRender();
+            if (runDeferredPreRender) {
+                // A pass deferred while playback was paused has nothing to protect any more.
+                RunDeferredPreRender();
+            } else {
+                lock (preRenderGate) {
+                    preRenderDeferred = false;
+                }
+            }
         }
 
         public void PausePlayback() {
@@ -453,7 +456,7 @@ namespace OpenUtau.Core {
         private void StartPlayback(double startMs, MasterAdapter masterAdapter) {
             toneGenerator.EndAllTones();
             this.startMs = startMs;
-            metronomeEngine.StartPlayback(DocManager.Inst.Project.timeAxis, StartTick);
+            metronomeEngine.StartPlayback(DocManager.Inst.ProjectDoc.TimeAxis.CloneTimeAxis(), StartTick);
             var start = TimeSpan.FromMilliseconds(startMs);
             Log.Information($"StartPlayback at {start}");
             masterMix = masterAdapter;
@@ -505,7 +508,7 @@ namespace OpenUtau.Core {
             if (AudioOutput != null && AudioOutput.PlaybackState == PlaybackState.Playing && PlayingMaster && masterMix != null) {
 
                 double ms = (AudioOutput.GetPosition() / sizeof(float) - masterMix.Waited / 2) * 1000.0 / 44100;
-                int tick = DocManager.Inst.Project.timeAxis.MsPosToTickPos(startMs + ms);
+                int tick = DocManager.Inst.ProjectDoc.TimeAxis.MsPosToTickPos(startMs + ms);
                 if (playbackRangeEndTick > 0 && tick >= playbackRangeEndTick) {
                     HandlePlaybackBoundary(hasPlaybackRange: true);
                     return;
@@ -535,7 +538,7 @@ namespace OpenUtau.Core {
                         endTick: playbackRangeEndTick);
                     return;
                 }
-                if (loopProjectOnPlaybackEnd && DocManager.Inst.Project.EndTick > 0) {
+                if (loopProjectOnPlaybackEnd && DocManager.Inst.ProjectDoc.EndTick > 0) {
                     Play(DocManager.Inst.Project, tick: 0);
                     return;
                 }
@@ -751,12 +754,13 @@ namespace OpenUtau.Core {
                 cmd is AddTempoChangeCommand ||
                 cmd is DelTempoChangeCommand ||
                 cmd is AddTimeSigCommand ||
-                cmd is DelTimeSigCommand) {
+                cmd is DelTimeSigCommand ||
+                cmd is ValidateProjectNotification) {
                 if (PlayingMaster && Metronome) {
-                    metronomeEngine.UpdateSchedule(DocManager.Inst.Project.timeAxis, DocManager.Inst.playPosTick);
+                    metronomeEngine.UpdateSchedule(DocManager.Inst.ProjectDoc.TimeAxis.CloneTimeAxis(), DocManager.Inst.playPosTick);
                 }
             } else if (cmd is LoadProjectNotification) {
-                StopPlayback();
+                StopPlaybackCore(runDeferredPreRender: false);
                 CancelAllRenders();
                 MixPlanner.Clear();
                 DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
@@ -778,8 +782,15 @@ namespace OpenUtau.Core {
                 if (preRender.focusTick >= 0) {
                     preRenderFocusTick = preRender.focusTick;
                 }
+                if (!PlayingMaster && playbackMix != null) {
+                    // An edit invalidates a paused playback session; drop it so pre-render
+                    // runs for the updated document and resuming plays the edited audio.
+                    StopPlaybackCore(runDeferredPreRender: false);
+                }
             }
-            if (cmd is PreRenderNotification || cmd is LoadProjectNotification) {
+            if (cmd is PreRenderNotification ||
+                cmd is LoadProjectNotification ||
+                (cmd is PhonemizedNotification && !DocManager.Inst.HasOpenUndoGroup)) {
                 if (Util.Preferences.Default.PreRender) {
                     SchedulePreRender();
                 }

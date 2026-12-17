@@ -1,9 +1,11 @@
 ﻿using System;
+using System.Collections.Immutable;
 using System.Linq;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.Core {
-    public abstract class ProjectCommand : UCommand {
+    public abstract class ProjectCommand : DocEditCommand {
         public readonly UProject project;
         public ProjectCommand(UProject project) {
             this.project = project;
@@ -17,9 +19,8 @@ namespace OpenUtau.Core {
             newBpm = Math.Clamp(bpm, 10, 1000);
             oldBpm = project.tempos[0].bpm;
         }
-        public override void Execute() => project.tempos[0].bpm = newBpm;
+        public override ProjectDoc Reduce(ProjectDoc doc) => ProjectDocReducers.SetTempo(doc, 0, newBpm);
         public override string ToString() => $"Change BPM from {newBpm} to {oldBpm}";
-        public override void Unexecute() => project.tempos[0].bpm = oldBpm;
     }
 
     public class AddTempoChangeCommand : ProjectCommand {
@@ -30,26 +31,7 @@ namespace OpenUtau.Core {
             this.bpm = bpm;
         }
         protected AddTempoChangeCommand(UProject project) : base(project) { }
-        public override void Execute() {
-            int index = project.tempos.FindIndex(timSig => timSig.position > tick);
-            var tempo = new UTempo {
-                position = tick,
-                bpm = bpm,
-            };
-            if (index >= 0) {
-                project.tempos.Insert(index - 1, tempo);
-            } else {
-                project.tempos.Add(tempo);
-            }
-        }
-        public override void Unexecute() {
-            int index = project.tempos.FindIndex(tempo => tempo.position == tick);
-            if (index >= 0) {
-                project.tempos.RemoveAt(index);
-            } else {
-                throw new Exception("Cannot remove non-exist tempo change.");
-            }
-        }
+        public override ProjectDoc Reduce(ProjectDoc doc) => ProjectDocReducers.SetTempo(doc, tick, bpm);
         public override string ToString() => $"Add tempo change {bpm} at {tick}";
     }
 
@@ -59,12 +41,7 @@ namespace OpenUtau.Core {
             var tempo = project.tempos.Find(tempo => tempo.position == tick);
             bpm = tempo.bpm;
         }
-        public override void Execute() {
-            base.Unexecute();
-        }
-        public override void Unexecute() {
-            base.Execute();
-        }
+        public override ProjectDoc Reduce(ProjectDoc doc) => ProjectDocReducers.RemoveTempo(doc, tick);
         public override string ToString() => $"Del tempo change {bpm} at {tick}";
     }
 
@@ -78,27 +55,8 @@ namespace OpenUtau.Core {
             this.beatUnit = beatUnit;
         }
         protected AddTimeSigCommand(UProject project) : base(project) { }
-        public override void Execute() {
-            int index = project.timeSignatures.FindIndex(timSig => timSig.barPosition > bar);
-            var timeSig = new UTimeSignature {
-                barPosition = bar,
-                beatPerBar = beatPerBar,
-                beatUnit = beatUnit,
-            };
-            if (index >= 0) {
-                project.timeSignatures.Insert(index - 1, timeSig);
-            } else {
-                project.timeSignatures.Add(timeSig);
-            }
-        }
-        public override void Unexecute() {
-            int index = project.timeSignatures.FindIndex(timSig => timSig.barPosition == bar);
-            if (index >= 0) {
-                project.timeSignatures.RemoveAt(index);
-            } else {
-                throw new Exception("Cannot remove non-exist time signature change");
-            }
-        }
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.SetTimeSignature(doc, bar, beatPerBar, beatUnit);
         public override string ToString() => $"Add time sig change {beatPerBar}/{beatUnit} at bar {bar}";
     }
 
@@ -109,12 +67,7 @@ namespace OpenUtau.Core {
             beatPerBar = timeSig.beatPerBar;
             beatUnit = timeSig.beatUnit;
         }
-        public override void Execute() {
-            base.Unexecute();
-        }
-        public override void Unexecute() {
-            base.Execute();
-        }
+        public override ProjectDoc Reduce(ProjectDoc doc) => ProjectDocReducers.RemoveTimeSignature(doc, bar);
         public override string ToString() => $"Del time sig change {beatPerBar}/{beatUnit} at bar {bar}";
     }
 
@@ -129,34 +82,25 @@ namespace OpenUtau.Core {
             newBeatPerBar = beatPerBar;
             newBeatUnit = beatUnit;
         }
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.SetTimeSignature(doc, 0, newBeatPerBar, newBeatUnit);
         public override string ToString() => $"Change time signature for {oldBeatPerBar}/{oldBeatUnit} to {newBeatPerBar}/{newBeatUnit}";
-        public override void Execute() {
-            project.timeSignatures[0].beatPerBar = newBeatPerBar;
-            project.timeSignatures[0].beatUnit = newBeatUnit;
-        }
-        public override void Unexecute() {
-            project.timeSignatures[0].beatPerBar = oldBeatPerBar;
-            project.timeSignatures[0].beatUnit = oldBeatUnit;
-        }
     }
 
-    public class KeyCommand : ProjectCommand{
+    public class KeyCommand : ProjectCommand {
         public readonly int oldKey;
         public readonly int newKey;
         public KeyCommand(UProject project, int key) : base(project) {
             oldKey = project.key;
             newKey = key;
         }
+        public override ProjectDoc Reduce(ProjectDoc doc) => ProjectDocReducers.SetKey(doc, newKey);
         public override string ToString() => $"Change key from {oldKey} to {newKey}";
-        public override void Execute() => project.key = newKey;
-        public override void Unexecute() => project.key = oldKey;
     }
 
     public class ConfigureExpressionsCommand : ProjectCommand {
-        readonly UExpressionDescriptor[] oldProjectDescriptors;
         readonly UExpressionDescriptor[] newProjectDescriptors;
-        readonly UExpressionDescriptor[] oldTrackDescriptors;
-        readonly UExpressionDescriptor[] newTrackDescriptors;
+        readonly UExpressionDescriptor[]? newTrackDescriptors;
         readonly UTrack? track;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
@@ -164,7 +108,6 @@ namespace OpenUtau.Core {
         public ConfigureExpressionsCommand(
             UProject project,
             UExpressionDescriptor[] descriptors) : base(project) {
-            oldProjectDescriptors = project.expressions.Values.ToArray();
             newProjectDescriptors = descriptors;
         }
         public ConfigureExpressionsCommand(
@@ -172,35 +115,29 @@ namespace OpenUtau.Core {
             UExpressionDescriptor[] projectDescriptors,
             UTrack track,
             UExpressionDescriptor[] trackDescriptors) : base(project) {
-            oldProjectDescriptors = project.expressions.Values.ToArray();
             newProjectDescriptors = projectDescriptors;
-            oldTrackDescriptors = track.TrackExpressions.ToArray();
             newTrackDescriptors = trackDescriptors;
             this.track = track;
         }
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            var tempProject = new UProject {
+                expressions = newProjectDescriptors.ToDictionary(d => d.abbr),
+            };
+            Format.Ustx.AddDefaultExpressions(tempProject);
+            var exprBuilder = ImmutableArray.CreateBuilder<System.Collections.Generic.KeyValuePair<string, ExpressionDescriptorDoc>>(tempProject.expressions.Count);
+            foreach (var kv in tempProject.expressions) {
+                exprBuilder.Add(new System.Collections.Generic.KeyValuePair<string, ExpressionDescriptorDoc>(
+                    kv.Key, MutableProjectBridge.FromMutable(kv.Value)));
+            }
+            ImmutableArray<ExpressionDescriptorDoc>? trackExprs = newTrackDescriptors == null
+                ? null
+                : newTrackDescriptors.Select(d => MutableProjectBridge.FromMutable(d)).ToImmutableArray();
+            return ProjectDocReducers.ConfigureExpressions(
+                doc,
+                exprBuilder.MoveToImmutable(),
+                track?.Id,
+                trackExprs);
+        }
         public override string ToString() => "Configure expressions";
-        public override void Execute() {
-            project.expressions = newProjectDescriptors.ToDictionary(descriptor => descriptor.abbr);
-            Format.Ustx.AddDefaultExpressions(project);
-            if (track != null) {
-                track.TrackExpressions = newTrackDescriptors.ToList();
-            }
-            project.parts
-                .Where(part => part is UVoicePart)
-                .ToList()
-                .ForEach(part => part.AfterLoad(project, project.tracks[part.trackNo]));
-            project.ValidateFull();
-        }
-        public override void Unexecute() {
-            project.expressions = oldProjectDescriptors.ToDictionary(descriptor => descriptor.abbr);
-            if (track != null) {
-                track.TrackExpressions = oldTrackDescriptors.ToList();
-            }
-            project.parts
-                .Where(part => part is UVoicePart)
-                .ToList()
-                .ForEach(part => part.AfterLoad(project, project.tracks[part.trackNo]));
-            project.ValidateFull();
-        }
     }
 }

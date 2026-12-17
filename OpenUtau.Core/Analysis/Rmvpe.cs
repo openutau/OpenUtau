@@ -172,7 +172,6 @@ public class RmvpeResult {
         if (totalPoints > 0) {
             DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(
                 project, part, Format.Ustx.PITD,
-                existingCurve?.xs.ToArray(), existingCurve?.ys.ToArray(),
                 curve.xs.ToArray(), curve.ys.ToArray()));
         }
         Log.Information("RMVPE applied pitch curve. points={PointCount}", totalPoints);

@@ -154,6 +154,7 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial bool RememberUst { get; set; }
         [Reactive] public partial bool RememberVsqx { get; set; }
         [Reactive] public partial bool Wayland { get; set; }
+        public bool CanWayland { get; set; }
         public string WinePath => Preferences.Default.WinePath;
         [Reactive] public partial bool DefaultSnapCurve { get; set; }
 
@@ -271,6 +272,7 @@ namespace OpenUtau.App.ViewModels {
             DefaultSnapCurve = Preferences.Default.DefaultSnapCurve;
             ClearCacheOnQuit = Preferences.Default.ClearCacheOnQuit;
             Wayland = Preferences.Default.UseWayland;
+            CanWayland = Preferences.CheckForWayland();
 
             MessageBus.Current.Listen<ThemeEditorStateChangedEvent>()
                 .Subscribe(_ => this.RaisePropertyChanged(nameof(IsThemeEditorOpen)));

@@ -3,9 +3,9 @@
 namespace OpenUtau.Core.SignalChain {
     public class Fader : ISignalSource {
         private readonly ISignalSource source;
-        private float pan = 0;
+        private volatile float pan = 0;
         private float scale = 1;
-        private float scaleTarget = 1;
+        private volatile float scaleTarget = 1;
         private float[] scaleBuffer;
 
         public Fader(ISignalSource source) {
@@ -37,13 +37,14 @@ namespace OpenUtau.Core.SignalChain {
             for (int i = 0; i < count; ++i) {
                 scaleBuffer[i] = 0;
             }
+            float target = scaleTarget;
             (float volumeLeft, float volumeRight) = MusicMath.PanToChannelVolumes(pan);
             int ret = source.Mix(position, scaleBuffer, 0, count);
             for (int i = 0; i < count; ++i) {
-                if (scaleTarget > scale) {
-                    scale = Math.Min(scaleTarget, scale + 0.0005f);
-                } else if (scaleTarget < scale) {
-                    scale = Math.Max(scaleTarget, scale - 0.0005f);
+                if (target > scale) {
+                    scale = Math.Min(target, scale + 0.0005f);
+                } else if (target < scale) {
+                    scale = Math.Max(target, scale - 0.0005f);
                 }
                 buffer[index + i] += scaleBuffer[i] * scale * (i % 2 == 0 ? volumeLeft : volumeRight);
             }

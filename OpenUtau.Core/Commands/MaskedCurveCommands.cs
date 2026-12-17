@@ -1,14 +1,13 @@
+using System.Collections.Immutable;
 using System.Linq;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.Core {
-    /// <summary>A change to one masked curve of a part, undone by restoring a copy of the curve.</summary>
+    /// <summary>A change to one masked curve of a part, undone by restoring a snapshot of the document.</summary>
     public abstract class MaskedCurveCommand : ExpCommand {
-        readonly UMaskedCurve? before;
-
         protected MaskedCurveCommand(UVoicePart part, string abbr) : base(part) {
             Key = abbr;
-            before = part.maskedCurves.FirstOrDefault(c => c.abbr == abbr)?.Clone();
         }
 
         public override ValidateOptions ValidateOptions => new ValidateOptions {
@@ -18,24 +17,32 @@ namespace OpenUtau.Core {
             SkipPhoneme = true,
         };
 
-        public override void Execute() {
-            var curve = Part.maskedCurves.FirstOrDefault(c => c.abbr == Key);
-            if (curve == null) {
-                curve = new UMaskedCurve(Key);
-                Part.maskedCurves.Add(curve);
-            }
-            Change(curve);
-            // A curve without values isn't kept.
-            if (curve.IsEmpty) {
-                Part.maskedCurves.Remove(curve);
-            }
-        }
-
-        public override void Unexecute() {
-            Part.maskedCurves.RemoveAll(c => c.abbr == Key);
-            if (before != null) {
-                Part.maskedCurves.Add(before.Clone());
-            }
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            return ProjectDocReducers.UpdateVoicePart(doc, Part.Id, vp => {
+                var existing = vp.FindMaskedCurve(Key);
+                var working = existing == null
+                    ? new UMaskedCurve(Key)
+                    : new UMaskedCurve(Key) {
+                        runs = existing.Runs.Select(r => new UMaskedRun { x = r.X, ys = r.Ys.ToArray() }).ToList(),
+                    };
+                Change(working);
+                int idx = -1;
+                for (int i = 0; i < vp.MaskedCurves.Length; i++) {
+                    if (vp.MaskedCurves[i].Abbr == Key) {
+                        idx = i;
+                        break;
+                    }
+                }
+                if (working.IsEmpty) {
+                    return idx >= 0 ? vp with { MaskedCurves = vp.MaskedCurves.RemoveAt(idx) } : vp;
+                }
+                var nextDoc = new MaskedCurveDoc(
+                    Key,
+                    working.runs.Select(r => new MaskedRunDoc(r.x, ImmutableArray.Create(r.ys))).ToImmutableArray());
+                return idx >= 0
+                    ? vp with { MaskedCurves = vp.MaskedCurves.SetItem(idx, nextDoc) }
+                    : vp with { MaskedCurves = vp.MaskedCurves.Add(nextDoc) };
+            });
         }
 
         protected abstract void Change(UMaskedCurve curve);

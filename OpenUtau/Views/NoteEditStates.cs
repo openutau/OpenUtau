@@ -192,7 +192,7 @@ namespace OpenUtau.App.Views {
             if (Math.Abs(delta.X) + Math.Abs(delta.Y) < 4) {
                 return;
             }
-            var project = DocManager.Inst.Project;
+            var doc = DocManager.Inst.ProjectDoc;
             var notesVm = vm.NotesViewModel;
             var part = notesVm.Part;
             if (part == null) {
@@ -212,7 +212,7 @@ namespace OpenUtau.App.Views {
             }
             deltaTone = Math.Clamp(deltaTone, minDeltaTone, maxDeltaTone);
 
-            int snapUnit = project.resolution * 4 / notesVm.SnapDiv;
+            int snapUnit = doc.Resolution * 4 / notesVm.SnapDiv;
             int newPos = notesVm.PointToTick(point - new Point(xOffset, 0));
             if (notesVm.IsSnapOn) {
                 newPos = (int)Math.Floor((double)newPos / snapUnit) * snapUnit;
@@ -301,7 +301,6 @@ namespace OpenUtau.App.Views {
             if (note == null) {
                 return;
             }
-            var project = DocManager.Inst.Project;
             var notesVm = vm.NotesViewModel;
             var part = notesVm.Part;
             if (part == null) {
@@ -315,7 +314,7 @@ namespace OpenUtau.App.Views {
                 activeTone = tone;
             }
             int deltaTone = tone - note.tone;
-            int snapUnit = project.resolution * 4 / notesVm.SnapDiv;
+            int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / notesVm.SnapDiv;
             int newEnd = notesVm.PointToTick(point);
             if (notesVm.IsSnapOn) {
                 newEnd = (int)Math.Floor((double)newEnd / snapUnit + 1) * snapUnit;
@@ -377,14 +376,13 @@ namespace OpenUtau.App.Views {
             this.fromStart = fromStart;
         }
         public override void Update(IPointer pointer, Point point) {
-            var project = DocManager.Inst.Project;
             var notesVm = vm.NotesViewModel;
             var part = notesVm.Part;
             this.resizeNeighbor = altHeld;
             if (part == null) {
                 return;
             }
-            int snapUnit = project.resolution * 4 / notesVm.SnapDiv;
+            int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / notesVm.SnapDiv;
             int newTick = notesVm.PointToTick(point);
             if (notesVm.IsSnapOn) {
                 newTick = fromStart
@@ -552,12 +550,11 @@ namespace OpenUtau.App.Views {
         }
 
         private void UpdateSplit(Point point) {
-            var project = DocManager.Inst.Project;
             var notesVm = vm.NotesViewModel;
             if (notesVm.Part == null || newNote == null) {
                 return;
             }
-            int snapUnit = project.resolution * 4 / notesVm.SnapDiv;
+            int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / notesVm.SnapDiv;
             int tick = notesVm.PointToTick(point);
             int roundedSnappedTick = (int)Math.Round((double)tick / snapUnit) * snapUnit;
             int deltaDuration = notesVm.IsSnapOn
@@ -609,7 +606,7 @@ namespace OpenUtau.App.Views {
                     DocManager.Inst.ExecuteCmd(new VibratoFadeInCommand(notesVm.Part, newNote, 0));
                     DocManager.Inst.ExecuteCmd(new VibratoFadeOutCommand(notesVm.Part, newNote, oldVibFadeOutTicks * 100 / newNote.duration));
                     //phase correction
-                    double newVibLengthMs = project.timeAxis.MsBetweenTickPos(newNote.position, newNote.position + newVibLengthTicks);
+                    double newVibLengthMs = DocManager.Inst.ProjectDoc.TimeAxis.MsBetweenTickPos(newNote.position, newNote.position + newVibLengthTicks);
                     float newVibShift = (float)(100 * (newVibLengthMs % vibPeriod / vibPeriod)) + oldVibShift;
                     if (newVibShift > 100) newVibShift -= 100;
                     DocManager.Inst.ExecuteCmd(new VibratoShiftCommand(notesVm.Part, newNote, newVibShift));
@@ -764,6 +761,65 @@ namespace OpenUtau.App.Views {
         }
     }
 
+    /// <summary>
+    /// UI-local stroke buffer for continuous curve drawing/resetting. Accumulates
+    /// pointer segments into a cloned <see cref="UCurve"/> preview at pointer rate
+    /// (zero document allocations or work-graph runs) and commits a single
+    /// <see cref="MergedSetCurveCommand"/> on pointer release.
+    /// </summary>
+    sealed class CurveStrokeBuffer {
+        private readonly UVoicePart part;
+        private readonly UExpressionDescriptor descriptor;
+        private readonly string key;
+        private readonly UCurve preview;
+        private readonly NotesViewModel notesVm;
+        private readonly Control control;
+        private bool dirty;
+
+        public CurveStrokeBuffer(
+                NotesViewModel notesVm,
+                Control control,
+                UVoicePart part,
+                UExpressionDescriptor descriptor,
+                string key) {
+            this.notesVm = notesVm;
+            this.control = control;
+            this.part = part;
+            this.descriptor = descriptor;
+            this.key = key;
+            var existing = part.curves.FirstOrDefault(c => c.abbr == key);
+            preview = existing?.Clone() ?? new UCurve(descriptor);
+            notesVm.SetActiveCurvePreview(key, preview);
+        }
+
+        public void AddSegment(int x, double y, int lastX, double lastY) {
+            int x0 = lastX;
+            double y0 = lastY;
+            int x1 = x;
+            double y1 = y;
+            if (!part.ClipToPart(ref x0, ref y0, ref x1, ref y1)) {
+                return;
+            }
+            int clampedY0 = (int)Math.Clamp(Math.Round(y0), descriptor.min, descriptor.max);
+            int clampedY1 = (int)Math.Clamp(Math.Round(y1), descriptor.min, descriptor.max);
+            preview.Set(x1, clampedY1, x0, clampedY0);
+            dirty = true;
+            control.InvalidateVisual();
+        }
+
+        public void Commit(UProject project) {
+            notesVm.ClearActiveCurvePreview();
+            if (!dirty) {
+                control.InvalidateVisual();
+                return;
+            }
+            preview.Simplify();
+            DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(
+                project, part, key,
+                preview.xs.ToArray(), preview.ys.ToArray()));
+        }
+    }
+
     class ExpSetValueState : NoteEditState {
         public override bool UsesIntermediatePoints => true;
         private Point firstPoint;
@@ -772,6 +828,7 @@ namespace OpenUtau.App.Views {
         private UTrack track;
         private double startValue = 0;
         private bool shiftWasHeld = false;
+        private CurveStrokeBuffer? strokeBuffer;
         protected override string? commandNameKey => "command.exp.edit";
 
         public ExpSetValueState(
@@ -790,8 +847,14 @@ namespace OpenUtau.App.Views {
             firstPoint = point;
             lastPoint = point;
             startValue = 0;
+            var notesVm = vm.NotesViewModel;
+            if (descriptor?.type == UExpressionType.Curve && notesVm.Part != null) {
+                strokeBuffer = new CurveStrokeBuffer(notesVm, control, notesVm.Part, descriptor, notesVm.PrimaryKey);
+            }
         }
         public override void End(IPointer pointer, Point point) {
+            strokeBuffer?.Commit(vm.NotesViewModel.Project);
+            strokeBuffer = null;
             base.End(pointer, point);
         }
         public override void Update(IPointer pointer, Point point) {
@@ -919,6 +982,8 @@ namespace OpenUtau.App.Views {
             }
             if (masked) {
                 DocManager.Inst.ExecuteCmd(new SetMaskedCurveCommand(notesVm.Part, notesVm.PrimaryKey, lastX, (float)lastY, x, (float)y, withinPart: true));
+            } else if (strokeBuffer != null) {
+                strokeBuffer.AddSegment(x, y, lastX, lastY);
             } else {
                 DocManager.Inst.ExecuteCmd(new SetCurveCommand(notesVm.Project, notesVm.Part, notesVm.PrimaryKey, x, (int)y, lastX, (int)lastY, withinPart: true));
             }
@@ -930,6 +995,7 @@ namespace OpenUtau.App.Views {
         private Point lastPoint;
         private UExpressionDescriptor? descriptor;
         private UTrack track;
+        private CurveStrokeBuffer? strokeBuffer;
         public override MouseButton MouseButton => mouseButton;
         private MouseButton mouseButton;
         protected override string? commandNameKey => "command.exp.reset";
@@ -950,6 +1016,15 @@ namespace OpenUtau.App.Views {
         public override void Begin(IPointer pointer, Point point) {
             base.Begin(pointer, point);
             lastPoint = point;
+            var notesVm = vm.NotesViewModel;
+            if (descriptor?.type == UExpressionType.Curve && notesVm.Part != null) {
+                strokeBuffer = new CurveStrokeBuffer(notesVm, control, notesVm.Part, descriptor, notesVm.PrimaryKey);
+            }
+        }
+        public override void End(IPointer pointer, Point point) {
+            strokeBuffer?.Commit(vm.NotesViewModel.Project);
+            strokeBuffer = null;
+            base.End(pointer, point);
         }
         public override void Update(IPointer pointer, Point point) {
             if (descriptor == null) {
@@ -1000,9 +1075,13 @@ namespace OpenUtau.App.Views {
             int lastX = notesVm.PointToTick(lastPoint);
             int x = notesVm.PointToTick(point);
             if (descriptor != null && notesVm.Part != null) {
-                DocManager.Inst.ExecuteCmd(new SetCurveCommand(
-                    notesVm.Project, notesVm.Part, notesVm.PrimaryKey,
-                    x, (int)descriptor.defaultValue, lastX, (int)descriptor.defaultValue, withinPart: true));
+                if (strokeBuffer != null) {
+                    strokeBuffer.AddSegment(x, descriptor.defaultValue, lastX, descriptor.defaultValue);
+                } else {
+                    DocManager.Inst.ExecuteCmd(new SetCurveCommand(
+                        notesVm.Project, notesVm.Part, notesVm.PrimaryKey,
+                        x, (int)descriptor.defaultValue, lastX, (int)descriptor.defaultValue, withinPart: true));
+                }
             }
         }
     }
@@ -1119,8 +1198,6 @@ namespace OpenUtau.App.Views {
                     project,
                     part,
                     abbr,
-                    oldXs,
-                    oldYs,
                     newXs,
                     newYs));
 
@@ -1777,6 +1854,7 @@ namespace OpenUtau.App.Views {
                 ? vm.NotesViewModel.HitTest.SampleOverwritePitch(samplePoint)
                 : vm.NotesViewModel.HitTest.SamplePitch(samplePoint);
             if (pitch == null || vm.NotesViewModel.Part == null) {
+                lastPitch = null;
                 return;
             }
             double tone = vm.NotesViewModel.PointToToneDouble(point);
@@ -2053,7 +2131,7 @@ namespace OpenUtau.App.Views {
                 for (int i = 0; i < oldXs.Length; i++) {
                     if (oldXs[i] > endTick) { newXs.Add(oldXs[i]); newYs.Add(oldYs[i]); }
                 }
-                DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(project, part, Core.Format.Ustx.PITD, oldXs, oldYs, newXs.ToArray(), newYs.ToArray()));
+                DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(project, part, Core.Format.Ustx.PITD, newXs.ToArray(), newYs.ToArray()));
             } else {
                 // Insert start boundary anchor if there's a gap
                 if (startAnchor.HasValue) {
@@ -2164,7 +2242,7 @@ namespace OpenUtau.App.Views {
                 newYs.Add(y);
                 DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(
                     notesVm.Project, part, Core.Format.Ustx.PITD,
-                    oldXs, oldYs, newXs.ToArray(), newYs.ToArray()));
+                    newXs.ToArray(), newYs.ToArray()));
             } else {
                 DocManager.Inst.ExecuteCmd(new SetCurveCommand(
                     notesVm.Project, part, Core.Format.Ustx.PITD,

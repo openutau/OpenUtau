@@ -187,6 +187,10 @@ namespace OpenUtau.Core.Doc {
         public void TickPosToBarBeat(int tick, out int bar, out int beat, out int remainingTicks)
             => axis.TickPosToBarBeat(tick, out bar, out beat, out remainingTicks);
         public int BarBeatToTickPos(int bar, int beat) => axis.BarBeatToTickPos(bar, beat);
+        public TimeSignaturePoint TimeSignatureAtBar(int bar) {
+            var ts = axis.TimeSignatureAtBar(bar);
+            return new TimeSignaturePoint(ts.barPosition, ts.beatPerBar, ts.beatUnit);
+        }
         public TimeAxis CloneTimeAxis() => axis.Clone();
     }
 
@@ -373,7 +377,12 @@ namespace OpenUtau.Core.Doc {
         public static PitchDoc Empty { get; } = new PitchDoc(ImmutableArray<PitchPointDoc>.Empty, SnapFirst: true);
     }
 
-    public sealed record CurveDoc(string Abbr, ImmutableArray<int> Xs, ImmutableArray<int> Ys) {
+    public sealed record CurveDoc(
+        string Abbr,
+        ImmutableArray<int> Xs,
+        ImmutableArray<int> Ys,
+        ImmutableArray<int> RealXs = default,
+        ImmutableArray<int> RealYs = default) {
         public const int Interval = 5;
 
         public bool IsEmpty {

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.Core.ExpressionGraph {
@@ -25,15 +27,6 @@ namespace OpenUtau.Core.ExpressionGraph {
             project.defaultExpressionGraphs ?? new Dictionary<string, string>(),
             project.tracks.Select(t => t.ExpressionGraph));
 
-        /// <summary>Puts copies into the project; an empty library is stored as none.</summary>
-        public void ApplyTo(UProject project) {
-            project.expressionGraphs = Graphs.Count > 0 ? Graphs.Select(g => g.Clone()).ToList() : null;
-            project.defaultExpressionGraphs = Defaults.Count > 0 ? new Dictionary<string, string>(Defaults) : null;
-            for (int i = 0; i < project.tracks.Count && i < TrackOverrides.Count; ++i) {
-                project.tracks[i].ExpressionGraph = TrackOverrides[i];
-            }
-        }
-
         /// <summary>Whether the two differ only in where nodes sit on the canvas, which doesn't change any render.</summary>
         public bool SameExceptLayout(ExpressionGraphState other) {
             string Content(ExpressionGraphState state) => Yaml.DefaultSerializer.Serialize(new {
@@ -53,15 +46,12 @@ namespace OpenUtau.Core.ExpressionGraph {
     /// Replaces the project's expression graphs with a new state, undoably. Every graph edit goes through it:
     /// the editor builds the new state from a copy and executes this.
     /// </summary>
-    public class SetExpressionGraphsCommand : UCommand {
-        readonly UProject project;
-        readonly ExpressionGraphState before;
+    public class SetExpressionGraphsCommand : DocEditCommand {
         readonly ExpressionGraphState after;
         readonly bool layoutOnly;
 
         public SetExpressionGraphsCommand(UProject project, ExpressionGraphState after) {
-            this.project = project;
-            before = ExpressionGraphState.Capture(project);
+            var before = ExpressionGraphState.Capture(project);
             this.after = after;
             layoutOnly = before.SameExceptLayout(after);
         }
@@ -74,8 +64,31 @@ namespace OpenUtau.Core.ExpressionGraph {
         // Moving nodes doesn't change any render.
         public override Pipeline.ImpactSet Impact => layoutOnly ? Pipeline.ImpactSet.None : Pipeline.ImpactSet.All;
         public override string ToString() => "Edit expression graphs";
-        public override void Execute() => after.ApplyTo(project);
-        public override void Unexecute() => before.ApplyTo(project);
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            var graphs = after.Graphs.Count > 0
+                ? after.Graphs.Select(g => MutableProjectBridge.FromMutable(g)).ToImmutableArray()
+                : ImmutableArray<ExpressionGraphDoc>.Empty;
+            var defaults = after.Defaults.Count > 0
+                ? after.Defaults.ToImmutableDictionary()
+                : ImmutableDictionary<string, string>.Empty;
+            var tracks = doc.Tracks;
+            var tracksBuilder = ImmutableArray.CreateBuilder<TrackDoc>(tracks.Length);
+            bool tracksChanged = false;
+            for (int i = 0; i < tracks.Length; i++) {
+                var t = tracks[i];
+                if (i < after.TrackOverrides.Count && t.ExpressionGraph != after.TrackOverrides[i]) {
+                    tracksBuilder.Add(t with { ExpressionGraph = after.TrackOverrides[i] });
+                    tracksChanged = true;
+                } else {
+                    tracksBuilder.Add(t);
+                }
+            }
+            return doc with {
+                ExpressionGraphs = graphs,
+                DefaultExpressionGraphs = defaults,
+                Tracks = tracksChanged ? tracksBuilder.MoveToImmutable() : tracks,
+            };
+        }
     }
 
     /// <summary>Edits that build a new state from the project's current one.</summary>

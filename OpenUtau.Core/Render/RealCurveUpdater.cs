@@ -83,7 +83,10 @@ namespace OpenUtau.Core.Render {
             if (updates.Count == 0 || !project.parts.Contains(part)) {
                 return false;
             }
-            var phraseHashes = part.renderPhrases.Select(phrase => phrase.hash).ToHashSet();
+            var phraseHashes = Execution.AppSession.Current.WorkGraph
+                .GetRenderPhrases(part)
+                .Select(phrase => phrase.hash)
+                .ToHashSet();
             return Apply(project, part, updates, phraseHashes);
         }
 

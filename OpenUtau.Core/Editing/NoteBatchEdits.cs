@@ -496,7 +496,10 @@ namespace OpenUtau.Core.Editing {
             }
             var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
             var positions = notes.Select(n => n.position + part.position).ToHashSet();
-            var phrases = part.renderPhrases.Where(phrase => phrase.notes.Any(n => positions.Contains(phrase.position + n.position))).ToArray();
+            var phrases = Execution.AppSession.Current.WorkGraph
+                .GetRenderPhrases(part)
+                .Where(phrase => phrase.notes.Any(n => positions.Contains(phrase.position + n.position)))
+                .ToArray();
             float minPitD = -1200;
             UExpressionDescriptor? pitdDescriptor = null;
             if (project.expressions.TryGetValue(Format.Ustx.PITD, out var descriptor)) {
@@ -595,8 +598,6 @@ namespace OpenUtau.Core.Editing {
                     // Same curve as one command per point, but one undo step and one publish.
                     // part.curves is only touched here, on the UI thread.
                     var curve = part.curves.FirstOrDefault(c => c.abbr == Format.Ustx.PITD);
-                    var oldXs = curve?.xs.ToArray();
-                    var oldYs = curve?.ys.ToArray();
                     var edited = curve?.Clone() ?? new UCurve(pitdDescriptor);
                     foreach (var (x, y, lastX, lastY) in points) {
                         edited.Set(x,
@@ -605,7 +606,7 @@ namespace OpenUtau.Core.Editing {
                             (int)Math.Clamp(lastY, pitdDescriptor.min, pitdDescriptor.max));
                     }
                     all.Add(new MergedSetCurveCommand(project, part, Format.Ustx.PITD,
-                        oldXs, oldYs, edited.xs.ToArray(), edited.ys.ToArray()));
+                        edited.xs.ToArray(), edited.ys.ToArray()));
                 }
                 if (cleared.Count > 0 && project.expressions.ContainsKey(Format.Ustx.RPIT)) {
                     var curve = part.maskedCurves.FirstOrDefault(c => c.abbr == Format.Ustx.RPIT)?.Clone()
@@ -808,7 +809,9 @@ namespace OpenUtau.Core.Editing {
             const int pitchInterval = 5;
             var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
             var positions = notes.Select(n => n.position + part.position).ToHashSet();
-            var phrases = part.renderPhrases.Where(phrase => phrase.notes.Any(n => positions.Contains(phrase.position + n.position)));
+            var phrases = Execution.AppSession.Current.WorkGraph
+                .GetRenderPhrases(part)
+                .Where(phrase => phrase.notes.Any(n => positions.Contains(phrase.position + n.position)));
             float minPitD = -1200;
             if (project.expressions.TryGetValue(Format.Ustx.PITD, out var descriptor)) {
                 minPitD = descriptor.min;
@@ -925,7 +928,7 @@ namespace OpenUtau.Core.Editing {
                 }
             }
             //Clear MOD+ expressions for selected notes
-            docManager.ExecuteCmd(new SetNotesSameExpressionCommand(DocManager.Inst.Project, project.tracks[part.trackNo], part, notes, "mod+", null));
+            docManager.ExecuteCmd(new SetNotesSameExpressionCommand(project, project.tracks[part.trackNo], part, notes, "mod+", null));
             docManager.EndUndoGroup();
         }
     }
@@ -959,13 +962,14 @@ namespace OpenUtau.Core.Editing {
             // Same reason as LoadRenderedPitch: the variance runs need the locks the
             // pre-render pass holds for whole audio phrases.
             using var preRenderHold = PlaybackManager.Inst.HoldPreRender();
+            var partPhrases = Execution.AppSession.Current.WorkGraph.GetRenderPhrases(part);
             int finished = 0;
-            setProgressCallback(0, part.renderPhrases.Count);
+            setProgressCallback(0, partPhrases.Count);
             var curveDict = new Dictionary<string, UCurve?>();
             var newXsDict = new Dictionary<string, List<int>>();
             var newYsDict = new Dictionary<string, List<int>>();
-            for (int ph_i = 0; ph_i < part.renderPhrases.Count; ++ph_i) {
-                var phrase = part.renderPhrases[ph_i];
+            for (int ph_i = 0; ph_i < partPhrases.Count; ++ph_i) {
+                var phrase = partPhrases[ph_i];
                 var results = renderer.LoadRenderedRealCurves(phrase);
                 if (results.Count == 0) {
                     continue;
@@ -994,15 +998,13 @@ namespace OpenUtau.Core.Editing {
                     ys.AddRange(result.values.Select(v => (int)(v * 1000.0)));
                 }
                 finished += 1;
-                setProgressCallback(finished, part.renderPhrases.Count);
+                setProgressCallback(finished, partPhrases.Count);
             }
 
             Execution.AppSession.Current.Lanes.Ui.TryPost(() => {
                 var commands = curveDict
                     .Select(kv => new MergedSetCurveCommand(
                         project, part, kv.Key,
-                        kv.Value?.realXs.ToArray() ?? Array.Empty<int>(),
-                        kv.Value?.realYs.ToArray() ?? Array.Empty<int>(),
                         newXsDict[kv.Key].ToArray(),
                         newYsDict[kv.Key].ToArray(),
                         true))

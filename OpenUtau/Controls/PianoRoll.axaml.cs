@@ -1323,6 +1323,8 @@ namespace OpenUtau.App.Controls {
                 return;
             }
             if (editState.MouseButton != args.InitialPressMouseButton) {
+                ViewModel?.NotesViewModel.ClearActiveCurvePreview();
+                (sender as Control)?.InvalidateVisual();
                 args.Pointer.Capture(null);
                 editState = null;
                 Cursor = null;
@@ -1507,6 +1509,8 @@ namespace OpenUtau.App.Controls {
                 return;
             }
             if (editState.MouseButton != args.InitialPressMouseButton) {
+                ViewModel?.NotesViewModel.ClearActiveCurvePreview();
+                (sender as Control)?.InvalidateVisual();
                 args.Pointer.Capture(null);
                 editState = null;
                 Cursor = null;
@@ -1637,7 +1641,6 @@ namespace OpenUtau.App.Controls {
             }
 
             if (args.Key == Key.R && args.KeyModifiers == KeyModifiers.Control) {
-                var project = DocManager.Inst.Project;
                 var part = notesVm.Part;
                 var selectedNotes = notesVm.Selection.ToList();
 
@@ -1666,8 +1669,8 @@ namespace OpenUtau.App.Controls {
             if (notesVm?.Part == null || playVm == null || curveVm == null) {
                 return false;
             }
-            var project = DocManager.Inst.Project;
-            int snapUnit = project.resolution * 4 / notesVm.SnapDiv;
+            var doc = DocManager.Inst.ProjectDoc;
+            int snapUnit = doc.Resolution * 4 / notesVm.SnapDiv;
             int deltaTicks = notesVm.IsSnapOn ? snapUnit : 15;
 
             bool isNone = args.KeyModifiers == KeyModifiers.None;
@@ -1954,6 +1957,7 @@ namespace OpenUtau.App.Controls {
                         if (DocManager.Inst.NotesClipboard != null && DocManager.Inst.NotesClipboard.Count > 0) {
                             notesVm.PasteNotes();
                         } else if (DocManager.Inst.CurvesClipboard != null) {
+                            var project = DocManager.Inst.Project;
                             var track = project.tracks[notesVm.Part.trackNo];
                             if (track.TryGetExpDescriptor(project, notesVm.PrimaryKey, out var descriptor)) {
                                 curveVm.Paste(notesVm.Part, descriptor);
@@ -2108,8 +2112,10 @@ namespace OpenUtau.App.Controls {
                     }
                     // solo
                     if (isShift) {
-                        var track = project.tracks[notesVm.Part.trackNo];
-                        MessageBus.Current.SendMessage(new TracksSoloEvent(notesVm.Part.trackNo, !track.Solo, false));
+                        var trackDoc = doc.GetTrackByNo(notesVm.Part.trackNo);
+                        if (trackDoc != null) {
+                            MessageBus.Current.SendMessage(new TracksSoloEvent(notesVm.Part.trackNo, !trackDoc.Solo, false));
+                        }
                         return true;
                     }
                     if (isNone) {
@@ -2201,8 +2207,9 @@ namespace OpenUtau.App.Controls {
                 return;
             }
             var exps = new ExpSelector[] { expSelector1, expSelector2, expSelector3, expSelector4, expSelector5, expSelector6, expSelector7, expSelector8, expSelector9, expSelector10 };
-            exps[DocManager.Inst.Project.expSecondary].SelectExp();
-            exps[DocManager.Inst.Project.expPrimary].SelectExp();
+            var doc = DocManager.Inst.ProjectDoc;
+            exps[doc.ExpSecondary].SelectExp();
+            exps[doc.ExpPrimary].SelectExp();
         }
 
         public void OnNext(UCommand cmd, bool isUndo) {

@@ -14,9 +14,10 @@ namespace OpenUtau.Core.Analysis {
             // At 125 BPM and 480 PPQ, one tick is 1 ms and one RMVPE frame is 10 ticks.
             project.tempos[0].bpm = 125;
             project.timeAxis.BuildSegments(project);
+            project.parts.Add(part);
             DocManager.Inst.CommandSink = cmd => {
-                if (cmd is MergedSetCurveCommand) {
-                    cmd.Execute();
+                if (cmd is MergedSetCurveCommand curveCmd) {
+                    OpenUtau.Test.Core.TestCommandRunner.Apply(project, curveCmd);
                 }
             };
         }

@@ -11,16 +11,25 @@ namespace OpenUtau.Core {
         /// invalidation. The default is conservative: project-wide.
         /// </summary>
         public virtual Pipeline.ImpactSet Impact => Pipeline.ImpactSet.All;
-        public abstract void Execute();
-        public abstract void Unexecute();
         public virtual bool CanMerge(IList<UCommand> commands) => false;
         public virtual UCommand Merge(IList<UCommand> commands) => throw new NotImplementedException();
         public abstract override string ToString();
     }
 
+    /// <summary>
+    /// A command whose authoritative mutation is a pure <see cref="Doc.ProjectDoc"/> transform.
+    /// <see cref="DocManager"/> executes <see cref="Reduce"/> against <see cref="Doc.DocStore"/>,
+    /// syncs the live mutable <see cref="Ustx.UProject"/> via <see cref="Doc.MutableProjectBridge.ApplyToMutable"/>,
+    /// and handles undo/redo by restoring snapshots from <see cref="Doc.DocUndoStack"/>.
+    /// </summary>
+    public abstract class DocEditCommand : UCommand {
+        public abstract Doc.ProjectDoc Reduce(Doc.ProjectDoc doc);
+    }
+
     public class UCommandGroup {
         public string? NameKey;
         public bool DeferValidate;
+        public bool HasDirectDocEdits;
         public List<UCommand> Commands;
         public UCommandGroup(string? nameKey, bool deferValidate) {
             NameKey = nameKey;

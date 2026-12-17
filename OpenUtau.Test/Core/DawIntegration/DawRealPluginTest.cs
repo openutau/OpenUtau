@@ -29,9 +29,8 @@ namespace OpenUtau.Core.DawIntegration {
         private const float Level = 0.25f;
 
         /// <summary>An edit that is not a notification, i.e. something that changed the document.</summary>
-        private sealed class FakeEdit : UCommand {
-            public override void Execute() { }
-            public override void Unexecute() { }
+        private sealed class FakeEdit : DocEditCommand {
+            public override Doc.ProjectDoc Reduce(Doc.ProjectDoc doc) => doc;
             public override string ToString() => "fake edit";
         }
 

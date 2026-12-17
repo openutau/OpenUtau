@@ -318,16 +318,17 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public double? SampleOverwritePitch(Point point) {
-            if (viewModel.Part == null || viewModel.Part.renderPhrases.Count == 0) {
+            if (viewModel.Part == null) {
+                return null;
+            }
+            var phrases = Core.Execution.AppSession.Current.WorkGraph.GetRenderPhrases(viewModel.Part);
+            if (phrases.Count == 0) {
                 return null;
             }
             double tick = viewModel.PointToTick(point);
             double absTick = tick + viewModel.Part.position;
 
-            var phrase = viewModel.Part.renderPhrases.FirstOrDefault(p => p.end >= absTick);
-            if (phrase == null) {
-                phrase = viewModel.Part.renderPhrases.Last();
-            }
+            var phrase = phrases.FirstOrDefault(p => p.end >= absTick) ?? phrases[phrases.Count - 1];
             if (phrase == null || phrase.pitchesBeforeDeviation.Length == 0) {
                 return null;
             }
@@ -377,7 +378,7 @@ namespace OpenUtau.App.ViewModels {
                     result.hitDepth = true;
                 }
 
-                vibrato.GetPeriodStartEnd(DocManager.Inst.Project, note, out var periodStartPos, out var periodEndPos);
+                vibrato.GetPeriodStartEnd(DocManager.Inst.ProjectDoc.TimeAxis, note, out var periodStartPos, out var periodEndPos);
                 Point periodStart = viewModel.TickToneToPoint(periodStartPos);
                 Point periodEnd = viewModel.TickToneToPoint(periodEndPos);
                 if (Math.Abs(mousePos.Y - periodEnd.Y) < viewModel.TrackHeight / 6) {

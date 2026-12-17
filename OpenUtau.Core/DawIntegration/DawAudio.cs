@@ -57,23 +57,20 @@ namespace OpenUtau.Core.DawIntegration {
         /// </returns>
         public static bool TryExtractPart(UProject project, UVoicePart part, out float[] samples) {
             samples = Array.Empty<float>();
-            OpenUtau.Core.Render.RenderPartRequest? request;
+            IReadOnlyList<Render.RenderPhrase> phrases;
             try {
                 // Wait for the latest phrase build so the extraction targets
                 // the current phrases.
                 part.WaitPhraseSource(TimeSpan.FromSeconds(10));
-                request = part.GetRenderRequest();
+                phrases = Execution.AppSession.Current.WorkGraph.GetRenderPhrases(part);
             } catch {
                 // An invalid part simply cannot be extracted.
                 return false;
             }
-            if (request == null) {
-                return false;
-            }
-            var placements = new (ulong hash, double startMs, double endMs)[request.phrases.Length];
-            for (int i = 0; i < request.phrases.Length; ++i) {
-                (placements[i].startMs, placements[i].endMs) = request.phrases[i].Layout.Range;
-                placements[i].hash = request.phrases[i].hash;
+            var placements = new (ulong hash, double startMs, double endMs)[phrases.Count];
+            for (int i = 0; i < phrases.Count; ++i) {
+                (placements[i].startMs, placements[i].endMs) = phrases[i].Layout.Range;
+                placements[i].hash = phrases[i].hash;
             }
             return TryExtractPart(project, part, PlaybackManager.Inst.MixPlanner, placements, out samples);
         }
@@ -90,8 +87,17 @@ namespace OpenUtau.Core.DawIntegration {
             if (!MixPlanner.TryGetPartPlacements(planner, part, placements, out var pcmList)) {
                 return false;
             }
-            int start = MsToInterleavedIndex(project.timeAxis.TickPosToMsPos(part.position));
-            int end = MsToInterleavedIndex(project.timeAxis.TickPosToMsPos(part.End));
+            double startMs, endMs;
+            if (Execution.AppSession.Current.DocStore.TryGetForProject(project, out var doc) &&
+                doc.TryGetPart(part.Id, out var partDoc)) {
+                startMs = doc.TimeAxis.TickPosToMsPos(partDoc.Position);
+                endMs = doc.TimeAxis.TickPosToMsPos(partDoc.End);
+            } else {
+                startMs = project.timeAxis.TickPosToMsPos(part.position);
+                endMs = project.timeAxis.TickPosToMsPos(part.End);
+            }
+            int start = MsToInterleavedIndex(startMs);
+            int end = MsToInterleavedIndex(endMs);
             int count = end - start;
             if (count <= 0) {
                 return false;
