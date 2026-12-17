@@ -894,64 +894,64 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void InsertNote() {
-            if (Part == null) {
+            if (PartId is not Guid partId) {
                 return;
             }
 
-            var project = DocManager.Inst.Project;
-            int snapUnit = project.resolution * 4 / SnapDiv;
+            int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / SnapDiv;
 
-            var fromNote = Selection.LastOrDefault();
+            var fromNote = Selection.LastDocOrDefault();
             int DEFAULT_TONE = 12 * 5; // C4
-            int tone = fromNote?.tone ?? DEFAULT_TONE;
-            int tick = fromNote?.RightBound ?? (int)TickOffset;
-            int dur = fromNote?.duration ?? snapUnit;
+            int tone = fromNote?.Tone ?? DEFAULT_TONE;
+            int tick = fromNote?.End ?? (int)TickOffset;
+            int dur = fromNote?.Duration ?? snapUnit;
             DocManager.Inst.StartUndoGroup("command.note.add");
-            UNote note = DocManager.Inst.Project.CreateNote(tone, tick, dur);
-            DocManager.Inst.ExecuteCmd(new AddNoteCommand(Part, note));
-            SelectNote(note);
+            var note = NoteDoc.CreateDefault(tone, tick, dur);
+            DocManager.Inst.ExecuteCmd(new AddNoteCommand(partId, note));
+            SelectNote(note.Id);
             DocManager.Inst.EndUndoGroup();
         }
 
         public void TransposeSelection(int deltaNoteNum) {
-            if (Part == null || Selection.IsEmpty) {
+            if (PartId is not Guid partId || Selection.IsEmpty) {
                 return;
             }
-            var selectedNotes = Selection.ToList();
-            if (selectedNotes.Any(note => note.tone + deltaNoteNum <= 0 || note.tone + deltaNoteNum >= ViewConstants.MaxTone)) {
+            var selectedNotes = Selection.ResolveSelectedDocs();
+            if (selectedNotes.Count == 0 || selectedNotes.Any(note => note.Tone + deltaNoteNum <= 0 || note.Tone + deltaNoteNum >= ViewConstants.MaxTone)) {
                 return;
             }
             DocManager.Inst.StartUndoGroup("command.note.move");
-            DocManager.Inst.ExecuteCmd(new MoveNoteCommand(Part, selectedNotes, 0, deltaNoteNum));
+            DocManager.Inst.ExecuteCmd(new MoveNoteCommand(partId, selectedNotes.Select(n => n.Id), 0, deltaNoteNum));
             DocManager.Inst.EndUndoGroup();
         }
         public void MoveSelectedNotes(int deltaTicks) {
-            if (Part == null || Selection.IsEmpty) {
+            if (PartId is not Guid partId || Selection.IsEmpty) {
                 return;
             }
-            var selectedNotes = Selection.ToList();
-            // TODO REVIEW should the end be clamped to end of part? or allow to go over?
-            //var delta = Math.Clamp(deltaTicks, -1 * selectedNotes.First().position, Part.End - selectedNotes.Last().position);
-            var delta = Math.Max(deltaTicks, -1 * selectedNotes.First().position);
+            var selectedNotes = Selection.ResolveSelectedDocs();
+            if (selectedNotes.Count == 0) {
+                return;
+            }
+            var delta = Math.Max(deltaTicks, -selectedNotes[0].Position);
 
             DocManager.Inst.StartUndoGroup("command.note.move");
-            DocManager.Inst.ExecuteCmd(new MoveNoteCommand(Part, selectedNotes, delta, 0));
+            DocManager.Inst.ExecuteCmd(new MoveNoteCommand(partId, selectedNotes.Select(n => n.Id), delta, 0));
             DocManager.Inst.EndUndoGroup();
         }
 
         public void ResizeSelectedNotes(int deltaTicks) {
-            if (Part == null || Selection.IsEmpty) {
+            if (PartId is not Guid partId || Selection.IsEmpty) {
+                return;
+            }
+            var selectedNotes = Selection.ResolveSelectedDocs();
+            if (selectedNotes.Count == 0) {
                 return;
             }
 
-            var selectedNotes = Selection.ToList();
-
             // ignore if change would make a note smaller than minimal size
             if (deltaTicks < 0) {
-                int smallestDuration = selectedNotes.Select(n => n.duration).Min();
-
-                var project = DocManager.Inst.Project;
-                int snapUnit = project.resolution * 4 / SnapDiv;
+                int smallestDuration = selectedNotes.Min(n => n.Duration);
+                int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / SnapDiv;
                 int minNoteTicks = IsSnapOn ? snapUnit : 15;
 
                 if (smallestDuration + deltaTicks < minNoteTicks) {
@@ -959,35 +959,37 @@ namespace OpenUtau.App.ViewModels {
                 }
             }
             DocManager.Inst.StartUndoGroup("command.note.edit");
-            DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(Part, selectedNotes, deltaTicks));
+            DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(partId, selectedNotes.Select(n => n.Id), deltaTicks));
             DocManager.Inst.EndUndoGroup();
         }
 
         public void MergeSelectedNotes() {
-            if (Part == null || Selection.IsEmpty || Selection.Count <= 1) {
+            if (PartId is not Guid partId || Selection.IsEmpty || Selection.Count <= 1) {
                 return;
             }
-            var notes = Selection.ToList();
-            notes.Sort((a, b) => a.position.CompareTo(b.position));
-            //Ignore slur lyrics
-            var mergedLyrics = String.Join("", notes.Select(x => x.lyric).Where(l => !l.StartsWith("+")));
-            if (mergedLyrics == "") { //If all notes are slur, the merged note is single slur note
-                mergedLyrics = notes[0].lyric;
+            var notes = Selection.ResolveSelectedDocs();
+            if (notes.Count <= 1) {
+                return;
+            }
+            notes.Sort((a, b) => a.Position.CompareTo(b.Position));
+            // Ignore slur lyrics
+            var mergedLyrics = string.Join("", notes.Select(x => x.Lyric).Where(l => !l.StartsWith("+")));
+            if (mergedLyrics == "") { // If all notes are slur, the merged note is single slur note
+                mergedLyrics = notes[0].Lyric;
             }
             DocManager.Inst.StartUndoGroup("command.note.edit");
-            DocManager.Inst.ExecuteCmd(new ChangeNoteLyricCommand(Part, notes[0], mergedLyrics));
-            DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(Part, notes[0], notes.Last().End - notes[0].End));
-            notes.RemoveAt(0);
-            DocManager.Inst.ExecuteCmd(new RemoveNoteCommand(Part, notes));
+            DocManager.Inst.ExecuteCmd(new ChangeNoteLyricCommand(partId, notes[0].Id, mergedLyrics));
+            DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(partId, notes[0].Id, notes[^1].End - notes[0].End));
+            DocManager.Inst.ExecuteCmd(new RemoveNoteCommand(partId, notes.Skip(1).Select(n => n.Id)));
             DocManager.Inst.EndUndoGroup();
         }
 
         internal void DeleteSelectedNotes() {
-            if (Part == null || Selection.IsEmpty) {
+            if (PartId is not Guid partId || Selection.IsEmpty) {
                 return;
             }
             DocManager.Inst.StartUndoGroup("command.note.delete");
-            DocManager.Inst.ExecuteCmd(new RemoveNoteCommand(Part, Selection.ToList()));
+            DocManager.Inst.ExecuteCmd(new RemoveNoteCommand(partId, Selection.SelectedIds.ToArray()));
             DocManager.Inst.EndUndoGroup();
         }
 
@@ -1129,13 +1131,25 @@ namespace OpenUtau.App.ViewModels {
             }
         }
 
-        public void ToggleVibrato(UNote note) {
-            if (Part == null) {
+        public void ToggleVibrato(UNote note) => ToggleVibrato(note.Id);
+
+        public void ToggleVibrato(Guid noteId) {
+            var partDoc = CurrentPartDoc;
+            if (partDoc == null) {
                 return;
             }
-            var vibrato = note.vibrato;
+            NoteDoc? noteDoc = null;
+            for (int i = 0; i < partDoc.Notes.Length; i++) {
+                if (partDoc.Notes[i].Id == noteId) {
+                    noteDoc = partDoc.Notes[i];
+                    break;
+                }
+            }
+            if (noteDoc == null) {
+                return;
+            }
             DocManager.Inst.StartUndoGroup("command.vibrato.edit");
-            DocManager.Inst.ExecuteCmd(new VibratoLengthCommand(Part, note, vibrato.length == 0 ? NotePresets.Default.DefaultVibrato.VibratoLength : 0));
+            DocManager.Inst.ExecuteCmd(new VibratoLengthCommand(partDoc.Id, noteId, noteDoc.Vibrato.Length == 0 ? NotePresets.Default.DefaultVibrato.VibratoLength : 0));
             DocManager.Inst.EndUndoGroup();
         }
 

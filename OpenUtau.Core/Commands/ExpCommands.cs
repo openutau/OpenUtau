@@ -309,24 +309,31 @@ namespace OpenUtau.Core {
         }
         public override string ToString() => "Change pitch point shape";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            var next = doc;
-            for (int i = 0; i < Notes.Length; i++) {
-                next = ProjectDocReducers.UpdateNote(next, Part.Id, Notes[i].Id, n => {
-                    var builder = ImmutableArray.CreateBuilder<PitchPointDoc>(n.Pitch.Data.Length);
-                    bool changed = false;
-                    for (int p = 0; p < n.Pitch.Data.Length; p++) {
-                        var pt = n.Pitch.Data[p];
-                        if (pt.Shape != NewShape) {
-                            builder.Add(pt with { Shape = NewShape });
-                            changed = true;
-                        } else {
-                            builder.Add(pt);
-                        }
-                    }
-                    return changed ? n with { Pitch = n.Pitch with { Data = builder.MoveToImmutable() } } : n;
-                });
+            if (Notes.Length == 0) {
+                return doc;
             }
-            return next;
+            NoteDoc ApplyShape(NoteDoc n) {
+                var builder = ImmutableArray.CreateBuilder<PitchPointDoc>(n.Pitch.Data.Length);
+                bool changed = false;
+                for (int p = 0; p < n.Pitch.Data.Length; p++) {
+                    var pt = n.Pitch.Data[p];
+                    if (pt.Shape != NewShape) {
+                        builder.Add(pt with { Shape = NewShape });
+                        changed = true;
+                    } else {
+                        builder.Add(pt);
+                    }
+                }
+                return changed ? n with { Pitch = n.Pitch with { Data = builder.MoveToImmutable() } } : n;
+            }
+            if (Notes.Length == 1) {
+                return ProjectDocReducers.UpdateNote(doc, PartId, Notes[0].Id, ApplyShape);
+            }
+            var ids = new HashSet<Guid>(Notes.Length);
+            for (int i = 0; i < Notes.Length; i++) {
+                ids.Add(Notes[i].Id);
+            }
+            return ProjectDocReducers.UpdateNotes(doc, PartId, ids, ApplyShape);
         }
     }
 

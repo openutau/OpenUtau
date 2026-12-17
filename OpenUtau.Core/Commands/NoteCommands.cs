@@ -65,44 +65,75 @@ namespace OpenUtau.Core {
 
     public class AddNoteCommand : NoteCommand {
         readonly UProject? project;
+        readonly NoteDoc[]? docNotes;
         public AddNoteCommand(UVoicePart part, UNote note, UProject? project = null) : base(part, note) {
             this.project = project;
         }
         public AddNoteCommand(UVoicePart part, List<UNote> notes, UProject? project = null) : base(part, notes) {
             this.project = project;
         }
+        public AddNoteCommand(Guid partId, NoteDoc note) : base(partId, note.Id) {
+            docNotes = new[] { note };
+        }
+        public AddNoteCommand(Guid partId, IReadOnlyList<NoteDoc> notes) : base(partId, notes.Select(n => n.Id)) {
+            docNotes = notes.ToArray();
+        }
         public override string ToString() => "Add note";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            var proj = project ?? DocManager.Inst.Project;
-            if (proj != null && proj.parts.Contains(Part)) {
-                proj.EnsureUniqueNoteIds(Notes);
-            } else {
+            NoteDoc[] noteDocs;
+            if (docNotes != null) {
                 var existingIds = new HashSet<Guid>();
-                if (doc.TryGetPart(Part.Id, out var partDoc) && partDoc is VoicePartDoc vp) {
+                if (doc.TryGetVoicePart(PartId, out var vp)) {
                     for (int i = 0; i < vp.Notes.Length; i++) {
                         existingIds.Add(vp.Notes[i].Id);
                     }
                 }
-                foreach (var note in Notes) {
-                    if (!existingIds.Add(note.Id)) {
+                noteDocs = new NoteDoc[docNotes.Length];
+                for (int i = 0; i < docNotes.Length; i++) {
+                    var n = docNotes[i];
+                    if (!existingIds.Add(n.Id)) {
                         Guid next;
                         do {
                             next = Guid.NewGuid();
                         } while (!existingIds.Add(next));
-                        note.Id = next;
+                        n = n with { Id = next };
+                        TargetNoteIds[i] = next;
+                    }
+                    noteDocs[i] = n;
+                }
+            } else {
+                var proj = project ?? DocManager.Inst.Project;
+                if (proj != null && Part != null && proj.parts.Contains(Part)) {
+                    proj.EnsureUniqueNoteIds(Notes);
+                } else {
+                    var existingIds = new HashSet<Guid>();
+                    if (doc.TryGetVoicePart(PartId, out var vp)) {
+                        for (int i = 0; i < vp.Notes.Length; i++) {
+                            existingIds.Add(vp.Notes[i].Id);
+                        }
+                    }
+                    foreach (var note in Notes) {
+                        if (!existingIds.Add(note.Id)) {
+                            Guid next;
+                            do {
+                                next = Guid.NewGuid();
+                            } while (!existingIds.Add(next));
+                            note.Id = next;
+                        }
                     }
                 }
+                if (proj != null) {
+                    MutableProjectBridge.RegisterNoteInstances(proj, Notes);
+                }
+                noteDocs = new NoteDoc[Notes.Length];
+                for (int i = 0; i < Notes.Length; i++) {
+                    noteDocs[i] = MutableProjectBridge.FromMutable(Notes[i]);
+                    TargetNoteIds[i] = Notes[i].Id;
+                }
             }
-            if (proj != null) {
-                MutableProjectBridge.RegisterNoteInstances(proj, Notes);
-            }
-            var noteDocs = new NoteDoc[Notes.Length];
-            for (int i = 0; i < Notes.Length; i++) {
-                noteDocs[i] = MutableProjectBridge.FromMutable(Notes[i]);
-            }
-            var nextDoc = ProjectDocReducers.AddNotes(doc, Part.Id, noteDocs);
-            if (Notes.Length > 0) {
-                nextDoc = EnsurePartDurationForLastNote(nextDoc, Part.Id, Notes[^1].Id);
+            var nextDoc = ProjectDocReducers.AddNotes(doc, PartId, noteDocs);
+            if (noteDocs.Length > 0) {
+                nextDoc = EnsurePartDurationForLastNote(nextDoc, PartId, noteDocs[^1].Id);
             }
             return nextDoc;
         }
@@ -111,9 +142,11 @@ namespace OpenUtau.Core {
     public class RemoveNoteCommand : NoteCommand {
         public RemoveNoteCommand(UVoicePart part, UNote note, UProject? project = null) : base(part, note) { }
         public RemoveNoteCommand(UVoicePart part, List<UNote> notes, UProject? project = null) : base(part, notes) { }
+        public RemoveNoteCommand(Guid partId, Guid noteId) : base(partId, noteId) { }
+        public RemoveNoteCommand(Guid partId, IEnumerable<Guid> noteIds) : base(partId, noteIds) { }
         public override string ToString() => "Remove note";
         public override ProjectDoc Reduce(ProjectDoc doc) =>
-            ProjectDocReducers.RemoveNotes(doc, Part.Id, NoteIds());
+            ProjectDocReducers.RemoveNotes(doc, PartId, NoteIds());
     }
 
     public class MoveNoteCommand : NoteCommand {
@@ -126,11 +159,19 @@ namespace OpenUtau.Core {
             DeltaPos = deltaPos;
             DeltaNoteNum = deltaNoteNum;
         }
-        public override string ToString() => $"Move {Notes.Length} notes";
+        public MoveNoteCommand(Guid partId, Guid noteId, int deltaPos, int deltaNoteNum) : base(partId, noteId) {
+            DeltaPos = deltaPos;
+            DeltaNoteNum = deltaNoteNum;
+        }
+        public MoveNoteCommand(Guid partId, IEnumerable<Guid> noteIds, int deltaPos, int deltaNoteNum) : base(partId, noteIds) {
+            DeltaPos = deltaPos;
+            DeltaNoteNum = deltaNoteNum;
+        }
+        public override string ToString() => $"Move {TargetNoteIds.Length} notes";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            var next = ProjectDocReducers.MoveNotes(doc, Part.Id, NoteIds(), DeltaPos, DeltaNoteNum);
-            if (Notes.Length > 0) {
-                next = EnsurePartDurationForLastNote(next, Part.Id, Notes[^1].Id);
+            var next = ProjectDocReducers.MoveNotes(doc, PartId, NoteIds(), DeltaPos, DeltaNoteNum);
+            if (TargetNoteIds.Length > 0) {
+                next = EnsurePartDurationForLastNote(next, PartId, TargetNoteIds[^1]);
             }
             return next;
         }
@@ -144,11 +185,17 @@ namespace OpenUtau.Core {
         public ResizeNoteCommand(UVoicePart part, List<UNote> notes, int deltaDur) : base(part, notes) {
             DeltaDur = deltaDur;
         }
-        public override string ToString() => $"Change {Notes.Length} notes duration";
+        public ResizeNoteCommand(Guid partId, Guid noteId, int deltaDur) : base(partId, noteId) {
+            DeltaDur = deltaDur;
+        }
+        public ResizeNoteCommand(Guid partId, IEnumerable<Guid> noteIds, int deltaDur) : base(partId, noteIds) {
+            DeltaDur = deltaDur;
+        }
+        public override string ToString() => $"Change {TargetNoteIds.Length} notes duration";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            var next = ProjectDocReducers.ResizeNotes(doc, Part.Id, NoteIds(), DeltaDur);
-            if (Notes.Length > 0) {
-                next = EnsurePartDurationForLastNote(next, Part.Id, Notes[^1].Id);
+            var next = ProjectDocReducers.ResizeNotes(doc, PartId, NoteIds(), DeltaDur);
+            if (TargetNoteIds.Length > 0) {
+                next = EnsurePartDurationForLastNote(next, PartId, TargetNoteIds[^1]);
             }
             return next;
         }
@@ -176,13 +223,22 @@ namespace OpenUtau.Core {
         }
         public override string ToString() => "Change notes lyric";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            var next = doc;
-            for (int i = 0; i < TargetNoteIds.Length; i++) {
-                string lyric = NewLyrics[i];
-                next = ProjectDocReducers.UpdateNote(next, PartId, TargetNoteIds[i],
+            if (TargetNoteIds.Length == 0) {
+                return doc;
+            }
+            if (TargetNoteIds.Length == 1) {
+                string lyric = NewLyrics[0];
+                return ProjectDocReducers.UpdateNote(doc, PartId, TargetNoteIds[0],
                     n => n.Lyric == lyric ? n : n with { Lyric = lyric });
             }
-            return next;
+            var map = new Dictionary<Guid, string>(TargetNoteIds.Length);
+            var ids = new HashSet<Guid>(TargetNoteIds.Length);
+            for (int i = 0; i < TargetNoteIds.Length; i++) {
+                map[TargetNoteIds[i]] = NewLyrics[i];
+                ids.Add(TargetNoteIds[i]);
+            }
+            return ProjectDocReducers.UpdateNotes(doc, PartId, ids,
+                n => map.TryGetValue(n.Id, out var lyric) && n.Lyric != lyric ? n with { Lyric = lyric } : n);
         }
     }
 
@@ -199,24 +255,39 @@ namespace OpenUtau.Core {
         }
         public override string ToString() => "Change notes Tuning";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            var next = doc;
-            for (int i = 0; i < Notes.Length; i++) {
-                int tuning = NewTuning[i];
-                next = ProjectDocReducers.UpdateNote(next, Part.Id, Notes[i].Id,
+            if (TargetNoteIds.Length == 0) {
+                return doc;
+            }
+            if (TargetNoteIds.Length == 1) {
+                int tuning = NewTuning[0];
+                return ProjectDocReducers.UpdateNote(doc, PartId, TargetNoteIds[0],
                     n => n.Tuning == tuning ? n : n with { Tuning = tuning });
             }
-            return next;
+            var map = new Dictionary<Guid, int>(TargetNoteIds.Length);
+            var ids = new HashSet<Guid>(TargetNoteIds.Length);
+            for (int i = 0; i < TargetNoteIds.Length; i++) {
+                map[TargetNoteIds[i]] = NewTuning[i];
+                ids.Add(TargetNoteIds[i]);
+            }
+            return ProjectDocReducers.UpdateNotes(doc, PartId, ids,
+                n => map.TryGetValue(n.Id, out var tuning) && n.Tuning != tuning ? n with { Tuning = tuning } : n);
         }
     }
 
     public abstract class VibratoCommand : NoteCommand {
-        protected readonly UNote note;
+        protected readonly UNote? note;
+        protected readonly Guid noteId;
         public VibratoCommand(UVoicePart part, UNote note) : base(part, note) {
             this.note = note;
+            noteId = note.Id;
+        }
+        protected VibratoCommand(Guid partId, Guid noteId) : base(partId, noteId) {
+            this.noteId = noteId;
         }
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
             Part = Part,
+            PartId = PartId,
             SkipPhonemizer = true,
             SkipPhoneme = true,
         };
@@ -231,7 +302,7 @@ namespace OpenUtau.Core {
         }
         public override string ToString() => "Change vibrato";
         public override ProjectDoc Reduce(ProjectDoc doc) =>
-            ProjectDocReducers.UpdateNote(doc, Part.Id, note.Id,
+            ProjectDocReducers.UpdateNote(doc, PartId, noteId,
                 n => n.Vibrato == newVibrato ? n : n with { Vibrato = newVibrato });
     }
 
@@ -240,9 +311,12 @@ namespace OpenUtau.Core {
         public VibratoLengthCommand(UVoicePart part, UNote note, float length) : base(part, note) {
             newLength = Math.Clamp(length, 0, 100);
         }
+        public VibratoLengthCommand(Guid partId, Guid noteId, float length) : base(partId, noteId) {
+            newLength = Math.Clamp(length, 0, 100);
+        }
         public override string ToString() => "Change vibrato length";
         public override ProjectDoc Reduce(ProjectDoc doc) =>
-            ProjectDocReducers.UpdateNote(doc, Part.Id, note.Id,
+            ProjectDocReducers.UpdateNote(doc, PartId, noteId,
                 n => n.Vibrato.Length == newLength ? n : n with { Vibrato = n.Vibrato with { Length = newLength } });
     }
 
