@@ -25,6 +25,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- UI tests drive one headless app instance and one project, so they run one at a time. -->
+    <None Update="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\OpenUtau\OpenUtau.csproj" />
   </ItemGroup>
 </Project>
