@@ -98,9 +98,12 @@ public class RmvpeResult {
         if (first >= end) {
             return 0;
         }
-        var cents = SmoothPitch(MidiPitch.AsSpan(first, end - first));
         int startTick = (int)Math.Ceiling((double)notes[0].position / UCurve.interval) * UCurve.interval;
         int length = (int)Math.Ceiling((double)(notes[^1].End - startTick) / UCurve.interval);
+        if (length <= 0) {
+            return 0;
+        }
+        var cents = SmoothPitch(MidiPitch.AsSpan(first, end - first));
         var basePitches = GetBasePitches(axis, partPosition, notes, startTick, length);
 
         // A new UCurve stroke restores the old value on each side. Start one only
