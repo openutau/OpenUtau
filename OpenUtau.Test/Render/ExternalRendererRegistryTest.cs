@@ -122,13 +122,16 @@ public class ExternalRendererRegistryTest {
             File.Copy(typeof(TestRendererPlugin).Assembly.Location, Path.Combine(directory, "plugin.dll"));
             ExternalRendererRegistry.Discover(directory);
             var oldRenderer = new TestRenderer(Renderers.WORLDLINE_R);
+            var project = new UProject();
             var track = new UTrack { Singer = new TestSinger(), RendererSettings = new() {
                 renderer = Renderers.WORLDLINE_R, Renderer = oldRenderer,
             } };
-            var project = new UProject();
+            project.tracks.Add(track);
             Assert.Null(track.RendererSettings.Clone().Renderer);
-            var failed = new TrackChangeRenderSettingCommand(project, track, new() { renderer = "missing.renderer" });
-            Assert.Throws<KeyNotFoundException>(() => failed.Execute());
+            // Validation now happens in the constructor: a renderer the user
+            // explicitly selected must load, or no command is created at all.
+            Assert.Throws<KeyNotFoundException>(() =>
+                new TrackChangeRenderSettingCommand(project, track, new() { renderer = "missing.renderer" }));
             Assert.Same(oldRenderer, track.RendererSettings.Renderer);
             Assert.Equal(0, oldRenderer.DisposeCount);
             var command = new TrackChangeRenderSettingCommand(project, track, new() { renderer = "org.openutau.test.renderer" });

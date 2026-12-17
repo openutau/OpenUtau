@@ -996,6 +996,12 @@ namespace OpenUtau.Core.Doc {
                               track.RendererSettings.resampler != td.RendererSettings.Resampler ||
                               track.RendererSettings.wavtool != td.RendererSettings.Wavtool;
                         if (renderSettingsChanged) {
+                            // Renderer instances are created per settings object
+                            // (external proxies own a load context), so the one
+                            // hung off the replaced settings must be released.
+                            if (track.RendererSettings?.Renderer is IDisposable staleRenderer) {
+                                staleRenderer.Dispose();
+                            }
                             track.RendererSettings = new URenderSettings {
                                 renderer = td.RendererSettings.Renderer,
                                 resampler = td.RendererSettings.Resampler,

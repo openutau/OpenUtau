@@ -163,7 +163,7 @@ namespace OpenUtau.Core {
                 throw;
             }
             this.newSettings = new RenderSettingsDoc(settings.renderer, settings.resampler, settings.wavtool);
-            addedExpressions = added.MoveToImmutable();
+            addedExpressions = added.ToImmutable();
         }
         public override string ToString() => "Change render setting";
         public override ProjectDoc Reduce(ProjectDoc doc) {
@@ -177,7 +177,7 @@ namespace OpenUtau.Core {
                         builder.Add(pair);
                     }
                 }
-                next = next with { Expressions = builder.MoveToImmutable() };
+                next = next with { Expressions = builder.ToImmutable() };
             }
             return next;
         }
