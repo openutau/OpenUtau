@@ -20,6 +20,7 @@ namespace OpenUtau.App.Views {
         Chat,
         LyricsDraft,
         FillLyrics,
+        RewriteLyrics,
     }
 
     public class AiChatLine {
@@ -64,6 +65,7 @@ namespace OpenUtau.App.Views {
         static string ModeIntroKey(AiAssistantMode mode) => mode switch {
             AiAssistantMode.LyricsDraft => "ai.intro.draft",
             AiAssistantMode.FillLyrics => "ai.intro.fill",
+            AiAssistantMode.RewriteLyrics => "ai.intro.rewrite",
             _ => "ai.intro.chat",
         };
 
@@ -237,6 +239,8 @@ namespace OpenUtau.App.Views {
                 builder.AppendLine(AiPrompts.LyricsDraft);
             } else if (mode == AiAssistantMode.FillLyrics) {
                 builder.AppendLine(AiPrompts.FillLyrics);
+            } else if (mode == AiAssistantMode.RewriteLyrics) {
+                builder.AppendLine(AiPrompts.RewriteLyrics);
             }
             if (AiClient.Inst.Settings.deepThinking) {
                 builder.AppendLine("Think carefully before answering.");

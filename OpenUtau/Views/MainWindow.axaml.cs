@@ -722,6 +722,9 @@ namespace OpenUtau.App.Views {
         void OnMenuAiFill(object sender, RoutedEventArgs args) =>
             OpenAi(AiAssistantMode.FillLyrics, ThemeManager.GetString("ai.intro.fill"));
 
+        void OnMenuAiRewrite(object sender, RoutedEventArgs args) =>
+            OpenAi(AiAssistantMode.RewriteLyrics, ThemeManager.GetString("ai.intro.rewrite"));
+
         async void OnMenuAiSettings(object sender, RoutedEventArgs args) {
             await new AiSettingsWindow().ShowDialog(this);
         }

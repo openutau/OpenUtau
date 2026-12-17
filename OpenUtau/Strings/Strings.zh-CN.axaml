@@ -27,6 +27,8 @@
   <system:String x:Key="ai.localmodels">本地模型</system:String>
   <system:String x:Key="ai.model">模型</system:String>
   <system:String x:Key="ai.provider">提供方</system:String>
+  <system:String x:Key="ai.intro.rewrite">告诉我怎么改写选中片段的歌词：语言、主题，或保持每行音节数不变。</system:String>
+  <system:String x:Key="menu.ai.rewrite">改写歌词...</system:String>
   <system:String x:Key="ai.send">发送</system:String>
   <system:String x:Key="ai.settings">AI 设置...</system:String>
   <system:String x:Key="ai.settings.caption">AI 设置</system:String>

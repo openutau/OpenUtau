@@ -99,6 +99,7 @@
             <MenuItem Header="{DynamicResource menu.ai.chat}" Click="OnMenuAiChat"/>
             <MenuItem Header="{DynamicResource menu.ai.draft}" Click="OnMenuAiDraft"/>
             <MenuItem Header="{DynamicResource menu.ai.fill}" Click="OnMenuAiFill"/>
+            <MenuItem Header="{DynamicResource menu.ai.rewrite}" Click="OnMenuAiRewrite"/>
             <MenuItem Header="-" Height="1"/>
             <MenuItem Header="{DynamicResource menu.ai.settings}" Click="OnMenuAiSettings"/>
           </MenuItem>

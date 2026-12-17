@@ -26,6 +26,8 @@
   <system:String x:Key="ai.localmodels">Local models</system:String>
   <system:String x:Key="ai.model">Model</system:String>
   <system:String x:Key="ai.provider">Provider</system:String>
+  <system:String x:Key="ai.intro.rewrite">Tell me how to rewrite the selected lyrics: language, theme, or keep the syllable count.</system:String>
+  <system:String x:Key="menu.ai.rewrite">Rewrite lyrics...</system:String>
   <system:String x:Key="ai.send">Send</system:String>
   <system:String x:Key="ai.settings">AI settings...</system:String>
   <system:String x:Key="ai.settings.caption">AI settings</system:String>

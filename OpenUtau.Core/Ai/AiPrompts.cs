@@ -22,6 +22,12 @@ namespace OpenUtau.Core.Ai {
             from the notes. If a note has no lyric yet, keep its slot with "-".
             """;
 
+        public const string RewriteLyrics = """
+            Rewrite the lyrics of the selected part under the constraint I give (language,
+            theme, syllable count, keeping the meaning). Keep the number of syllables per line
+            so the melody still fits, and reply with the new lyric lines only, one per line.
+            """;
+
         public const string FillLyrics = """
             I am giving you lyric text, as LRC, SRT, a plain text file or a list. Fill the lyrics
             of the selected part with it: one syllable per note, in order, matching timestamps
