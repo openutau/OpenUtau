@@ -37,39 +37,33 @@ namespace OpenUtau.App.ViewModels {
         }
     }
     public class TrackSelectionEvent {
-        public readonly UTrack[] selectedTracks;
         public readonly HashSet<Guid> selectedTrackIds;
-        public TrackSelectionEvent(UTrack[] selectedTracks) {
-            this.selectedTracks = selectedTracks;
-            this.selectedTrackIds = new HashSet<Guid>(selectedTracks.Select(t => t.Id));
+        public TrackSelectionEvent(IEnumerable<Guid> selectedTrackIds) {
+            this.selectedTrackIds = new HashSet<Guid>(selectedTrackIds);
         }
     }
     public class PartsSelectionEvent {
-        public readonly UPart[] selectedParts;
-        public readonly UPart[] tempSelectedParts;
         public readonly HashSet<Guid> selectedPartIds;
         public readonly HashSet<Guid> tempSelectedPartIds;
-        public PartsSelectionEvent(UPart[] selectedParts, UPart[] tempSelectedParts) {
-            this.selectedParts = selectedParts;
-            this.tempSelectedParts = tempSelectedParts;
-            this.selectedPartIds = new HashSet<Guid>(selectedParts.Select(p => p.Id));
-            this.tempSelectedPartIds = new HashSet<Guid>(tempSelectedParts.Select(p => p.Id));
+        public PartsSelectionEvent(IEnumerable<Guid> selectedPartIds, IEnumerable<Guid> tempSelectedPartIds) {
+            this.selectedPartIds = new HashSet<Guid>(selectedPartIds);
+            this.tempSelectedPartIds = new HashSet<Guid>(tempSelectedPartIds);
         }
     }
     public class PartRefreshEvent {
-        public readonly UPart part;
-        public PartRefreshEvent(UPart part) { this.part = part; }
+        public Guid PartId { get; }
+        public PartRefreshEvent(Guid partId) { PartId = partId; }
     }
     public class PartRedrawEvent {
-        public readonly UPart part;
-        public PartRedrawEvent(UPart part) { this.part = part; }
+        public Guid PartId { get; }
+        public PartRedrawEvent(Guid partId) { PartId = partId; }
     }
 
     /// <summary>Raised when the voice part loaded in the piano roll changes (including null).</summary>
     public partial class PianoRollOpenPartChangedEvent {
-        public readonly UPart? Part;
-        public PianoRollOpenPartChangedEvent(UPart? part) {
-            Part = part;
+        public Guid? PartId { get; }
+        public PianoRollOpenPartChangedEvent(Guid? partId) {
+            PartId = partId;
         }
     }
 
@@ -86,8 +80,8 @@ namespace OpenUtau.App.ViewModels {
     public partial class TracksViewModel : ViewModelBase, ICmdSubscriber {
         public UProject Project => DocManager.Inst.Project;
         [Reactive] public partial Rect Bounds { get; set; }
-        public int TickCount => Math.Max(Project.timeAxis.BarBeatToTickPos(32, 0), Project.EndTick + 23040);
-        public int TrackCount => Math.Max(20, Project.tracks.Count + 1);
+        public int TickCount => Math.Max(DocManager.Inst.ProjectDoc.TimeAxis.BarBeatToTickPos(32, 0), DocManager.Inst.ProjectDoc.EndTick + 23040);
+        public int TrackCount => Math.Max(20, DocManager.Inst.ProjectDoc.Tracks.Length + 1);
         [Reactive] public partial double TickWidth { get; set; }
         public double TrackHeightMin => ViewConstants.TrackHeightMin;
         public double TrackHeightMax => ViewConstants.TrackHeightMax;
@@ -102,7 +96,7 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial double PlayPosHighlightWidth { get; set; }
         [Reactive] public partial bool PlayPosWaitingRendering { get; set; }
         /// <summary>Voice part currently open in the piano roll; null if none.</summary>
-        [Reactive] public partial UPart? PianoRollOpenPart { get; set; }
+        [Reactive] public partial Guid? PianoRollOpenPartId { get; set; }
         /// <summary>Piano roll viewport start in part-local ticks.</summary>
         [Reactive] public partial double PianoRollViewTickOffset { get; set; }
         /// <summary>Piano roll viewport width in part-local ticks.</summary>
@@ -113,8 +107,8 @@ namespace OpenUtau.App.ViewModels {
         public double SmallChangeY => smallChangeY.Value;
         public double HScrollBarMax => Math.Max(0, TickCount - ViewportTicks);
         public double VScrollBarMax => Math.Max(0, TrackCount - ViewportTracks);
-        public ObservableCollectionExtended<UPart> Parts { get; } = new ObservableCollectionExtended<UPart>();
-        public ObservableCollectionExtended<UTrack> Tracks { get; } = new ObservableCollectionExtended<UTrack>();
+        public ObservableCollectionExtended<Guid> PartIds { get; } = new ObservableCollectionExtended<Guid>();
+        public ObservableCollectionExtended<Guid> TrackIds { get; } = new ObservableCollectionExtended<Guid>();
 
         // There are two kinds of values here. Let's call them PlayPosX values and TickOffset values.
         // Bounds.Width (which binds to the TrackBackground control) belongs to the former, and
@@ -142,7 +136,6 @@ namespace OpenUtau.App.ViewModels {
         public IReadOnlySet<Guid> SelectedTrackIds => selectedTrackIds;
         public List<UPart> SelectedParts => Project.parts.Where(p => selectedPartIds.Contains(p.Id)).ToList();
         public List<UTrack> SelectedTracks => Project.tracks.Where(t => selectedTrackIds.Contains(t.Id)).ToList();
-        private UPart[] ResolveTempSelectedParts() => Project.parts.Where(p => tempSelectedPartIds.Contains(p.Id)).ToArray();
 
         public TracksViewModel() {
             viewportTicks = this.WhenAnyValue(x => x.Bounds, x => x.TickWidth)
@@ -179,7 +172,7 @@ namespace OpenUtau.App.ViewModels {
 
             MessageBus.Current.Listen<PianoRollOpenPartChangedEvent>()
                 .Subscribe(e => {
-                    PianoRollOpenPart = e.Part;
+                    PianoRollOpenPartId = e.PartId;
                 });
 
             MessageBus.Current.Listen<PianoRollViewportChangedEvent>()
@@ -253,12 +246,13 @@ namespace OpenUtau.App.ViewModels {
                 left = right = 0;
                 return;
             }
+            var doc = DocManager.Inst.ProjectDoc;
             double minLineTick = ViewConstants.MinTicklineWidth / TickWidth;
-            var timeSig = Project.timeAxis.TimeSignatureAtTick(tick);
-            Project.timeAxis.TickPosToBarBeat(tick, out int bar, out int beat, out int remainingTicks);
-            int barTick = Project.timeAxis.BarBeatToTickPos(bar, 0);
-            int nextBarTick = Project.timeAxis.BarBeatToTickPos(bar + 1, 0);
-            int ticksPerBeat = Project.resolution * 4 * timeSig.beatPerBar / timeSig.beatUnit;
+            var timeSig = doc.TimeAxis.TimeSignatureAtTick(tick);
+            doc.TimeAxis.TickPosToBarBeat(tick, out int bar, out int beat, out int remainingTicks);
+            int barTick = doc.TimeAxis.BarBeatToTickPos(bar, 0);
+            int nextBarTick = doc.TimeAxis.BarBeatToTickPos(bar + 1, 0);
+            int ticksPerBeat = doc.Resolution * 4 * timeSig.BeatPerBar / timeSig.BeatUnit;
             int ticksPerLine = SnapUnit;
             if (ticksPerBeat < SnapUnit) {
                 ticksPerLine = ticksPerBeat;
@@ -299,121 +293,132 @@ namespace OpenUtau.App.ViewModels {
             DocManager.Inst.EndUndoGroup();
         }
 
-        public UPart? MaybeAddPart(Point point) {
+        public Guid? MaybeAddPart(Point point) {
             int trackNo = PointToTrackNo(point);
-            var project = DocManager.Inst.Project;
-            if (trackNo >= project.tracks.Count) {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (trackNo < 0 || trackNo >= doc.Tracks.Length) {
                 return null;
             }
             PointToLineTick(point, out int left, out int right);
-            project.timeAxis.TickPosToBarBeat(left, out int bar, out int beat, out int remainingTicks);
-            var durTick = project.timeAxis.BarBeatToTickPos(bar + 4, beat) + remainingTicks - left;
+            doc.TimeAxis.TickPosToBarBeat(left, out int bar, out int beat, out int remainingTicks);
+            var durTick = doc.TimeAxis.BarBeatToTickPos(bar + 4, beat) + remainingTicks - left;
             UVoicePart part = new UVoicePart() {
                 position = left,
                 trackNo = trackNo,
                 Duration = durTick,
             };
             DocManager.Inst.StartUndoGroup("command.part.add");
-            DocManager.Inst.ExecuteCmd(new AddPartCommand(project, part));
+            DocManager.Inst.ExecuteCmd(new AddPartCommand(DocManager.Inst.Project, part));
             DocManager.Inst.EndUndoGroup();
-            return part;
+            return part.Id;
         }
 
         public void DeselectParts() {
             selectedPartIds.Clear();
             tempSelectedPartIds.Clear();
             MessageBus.Current.SendMessage(
-                new PartsSelectionEvent(
-                    Array.Empty<UPart>(), Array.Empty<UPart>()));
+                new PartsSelectionEvent(Array.Empty<Guid>(), Array.Empty<Guid>()));
         }
 
         public void DeselectTracks() {
             selectedTrackIds.Clear();
-            MessageBus.Current.SendMessage(new TrackSelectionEvent(Array.Empty<UTrack>()));
+            MessageBus.Current.SendMessage(new TrackSelectionEvent(Array.Empty<Guid>()));
         }
 
-        public void SelectTrack(UTrack track) {
-            if (selectedTrackIds.Count == 1 && selectedTrackIds.Contains(track.Id)) {
+        public void SelectTrack(UTrack track) => SelectTrack(track.Id);
+
+        public void SelectTrack(Guid trackId) {
+            if (selectedTrackIds.Count == 1 && selectedTrackIds.Contains(trackId)) {
                 return;
             }
             selectedTrackIds.Clear();
-            selectedTrackIds.Add(track.Id);
-            MessageBus.Current.SendMessage(new TrackSelectionEvent(SelectedTracks.ToArray()));
+            selectedTrackIds.Add(trackId);
+            MessageBus.Current.SendMessage(new TrackSelectionEvent(selectedTrackIds));
         }
 
-        public void ToggleSelectTrack(UTrack track) {
-            if (!selectedTrackIds.Remove(track.Id)) {
-                selectedTrackIds.Add(track.Id);
+        public void ToggleSelectTrack(Guid trackId) {
+            if (!selectedTrackIds.Remove(trackId)) {
+                selectedTrackIds.Add(trackId);
             }
-            MessageBus.Current.SendMessage(new TrackSelectionEvent(SelectedTracks.ToArray()));
+            MessageBus.Current.SendMessage(new TrackSelectionEvent(selectedTrackIds));
         }
 
-        public void SelectTracksUntil(UTrack track) {
-            var current = SelectedTracks;
-            if (current.Count == 0) {
-                SelectTrack(track);
+        public void SelectTracksUntil(Guid trackId) {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (!doc.TryGetTrack(trackId, out var target)) {
                 return;
             }
-            int start = current.Min(selected => selected.TrackNo);
-            int end = track.TrackNo;
+            int? minTrackNo = null;
+            for (int i = 0; i < doc.Tracks.Length; i++) {
+                if (selectedTrackIds.Contains(doc.Tracks[i].Id)) {
+                    minTrackNo = minTrackNo.HasValue ? Math.Min(minTrackNo.Value, doc.Tracks[i].TrackNo) : doc.Tracks[i].TrackNo;
+                }
+            }
+            if (!minTrackNo.HasValue) {
+                SelectTrack(trackId);
+                return;
+            }
+            int start = minTrackNo.Value;
+            int end = target.TrackNo;
             if (start > end) {
                 (start, end) = (end, start);
             }
             selectedTrackIds.Clear();
-            foreach (var t in Project.tracks.Where(t => start <= t.TrackNo && t.TrackNo <= end)) {
-                selectedTrackIds.Add(t.Id);
+            for (int i = 0; i < doc.Tracks.Length; i++) {
+                if (start <= doc.Tracks[i].TrackNo && doc.Tracks[i].TrackNo <= end) {
+                    selectedTrackIds.Add(doc.Tracks[i].Id);
+                }
             }
-            MessageBus.Current.SendMessage(new TrackSelectionEvent(SelectedTracks.ToArray()));
+            MessageBus.Current.SendMessage(new TrackSelectionEvent(selectedTrackIds));
         }
 
-        public void SelectPart(UPart part) {
+        public void SelectPart(UPart part) => SelectPart(part.Id);
+
+        public void SelectPart(Guid partId) {
             tempSelectedPartIds.Clear();
-            selectedPartIds.Add(part.Id);
+            selectedPartIds.Add(partId);
             MessageBus.Current.SendMessage(
-                new PartsSelectionEvent(
-                    SelectedParts.ToArray(), Array.Empty<UPart>()));
+                new PartsSelectionEvent(selectedPartIds, Array.Empty<Guid>()));
         }
 
         public void SelectAllParts() {
-            var project = DocManager.Inst.Project;
+            var doc = DocManager.Inst.ProjectDoc;
             DeselectParts();
-            foreach (var part in project.parts) {
-                selectedPartIds.Add(part.Id);
+            for (int i = 0; i < doc.Parts.Length; i++) {
+                selectedPartIds.Add(doc.Parts[i].Id);
             }
             MessageBus.Current.SendMessage(
-                new PartsSelectionEvent(
-                    SelectedParts.ToArray(), Array.Empty<UPart>()));
+                new PartsSelectionEvent(selectedPartIds, Array.Empty<Guid>()));
         }
 
         public void TempSelectParts(int x0, int x1, int y0, int y1) {
-            var project = DocManager.Inst.Project;
+            var doc = DocManager.Inst.ProjectDoc;
             tempSelectedPartIds.Clear();
-            foreach (var part in project.parts) {
-                if (part.End > x0 && part.position < x1 && part.trackNo >= y0 && part.trackNo < y1) {
+            for (int i = 0; i < doc.Parts.Length; i++) {
+                var part = doc.Parts[i];
+                if (part.End > x0 && part.Position < x1 && part.TrackNo >= y0 && part.TrackNo < y1) {
                     tempSelectedPartIds.Add(part.Id);
                 }
             }
             MessageBus.Current.SendMessage(
-                new PartsSelectionEvent(
-                    SelectedParts.ToArray(), ResolveTempSelectedParts()));
+                new PartsSelectionEvent(selectedPartIds, tempSelectedPartIds));
         }
 
         public void CommitTempSelectParts() {
             selectedPartIds.UnionWith(tempSelectedPartIds);
             tempSelectedPartIds.Clear();
             MessageBus.Current.SendMessage(
-                new PartsSelectionEvent(
-                    SelectedParts.ToArray(), Array.Empty<UPart>()));
+                new PartsSelectionEvent(selectedPartIds, Array.Empty<Guid>()));
         }
 
         public void DeleteSelectedParts() {
-            var selectedParts = SelectedParts;
-            if (selectedParts.Count <= 0) {
+            if (selectedPartIds.Count <= 0) {
                 return;
             }
+            var toDelete = selectedPartIds.ToArray();
             DocManager.Inst.StartUndoGroup("command.part.delete");
-            foreach (var part in selectedParts) {
-                DocManager.Inst.ExecuteCmd(new RemovePartCommand(Project, part));
+            foreach (var partId in toDelete) {
+                DocManager.Inst.ExecuteCmd(new RemovePartCommand(partId));
             }
             DocManager.Inst.EndUndoGroup();
             DeselectParts();
@@ -470,8 +475,7 @@ namespace OpenUtau.App.ViewModels {
                 selectedPartIds.Add(part.Id);
             }
             MessageBus.Current.SendMessage(
-                new PartsSelectionEvent(
-                    SelectedParts.ToArray(), Array.Empty<UPart>()));
+                new PartsSelectionEvent(selectedPartIds, Array.Empty<Guid>()));
         }
 
 
@@ -500,68 +504,73 @@ namespace OpenUtau.App.ViewModels {
         public void OnNext(UCommand cmd, bool isUndo) {
             if (cmd is NoteCommand noteCommand) {
                 if (noteCommand is ResizeNoteCommand || noteCommand is AddNoteCommand || noteCommand is MoveNoteCommand) {
-                    MessageBus.Current.SendMessage(new PartRefreshEvent(noteCommand.Part));
+                    MessageBus.Current.SendMessage(new PartRefreshEvent(noteCommand.PartId));
                 }
-                MessageBus.Current.SendMessage(new PartRedrawEvent(noteCommand.Part));
+                MessageBus.Current.SendMessage(new PartRedrawEvent(noteCommand.PartId));
             } else if (cmd is PartCommand partCommand) {
                 if (partCommand is AddPartCommand) {
                     if (!isUndo) {
-                        Parts.Add(partCommand.part);
+                        PartIds.Add(partCommand.PartId);
                     } else {
-                        Parts.Remove(partCommand.part);
-                        selectedPartIds.Remove(partCommand.part.Id);
+                        PartIds.Remove(partCommand.PartId);
+                        selectedPartIds.Remove(partCommand.PartId);
                     }
                 } else if (partCommand is RemovePartCommand) {
                     if (!isUndo) {
-                        Parts.Remove(partCommand.part);
-                        selectedPartIds.Remove(partCommand.part.Id);
+                        PartIds.Remove(partCommand.PartId);
+                        selectedPartIds.Remove(partCommand.PartId);
                     } else {
-                        Parts.Add(partCommand.part);
+                        PartIds.Add(partCommand.PartId);
                     }
                 } else if (partCommand is ReplacePartCommand replacePart) {
                     if (!isUndo) {
-                        Parts.Remove(replacePart.part);
-                        selectedPartIds.Remove(replacePart.part.Id);
-                        Parts.Add(replacePart.newPart);
+                        PartIds.Remove(replacePart.PartId);
+                        selectedPartIds.Remove(replacePart.PartId);
+                        PartIds.Add(replacePart.NewPartId);
                     } else {
-                        Parts.Remove(replacePart.newPart);
-                        selectedPartIds.Remove(replacePart.newPart.Id);
-                        Parts.Add(replacePart.part);
+                        PartIds.Remove(replacePart.NewPartId);
+                        selectedPartIds.Remove(replacePart.NewPartId);
+                        PartIds.Add(replacePart.PartId);
                     }
                 }
-                MessageBus.Current.SendMessage(new PartRefreshEvent(partCommand.part));
+                MessageBus.Current.SendMessage(new PartRefreshEvent(partCommand.PartId));
                 Notify();
             } else if (cmd is TrackCommand) {
                 if (cmd is AddTrackCommand addTrack) {
                     if (!isUndo) {
-                        Tracks.Add(addTrack.track);
+                        TrackIds.Add(addTrack.TrackId);
                     } else {
-                        Tracks.Remove(addTrack.track);
-                        selectedTrackIds.Remove(addTrack.track.Id);
+                        TrackIds.Remove(addTrack.TrackId);
+                        selectedTrackIds.Remove(addTrack.TrackId);
                     }
                 } else if (cmd is RemoveTrackCommand removeTrack) {
                     if (!isUndo) {
-                        Tracks.Remove(removeTrack.track);
-                        selectedTrackIds.Remove(removeTrack.track.Id);
+                        TrackIds.Remove(removeTrack.TrackId);
+                        selectedTrackIds.Remove(removeTrack.TrackId);
                     } else {
-                        Tracks.Add(removeTrack.track);
+                        TrackIds.Add(removeTrack.TrackId);
                     }
                 }
                 Notify();
                 MessageBus.Current.SendMessage(new TracksRefreshEvent());
-                MessageBus.Current.SendMessage(new TrackSelectionEvent(SelectedTracks.ToArray()));
+                MessageBus.Current.SendMessage(new TrackSelectionEvent(selectedTrackIds));
             } else if (cmd is UNotification) {
-                if (cmd is LoadProjectNotification loadProjectNotif) {
-                    Parts.Clear();
-                    Parts.AddRange(loadProjectNotif.project.parts);
-                    Tracks.Clear();
-                    Tracks.AddRange(loadProjectNotif.project.tracks);
+                if (cmd is LoadProjectNotification) {
+                    PartIds.Clear();
+                    PartIds.AddRange(DocManager.Inst.ProjectDoc.Parts.Select(p => p.Id));
+                    TrackIds.Clear();
+                    TrackIds.AddRange(DocManager.Inst.ProjectDoc.Tracks.Select(t => t.Id));
                     selectedPartIds.Clear();
                     tempSelectedPartIds.Clear();
                     selectedTrackIds.Clear();
-                    PianoRollOpenPart = null;
+                    PianoRollOpenPartId = null;
                     MessageBus.Current.SendMessage(new TracksRefreshEvent());
-                    MessageBus.Current.SendMessage(new TrackSelectionEvent(Array.Empty<UTrack>()));
+                    MessageBus.Current.SendMessage(new TrackSelectionEvent(Array.Empty<Guid>()));
+                } else if (cmd is ValidateProjectNotification) {
+                    var docParts = DocManager.Inst.ProjectDoc.Parts;
+                    for (int i = 0; i < docParts.Length; i++) {
+                        MessageBus.Current.SendMessage(new PartRefreshEvent(docParts[i].Id));
+                    }
                 } else if (cmd is SetPlayPosTickNotification setPlayPosTick) {
                     SetPlayPos(setPlayPosTick.playPosTick, setPlayPosTick.waitingRendering);
                     if (!setPlayPosTick.pause || Preferences.Default.LockStartTime == 1) {

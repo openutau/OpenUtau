@@ -910,18 +910,13 @@ namespace OpenUtau.Core.ExpressionGraph {
             var (project, track, _) = Fixture(Graph(new[] { Node(1, GraphNodeTypes.Constant) }));
             track.ExpressionGraph = "g";
             var draft = new ExpressionGraphEdits.Draft(project);
-            draft.Find("g")!.nodes[0].x = 50;
-            // Moving nodes changes no render.
-            Assert.Equal(Pipeline.ImpactKind.None, new SetExpressionGraphsCommand(project, draft.ToState()).Impact.Kind);
-
             draft.Remove("g");
-            var remove = new SetExpressionGraphsCommand(project, draft.ToState());
-            Assert.Equal(Pipeline.ImpactKind.Project, remove.Impact.Kind);
-            remove.Execute();
+            var remove = new SetExpressionGraphsCommand(draft.ToState());
+            var step = OpenUtau.Test.Core.TestCommandRunner.Apply(project, remove);
             Assert.Null(project.expressionGraphs);
             Assert.Null(project.defaultExpressionGraphs);
             Assert.Null(track.ExpressionGraph);
-            remove.Unexecute();
+            OpenUtau.Test.Core.TestCommandRunner.Revert(project, step);
             Assert.Equal("g", project.expressionGraphs!.Single().id);
             Assert.Equal("g", project.defaultExpressionGraphs![Renderer]);
             Assert.Equal("g", track.ExpressionGraph);

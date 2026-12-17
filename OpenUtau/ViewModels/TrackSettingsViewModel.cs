@@ -158,9 +158,8 @@ namespace OpenUtau.App.ViewModels {
             // Accepting the dialog is one edit, including both graph and renderer settings.
             DocManager.Inst.StartUndoGroup("command.track.setting");
             if (Graph != null && index >= 0 && Graph.Id != Track.ExpressionGraph) {
-                var draft = new ExpressionGraphEdits.Draft(project);
-                draft.TrackOverrides[index] = Graph.Id;
-                DocManager.Inst.ExecuteCmd(new SetExpressionGraphsCommand(project, draft.ToState()));
+                string? id = Graph.Id;
+                ExpressionGraphEdits.Apply(project, draft => draft.TrackOverrides[index] = id);
             }
             if (settingsChanged) {
                 DocManager.Inst.ExecuteCmd(new TrackChangeRenderSettingCommand(project, Track, settings));

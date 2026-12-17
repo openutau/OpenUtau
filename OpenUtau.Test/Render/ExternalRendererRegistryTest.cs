@@ -10,6 +10,7 @@ using OpenUtau.Core;
 using OpenUtau.Classic;
 using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
+using OpenUtau.Test.Core;
 using Xunit;
 
 namespace OpenUtau.Test.Render;
@@ -135,16 +136,16 @@ public class ExternalRendererRegistryTest {
             Assert.Same(oldRenderer, track.RendererSettings.Renderer);
             Assert.Equal(0, oldRenderer.DisposeCount);
             var command = new TrackChangeRenderSettingCommand(project, track, new() { renderer = "org.openutau.test.renderer" });
-            command.Execute();
+            var applied = TestCommandRunner.Apply(project, command);
             Assert.Equal(1, oldRenderer.DisposeCount);
             Assert.Contains("test-expression", project.expressions.Keys);
             var proxy = track.RendererSettings.Renderer;
             var selected = proxy.GetType().GetField("renderer", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(proxy);
-            command.Unexecute();
+            TestCommandRunner.Revert(project, applied);
             Assert.DoesNotContain("test-expression", project.expressions.Keys);
             Assert.Equal(1, oldRenderer.DisposeCount);
             Assert.Equal(1, selected.GetType().GetProperty("DisposeCount").GetValue(selected));
-            command.Execute();
+            TestCommandRunner.Apply(project, command);
             Assert.Contains("test-expression", project.expressions.Keys);
             ((IDisposable)track.RendererSettings.Renderer).Dispose();
         } finally { Directory.Delete(directory, true); }

@@ -3,10 +3,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Execution;
 using OpenUtau.Core.SignalChain;
-using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
+using OpenUtau.Core.WorkGraph;
 using OpenUtau.Classic;
 using Serilog;
 
@@ -90,7 +91,8 @@ namespace OpenUtau.Core.Render {
     }
 
     class RenderPartRequest {
-        public UVoicePart part;
+        public Guid partId;
+        public int partPosition;
         public int trackNo;
         public RenderPhrase[] phrases;
         // Parallel to phrases: the phrase placement in the 44.1 kHz transport domain.
@@ -102,11 +104,11 @@ namespace OpenUtau.Core.Render {
     }
 
     class RenderEngine {
-        readonly UProject project;
+        readonly ProjectDoc doc;
         readonly int startTick;
         readonly int endTick;
         readonly int trackNo;
-        readonly UVoicePart focusPart;
+        readonly Guid? focusPartId;
         readonly int focusTick;
 
         static readonly System.Collections.Concurrent.ConcurrentDictionary<string, float[]> XsyBlendCache =
@@ -129,17 +131,17 @@ namespace OpenUtau.Core.Render {
         }
 
         public RenderEngine(
-            UProject project,
+            ProjectDoc doc,
             int startTick = 0,
             int endTick = -1,
             int trackNo = -1,
-            UVoicePart focusPart = null,
+            Guid? focusPartId = null,
             int focusTick = -1) {
-            this.project = project;
+            this.doc = doc ?? throw new ArgumentNullException(nameof(doc));
             this.startTick = startTick;
             this.endTick = endTick;
             this.trackNo = trackNo;
-            this.focusPart = focusPart;
+            this.focusPartId = focusPartId;
             this.focusTick = focusTick;
         }
 
@@ -168,40 +170,42 @@ namespace OpenUtau.Core.Render {
             foreach (var request in requests) {
                 for (int i = 0; i < request.phrases.Length; ++i) {
                     specs.Add(new MixPlanner.SlotSpec(
-                        request.part, request.trackNo, request.phrases[i].hash,
+                        request.partId, request.trackNo, request.phrases[i].hash,
                         request.phraseOffsetMs[i], request.phraseEstimatedLengthMs[i], 1));
                 }
             }
-            Dictionary<UWavePart, (double offsetMs, double estimatedLengthMs, int channels, float[] pcm)> waveTrims = null;
-            foreach (var part in project.parts.OfType<UWavePart>()) {
-                if (trackNo != -1 && part.trackNo != trackNo) {
+            var workGraph = AppSession.Current.WorkGraph;
+            Dictionary<Guid, (int trackNo, double offsetMs, double estimatedLengthMs, int channels, float[] pcm)>? waveTrims = null;
+            foreach (var part in doc.Parts) {
+                if (part is not WavePartDoc wavePart) {
                     continue;
                 }
-                if (part.Samples == null) {
+                if (trackNo != -1 && wavePart.TrackNo != trackNo) {
                     continue;
                 }
-                var trim = part.GetTrimmedSamples(project);
-                if (waveTrims == null) {
-                    waveTrims = new Dictionary<UWavePart, (double offsetMs, double estimatedLengthMs, int channels, float[] pcm)>();
+                if (!workGraph.TryGetWaveData(wavePart.Id, out var waveData) || waveData.Missing || waveData.Samples.IsEmpty) {
+                    continue;
                 }
-                waveTrims[part] = trim;
-                specs.Add(new MixPlanner.SlotSpec(part, part.trackNo, 0, trim.offsetMs, trim.estimatedLengthMs, trim.channels));
+                var trim = BuildTrimmedWaveSamples(wavePart, waveData, doc.TimeAxis);
+                waveTrims ??= new Dictionary<Guid, (int, double, double, int, float[])>();
+                waveTrims[wavePart.Id] = (wavePart.TrackNo, trim.offsetMs, trim.estimatedLengthMs, trim.channels, trim.pcm);
+                specs.Add(new MixPlanner.SlotSpec(wavePart.Id, wavePart.TrackNo, 0, trim.offsetMs, trim.estimatedLengthMs, trim.channels));
             }
             planner.BeginSession(specs);
-            for (int i = 0; i < project.tracks.Count; ++i) {
+            for (int i = 0; i < doc.Tracks.Length; ++i) {
                 if (trackNo != -1 && trackNo != i) {
                     continue;
                 }
-                var track = project.tracks[i];
+                var track = doc.Tracks[i];
                 // Publish this track's wave parts on the setup thread, before
                 // playback can read the slots.
                 if (waveTrims != null) {
-                    foreach (var wave in waveTrims.Keys) {
-                        if (wave.trackNo != i) {
+                    foreach (var kv in waveTrims) {
+                        if (kv.Value.trackNo != i) {
                             continue;
                         }
-                        var trim = waveTrims[wave];
-                        planner.RegisterWavePcm(wave, trim.offsetMs, trim.estimatedLengthMs, trim.channels, trim.pcm);
+                        var trim = kv.Value;
+                        planner.RegisterWavePcm(kv.Key, trim.offsetMs, trim.estimatedLengthMs, trim.channels, trim.pcm);
                     }
                 }
                 var fader = new Fader(planner.GetTrackSource(i));
@@ -214,7 +218,7 @@ namespace OpenUtau.Core.Render {
                 // edits are heard while playing; export uses a fixed snapshot.
                 ISignalSource trackOut = !applyMixFx ? fader
                     : wait ? MixFxSource.WrapWith(fader, track.MixFx)
-                    : MixFxSource.WrapLive(fader, track);
+                    : MixFxSource.WrapLive(fader, track.Id);
                 trackOutputs.Add(trackOut);
             }
             var task = RenderRequestsAsync(requests, cancellation, playing: !wait, planner);
@@ -275,7 +279,7 @@ namespace OpenUtau.Core.Render {
             foreach (var request in requests) {
                 for (int i = 0; i < request.phrases.Length; ++i) {
                     specs.Add(new MixPlanner.SlotSpec(
-                        request.part, request.trackNo, request.phrases[i].hash,
+                        request.partId, request.trackNo, request.phrases[i].hash,
                         request.phraseOffsetMs[i], request.phraseEstimatedLengthMs[i], 1));
                 }
             }
@@ -320,34 +324,75 @@ namespace OpenUtau.Core.Render {
             }
         }
 
-        private bool TryGetDoc(out Doc.ProjectDoc doc) =>
-            AppSession.Current.DocStore.TryGetForProject(project, out doc);
+        private double TickPosToMsPos(double tick) => doc.TimeAxis.TickPosToMsPos(tick);
 
-        private double TickPosToMsPos(double tick) =>
-            TryGetDoc(out var doc) ? doc.TimeAxis.TickPosToMsPos(tick) : project.timeAxis.TickPosToMsPos(tick);
+        private static (double offsetMs, double estimatedLengthMs, int channels, float[] pcm) BuildTrimmedWaveSamples(
+                WavePartDoc part, WavePartData waveData, TimeAxisDoc timeAxis) {
+            double offsetMs = timeAxis.TickPosToMsPos(part.Position);
+            double estimatedLengthMs = timeAxis.TickPosToMsPos(part.End) - offsetMs;
+            int channels = waveData.Channels;
+            int sampleRate = waveData.SampleRate;
+            var samples = waveData.Samples.Span;
+            double skipMs = timeAxis.MsBetweenTickPos(part.Position - part.Skip, part.Position);
+            double trimMs = timeAxis.MsBetweenTickPos(part.End, part.End + part.Trim);
+            int skipCount = Math.Max(0, (int)(skipMs * sampleRate / 1000) * channels);
+            int trimCount = Math.Max(0, (int)(trimMs * sampleRate / 1000) * channels);
+            int remainingCount = samples.Length - skipCount - trimCount;
+            if (remainingCount <= 0 || channels <= 0) {
+                return (offsetMs, estimatedLengthMs, channels, Array.Empty<float>());
+            }
+            float[] trimmedSamples = new float[remainingCount];
+            samples.Slice(skipCount, remainingCount).CopyTo(trimmedSamples);
+
+            int fadeinFrames = (int)(timeAxis.MsBetweenTickPos(part.Position, part.Position + part.FadeIn) * sampleRate / 1000);
+            for (int i = 0; i < fadeinFrames && i * channels < remainingCount; i++) {
+                float gain = (float)i / fadeinFrames;
+                for (int j = 0; j < channels; j++) {
+                    trimmedSamples[i * channels + j] *= gain;
+                }
+            }
+            int fadeoutFrames = (int)(timeAxis.MsBetweenTickPos(part.End - part.FadeOut, part.End) * sampleRate / 1000);
+            for (int i = 0; i < fadeoutFrames && i * channels < remainingCount; i++) {
+                float gain = (float)i / fadeoutFrames;
+                for (int j = 0; j < channels; j++) {
+                    int targetIdx = remainingCount - 1 - (i * channels + (channels - 1 - j));
+                    if (targetIdx >= 0) {
+                        trimmedSamples[targetIdx] *= gain;
+                    }
+                }
+            }
+            return (offsetMs, estimatedLengthMs, channels, trimmedSamples);
+        }
 
         private RenderPartRequest[] PrepareRequests() {
-            (UVoicePart part, int trackNo)[] parts;
-            lock (project) {
-                parts = project.parts
-                    .Where(part => part is UVoicePart && (trackNo == -1 || part.trackNo == trackNo))
-                    .Where(part => !Preferences.Default.SkipRenderingMutedTracks || !project.tracks[part.trackNo].Muted)
-                    .Select(part => ((UVoicePart)part, part.trackNo))
-                    .ToArray();
-            }
-            // Wait for each part's latest phrase build, outside the project
-            // lock, so the pass renders the newest phrases.
-            foreach (var (part, _) in parts) {
-                part.WaitPhraseSource(TimeSpan.FromSeconds(10));
-            }
             var workGraph = AppSession.Current.WorkGraph;
+            var selected = new List<(Guid partId, int partPosition, int trackNo)>();
+            foreach (var p in doc.Parts) {
+                if (p is not VoicePartDoc vpDoc) {
+                    continue;
+                }
+                if (trackNo != -1 && vpDoc.TrackNo != trackNo) {
+                    continue;
+                }
+                if (Preferences.Default.SkipRenderingMutedTracks &&
+                    doc.GetTrackByNo(vpDoc.TrackNo)?.Muted == true) {
+                    continue;
+                }
+                selected.Add((vpDoc.Id, vpDoc.Position, vpDoc.TrackNo));
+            }
+            var parts = selected.ToArray();
+            // Wait for each part's latest phrase build so the pass renders the newest phrases.
+            foreach (var (partId, _, _) in parts) {
+                workGraph.WaitPhraseBuild(partId, TimeSpan.FromSeconds(10));
+            }
             var requests = new List<RenderPartRequest>(parts.Length);
-            foreach (var (part, partTrackNo) in parts) {
-                var phrases = workGraph.TryGetRenderPhrases(part.Id, out var graphPhrases)
+            foreach (var (partId, partPosition, partTrackNo) in parts) {
+                var phrases = workGraph.TryGetRenderPhrases(partId, out var graphPhrases)
                     ? graphPhrases.ToArray()
                     : Array.Empty<RenderPhrase>();
                 requests.Add(new RenderPartRequest() {
-                    part = part,
+                    partId = partId,
+                    partPosition = partPosition,
                     trackNo = partTrackNo,
                     phrases = phrases,
                 });
@@ -381,7 +426,7 @@ namespace OpenUtau.Core.Render {
             foreach (var req in requests) {
                 // Account for first load, which has no RenderPhrases.
                 if (req.phrases.Length > 0) {
-                    DocManager.Inst.Post(new RebuildPhraseBlocksNotification(req.part));
+                    DocManager.Inst.Post(new RebuildPhraseBlocksNotification(req.partId));
                 }
                 for (int i = 0; i < req.phrases.Length; ++i) {
                     tuples.Add((req.phrases[i], req.phraseOffsetMs[i], req.phraseEstimatedLengthMs[i], req));
@@ -393,7 +438,7 @@ namespace OpenUtau.Core.Render {
             }
             if (playing) {
                 tupleArray = OrderForPlayback(tupleArray);
-            } else if (focusPart != null || focusTick >= 0) {
+            } else if (focusPartId != null || focusTick >= 0) {
                 tupleArray = OrderForPreRender(tupleArray);
             }
             var progress = new Progress(tupleArray.Sum(t => t.phrase.phones.Length));
@@ -401,7 +446,7 @@ namespace OpenUtau.Core.Render {
             // invariant. Partial playback passes must not trim curves outside their tick window.
             bool maintainCoverage = startTick == 0 && endTick == -1;
             var coverageRanges = maintainCoverage
-                ? new Dictionary<UVoicePart, List<(int start, int end)>>()
+                ? new Dictionary<Guid, List<(int start, int end)>>()
                 : null;
             var lanes = AppSession.Current.Lanes;
             var ct = cancellation.Token;
@@ -477,7 +522,7 @@ namespace OpenUtau.Core.Render {
                 CancellationTokenSource cancellation,
                 CancellationToken ct,
                 MixPlanner planner,
-                Dictionary<UVoicePart, List<(int start, int end)>>? coverageRanges,
+                Dictionary<Guid, List<(int start, int end)>>? coverageRanges,
                 WorkLanes lanes,
                 int cpuBatchConcurrency = 1) {
             if (ct.IsCancellationRequested) {
@@ -488,7 +533,7 @@ namespace OpenUtau.Core.Render {
             RealCurveUpdate[]? publishedUpdates = null;
             var renderEvents = phrase.renderer.SupportsRealCurve
                 ? new RenderPhraseEvents(realCurves => {
-                    publishedUpdates = PublishRealCurveUpdates(request.part, phrase, realCurves);
+                    publishedUpdates = PublishRealCurveUpdates(request.partId, request.partPosition, phrase, realCurves);
                 })
                 : null;
 
@@ -510,7 +555,7 @@ namespace OpenUtau.Core.Render {
                 if (ct.IsCancellationRequested) {
                     return;
                 }
-                planner.RegisterPcm(request.part, phrase.hash, tuple.offsetMs, tuple.estimatedLengthMs, 1, renderResult.samples);
+                planner.RegisterPcm(request.partId, phrase.hash, tuple.offsetMs, tuple.estimatedLengthMs, 1, renderResult.samples);
                 AppSession.Current.WorkGraph.PublishPhrasePcm(phrase.hash, 44100, 1, renderResult.samples);
             } else {
                 string xsyKey = $"{phrase.hash:x16}|" +
@@ -542,13 +587,10 @@ namespace OpenUtau.Core.Render {
                     int frameCount = Math.Max(1, (totalSamples - fftSize) / hopSize + 1);
                     float[] frameRatios = new float[frameCount];
                     int pitchStart = phrase.position - phrase.leading;
-                    var xsyTimeAxis = TryGetDoc(out var xsyDoc) ? xsyDoc.TimeAxis : null;
                     for (int f = 0; f < frameCount; f++) {
                         double timeMs = phrase.positionMs - phrase.leadingMs
                             + (double)(f * hopSize) / 44100.0 * 1000.0;
-                        double tick = xsyTimeAxis != null
-                            ? xsyTimeAxis.MsPosToTickPos(timeMs)
-                            : project.timeAxis.MsPosToTickPos(timeMs);
+                        double tick = doc.TimeAxis.MsPosToTickPos(timeMs);
                         int curveIndex = (int)Math.Max(0, (tick - pitchStart) / 5);
                         if (phrase.xsy.Length > 0) {
                             frameRatios[f] = curveIndex < phrase.xsy.Length
@@ -562,45 +604,45 @@ namespace OpenUtau.Core.Render {
                     }
                     XsyBlendCache[xsyKey] = blended;
                 }
-                planner.RegisterPcm(request.part, phrase.hash, tuple.offsetMs, tuple.estimatedLengthMs, 1, blended);
+                planner.RegisterPcm(request.partId, phrase.hash, tuple.offsetMs, tuple.estimatedLengthMs, 1, blended);
                 AppSession.Current.WorkGraph.PublishPhrasePcm(phrase.hash, 44100, 1, blended);
             }
             // Progressive waveform: coalesced to a ~10 Hz repaint rate.
             WaveformRefresh.Request();
             if (publishedUpdates == null) {
-                publishedUpdates = PublishRealCurveUpdates(request.part, phrase);
+                publishedUpdates = PublishRealCurveUpdates(request.partId, request.partPosition, phrase);
             }
             if (coverageRanges != null && publishedUpdates != null) {
                 lock (coverageRanges) {
-                    AccumulateCoverage(coverageRanges, request.part, publishedUpdates);
+                    AccumulateCoverage(coverageRanges, request.partId, publishedUpdates);
                 }
             }
-            DocManager.Inst.ExecuteCmd(new PhraseRenderStateNotification(request.part, phrase, true));
+            DocManager.Inst.Post(new PhraseRenderStateNotification(request.partId, phrase, true));
             if (Interlocked.Increment(ref request.completedPhrases) == request.phrases.Length) {
-                planner.MarkPartComplete(request.part, request.phrases.Select(p => p.hash));
+                planner.MarkPartComplete(request.partId, request.phrases.Select(p => p.hash));
                 if (coverageRanges != null && phrase.renderer.SupportsRealCurve) {
                     List<(int start, int end)>? ranges = null;
                     lock (coverageRanges) {
-                        if (coverageRanges.TryGetValue(request.part, out var found) && found.Count > 0) {
+                        if (coverageRanges.TryGetValue(request.partId, out var found) && found.Count > 0) {
                             ranges = new List<(int start, int end)>(found);
                         }
                     }
                     if (ranges != null) {
-                        DocManager.Inst.ExecuteCmd(new RealCurveCoverageNotification(request.part, ranges));
+                        DocManager.Inst.Post(new RealCurveCoverageNotification(request.partId, ranges));
                     }
                 }
-                DocManager.Inst.ExecuteCmd(new PartRenderedNotification(request.part));
+                DocManager.Inst.Post(new PartRenderedNotification(request.partId));
             }
         }
 
-        private RealCurveUpdate[]? PublishRealCurveUpdates(UVoicePart part, RenderPhrase phrase) {
+        private RealCurveUpdate[]? PublishRealCurveUpdates(Guid partId, int partPosition, RenderPhrase phrase) {
             if (!phrase.renderer.SupportsRealCurve) {
                 return null;
             }
             try {
-                var updates = RealCurveUpdater.LoadPhraseUpdates(part, phrase);
+                var updates = RealCurveUpdater.LoadPhraseUpdates(partPosition, phrase);
                 if (updates.Length > 0) {
-                    DocManager.Inst.ExecuteCmd(new RealCurvesUpdatedNotification(part, updates));
+                    DocManager.Inst.Post(new RealCurvesUpdatedNotification(partId, updates));
                     return updates;
                 }
             } catch (Exception e) {
@@ -610,16 +652,17 @@ namespace OpenUtau.Core.Render {
         }
 
         private RealCurveUpdate[]? PublishRealCurveUpdates(
-            UVoicePart part,
+            Guid partId,
+            int partPosition,
             RenderPhrase phrase,
             IReadOnlyList<RenderRealCurveResult> realCurves) {
             if (realCurves.Count == 0) {
                 return null;
             }
             try {
-                var updates = RealCurveUpdater.BuildUpdates(part, phrase, realCurves);
+                var updates = RealCurveUpdater.BuildUpdates(partPosition, phrase.position, phrase.hash, realCurves);
                 if (updates.Length > 0) {
-                    DocManager.Inst.ExecuteCmd(new RealCurvesUpdatedNotification(part, updates));
+                    DocManager.Inst.Post(new RealCurvesUpdatedNotification(partId, updates));
                     return updates;
                 }
             } catch (Exception e) {
@@ -629,12 +672,12 @@ namespace OpenUtau.Core.Render {
         }
 
         private static void AccumulateCoverage(
-            Dictionary<UVoicePart, List<(int start, int end)>> coverage,
-            UVoicePart part,
+            Dictionary<Guid, List<(int start, int end)>> coverage,
+            Guid partId,
             RealCurveUpdate[] updates) {
-            if (!coverage.TryGetValue(part, out var ranges)) {
+            if (!coverage.TryGetValue(partId, out var ranges)) {
                 ranges = new List<(int start, int end)>();
-                coverage[part] = ranges;
+                coverage[partId] = ranges;
             }
             foreach (var update in updates) {
                 if (update.IsValid) {
@@ -670,7 +713,7 @@ namespace OpenUtau.Core.Render {
 
         private int PreRenderAttentionBucket(
             (RenderPhrase phrase, double offsetMs, double estimatedLengthMs, RenderPartRequest request) tuple) {
-            bool isPriorityPart = focusPart != null && ReferenceEquals(tuple.request.part, focusPart);
+            bool isPriorityPart = focusPartId.HasValue && tuple.request.partId == focusPartId.Value;
             bool overlapsPriority = focusTick >= 0 &&
                 tuple.phrase.position <= focusTick &&
                 tuple.phrase.end > focusTick;

@@ -771,8 +771,6 @@ namespace OpenUtau.App.Views {
         private readonly UVoicePart part;
         private readonly UExpressionDescriptor descriptor;
         private readonly string key;
-        private readonly int[]? oldXs;
-        private readonly int[]? oldYs;
         private readonly UCurve preview;
         private readonly NotesViewModel notesVm;
         private readonly Control control;
@@ -790,8 +788,6 @@ namespace OpenUtau.App.Views {
             this.descriptor = descriptor;
             this.key = key;
             var existing = part.curves.FirstOrDefault(c => c.abbr == key);
-            oldXs = existing?.xs.ToArray();
-            oldYs = existing?.ys.ToArray();
             preview = existing?.Clone() ?? new UCurve(descriptor);
             notesVm.SetActiveCurvePreview(key, preview);
         }
@@ -819,7 +815,7 @@ namespace OpenUtau.App.Views {
             }
             preview.Simplify();
             DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(
-                project, part, key, oldXs ?? Array.Empty<int>(), oldYs ?? Array.Empty<int>(),
+                project, part, key,
                 preview.xs.ToArray(), preview.ys.ToArray()));
         }
     }
@@ -1142,8 +1138,11 @@ namespace OpenUtau.App.Views {
                 vm.CurveViewModel.ClearSelect();
                 return;
             }
-            var curve = notesVm.Part.curves.FirstOrDefault(c => c.abbr == descriptor.abbr);
-            vm.CurveViewModel.Select(descriptor, minTick, maxTick, curve);
+            if (notesVm.PartId is Guid partId &&
+                DocManager.Inst.ProjectDoc.TryGetVoicePart(partId, out var partDoc) &&
+                DocManager.Inst.ProjectDoc.TryGetTrackExpression(partDoc.TrackNo, descriptor.abbr, out var descDoc)) {
+                vm.CurveViewModel.Select(descDoc, minTick, maxTick, partDoc.FindCurve(descriptor.abbr));
+            }
         }
     }
     abstract class CurveTransformState : NoteEditState {
@@ -1202,17 +1201,18 @@ namespace OpenUtau.App.Views {
                     project,
                     part,
                     abbr,
-                    oldXs,
-                    oldYs,
                     newXs,
                     newYs));
 
                 // Keep the displayed selection in sync with the edited curve while dragging.
-                vm.CurveViewModel.Select(
-                    descriptor,
-                    lastStartTick,
-                    lastEndTick,
-                    curve);
+                if (DocManager.Inst.ProjectDoc.TryGetVoicePart(part.Id, out var partDoc) &&
+                    DocManager.Inst.ProjectDoc.TryGetTrackExpression(partDoc.TrackNo, abbr, out var descDoc)) {
+                    vm.CurveViewModel.Select(
+                        descDoc,
+                        lastStartTick,
+                        lastEndTick,
+                        partDoc.FindCurve(abbr));
+                }
             }
         }
 
@@ -1860,6 +1860,7 @@ namespace OpenUtau.App.Views {
                 ? vm.NotesViewModel.HitTest.SampleOverwritePitch(samplePoint)
                 : vm.NotesViewModel.HitTest.SamplePitch(samplePoint);
             if (pitch == null || vm.NotesViewModel.Part == null) {
+                lastPitch = null;
                 return;
             }
             double tone = vm.NotesViewModel.PointToToneDouble(point);
@@ -2136,7 +2137,7 @@ namespace OpenUtau.App.Views {
                 for (int i = 0; i < oldXs.Length; i++) {
                     if (oldXs[i] > endTick) { newXs.Add(oldXs[i]); newYs.Add(oldYs[i]); }
                 }
-                DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(project, part, Core.Format.Ustx.PITD, oldXs, oldYs, newXs.ToArray(), newYs.ToArray()));
+                DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(project, part, Core.Format.Ustx.PITD, newXs.ToArray(), newYs.ToArray()));
             } else {
                 // Insert start boundary anchor if there's a gap
                 if (startAnchor.HasValue) {
@@ -2247,7 +2248,7 @@ namespace OpenUtau.App.Views {
                 newYs.Add(y);
                 DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(
                     notesVm.Project, part, Core.Format.Ustx.PITD,
-                    oldXs, oldYs, newXs.ToArray(), newYs.ToArray()));
+                    newXs.ToArray(), newYs.ToArray()));
             } else {
                 DocManager.Inst.ExecuteCmd(new SetCurveCommand(
                     notesVm.Project, part, Core.Format.Ustx.PITD,

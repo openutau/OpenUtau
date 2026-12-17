@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -52,7 +53,7 @@ namespace OpenUtau.App.Controls {
 
         private List<IDisposable> unbinds = new List<IDisposable>();
 
-        private UTrack? track;
+        private Guid trackId;
         private TrackHeaderCanvas? canvas;
 
         public TrackHeader() {
@@ -68,8 +69,8 @@ namespace OpenUtau.App.Controls {
             }
         }
 
-        internal void Bind(UTrack track, TrackHeaderCanvas canvas) {
-            this.track = track;
+        internal void Bind(Guid trackId, TrackHeaderCanvas canvas) {
+            this.trackId = trackId;
             this.canvas = canvas;
             unbinds.Add(this.Bind(TrackHeightProperty, canvas.GetObservable(TrackHeaderCanvas.TrackHeightProperty)));
             unbinds.Add(this.Bind(HeightProperty, canvas.GetObservable(TrackHeaderCanvas.TrackHeightProperty)));
@@ -78,8 +79,9 @@ namespace OpenUtau.App.Controls {
         }
 
         private void SetPosition() {
+            int trackIndex = DocManager.Inst.ProjectDoc.TryGetTrack(trackId, out var td) ? td.TrackNo : 0;
             Canvas.SetLeft(this, 0);
-            Canvas.SetTop(this, Offset.Y + (track?.TrackNo ?? 0) * trackHeight);
+            Canvas.SetTop(this, Offset.Y + trackIndex * trackHeight);
             if (ViewModel != null) {
                 ViewModel.IsSingerVisible = trackHeight >= ViewConstants.TrackHeightDelta * 3;
                 ViewModel.IsPhonemizerVisible = trackHeight >= ViewConstants.TrackHeightDelta * 4;
@@ -90,16 +92,16 @@ namespace OpenUtau.App.Controls {
 
         void HeaderPointerPressed(object? sender, PointerPressedEventArgs args) {
             if (!args.GetCurrentPoint(this).Properties.IsLeftButtonPressed ||
-                track == null ||
+                trackId == Guid.Empty ||
                 canvas?.DataContext is not TracksViewModel tracksViewModel) {
                 return;
             }
             if (args.KeyModifiers == KeyModifiers.Shift) {
-                tracksViewModel.SelectTracksUntil(track);
+                tracksViewModel.SelectTracksUntil(trackId);
             } else if (args.KeyModifiers == cmdKey) {
-                tracksViewModel.ToggleSelectTrack(track);
+                tracksViewModel.ToggleSelectTrack(trackId);
             } else {
-                tracksViewModel.SelectTrack(track);
+                tracksViewModel.SelectTrack(trackId);
             }
         }
 
@@ -198,6 +200,7 @@ namespace OpenUtau.App.Controls {
         }
 
         async void TrackSettingsButtonClicked(object sender, RoutedEventArgs args) {
+            var track = DocManager.Inst.Project.tracks.FirstOrDefault(t => t.Id == trackId);
             if (track?.Singer != null && track.Singer.Found) {
                 if (TopLevel.GetTopLevel(this) is Window window) {
                     var dialog = new Views.TrackSettingsDialog(track);
@@ -267,17 +270,16 @@ namespace OpenUtau.App.Controls {
                 Point point = e.GetPosition(canvas);
                 int tracksMaxIdx = DocManager.Inst.ProjectDoc.Tracks.Length - 1;
                 double sizeHidden = Math.Abs(Offset.Y);
-                if (track != null) {
+                if (DocManager.Inst.ProjectDoc.TryGetTrack(trackId, out var td)) {
                     bool isAboveCenter = Canvas.GetTop(this) + TrackHeight / 2 > point.Y;
                     int position = (int) Math.Round((sizeHidden + point.Y - (isAboveCenter ? 0 : TrackHeight)) / TrackHeight);
                     int idx = Math.Clamp(position, 0, tracksMaxIdx);
 
-                    if (track.TrackNo != idx) {
+                    if (td.TrackNo != idx) {
                         DocManager.Inst.StartUndoGroup("command.track.order");
-                        DocManager.Inst.ExecuteCmd(new SetTrackNoCommand(DocManager.Inst.Project, track, idx));
+                        DocManager.Inst.ExecuteCmd(new SetTrackNoCommand(trackId, td.TrackNo, idx));
                         DocManager.Inst.EndUndoGroup();
                     }
-
                 }
                 if (canvas.TrackMover != null) {
                     canvas.TrackMover.IsVisible = false;
@@ -296,7 +298,7 @@ namespace OpenUtau.App.Controls {
                 Point point = e.GetPosition(canvas);
                 double offset = Math.Abs(Offset.Y);
                 double leftOver = offset % TrackHeight;
-                if (track != null) {
+                if (trackId != Guid.Empty) {
                     double position = Math.Round((point.Y + leftOver) / TrackHeight) * TrackHeight;
                     double finalPos = Math.Clamp(position - leftOver, -leftOver, maxHeight - offset);
                     Canvas.SetTop(canvas.TrackMover, finalPos);

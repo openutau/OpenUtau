@@ -97,6 +97,9 @@ namespace OpenUtau.App.Controls {
                     return;
                 }
                 try {
+                    var doc = DocManager.Inst.ProjectDoc;
+                    var partId = NotesVm.Part.Id;
+                    var selectedNoteIds = NotesVm.Selection.Select(n => n.Id).ToList();
                     if (edit.IsAsync) {
                         var mainWindow =
                             (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)
@@ -105,8 +108,7 @@ namespace OpenUtau.App.Controls {
                         await MessageBox.ShowProcessing(RootWindow, $"{name} - ? / ?",
                             ThemeManager.GetString("pianoroll.menu.batch.running"),
                             (messageBox, cancellationToken) => {
-                                edit.RunAsync(NotesVm.Project, NotesVm.Part,
-                                    NotesVm.Selection.ToList(), DocManager.Inst,
+                                edit.RunAsync(doc, partId, selectedNoteIds, DocManager.Inst,
                                     (current, total) => {
                                         messageBox.SetText($"{name}: {current} / {total}");
                                     }, cancellationToken);
@@ -124,8 +126,7 @@ namespace OpenUtau.App.Controls {
                             }
                         );
                     } else {
-                        edit.Run(NotesVm.Project, NotesVm.Part, NotesVm.Selection.ToList(),
-                            DocManager.Inst);
+                        edit.Run(doc, partId, selectedNoteIds, DocManager.Inst);
                     }
                 } catch (Exception e) {
                     var customEx = new MessageCustomizableException("Failed to run editing macro", "<translate:errors.failed.runeditingmacro>", e);
@@ -431,11 +432,18 @@ namespace OpenUtau.App.Controls {
                 return;
             }
 
-            var notes = ViewModel.NotesViewModel.Selection.ToArray();
-            if (notes.Length == 0) {
-                notes = ViewModel.NotesViewModel.Part.notes.ToArray();
+            var partId = ViewModel.NotesViewModel.PartId;
+            if (partId == null || !DocManager.Inst.ProjectDoc.TryGetVoicePart(partId.Value, out var partDoc)) {
+                return;
             }
-            var vm = new LyricsReplaceViewModel(ViewModel.NotesViewModel.Part, notes);
+            var selectedIds = ViewModel.NotesViewModel.Selection.SelectedIds;
+            var notes = selectedIds.Count > 0
+                ? partDoc.Notes.Where(n => selectedIds.Contains(n.Id)).ToArray()
+                : partDoc.Notes.ToArray();
+            if (notes.Length == 0) {
+                notes = partDoc.Notes.ToArray();
+            }
+            var vm = new LyricsReplaceViewModel(partId.Value, notes);
             var dialog = new LyricsReplaceDialog() {
                 DataContext = vm,
             };
@@ -447,10 +455,11 @@ namespace OpenUtau.App.Controls {
         }
 
         void EditLyrics() {
-            if (ViewModel.NotesViewModel.Part == null) {
+            if (ViewModel.NotesViewModel.PartId is not Guid partId ||
+                !DocManager.Inst.ProjectDoc.TryGetVoicePart(partId, out var partDoc)) {
                 return;
             }
-            if (ViewModel.NotesViewModel.Part.notes.Count < 1) {
+            if (partDoc.Notes.Length < 1) {
                 _ = MessageBox.Show(
                     RootWindow,
                     ThemeManager.GetString("lyrics.nonote"),
@@ -461,7 +470,7 @@ namespace OpenUtau.App.Controls {
 
             var vm = new LyricsViewModel();
             var (notes, selection) = ViewModel.NotesViewModel.PrepareInsertLyrics();
-            vm.Start(ViewModel.NotesViewModel.Part, notes, selection);
+            vm.Start(partId, notes, selection);
             var dialog = new LyricsDialog() {
                 DataContext = vm,
             };
@@ -499,7 +508,7 @@ namespace OpenUtau.App.Controls {
                     if (!string.IsNullOrWhiteSpace(value)) {
                         var edit = new Core.Editing.AddBreathNote(value);
                         try {
-                            edit.Run(notesVM.Project, notesVM.Part, notesVM.Selection.ToList(), DocManager.Inst);
+                            edit.Run(DocManager.Inst.ProjectDoc, notesVM.Part.Id, notesVM.Selection.Select(n => n.Id).ToList(), DocManager.Inst);
                         } catch (Exception e) {
                             var customEx = new MessageCustomizableException("Failed to run editing macro", "<translate:errors.failed.runeditingmacro>", e);
                             DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
@@ -516,8 +525,9 @@ namespace OpenUtau.App.Controls {
             if (notesVM.Part == null) {
                 return;
             }
-            var edit = new QuantizeNotes(notesVM.Project.resolution * 4 / notesVM.SnapDiv);
-            edit.Run(notesVM.Project, notesVM.Part, notesVM.Selection.ToList(), DocManager.Inst);
+            var doc = DocManager.Inst.ProjectDoc;
+            var edit = new QuantizeNotes(doc.Resolution * 4 / notesVM.SnapDiv);
+            edit.Run(doc, notesVM.Part.Id, notesVM.Selection.Select(n => n.Id).ToList(), DocManager.Inst);
         }
 
         void RandomizeTuning() {
@@ -529,7 +539,7 @@ namespace OpenUtau.App.Controls {
             dialog.onFinish = value => {
                 try {
                     var edit = new RandomizeTuning((int)value);
-                    edit.Run(notesVM.Project, notesVM.Part, notesVM.Selection.ToList(), DocManager.Inst);
+                    edit.Run(DocManager.Inst.ProjectDoc, notesVM.Part.Id, notesVM.Selection.Select(n => n.Id).ToList(), DocManager.Inst);
                 } catch (Exception e) {
                     var customEx = new MessageCustomizableException("Failed to run editing macro", "<translate:errors.failed.runeditingmacro>", e);
                     DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
@@ -547,7 +557,7 @@ namespace OpenUtau.App.Controls {
             dialog.onFinish = value => {
                 var edit = new Core.Editing.LengthenCrossfade(value);
                 try {
-                    edit.Run(notesVM.Project, notesVM.Part, notesVM.Selection.ToList(), DocManager.Inst);
+                    edit.Run(DocManager.Inst.ProjectDoc, notesVM.Part.Id, notesVM.Selection.Select(n => n.Id).ToList(), DocManager.Inst);
                 } catch (Exception e) {
                     var customEx = new MessageCustomizableException("Failed to run editing macro", "<translate:errors.failed.runeditingmacro>", e);
                     DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
@@ -1189,9 +1199,8 @@ namespace OpenUtau.App.Controls {
                 Cursor = null;
             }
             var noteHitInfo = ViewModel.NotesViewModel.HitTest.HitTestNote(point);
-            if (noteHitInfo.hitBody && ViewModel?.NotesViewModel?.Part != null && args.KeyModifiers == KeyModifiers.None) {
-                var note = noteHitInfo.note;
-                LyricBox?.Show(ViewModel.NotesViewModel.Part, new LyricBoxNote(note), note.lyric);
+            if (noteHitInfo.hitBody && noteHitInfo.NoteDoc != null && ViewModel?.NotesViewModel?.PartId is Guid partId && args.KeyModifiers == KeyModifiers.None) {
+                LyricBox?.Show(partId, new LyricBoxNote(noteHitInfo.NoteId), noteHitInfo.NoteDoc.Lyric);
             }
         }
 
@@ -1355,9 +1364,9 @@ namespace OpenUtau.App.Controls {
                 Cursor = null;
             }
             var hitInfoAlias = ViewModel.NotesViewModel.HitTest.HitTestAlias(point);
-            var phoneme = hitInfoAlias.phoneme;
-            if (hitInfoAlias.hit) {
-                LyricBox?.Show(ViewModel.NotesViewModel.Part, new LyricBoxPhoneme(phoneme!), phoneme!.phoneme);
+            if (hitInfoAlias.hit && hitInfoAlias.PhonemeDoc != null && ViewModel?.NotesViewModel?.PartId is Guid partId) {
+                var p = hitInfoAlias.PhonemeDoc;
+                LyricBox?.Show(partId, new LyricBoxPhoneme(p.NoteId, p.PhonemeIndex), p.Phoneme);
                 return;
             }
         }
@@ -1767,9 +1776,8 @@ namespace OpenUtau.App.Controls {
                     return true;
                 case Key.Enter:
                     if (isNone) {
-                        if (notesVm.Selection.Count == 1) {
-                            var note = notesVm.Selection.First();
-                            LyricBox?.Show(ViewModel.NotesViewModel.Part!, new LyricBoxNote(note), note.lyric);
+                        if (notesVm.Selection.Count == 1 && notesVm.PartId is Guid enterPartId && notesVm.Selection.FirstDocOrDefault() is { } noteDoc) {
+                            LyricBox?.Show(enterPartId, new LyricBoxNote(noteDoc.Id), noteDoc.Lyric);
                         } else if (notesVm.Selection.Count > 1) {
                             EditLyrics();
                         }
@@ -1930,21 +1938,13 @@ namespace OpenUtau.App.Controls {
                     break;
                 case Key.C:
                     if (isCtrl) {
-                        if (curveVm.IsSelected(notesVm.PrimaryKey)) {
-                            curveVm.Copy(notesVm.Part);
-                        } else {
-                            notesVm.CopyNotes();
-                        }
+                        ViewModel.Copy();
                         return true;
                     }
                     break;
                 case Key.X:
                     if (isCtrl) {
-                        if (curveVm.IsSelected(notesVm.PrimaryKey)) {
-                            curveVm.Cut(notesVm.Part);
-                        } else {
-                            notesVm.CutNotes();
-                        }
+                        ViewModel.Cut();
                         return true;
                     }
                     break;
@@ -1954,15 +1954,7 @@ namespace OpenUtau.App.Controls {
                         return true;
                     }
                     if (isCtrl) {
-                        if (DocManager.Inst.NotesClipboard != null && DocManager.Inst.NotesClipboard.Count > 0) {
-                            notesVm.PasteNotes();
-                        } else if (DocManager.Inst.CurvesClipboard != null) {
-                            var project = DocManager.Inst.Project;
-                            var track = project.tracks[notesVm.Part.trackNo];
-                            if (track.TryGetExpDescriptor(project, notesVm.PrimaryKey, out var descriptor)) {
-                                curveVm.Paste(notesVm.Part, descriptor);
-                            }
-                        }
+                        ViewModel.Paste();
                         return true;
                     }
                     if (isAlt) {

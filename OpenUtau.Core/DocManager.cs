@@ -19,8 +19,11 @@ namespace OpenUtau.Core {
     public struct ValidateOptions {
         public bool SkipTiming;
         public UPart Part;
+        public Guid? PartId;
         public bool SkipPhonemizer;
         public bool SkipPhoneme;
+
+        public Guid? TargetPartId => PartId ?? Part?.Id;
     }
 
     public class DocManager : SingletonBase<DocManager> {
@@ -44,16 +47,6 @@ namespace OpenUtau.Core {
         /// commands validate once per frame (see <see cref="QueueValidate"/>).
         /// </summary>
         public Action<Action>? RequestFrame { get; set; }
-
-        /// <summary>
-        /// Monotonic revision of the mutable document; bumped by every
-        /// committed write on the UI thread.
-        /// </summary>
-        public Pipeline.DocRevision Revision { get; private set; } = new Pipeline.DocRevision(0);
-        private void BumpRevision() {
-            Revision = new Pipeline.DocRevision(Revision.Value + 1);
-            Pipeline.DocumentSnapshotStore.Inst.SetRevision(Revision);
-        }
 
         private Doc.ProjectDoc EnsureDocSynced() {
             var session = Execution.AppSession.Current;
@@ -237,13 +230,11 @@ namespace OpenUtau.Core {
                 Log.Error(e, "Failed to search JavaScript phonemizers.");
             }
             PhonemizerFactory.BuildList();
+            Execution.AppSession.Current.WorkGraph.ResetPhonemizers();
             foreach (var track in Project.tracks) {
                 if (track.Phonemizer is Js.JsPhonemizer && PhonemizerFactory.Get(track.Phonemizer.Id) is PhonemizerFactory factory) {
                     track.Phonemizer = factory.Create();
                 }
-            }
-            foreach (var part in Project.parts.OfType<UVoicePart>()) {
-                part.ResetOverridePhonemizers();
             }
         }
 
@@ -262,7 +253,6 @@ namespace OpenUtau.Core {
 
         readonly Doc.DocUndoStack undoStack = new Doc.DocUndoStack();
         UCommandGroup? undoGroup = null;
-        bool undoGroupHasDocEdits = false;
         // Validation owed by the commands since the last frame, merged into one.
         ValidateOptions? pendingValidate;
         long savedEntryId = 0;
@@ -440,7 +430,6 @@ namespace OpenUtau.Core {
                 } else if (cmd is LoadProjectNotification notification) {
                     undoStack.Clear();
                     undoGroup = null;
-                    undoGroupHasDocEdits = false;
                     pendingValidate = null;
                     savedEntryId = 0;
                     autosavedEntryId = 0;
@@ -453,18 +442,12 @@ namespace OpenUtau.Core {
                     rangeEndTick = 0;
                     SingerManager.Inst.ReleaseSingersNotInUse(Project);
                     RenderView.Inst.ForgetAll();
-                    Pipeline.DocumentSnapshotStore.Inst.ForgetAll();
-                    BumpRevision();
                     RefreshSingerSnapshots();
                     PublishProjectDoc();
                     Execution.AppSession.Current.WorkGraph.ClearForProject(
                         Execution.AppSession.Current.DocStore.Doc);
                     Project.ValidateFull();
                     DiffSingerRealCurveScheduler.CancelAll();
-                } else if (cmd is PhonemizedNotification) {
-                    // Phonemized output is document content (UPhoneme list);
-                    // stamp a new revision for the snapshots taken from it.
-                    BumpRevision();
                 } else if (cmd is SetPlayPosTickNotification setPlayPosTickNotif) {
                     playPosTick = setPlayPosTickNotif.playPosTick;
                 } else if (cmd is SetRangeSelectionNotification setRange) {
@@ -476,11 +459,11 @@ namespace OpenUtau.Core {
                 } else if (cmd is ClearWarningsNotification clearWarnings) {
                     warnings.RemoveAll(w => clearWarnings.key == null || w.Key == clearWarnings.key);
                 } else if (cmd is RealCurvesUpdatedNotification realCurvesNotif) {
-                    if (realCurvesNotif.part is UVoicePart voicePart) {
+                    if (Project.parts.FirstOrDefault(p => p.Id == realCurvesNotif.PartId) is UVoicePart voicePart) {
                         RealCurveUpdater.Apply(Project, voicePart, realCurvesNotif.updates);
                     }
                 } else if (cmd is RealCurveCoverageNotification coverageNotif) {
-                    if (coverageNotif.part is UVoicePart coveragePart) {
+                    if (Project.parts.FirstOrDefault(p => p.Id == coverageNotif.PartId) is UVoicePart coveragePart) {
                         RealCurveUpdater.TrimToCoverage(Project, coveragePart, coverageNotif.ranges);
                     }
                 } else if (cmd is SingersChangedNotification) {
@@ -492,6 +475,7 @@ namespace OpenUtau.Core {
                 } else if (cmd is ValidateProjectNotification) {
                     ValidateAndRefresh();
                 } else if (cmd is SingersRefreshedNotification || cmd is OtoChangedNotification) {
+                    Execution.AppSession.Current.WorkGraph.ResetPhonemizers();
                     foreach (var track in Project.tracks) {
                         track.OnSingerRefreshed();
                     }
@@ -516,30 +500,23 @@ namespace OpenUtau.Core {
                 Log.Error($"No active UndoGroup {cmd}");
                 return;
             }
-            undoGroup.Commands.Add(cmd);
-            if (cmd is DocEditCommand docCmd) {
-                ApplyDocEditCommand(docCmd);
-                undoGroupHasDocEdits = true;
-            } else {
-                lock (Project) {
-                    cmd.Execute();
-                }
-                PublishProjectDoc();
+            if (cmd is not DocEditCommand docCmd) {
+                throw new InvalidOperationException($"Unsupported command type: {cmd.GetType().Name}");
             }
-            if (!cmd.Silent) {
+            undoGroup.Commands.Add(docCmd);
+            ApplyDocEditCommand(docCmd);
+            if (!docCmd.Silent) {
                 // A drag runs one command per pointer move; EndUndoGroup logs the
                 // group once at Information level.
-                Log.Debug("ExecuteCmd {Command}", cmd);
+                Log.Debug("ExecuteCmd {Command}", docCmd);
             }
-            Publish(cmd);
+            Publish(docCmd);
             if (!undoGroup.DeferValidate) {
-                Pipeline.DocumentSnapshotStore.Inst.Invalidate(cmd.Impact);
-                QueueValidate(cmd.ValidateOptions);
-                if (cmd is not DocEditCommand ||
-                    (!cmd.ValidateOptions.SkipTiming && RequestFrame == null && Project.parts.Any(p => p is UWavePart))) {
+                QueueValidate(docCmd.ValidateOptions);
+                if (!docCmd.ValidateOptions.SkipTiming && RequestFrame == null && Project.parts.Any(p => p is UWavePart)) {
                     PublishProjectDoc();
                 }
-                ScheduleRealCurveRefresh(cmd);
+                ScheduleRealCurveRefresh(docCmd);
             }
         }
 
@@ -567,21 +544,16 @@ namespace OpenUtau.Core {
                 Doc.MutableProjectBridge.ApplyToMutable(Project, before, after);
             }
             PublishReducedDoc(after);
-            var impact = notification?.Impact ?? Pipeline.ImpactSet.All;
             if (undoGroup != null) {
-                undoGroupHasDocEdits = true;
                 undoGroup.HasDirectDocEdits = true;
                 undoStack.Record(before, after, nameKey);
                 if (notification != null) {
                     Publish(notification);
                 }
                 if (!undoGroup.DeferValidate) {
-                    Pipeline.DocumentSnapshotStore.Inst.Invalidate(impact);
                     QueueValidate(validateOptions ?? default);
                 }
             } else {
-                BumpRevision();
-                Pipeline.DocumentSnapshotStore.Inst.Invalidate(impact);
                 if (validateOptions != null) {
                     Project.Validate(validateOptions.Value);
                     RenderView.Inst.InvalidateAll();
@@ -647,26 +619,22 @@ namespace OpenUtau.Core {
 
         /// <summary>Validation that covers both: skip a step only if both skip it.</summary>
         static ValidateOptions Merge(ValidateOptions a, ValidateOptions b) {
+            var aId = a.TargetPartId;
+            var bId = b.TargetPartId;
             return new ValidateOptions {
                 SkipTiming = a.SkipTiming && b.SkipTiming,
-                Part = a.Part == b.Part ? a.Part : null,
+                PartId = aId == bId ? aId : null,
                 SkipPhonemizer = a.SkipPhonemizer && b.SkipPhonemizer,
                 SkipPhoneme = a.SkipPhoneme && b.SkipPhoneme,
             };
-        }
-
-        void InvalidateGroup(IEnumerable<UCommand> commands) {
-            foreach (var cmd in commands) {
-                Pipeline.DocumentSnapshotStore.Inst.Invalidate(cmd.Impact);
-            }
         }
 
         void ScheduleRealCurveRefresh(UCommand cmd) {
             if (cmd is not ExpCommand expCommand) {
                 return;
             }
-            var part = expCommand.Part;
-            if (!Project.parts.Contains(part) ||
+            var part = expCommand.Part ?? Project.parts.FirstOrDefault(p => p.Id == expCommand.PartId) as UVoicePart;
+            if (part == null || !Project.parts.Contains(part) ||
                 part.trackNo < 0 ||
                 part.trackNo >= Project.tracks.Count) {
                 return;
@@ -689,7 +657,6 @@ namespace OpenUtau.Core {
             var beforeDoc = EnsureDocSynced();
             undoStack.BeginGroup(beforeDoc, nameKey);
             undoGroup = new UCommandGroup(nameKey, deferValidate);
-            undoGroupHasDocEdits = false;
             Log.Debug("undoGroup started");
         }
 
@@ -700,20 +667,7 @@ namespace OpenUtau.Core {
             }
             FlushValidation();
             bool hasCommands = undoGroup.Commands.Count > 0;
-            bool hasEdits = hasCommands || undoGroupHasDocEdits;
-            if (hasEdits) {
-                // The group is committed: bump the document revision before any
-                // deferred validate stamps PartSnapshots. Regular groups already
-                // invalidated per command before their validates; deferred groups
-                // invalidate once below.
-                BumpRevision();
-            }
             if (undoGroup.DeferValidate) {
-                if (hasCommands) {
-                    InvalidateGroup(undoGroup.Commands);
-                } else if (undoGroupHasDocEdits) {
-                    Pipeline.DocumentSnapshotStore.Inst.Invalidate(Pipeline.ImpactSet.All);
-                }
                 ValidateAndRefresh();
             }
             if (hasCommands) {
@@ -725,15 +679,56 @@ namespace OpenUtau.Core {
                 }
                 Log.Information("Undo group {Name}: {Commands}", undoGroup.NameKey, DescribeCommands(undoGroup.Commands));
                 undoStack.CommitGroup(Execution.AppSession.Current.DocStore.Doc, tag: undoGroup, recordIfUnchanged: true);
-            } else if (undoGroupHasDocEdits) {
+            } else if (undoGroup.HasDirectDocEdits) {
                 undoStack.CommitGroup(Execution.AppSession.Current.DocStore.Doc);
             } else {
                 undoStack.RollbackGroup();
             }
             ScheduleRealCurveRefresh(undoGroup.Commands);
             undoGroup = null;
-            undoGroupHasDocEdits = false;
             ExecuteCmd(new PreRenderNotification());
+        }
+
+        /// <summary>
+        /// Applies a pure <see cref="Doc.ProjectDoc"/> reducer without recording undo.
+        /// Still notifies subscribers and runs validation if specified.
+        /// </summary>
+        public void ApplyTransientDocEdit(
+            Func<Doc.ProjectDoc, Doc.ProjectDoc> reducer,
+            ValidateOptions? validateOptions = null,
+            bool preRender = true,
+            bool notify = true) {
+            ArgumentNullException.ThrowIfNull(reducer);
+            var uiThread = Volatile.Read(ref mainThread);
+            if (uiThread != null && uiThread != Thread.CurrentThread && Volatile.Read(ref hasUiPoster)) {
+                Execution.AppSession.Current.Lanes.Ui.TryPost(() => ApplyTransientDocEdit(reducer, validateOptions, preRender, notify));
+                return;
+            }
+            Execution.ThreadGuard.AssertUi();
+            RealTimePitchGenerationService.SuppressCallbacks = true;
+            try {
+                var before = EnsureDocSynced();
+                var after = reducer(before);
+                if (ReferenceEquals(before, after)) {
+                    return;
+                }
+                lock (Project) {
+                    Doc.MutableProjectBridge.ApplyToMutable(Project, before, after);
+                }
+                PublishReducedDoc(after);
+                if (validateOptions != null) {
+                    Project.Validate(validateOptions.Value);
+                    RenderView.Inst.InvalidateAll();
+                    if (preRender) {
+                        ExecuteCmd(new PreRenderNotification());
+                    }
+                }
+                if (notify) {
+                    Publish(new ValidateProjectNotification());
+                }
+            } finally {
+                RealTimePitchGenerationService.SuppressCallbacks = false;
+            }
         }
 
         /// <summary>
@@ -746,20 +741,14 @@ namespace OpenUtau.Core {
                 return;
             }
             var commandList = commands.ToList();
-            BumpRevision();
-            InvalidateGroup(commandList);
             RealTimePitchGenerationService.SuppressCallbacks = true;
             try {
                 foreach (var cmd in commandList) {
-                    if (cmd is DocEditCommand docCmd) {
-                        ApplyDocEditCommand(docCmd);
-                    } else {
-                        lock (Project) {
-                            cmd.Execute();
-                        }
-                        PublishProjectDoc();
+                    if (cmd is not DocEditCommand docCmd) {
+                        throw new InvalidOperationException($"Unsupported command type: {cmd.GetType().Name}");
                     }
-                    Publish(cmd);
+                    ApplyDocEditCommand(docCmd);
+                    Publish(docCmd);
                 }
                 if (validateOptions != null) {
                     Project.Validate(validateOptions.Value);
@@ -780,13 +769,7 @@ namespace OpenUtau.Core {
             }
             var currentDoc = EnsureDocSynced();
             var rollbackDoc = undoStack.RollbackGroup();
-            BumpRevision();
             if (rollbackDoc != null && !ReferenceEquals(rollbackDoc, currentDoc)) {
-                if (undoGroup.Commands.Count > 0 && !undoGroup.HasDirectDocEdits) {
-                    InvalidateGroup(undoGroup.Commands);
-                } else {
-                    Pipeline.DocumentSnapshotStore.Inst.Invalidate(Pipeline.ImpactSet.All);
-                }
                 lock (Project) {
                     Doc.MutableProjectBridge.ApplyToMutable(Project, currentDoc, rollbackDoc);
                 }
@@ -803,7 +786,6 @@ namespace OpenUtau.Core {
                 ScheduleRealCurveRefresh(undoGroup.Commands);
                 undoGroup.Commands.Clear();
             }
-            undoGroupHasDocEdits = false;
             undoGroup.HasDirectDocEdits = false;
             undoStack.BeginGroup(Execution.AppSession.Current.DocStore.Doc, undoGroup.NameKey);
             ExecuteCmd(new PreRenderNotification());
@@ -826,13 +808,7 @@ namespace OpenUtau.Core {
         }
 
         private void RestoreSnapshotEntry(Doc.ProjectDoc fromDoc, Doc.ProjectDoc toDoc, UCommandGroup? group, bool isUndo) {
-            BumpRevision();
             var groupCommands = group?.Commands;
-            if (groupCommands != null && groupCommands.Count > 0 && !group!.HasDirectDocEdits) {
-                InvalidateGroup(groupCommands);
-            } else {
-                Pipeline.DocumentSnapshotStore.Inst.Invalidate(Pipeline.ImpactSet.All);
-            }
             lock (Project) {
                 Doc.MutableProjectBridge.ApplyToMutable(Project, fromDoc, toDoc);
             }

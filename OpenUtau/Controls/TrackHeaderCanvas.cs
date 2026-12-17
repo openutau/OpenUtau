@@ -8,7 +8,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Media;
 using OpenUtau.App.ViewModels;
-using OpenUtau.Core.Ustx;
+using OpenUtau.Core;
 using ReactiveUI;
 using ReactiveUI.Primitives;
 
@@ -24,8 +24,8 @@ namespace OpenUtau.App.Controls {
                 nameof(TrackOffset),
                 o => o.TrackOffset,
                 (o, v) => o.TrackOffset = v);
-        public static readonly DirectProperty<TrackHeaderCanvas, ObservableCollection<UTrack>> ItemsProperty =
-            AvaloniaProperty.RegisterDirect<TrackHeaderCanvas, ObservableCollection<UTrack>>(
+        public static readonly DirectProperty<TrackHeaderCanvas, ObservableCollection<Guid>> ItemsProperty =
+            AvaloniaProperty.RegisterDirect<TrackHeaderCanvas, ObservableCollection<Guid>>(
                 nameof(Items),
                 o => o.Items,
                 (o, v) => o.Items = v);
@@ -38,7 +38,7 @@ namespace OpenUtau.App.Controls {
             get => trackOffset;
             private set => SetAndRaise(TrackOffsetProperty, ref trackOffset, value);
         }
-        public ObservableCollection<UTrack> Items {
+        public ObservableCollection<Guid> Items {
             get => _items;
             set => SetAndRaise(ItemsProperty, ref _items, value);
         }
@@ -47,7 +47,7 @@ namespace OpenUtau.App.Controls {
 
         private double trackHeight;
         private double trackOffset;
-        private ObservableCollection<UTrack> _items = new ObservableCollection<UTrack>();
+        private ObservableCollection<Guid> _items = new ObservableCollection<Guid>();
 
         private Dictionary<Guid, TrackHeader> trackHeaders = new Dictionary<Guid, TrackHeader>();
         private TrackAdder? trackAdder;
@@ -150,10 +150,10 @@ namespace OpenUtau.App.Controls {
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change) {
             base.OnPropertyChanged(change);
             if (change.Property == ItemsProperty) {
-                if (change.OldValue != null && change.OldValue is ObservableCollection<UTrack> oldCol) {
+                if (change.OldValue != null && change.OldValue is ObservableCollection<Guid> oldCol) {
                     oldCol.CollectionChanged -= Items_CollectionChanged;
                 }
-                if (change.NewValue != null && change.NewValue is ObservableCollection<UTrack> newCol) {
+                if (change.NewValue != null && change.NewValue is ObservableCollection<Guid> newCol) {
                     newCol.CollectionChanged += Items_CollectionChanged;
                 }
             } else if (change.Property == DataContextProperty) {
@@ -170,15 +170,15 @@ namespace OpenUtau.App.Controls {
                 case NotifyCollectionChangedAction.Replace:
                     if (e.OldItems != null) {
                         foreach (var item in e.OldItems) {
-                            if (item is UTrack track) {
-                                Remove(track);
+                            if (item is Guid trackId) {
+                                Remove(trackId);
                             }
                         }
                     }
                     if (e.NewItems != null) {
                         foreach (var item in e.NewItems) {
-                            if (item is UTrack track) {
-                                Add(track);
+                            if (item is Guid trackId) {
+                                Add(trackId);
                             }
                         }
                     }
@@ -191,24 +191,25 @@ namespace OpenUtau.App.Controls {
             }
         }
 
-        void Add(UTrack track) {
-            var vm = new TrackHeaderViewModel(track);
+        void Add(Guid trackId) {
+            if (!DocManager.Inst.ProjectDoc.TryGetTrack(trackId, out _)) {
+                return;
+            }
+            var vm = new TrackHeaderViewModel(trackId);
             if (DataContext is TracksViewModel tracksViewModel) {
-                vm.IsSelected = tracksViewModel.SelectedTrackIds.Contains(track.Id);
+                vm.IsSelected = tracksViewModel.SelectedTrackIds.Contains(trackId);
             }
             var header = new TrackHeader() {
                 DataContext = vm,
                 ViewModel = vm,
             };
-            header.Bind(track, this);
+            header.Bind(trackId, this);
             Children.Add(header);
-            trackHeaders.Add(track.Id, header);
+            trackHeaders.Add(trackId, header);
             if (trackAdder != null) {
                 trackAdder.TrackNo = trackHeaders.Count;
             }
         }
-
-        void Remove(UTrack track) => Remove(track.Id);
 
         void Remove(Guid trackId) {
             if (!trackHeaders.TryGetValue(trackId, out var header)) {

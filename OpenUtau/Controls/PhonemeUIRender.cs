@@ -3,13 +3,12 @@ using Avalonia.Media.TextFormatting;
 using OpenUtau.App.ViewModels;
 using OpenUtau.Core;
 using OpenUtau.Core.DiffSinger;
-using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 
 namespace OpenUtau.App.Controls {
     static class PhonemeUIRender {
-        public static bool SupportsPhonemeEnvelope(UVoicePart part) {
-            var trackDoc = DocManager.Inst.ProjectDoc.GetTrackByNo(part.trackNo);
+        public static bool SupportsPhonemeEnvelope(int trackNo) {
+            var trackDoc = DocManager.Inst.ProjectDoc.GetTrackByNo(trackNo);
             if (trackDoc == null) {
                 return true;
             }
@@ -22,9 +21,12 @@ namespace OpenUtau.App.Controls {
             return (string.IsNullOrEmpty(rendererName) ? null : Core.Render.Renderers.GetOrCreate(rendererName))?.SupportsPhonemeEnvelope ?? true;
         }
 
-        public static string getLangCode(UVoicePart part) {
-            int trackNo = part.trackNo;
-            var track = DocManager.Inst.Project.tracks[trackNo];
+        public static string getLangCode(int trackNo) {
+            var tracks = DocManager.Inst.Project.tracks;
+            if (trackNo < 0 || trackNo >= tracks.Count) {
+                return "";
+            }
+            var track = tracks[trackNo];
             string langCode = "";
             if (track.Phonemizer is DiffSingerG2pPhonemizer g2pPhonemizer) {
                 langCode = g2pPhonemizer.GetLangCode();
@@ -36,19 +38,6 @@ namespace OpenUtau.App.Controls {
         //Calculates the position of a phoneme alias on a piano roll view, 
         //considering factors like tick width, phoneme text, and text layout. 
         //It returns the x-coordinate and text y-coordinate of the alias
-        public static (double textX, double textY, Size size, TextLayout textLayout)
-            AliasPosition(NotesViewModel viewModel, UPhoneme phoneme, string? langCode, ref double lastTextEndX, ref bool raiseText) {
-            return AliasPosition(
-                viewModel,
-                phoneme.position,
-                phoneme.phoneme,
-                phoneme.phonemeMapped,
-                phoneme.phoneme != phoneme.rawPhoneme,
-                langCode,
-                ref lastTextEndX,
-                ref raiseText);
-        }
-
         public static (double textX, double textY, Size size, TextLayout textLayout)
             AliasPosition(NotesViewModel viewModel, Core.WorkGraph.PhonemeDoc phoneme, string? langCode, ref double lastTextEndX, ref bool raiseText) {
             return AliasPosition(

@@ -121,7 +121,7 @@ namespace OpenUtau.Core.Ustx {
             }
         }
 
-        static List<Phonemizer.PhonemeAttributes> attributesBuffer = new List<Phonemizer.PhonemeAttributes>();
+        [ThreadStatic] static List<Phonemizer.PhonemeAttributes>? attributesBuffer;
         internal Phonemizer.Note ToPhonemizerNote(UTrack track, UPart part) {
             string lrc = lyric;
             string phoneticHint = null;
@@ -129,7 +129,8 @@ namespace OpenUtau.Core.Ustx {
                 phoneticHint = match.Groups[1].Value;
                 return "";
             });
-            attributesBuffer.Clear();
+            var buffer = attributesBuffer ??= new List<Phonemizer.PhonemeAttributes>();
+            buffer.Clear();
             foreach (var exp in phonemeExpressions) {
                 if (exp.abbr != Format.Ustx.VEL &&
                     exp.abbr != Format.Ustx.ALT &&
@@ -137,12 +138,12 @@ namespace OpenUtau.Core.Ustx {
                     exp.abbr != Format.Ustx.SHFT) {
                     continue;
                 }
-                var posInBuffer = attributesBuffer.FindIndex(attr => attr.index == exp.index);
+                var posInBuffer = buffer.FindIndex(attr => attr.index == exp.index);
                 if (posInBuffer < 0) {
-                    posInBuffer = attributesBuffer.Count;
-                    attributesBuffer.Add(new Phonemizer.PhonemeAttributes());
+                    posInBuffer = buffer.Count;
+                    buffer.Add(new Phonemizer.PhonemeAttributes());
                 }
-                Phonemizer.PhonemeAttributes attr = attributesBuffer[posInBuffer];
+                Phonemizer.PhonemeAttributes attr = buffer[posInBuffer];
                 attr.index = exp.index.Value;
                 if (exp.abbr == Format.Ustx.VEL) {
                     attr.consonantStretchRatio = Math.Pow(2, 1.0 - exp.value / 100.0);
@@ -156,10 +157,10 @@ namespace OpenUtau.Core.Ustx {
                 } else if (exp.abbr == Format.Ustx.SHFT) {
                     attr.toneShift = (int)exp.value;
                 }
-                attributesBuffer[posInBuffer] = attr;
+                buffer[posInBuffer] = attr;
             }
-            var attributes = attributesBuffer.ToArray();
-            attributesBuffer.Clear();
+            var attributes = buffer.ToArray();
+            buffer.Clear();
             return new Phonemizer.Note() {
                 lyric = lrc.Trim(),
                 phoneticHint = phoneticHint?.Trim(),

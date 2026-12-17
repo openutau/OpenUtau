@@ -106,7 +106,7 @@ namespace OpenUtau.Core.Render {
         // The coalesced delivery rebuilds the cached projections; wait for it.
         private void Deliver(RenderProjection stale) {
             view.InvalidateAll();
-            WaitFor(() => !ReferenceEquals(view.Current(part), stale));
+            WaitFor(() => !ReferenceEquals(view.Current(part.Id), stale));
         }
 
         private static void WaitFor(Func<bool> condition, int timeoutMs = 2000) {
@@ -121,23 +121,23 @@ namespace OpenUtau.Core.Render {
 
         [Fact]
         public void ProjectionTracksRenderedState() {
-            var proj = view.Current(part);
+            var proj = view.Current(part.Id);
             Assert.False(proj.Ready);
             Assert.Equal(2, proj.Phrases.Count);
             Assert.All(proj.Phrases, v => Assert.False(v.Rendered));
 
             var phrases = AppSession.Current.WorkGraph.GetRenderPhrases(part);
-            planner.RegisterPcm(part, phrases[0].hash, 0, 100, 1, new float[] { 1 });
+            planner.RegisterPcm(part.Id, phrases[0].hash, 0, 100, 1, new float[] { 1 });
             Deliver(proj);
-            proj = view.Current(part);
+            proj = view.Current(part.Id);
             Assert.False(proj.Ready);
             Assert.Equal(1, proj.Phrases.Count(v => v.Rendered));
             // The layout is the phrase's precomputed range, not the store's.
             Assert.Equal(phrases[0].Layout, proj.Phrases[0].Layout);
 
-            planner.RegisterPcm(part, phrases[1].hash, 0, 100, 1, new float[] { 2 });
+            planner.RegisterPcm(part.Id, phrases[1].hash, 0, 100, 1, new float[] { 2 });
             Deliver(proj);
-            proj = view.Current(part);
+            proj = view.Current(part.Id);
             Assert.True(proj.Ready);
             Assert.All(proj.Phrases, v => Assert.True(v.Rendered));
         }
@@ -145,9 +145,9 @@ namespace OpenUtau.Core.Render {
         [Fact]
         public void ProjectionFollowsTheDocumentNotTheStore() {
             var phrases = AppSession.Current.WorkGraph.GetRenderPhrases(part);
-            planner.RegisterPcm(part, phrases[0].hash, 0, 100, 1, new float[] { 1 });
-            Deliver(view.Current(part));
-            Assert.Single(view.Current(part).Phrases, v => v.Rendered);
+            planner.RegisterPcm(part.Id, phrases[0].hash, 0, 100, 1, new float[] { 1 });
+            Deliver(view.Current(part.Id));
+            Assert.Single(view.Current(part.Id).Phrases, v => v.Rendered);
 
             // An edit replaces the phrase set: the stale hash no longer counts.
             part.notes.Clear();
@@ -156,8 +156,8 @@ namespace OpenUtau.Core.Render {
             AddNote(project, project.tracks[0], part, 0, 480, 84);
             Group(project, project.tracks[0], part);
 
-            Deliver(view.Current(part));
-            var proj = view.Current(part);
+            Deliver(view.Current(part.Id));
+            var proj = view.Current(part.Id);
             Assert.Single(proj.Phrases);
             Assert.False(proj.Ready);
         }
@@ -166,7 +166,7 @@ namespace OpenUtau.Core.Render {
         public void ObserveCoalescesDeliveries() {
             var seen = 0;
             using var subscription = view.Observe(_ => Interlocked.Increment(ref seen));
-            view.Current(part);
+            view.Current(part.Id);
             view.InvalidateAll();
             view.InvalidateAll();
             WaitFor(() => Volatile.Read(ref seen) >= 1);
@@ -176,15 +176,15 @@ namespace OpenUtau.Core.Render {
 
         [Fact]
         public void WavePartProjectsFromHashZero() {
-            var wave = new UWavePart { trackNo = 0 };
-            var proj = view.Current(wave);
+            var waveId = Guid.NewGuid();
+            var proj = view.Current(waveId, isWave: true);
             Assert.False(proj.Ready);
             Assert.Empty(proj.Phrases);
 
-            planner.RegisterWavePcm(wave, 100, 500, 2, new float[8]);
+            planner.RegisterWavePcm(waveId, 100, 500, 2, new float[8]);
             view.InvalidateAll();
-            WaitFor(() => view.Current(wave).Ready);
-            proj = view.Current(wave);
+            WaitFor(() => view.Current(waveId, isWave: true).Ready);
+            proj = view.Current(waveId, isWave: true);
             Assert.True(proj.Ready);
             Assert.Single(proj.Phrases);
             Assert.Equal(0UL, proj.Phrases[0].Hash);

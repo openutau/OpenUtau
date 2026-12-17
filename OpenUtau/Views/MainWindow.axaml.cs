@@ -721,9 +721,11 @@ namespace OpenUtau.App.Views {
         /// If the user haven't selected a singer for the track, or the singer specified in ustx project doesn't exist, return null.
         /// Otherwise, return the singer.
         /// </summary>
-        public USinger? TrackSingerIfFound(UTrack track) {
-            if (track.Singer?.Found ?? false) {
-                return track.Singer;
+        public USinger? TrackSingerIfFound(Core.Doc.TrackDoc track) {
+            if (track.SingerId is { Length: > 0 } singerId &&
+                SingerManager.Inst.Singers.TryGetValue(singerId, out var singer) &&
+                singer.Found) {
+                return singer;
             }
             return null;
         }
@@ -739,12 +741,15 @@ namespace OpenUtau.App.Views {
             try {
                 if (dialog == null) {
                     USinger? singer = null;
-                    var selectedPart = viewModel.TracksViewModel.SelectedParts.FirstOrDefault();
-                    if (selectedPart != null && selectedPart.trackNo >= 0 && selectedPart.trackNo < viewModel.TracksViewModel.Tracks.Count) {
-                        singer = TrackSingerIfFound(viewModel.TracksViewModel.Tracks[selectedPart.trackNo]);
+                    var doc = DocManager.Inst.ProjectDoc;
+                    var selectedPartId = viewModel.TracksViewModel.SelectedPartIds.FirstOrDefault();
+                    if (selectedPartId != Guid.Empty &&
+                        doc.TryGetPart(selectedPartId, out var selectedPartDoc) &&
+                        doc.GetTrackByNo(selectedPartDoc.TrackNo) is { } selectedTrack) {
+                        singer = TrackSingerIfFound(selectedTrack);
                     }
-                    if (singer == null && viewModel.TracksViewModel.Tracks.Count > 0) {
-                        singer = TrackSingerIfFound(viewModel.TracksViewModel.Tracks.First());
+                    if (singer == null && doc.Tracks.Length > 0) {
+                        singer = TrackSingerIfFound(doc.Tracks[0]);
                     }
                     SingersViewModel vm = await Task.Run<SingersViewModel>(() => {
                         var vm = new SingersViewModel();
@@ -1061,8 +1066,9 @@ namespace OpenUtau.App.Views {
                     case Key.Space: PlayOrPause(); break;
                     case Key.Home: viewModel.PlaybackViewModel.MovePlayPos(0); break;
                     case Key.End:
-                        if (viewModel.TracksViewModel.Parts.Count > 0) {
-                            int endTick = viewModel.TracksViewModel.Parts.Max(part => part.End);
+                        var docParts = DocManager.Inst.ProjectDoc.Parts;
+                        if (docParts.Length > 0) {
+                            int endTick = docParts.Max(part => part.End);
                             viewModel.PlaybackViewModel.MovePlayPos(endTick);
                         }
                         break;
@@ -1091,9 +1097,10 @@ namespace OpenUtau.App.Views {
                 switch (args.Key) {
                     // solo
                     case Key.S: {
-                        var tracks = DocManager.Inst.ProjectDoc.Tracks;
-                        var trackNos = viewModel.TracksViewModel.SelectedParts
-                            .Select(p => p.trackNo)
+                        var doc = DocManager.Inst.ProjectDoc;
+                        var tracks = doc.Tracks;
+                        var trackNos = viewModel.TracksViewModel.SelectedPartIds
+                            .Select(id => doc.TryGetPart(id, out var p) ? p.TrackNo : -1)
                             .Where(n => n >= 0 && n < tracks.Length)
                             .Distinct()
                             .ToList();
@@ -1112,9 +1119,10 @@ namespace OpenUtau.App.Views {
                     }
                     // mute
                     case Key.M: {
-                        var tracks = DocManager.Inst.ProjectDoc.Tracks;
-                        var trackNos = viewModel.TracksViewModel.SelectedParts
-                            .Select(p => p.trackNo)
+                        var doc = DocManager.Inst.ProjectDoc;
+                        var tracks = doc.Tracks;
+                        var trackNos = viewModel.TracksViewModel.SelectedPartIds
+                            .Select(id => doc.TryGetPart(id, out var p) ? p.TrackNo : -1)
                             .Where(n => n >= 0 && n < tracks.Length)
                             .Distinct()
                             .ToList();
@@ -1432,16 +1440,16 @@ namespace OpenUtau.App.Views {
                 } else if (hitPartControl == null) {
                     // Clicked empty canvas — equivalent to old `hitControl == control`
                     viewModel.TracksViewModel.DeselectParts();
-                    var part = viewModel.TracksViewModel.MaybeAddPart(point.Position);
-                    if (part != null) {
-                        partEditState = new PartMoveEditState(control, viewModel, part);
+                    var partId = viewModel.TracksViewModel.MaybeAddPart(point.Position);
+                    if (partId is Guid addedPartId) {
+                        partEditState = new PartMoveEditState(control, viewModel, addedPartId);
                         Cursor = ViewConstants.cursorSizeAll;
                     }
                 } else {
                     // Clicked on a part
                     bool fadein = false;
                     bool fadeout = false;
-                    if (hitPartControl.part is UWavePart && point.Position.Y < hitPartControl.Bounds.Top + 6) {
+                    if (hitPartControl.IsWavePart && point.Position.Y < hitPartControl.Bounds.Top + 6) {
                         var fadePos = hitPartControl.Bounds.Left + hitPartControl.FadeIn;
                         fadein = fadePos < point.Position.X && point.Position.X < fadePos + 6;
                         fadePos = hitPartControl.Bounds.Left + hitPartControl.FadeOut;
@@ -1449,32 +1457,39 @@ namespace OpenUtau.App.Views {
                     }
                     bool skip = point.Position.X < hitPartControl.Bounds.Left + ViewConstants.ResizeMargin;
                     bool trim = point.Position.X > hitPartControl.Bounds.Right - ViewConstants.ResizeMargin;
-                    if (fadein) {
-                        partEditState = new PartFadeInState(control, viewModel, (UWavePart)hitPartControl.part);
+                    if (!DocManager.Inst.ProjectDoc.TryGetPart(hitPartControl.PartId, out var hitPart)) {
+                        return;
+                    }
+                    if (fadein && hitPart is Core.Doc.WavePartDoc) {
+                        partEditState = new PartFadeInState(control, viewModel, hitPart.Id);
                         Cursor = ViewConstants.cursorSizeWE;
-                    } else if (fadeout) {
-                        partEditState = new PartFadeOutState(control, viewModel, (UWavePart)hitPartControl.part);
+                    } else if (fadeout && hitPart is Core.Doc.WavePartDoc) {
+                        partEditState = new PartFadeOutState(control, viewModel, hitPart.Id);
                         Cursor = ViewConstants.cursorSizeWE;
                     } else if (skip) {
-                        partEditState = new PartResizeEditState(control, viewModel, hitPartControl.part, true);
+                        partEditState = new PartResizeEditState(control, viewModel, hitPart.Id, true);
                         Cursor = ViewConstants.cursorSizeWE;
                     } else if (trim) {
-                        partEditState = new PartResizeEditState(control, viewModel, hitPartControl.part);
+                        partEditState = new PartResizeEditState(control, viewModel, hitPart.Id);
                         Cursor = ViewConstants.cursorSizeWE;
                     } else {
-                        partEditState = new PartMoveEditState(control, viewModel, hitPartControl.part);
+                        partEditState = new PartMoveEditState(control, viewModel, hitPart.Id);
                         Cursor = ViewConstants.cursorSizeAll;
                     }
                 }
             } else if (point.Properties.IsRightButtonPressed) {
                 if (hitPartControl != null) {
-                    if (!viewModel.TracksViewModel.SelectedParts.Contains(hitPartControl.part)) {
+                    var hitPart = DocManager.Inst.Project.parts.FirstOrDefault(p => p.Id == hitPartControl.PartId);
+                    if (hitPart == null) {
+                        return;
+                    }
+                    if (!viewModel.TracksViewModel.SelectedParts.Contains(hitPart)) {
                         viewModel.TracksViewModel.DeselectParts();
-                        viewModel.TracksViewModel.SelectPart(hitPartControl.part);
+                        viewModel.TracksViewModel.SelectPart(hitPart);
                     }
                     if (PartsContextMenu != null && viewModel.TracksViewModel.SelectedParts.Count > 0) {
                         var menuArgs = new PartsContextMenuArgs {
-                            Part = hitPartControl.part,
+                            Part = hitPart,
                             PartDeleteCommand = viewModel.PartDeleteCommand,
                             PartGotoFileCommand = PartGotoFileCommand,
                             PartReplaceAudioCommand = PartReplaceAudioCommand,
@@ -1483,7 +1498,7 @@ namespace OpenUtau.App.Views {
                             PartMergeCommand = PartMergeCommand,
                             PartSplitCommand = PartSplitCommand
                         };
-                        if (hitPartControl.part is UVoicePart voicePart) {
+                        if (hitPart is UVoicePart voicePart) {
                             menuArgs.PartApplyPitchMenuItems = DocManager.Inst.Project.parts
                                 .OfType<UWavePart>()
                                 .OrderBy(p => p.trackNo)
@@ -1530,7 +1545,7 @@ namespace OpenUtau.App.Views {
             } else if (hitPartControl != null) {
                 bool fadein = false;
                 bool fadeout = false;
-                if (hitPartControl.part is UWavePart && point.Position.Y < hitPartControl.Bounds.Top + 6) {
+                if (hitPartControl.IsWavePart && point.Position.Y < hitPartControl.Bounds.Top + 6) {
                     var fadePos = hitPartControl.Bounds.Left + hitPartControl.FadeIn;
                     fadein = fadePos < point.Position.X && point.Position.X < fadePos + 6;
                     fadePos = hitPartControl.Bounds.Left + hitPartControl.FadeOut;
@@ -1580,7 +1595,11 @@ namespace OpenUtau.App.Views {
             var hitPartControl = visuals
                 .Select(v => v.FindAncestorOfType<PartControl>(includeSelf: true))
                 .FirstOrDefault(pc => pc != null);    
-            if (hitPartControl?.part is UVoicePart) {
+            if (hitPartControl?.IsVoicePart == true) {
+                var hitVoicePart = DocManager.Inst.Project.parts.FirstOrDefault(p => p.Id == hitPartControl.PartId);
+                if (hitVoicePart == null) {
+                    return;
+                }
                 if (pianoRoll == null) {
                     LoadingWindow.BeginLoading(this);
 
@@ -1613,7 +1632,7 @@ namespace OpenUtau.App.Views {
                     pianoRoll.Focus();
                 }
                 int tick = viewModel.TracksViewModel.PointToTick(args.GetPosition(canvas));
-                DocManager.Inst.ExecuteCmd(new LoadPartNotification(hitPartControl.part, DocManager.Inst.Project, tick));
+                DocManager.Inst.ExecuteCmd(new LoadPartNotification(hitVoicePart, DocManager.Inst.Project, tick));
                 pianoRoll.AttachExpressions();
             }
         }
@@ -2318,7 +2337,12 @@ namespace OpenUtau.App.Views {
                         break;
                 }
             } else if (cmd is TrackChangeRenderSettingCommand renderSettingCmd && !isUndo) {
-                _ = PackageInstallPrompt.EnsureInstalledAsync(this, PackageRequirements.For(renderSettingCmd.track.RendererSettings), afterFailure: false);
+                var settings = new URenderSettings {
+                    renderer = renderSettingCmd.NewSettings.Renderer ?? string.Empty,
+                    resampler = renderSettingCmd.NewSettings.Resampler ?? string.Empty,
+                    wavtool = renderSettingCmd.NewSettings.Wavtool ?? string.Empty,
+                };
+                _ = PackageInstallPrompt.EnsureInstalledAsync(this, PackageRequirements.For(settings), afterFailure: false);
             } else if (cmd is ToastNotification toast) {
                 if (toast.windowType == "Pianoroll" && pianoRollWindow != null) {
                     if (pianoRollWindow.Toast(toast)) return;
@@ -2332,7 +2356,7 @@ namespace OpenUtau.App.Views {
                     UTrack track = DocManager.Inst.Project.tracks[voicecolorNotif.TrackNo];
                     if (!voicecolorNotif.Validate) {
                         // When the user intentionally invokes remapping
-                        if (track.VoiceColorExp.options.Length == 0) {
+                        if (track.VoiceColorExp == null || track.VoiceColorExp.options.Length == 0) {
                             MessageBox.Show(this, ThemeManager.GetString("dialogs.voicecolorremapping.error"), ThemeManager.GetString("errors.caption"), MessageBox.MessageBoxButtons.Ok);
                         } else {
                             VoiceColorRemapping(track, track.VoiceColorNames, track.VoiceColorExp.options, true);
@@ -2345,23 +2369,25 @@ namespace OpenUtau.App.Views {
             } else if (cmd is PhraseRenderStateNotification phraseRenderNotif) {
                 if (phraseRenderNotif.Phrase != null) {
                     partsCanvas.HandlePhraseRenderStateEvent(
-                        phraseRenderNotif.Part,
+                        phraseRenderNotif.PartId,
                         phraseRenderNotif.Phrase,
                         phraseRenderNotif.Rendered);
                 } else {
                     partsCanvas.HandlePhraseRenderStateEvent(
-                        phraseRenderNotif.Part,
+                        phraseRenderNotif.PartId,
                         phraseRenderNotif.StartTick,
                         phraseRenderNotif.EndTick,
                         phraseRenderNotif.Rendered);
                 }
             } else if (cmd is RebuildPhraseBlocksNotification phraseBlocksNotif) {
-                partsCanvas.HandleRebuildPhraseBlocksEvent(phraseBlocksNotif.Part);
+                partsCanvas.HandleRebuildPhraseBlocksEvent(phraseBlocksNotif.PartId);
             } else if (cmd is TrackChangeSingerCommand changeSingerCommand) {
-                partsCanvas.SetAllRenderPhrases(changeSingerCommand.track, false);
+                if (DocManager.Inst.ProjectDoc.TryGetTrack(changeSingerCommand.TrackId, out var td)) {
+                    partsCanvas.SetAllRenderPhrases(td.TrackNo, false);
+                }
             } else if (cmd is MovePartCommand movePartCommand) {
-                if (movePartCommand.part is UVoicePart voicePart) {
-                    partsCanvas.SetAllRenderPhrases(voicePart, false);
+                if (DocManager.Inst.ProjectDoc.TryGetPart(movePartCommand.PartId, out var movedPart) && movedPart is Core.Doc.VoicePartDoc) {
+                    partsCanvas.SetAllRenderPhrases(movedPart.Id, false);
                 }
             }
         }

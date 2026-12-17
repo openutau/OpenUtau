@@ -270,7 +270,7 @@ namespace OpenUtau.Core {
         // planner and keeps its own lane.
         CancellationTokenSource renderCancellation;
         CancellationTokenSource exportCancellation;
-        UVoicePart preRenderFocusPart;
+        Guid? preRenderFocusPartId;
         int preRenderFocusTick = -1;
 
         // Interactive ONNX edits share the render lane's session (and DirectML) lock, so a
@@ -477,12 +477,19 @@ namespace OpenUtau.Core {
             _ = RenderAsync(project, tick, endTick, trackNo);
         }
 
+        private static Doc.ProjectDoc ResolveProjectDoc(UProject project) {
+            return Execution.AppSession.Current.DocStore.TryGetForProject(project, out var doc)
+                ? doc
+                : Doc.MutableProjectBridge.FromMutable(project);
+        }
+
         private async Task RenderAsync(UProject project, int tick, int endTick, int trackNo) {
             try {
                 DocManager.Inst.Post(new WaveformReadyNotification());
 
+                var doc = ResolveProjectDoc(project);
                 var cts = Execution.WorkLanes.SwapCancellation(ref renderCancellation);
-                RenderEngine engine = new RenderEngine(project, startTick: tick, endTick: endTick, trackNo: trackNo);
+                RenderEngine engine = new RenderEngine(doc, startTick: tick, endTick: endTick, trackNo: trackNo);
                 var (mix, trackFaders) = await Task.Run(() =>
                     engine.RenderMixdownAsync(cts, wait: false, applyMixFx: true, planner: MixPlanner)).ConfigureAwait(false);
                 playbackMix = new PlaybackMix(mix, metronomeEngine);
@@ -491,9 +498,10 @@ namespace OpenUtau.Core {
                 // in loop mode where a pending phrase must not stall the clock.
                 // Failed phrases never hold in either mode.
                 playbackAdapter.HoldWhenUnready = !LoopPlayback;
-                playbackAdapter.SetPosition((int)(project.timeAxis.TickPosToMsPos(tick) * 44100 / 1000) * 2);
+                double tickMs = doc.TimeAxis.TickPosToMsPos(tick);
+                playbackAdapter.SetPosition((int)(tickMs * 44100 / 1000) * 2);
                 faders = trackFaders;
-                StartPlayback(project.timeAxis.TickPosToMsPos(tick), playbackAdapter);
+                StartPlayback(tickMs, playbackAdapter);
 
                 DocManager.Inst.Post(new WaveformReadyNotification());
             } catch (Exception e) {
@@ -559,29 +567,30 @@ namespace OpenUtau.Core {
         // Exporting mixdown
         public async Task RenderMixdown(UProject project, string exportPath, int startTick = 0, int endTick = -1) {
             try {
+                var doc = ResolveProjectDoc(project);
                 var cts = Execution.WorkLanes.SwapCancellation(ref exportCancellation);
-                RenderEngine engine = new RenderEngine(project, startTick, endTick);
-                var (startMs, endMs) = ExportRangeMs(project, startTick, endTick);
+                RenderEngine engine = new RenderEngine(doc, startTick, endTick);
+                var (startMs, endMs) = ExportRangeMs(doc, startTick, endTick);
                 // A throwaway planner: the export session must not clobber a live
                 // playback session on the shared planner.
                 var planner = new MixPlanner();
                 var (projectMix, _) = await Task.Run(() =>
                     engine.RenderMixdownAsync(cts, wait: true, applyMixFx: true, planner)).ConfigureAwait(false);
-                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exporting to {exportPath}."));
+                DocManager.Inst.Post(new ProgressBarNotification(0, $"Exporting to {exportPath}."));
 
                 await Execution.AppSession.Current.Lanes.Io.RunAsync(() => {
                     CheckFileWritable(exportPath);
                     WaveFileWriter.CreateWaveFile16(exportPath, new ExportAdapter(projectMix, startMs, endMs));
                 }).ConfigureAwait(false);
-                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exported to {exportPath}."));
+                DocManager.Inst.Post(new ProgressBarNotification(0, $"Exported to {exportPath}."));
             } catch (IOException ioe) {
                 var customEx = new MessageCustomizableException($"Failed to export {exportPath}.", $"<translate:errors.failed.export>: {exportPath}", ioe);
-                DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
-                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Failed to export {exportPath}."));
+                DocManager.Inst.Post(new ErrorMessageNotification(customEx));
+                DocManager.Inst.Post(new ProgressBarNotification(0, $"Failed to export {exportPath}."));
             } catch (Exception e) {
                 var customEx = new MessageCustomizableException("Failed to render.", $"<translate:errors.failed.render>: {exportPath}", e);
-                DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
-                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Failed to render."));
+                DocManager.Inst.Post(new ErrorMessageNotification(customEx));
+                DocManager.Inst.Post(new ProgressBarNotification(0, $"Failed to render."));
             }
         }
 
@@ -589,45 +598,46 @@ namespace OpenUtau.Core {
         public async Task RenderToFiles(UProject project, string exportPath, int startTick = 0, int endTick = -1) {
             string file = "";
             try {
+                var doc = ResolveProjectDoc(project);
                 var cts = Execution.WorkLanes.SwapCancellation(ref exportCancellation);
-                RenderEngine engine = new RenderEngine(project, startTick, endTick);
-                var (startMs, endMs) = ExportRangeMs(project, startTick, endTick);
+                RenderEngine engine = new RenderEngine(doc, startTick, endTick);
+                var (startMs, endMs) = ExportRangeMs(doc, startTick, endTick);
                 // A throwaway planner: the export session must not clobber a live
                 // playback session on the shared planner.
                 var planner = new MixPlanner();
                 var trackMixes = await Task.Run(() =>
                     engine.RenderTracksAsync(cts, planner)).ConfigureAwait(false);
                 for (int i = 0; i < trackMixes.Count; ++i) {
-                    if (trackMixes[i] == null || i >= project.tracks.Count || project.tracks[i].Muted) {
+                    if (trackMixes[i] == null || i >= doc.Tracks.Length || doc.Tracks[i].Muted) {
                         continue;
                     }
-                    file = PathManager.Inst.GetExportPath(exportPath, project.tracks[i]);
+                    file = PathManager.Inst.GetExportPath(exportPath, doc.Tracks[i], doc);
                     var trackMix = trackMixes[i];
                     var trackFile = file;
-                    DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exporting to {trackFile}."));
+                    DocManager.Inst.Post(new ProgressBarNotification(0, $"Exporting to {trackFile}."));
 
                     await Execution.AppSession.Current.Lanes.Io.RunAsync(() => {
                         CheckFileWritable(trackFile);
                         WaveFileWriter.CreateWaveFile16(trackFile, new ExportAdapter(trackMix, startMs, endMs).ToMono(1, 0));
                     }).ConfigureAwait(false);
-                    DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exported to {trackFile}."));
+                    DocManager.Inst.Post(new ProgressBarNotification(0, $"Exported to {trackFile}."));
                 }
             } catch (IOException ioe) {
                 var customEx = new MessageCustomizableException($"Failed to export {file}.", $"<translate:errors.failed.export>: {file}", ioe);
-                DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
-                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Failed to export {file}."));
+                DocManager.Inst.Post(new ErrorMessageNotification(customEx));
+                DocManager.Inst.Post(new ProgressBarNotification(0, $"Failed to export {file}."));
             } catch (Exception e) {
                 var customEx = new MessageCustomizableException("Failed to render.", "<translate:errors.failed.render>", e);
-                DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
-                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Failed to render."));
+                DocManager.Inst.Post(new ErrorMessageNotification(customEx));
+                DocManager.Inst.Post(new ProgressBarNotification(0, $"Failed to render."));
             }
         }
 
-        private static (double startMs, double endMs) ExportRangeMs(UProject project, int startTick, int endTick) {
+        private static (double startMs, double endMs) ExportRangeMs(Doc.ProjectDoc doc, int startTick, int endTick) {
             if (endTick == -1) {
                 return (0, double.PositiveInfinity);
             }
-            return (project.timeAxis.TickPosToMsPos(startTick), project.timeAxis.TickPosToMsPos(endTick));
+            return (doc.TimeAxis.TickPosToMsPos(startTick), doc.TimeAxis.TickPosToMsPos(endTick));
         }
 
         private void CheckFileWritable(string filePath) {
@@ -724,8 +734,8 @@ namespace OpenUtau.Core {
                 // Install the new cancellation source under the gate too, or a holder arriving
                 // in between would cancel only the old one and leave this pass running.
                 var engine = new RenderEngine(
-                    DocManager.Inst.Project,
-                    focusPart: PlayingMaster ? null : preRenderFocusPart,
+                    DocManager.Inst.ProjectDoc,
+                    focusPartId: PlayingMaster ? null : preRenderFocusPartId,
                     focusTick: PlayingMaster ? DocManager.Inst.playPosTick : preRenderFocusTick);
                 engine.PreRenderProject(ref renderCancellation, MixPlanner);
             }
@@ -764,20 +774,29 @@ namespace OpenUtau.Core {
                 CancelAllRenders();
                 MixPlanner.Clear();
                 DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
-                preRenderFocusPart = null;
+                preRenderFocusPartId = null;
                 preRenderFocusTick = -1;
                 DocManager.Inst.ExecuteCmd(new SetPlayPosTickNotification(0));
             } else if (cmd is LoadPartNotification loadPart) {
-                preRenderFocusPart = loadPart.part as UVoicePart;
+                preRenderFocusPartId = (loadPart.part as UVoicePart)?.Id;
                 preRenderFocusTick = loadPart.tick;
             } else if (cmd is FocusNoteNotification focusNote) {
-                preRenderFocusPart = focusNote.part as UVoicePart;
-                preRenderFocusTick = focusNote.part?.position + focusNote.note.position ?? preRenderFocusTick;
+                if (DocManager.Inst.ProjectDoc.TryGetVoicePart(focusNote.PartId, out var focusPart)) {
+                    preRenderFocusPartId = focusPart.Id;
+                    for (int i = 0; i < focusPart.Notes.Length; i++) {
+                        if (focusPart.Notes[i].Id == focusNote.NoteId) {
+                            preRenderFocusTick = focusPart.Position + focusPart.Notes[i].Position;
+                            break;
+                        }
+                    }
+                } else {
+                    preRenderFocusPartId = null;
+                }
             } else if (cmd is SetPlayPosTickNotification setPlayPosTick) {
                 preRenderFocusTick = setPlayPosTick.playPosTick;
             } else if (cmd is PreRenderNotification preRender) {
-                if (preRender.part is UVoicePart voicePart) {
-                    preRenderFocusPart = voicePart;
+                if (preRender.PartId.HasValue) {
+                    preRenderFocusPartId = preRender.PartId.Value;
                 }
                 if (preRender.focusTick >= 0) {
                     preRenderFocusTick = preRender.focusTick;

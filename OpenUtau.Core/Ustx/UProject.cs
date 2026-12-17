@@ -326,13 +326,14 @@ namespace OpenUtau.Core.Ustx {
                 tempos.Sort((lhs, rhs) => lhs.position.CompareTo(rhs.position));
                 timeAxis.BuildSegments(this);
             }
-            if (options.Part == null) {
+            var targetPartId = options.TargetPartId;
+            if (targetPartId == null) {
                 foreach (var track in tracks) {
                     track.Validate(options, this);
                 }
             }
             foreach (var part in parts) {
-                if (options.Part == null || options.Part == part) {
+                if (targetPartId == null || part.Id == targetPartId.Value) {
                     part.Validate(options, this, tracks[part.trackNo]);
                 }
             }

@@ -226,9 +226,8 @@ namespace OpenUtau.Core.DawIntegration {
         }
 
         /// <summary>A document edit, as far as the command stream is concerned.</summary>
-        private sealed class FakeEdit : UCommand {
-            public override void Execute() { }
-            public override void Unexecute() { }
+        private sealed class FakeEdit : DocEditCommand {
+            public override Doc.ProjectDoc Reduce(Doc.ProjectDoc doc) => doc;
             public override string ToString() => "fake edit";
         }
 

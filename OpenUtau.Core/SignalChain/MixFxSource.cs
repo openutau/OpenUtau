@@ -1,6 +1,7 @@
 using System;
+using OpenUtau.Core.Doc;
+using OpenUtau.Core.Execution;
 using OpenUtau.Core.SignalChain.Effects;
-using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.Core.SignalChain {
     /// <summary>
@@ -26,14 +27,14 @@ namespace OpenUtau.Core.SignalChain {
         private const float FadeStep = 1f / FadeFrames;
 
         private readonly ISignalSource source;
-        private readonly Func<UMixFx?> getFx;
+        private readonly Func<MixFxDoc?> getFx;
         private readonly BiquadEQ eq = new BiquadEQ(SampleRate, Channels);
         private readonly SimpleCompressor comp = new SimpleCompressor(SampleRate, Channels);
         private readonly Freeverb reverb = new Freeverb(SampleRate, Channels);
 
-        // Last parameters pushed into the effects.  Compared field by field
-        // on the audio thread so a change costs no allocation.
-        private readonly UMixFx applied = new UMixFx();
+        // Last immutable snapshot pushed into the effects. Reference/value comparison
+        // on the audio thread avoids reconfiguring DSP when nothing changed.
+        private MixFxDoc? applied;
         private bool configured;
 
         // Current crossfade positions, 0 = dry, 1 = processed.
@@ -49,7 +50,7 @@ namespace OpenUtau.Core.SignalChain {
         private float[] masterDry = Array.Empty<float>();
         private float[] stageDry = Array.Empty<float>();
 
-        private MixFxSource(ISignalSource source, Func<UMixFx?> getFx) {
+        private MixFxSource(ISignalSource source, Func<MixFxDoc?> getFx) {
             this.source = source;
             this.getFx = getFx;
             // Start at the current state so playback doesn't fade in.
@@ -86,7 +87,7 @@ namespace OpenUtau.Core.SignalChain {
                 if (!masterSteady) {
                     Array.Copy(scratch, masterDry, count);
                 }
-                RunStage(eq, ref eqGain, applied.EqEnabled, count);
+                RunStage(eq, ref eqGain, applied!.EqEnabled, count);
                 RunStage(comp, ref compGain, applied.CompEnabled, count);
                 RunStage(reverb, ref reverbGain, applied.ReverbEnabled, count);
                 if (!masterSteady) {
@@ -142,32 +143,32 @@ namespace OpenUtau.Core.SignalChain {
         }
 
         /// <summary>Reconfigure the effects if <paramref name="fx"/> differs from what was last applied.</summary>
-        private void Sync(UMixFx fx) {
-            if (configured && SameParams(fx, applied)) {
+        private void Sync(MixFxDoc fx) {
+            if (configured && applied != null && (ReferenceEquals(fx, applied) || SameParams(fx, applied))) {
                 return;
             }
-            CopyParams(fx, applied);
+            applied = fx;
             configured = true;
 
-            eq.Configure(applied.EqLowDb, applied.EqMidFreq, EqMidQ, applied.EqMidDb, applied.EqHighDb);
+            eq.Configure(fx.EqLowDb, fx.EqMidFreq, EqMidQ, fx.EqMidDb, fx.EqHighDb);
 
-            FxPresets.CompParams cParams = FxPresets.Comp.TryGetValue(applied.CompPreset ?? FxPresets.Off, out var cp)
+            FxPresets.CompParams cParams = FxPresets.Comp.TryGetValue(fx.CompPreset ?? FxPresets.Off, out var cp)
                 ? cp
                 : FxPresets.Comp[FxPresets.Off];
-            comp.Configure(applied.CompThresholdDb, applied.CompRatio,
-                           cParams.AttackMs, cParams.ReleaseMs, applied.CompMakeupDb);
+            comp.Configure(fx.CompThresholdDb, fx.CompRatio,
+                           cParams.AttackMs, cParams.ReleaseMs, fx.CompMakeupDb);
 
-            FxPresets.ReverbParams rParams = FxPresets.Reverb.TryGetValue(applied.ReverbPreset ?? FxPresets.Off, out var rp)
+            FxPresets.ReverbParams rParams = FxPresets.Reverb.TryGetValue(fx.ReverbPreset ?? FxPresets.Off, out var rp)
                 ? rp
                 : FxPresets.Reverb[FxPresets.Off];
-            double userWet = Math.Clamp(applied.ReverbWet, 0.0, 2.0);
-            reverb.Configure(applied.ReverbSize, applied.ReverbDamp, rParams.Width,
-                             rParams.Wet * userWet, rParams.Dry, applied.ReverbPreDelayMs);
+            double userWet = Math.Clamp(fx.ReverbWet, 0.0, 2.0);
+            reverb.Configure(fx.ReverbSize, fx.ReverbDamp, rParams.Width,
+                             rParams.Wet * userWet, rParams.Dry, fx.ReverbPreDelayMs);
         }
 
         // Everything the DSP depends on except the master Enabled switch,
         // which is handled by the crossfade.
-        private static bool SameParams(UMixFx a, UMixFx b) {
+        private static bool SameParams(MixFxDoc a, MixFxDoc b) {
             return a.EqEnabled == b.EqEnabled && a.CompEnabled == b.CompEnabled && a.ReverbEnabled == b.ReverbEnabled
                 && a.EqLowDb == b.EqLowDb && a.EqMidFreq == b.EqMidFreq && a.EqMidDb == b.EqMidDb && a.EqHighDb == b.EqHighDb
                 && a.CompPreset == b.CompPreset && a.CompThresholdDb == b.CompThresholdDb
@@ -176,52 +177,48 @@ namespace OpenUtau.Core.SignalChain {
                 && a.ReverbWet == b.ReverbWet && a.ReverbPreDelayMs == b.ReverbPreDelayMs;
         }
 
-        private static void CopyParams(UMixFx src, UMixFx dst) {
-            dst.EqEnabled = src.EqEnabled;
-            dst.CompEnabled = src.CompEnabled;
-            dst.ReverbEnabled = src.ReverbEnabled;
-            dst.EqLowDb = src.EqLowDb;
-            dst.EqMidFreq = src.EqMidFreq;
-            dst.EqMidDb = src.EqMidDb;
-            dst.EqHighDb = src.EqHighDb;
-            dst.CompPreset = src.CompPreset;
-            dst.CompThresholdDb = src.CompThresholdDb;
-            dst.CompRatio = src.CompRatio;
-            dst.CompMakeupDb = src.CompMakeupDb;
-            dst.ReverbPreset = src.ReverbPreset;
-            dst.ReverbSize = src.ReverbSize;
-            dst.ReverbDamp = src.ReverbDamp;
-            dst.ReverbWet = src.ReverbWet;
-            dst.ReverbPreDelayMs = src.ReverbPreDelayMs;
-        }
-
         /// <summary>True iff at least one enabled effect would change the signal.</summary>
         private bool IsAnythingEnabled =>
-            (applied.EqEnabled && !eq.IsBypassed)
-            || (applied.CompEnabled && !comp.IsBypassed)
-            || (applied.ReverbEnabled && !reverb.IsBypassed);
+            applied != null && (
+                (applied.EqEnabled && !eq.IsBypassed)
+                || (applied.CompEnabled && !comp.IsBypassed)
+                || (applied.ReverbEnabled && !reverb.IsBypassed));
 
         /// <summary>
         /// Fixed-parameter wrapper for offline export.  Returns the inner
         /// source unchanged when the track has no FX configured, has
         /// Enabled = false, or every module would pass the signal through.
         /// </summary>
-        public static ISignalSource WrapWith(ISignalSource inner, UMixFx? fx) {
+        public static ISignalSource WrapWith(ISignalSource inner, MixFxDoc? fx) {
             if (fx == null || !fx.Enabled) {
                 return inner;
             }
-            var snapshot = fx.Clone();
-            var wrapper = new MixFxSource(inner, () => snapshot);
+            var wrapper = new MixFxSource(inner, () => fx);
             return wrapper.IsAnythingEnabled ? wrapper : inner;
         }
 
         /// <summary>
         /// Live wrapper for playback.  Always wraps, and follows
-        /// <paramref name="track"/>'s current <see cref="UTrack.MixFx"/>
-        /// every block so edits apply while playing.
+        /// <paramref name="trackId"/>'s current <see cref="TrackDoc.MixFx"/>
+        /// in <see cref="AppSession.Current"/> every block so edits apply while playing.
         /// </summary>
-        public static ISignalSource WrapLive(ISignalSource inner, UTrack track) {
-            return new MixFxSource(inner, () => track.MixFx);
+        public static ISignalSource WrapLive(ISignalSource inner, Guid trackId) {
+            return new MixFxSource(inner, () => {
+                var tracks = AppSession.Current.DocStore.Doc.Tracks;
+                for (int i = 0; i < tracks.Length; i++) {
+                    if (tracks[i].Id == trackId) {
+                        return tracks[i].MixFx;
+                    }
+                }
+                return null;
+            });
+        }
+
+        /// <summary>
+        /// Live wrapper using a custom <see cref="MixFxDoc"/> provider (for tests).
+        /// </summary>
+        public static ISignalSource WrapLive(ISignalSource inner, Func<MixFxDoc?> getFx) {
+            return new MixFxSource(inner, getFx);
         }
     }
 }

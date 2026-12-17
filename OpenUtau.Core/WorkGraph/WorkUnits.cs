@@ -212,8 +212,14 @@ namespace OpenUtau.Core.WorkGraph {
         bool HasAttackTimeDelta = false,
         bool HasReleaseTimeDelta = false,
         bool HasOverlapDelta = false,
-        ImmutableArray<Vector2> Envelope = default) {
+        ImmutableArray<Vector2> Envelope = default,
+        string RawPhoneme = "",
+        double AutoPreutter = 0,
+        double AutoOverlap = 0,
+        double MaxOtoPreutter = 0,
+        ImmutableArray<NoteExpressionDoc> PhonemizerExpressions = default) {
         public int End => Position + Duration;
+        public double EndMs => PositionMs + DurationMs;
     }
 
     /// <summary>
@@ -264,6 +270,20 @@ namespace OpenUtau.Core.WorkGraph {
                 var env = envData != null && envData.Count >= 5
                     ? ImmutableArray.Create(envData[0], envData[1], envData[2], envData[3], envData[4])
                     : ImmutableArray<Vector2>.Empty;
+                ImmutableArray<NoteExpressionDoc> phonemizerExps = ImmutableArray<NoteExpressionDoc>.Empty;
+                var ownerNote = note.Extends ?? note;
+                if (ownerNote.phonemizerExpressions.Count > 0) {
+                    var expBuilder = ImmutableArray.CreateBuilder<NoteExpressionDoc>();
+                    for (int e = 0; e < ownerNote.phonemizerExpressions.Count; e++) {
+                        var exp = ownerNote.phonemizerExpressions[e];
+                        if (exp.index == p.index && exp.descriptor != null) {
+                            expBuilder.Add(new NoteExpressionDoc(exp.index, exp.descriptor.abbr, exp.value));
+                        }
+                    }
+                    if (expBuilder.Count > 0) {
+                        phonemizerExps = expBuilder.ToImmutable();
+                    }
+                }
                 builder.Add(new PhonemeDoc(
                     NoteId: note.Id,
                     NoteIndex: 0,
@@ -288,7 +308,12 @@ namespace OpenUtau.Core.WorkGraph {
                     HasAttackTimeDelta: p.attackTimeDelta.HasValue,
                     HasReleaseTimeDelta: p.releaseTimeDelta.HasValue,
                     HasOverlapDelta: p.overlapDelta.HasValue,
-                    Envelope: env));
+                    Envelope: env,
+                    RawPhoneme: p.rawPhoneme ?? string.Empty,
+                    AutoPreutter: p.autoPreutter,
+                    AutoOverlap: p.autoOverlap,
+                    MaxOtoPreutter: p.maxOtoPreutter,
+                    PhonemizerExpressions: phonemizerExps));
             }
             return new LivePhonemeSnapshot(part.Id, builder.ToImmutable());
         }

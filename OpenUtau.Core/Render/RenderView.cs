@@ -4,7 +4,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using OpenUtau.Core.Execution;
-using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 
 namespace OpenUtau.Core.Render {
@@ -24,8 +23,8 @@ namespace OpenUtau.Core.Render {
         const int MinIntervalMs = 16; // at most 60 Hz delivery
 
         private readonly object lockObj = new object();
-        private readonly Dictionary<UPart, RenderProjection> projections =
-            new Dictionary<UPart, RenderProjection>();
+        private readonly Dictionary<Guid, (bool IsWave, RenderProjection Projection)> projections =
+            new Dictionary<Guid, (bool, RenderProjection)>();
         private readonly List<Action<RenderProjection>> observers =
             new List<Action<RenderProjection>>();
         private MixPlanner plannerForTest;
@@ -48,13 +47,14 @@ namespace OpenUtau.Core.Render {
         /// <summary>
         /// The part's current projection, cached until the next invalidation.
         /// </summary>
-        public RenderProjection Current(UPart part) {
+        public RenderProjection Current(Guid partId, bool isWave = false) {
             ThreadGuard.AssertUi();
-            if (!projections.TryGetValue(part, out var projection)) {
-                projection = Build(part);
-                projections[part] = projection;
+            if (!projections.TryGetValue(partId, out var entry) || entry.IsWave != isWave) {
+                var projection = Build(partId, isWave);
+                projections[partId] = (isWave, projection);
+                return projection;
             }
-            return projection;
+            return entry.Projection;
         }
 
         /// <summary>
@@ -89,36 +89,38 @@ namespace OpenUtau.Core.Render {
 
         // ==================== internals ====================
 
-        private RenderProjection Build(UPart part) {
-            if (part is UWavePart) {
+        private RenderProjection Build(Guid partId, bool isWave) {
+            if (isWave) {
                 // Wave parts carry no phrases; the whole file is one placement
                 // under hash 0 whose geometry comes from the store.
-                if (Planner.TryGetPhrasePcm(part, 0, out var wave)) {
+                if (Planner.TryGetPhrasePcm(partId, 0, out var wave)) {
                     var view = new PhraseView(0,
                         new PhraseLayout(wave.posMs, wave.posMs + wave.durMs, 0, wave.durMs), true);
-                    return new RenderProjection(part, ++revision, new[] { view }, true);
+                    return new RenderProjection(partId, ++revision, new[] { view }, true);
                 }
-                return new RenderProjection(part, ++revision, Array.Empty<PhraseView>(), false);
+                return new RenderProjection(partId, ++revision, Array.Empty<PhraseView>(), false);
             }
-            var phrases = AppSession.Current.WorkGraph.GetRenderPhrases((UVoicePart)part);
+            var phrases = AppSession.Current.WorkGraph.TryGetRenderPhrases(partId, out var found)
+                ? (IReadOnlyList<RenderPhrase>)found
+                : Array.Empty<RenderPhrase>();
             var views = new PhraseView[phrases.Count];
             bool ready = phrases.Count > 0;
             for (int i = 0; i < phrases.Count; ++i) {
                 var phrase = phrases[i];
-                bool rendered = Planner.TryGetPhrasePcm(part, phrase.hash, out _);
+                bool rendered = Planner.TryGetPhrasePcm(partId, phrase.hash, out _);
                 if (!rendered) {
                     ready = false;
                 }
                 views[i] = new PhraseView(phrase.hash, phrase.Layout, rendered);
             }
-            return new RenderProjection(part, ++revision, views, ready);
+            return new RenderProjection(partId, ++revision, views, ready);
         }
 
         private void DoDeliver() {
             var changed = new List<RenderProjection>();
-            foreach (var part in projections.Keys.ToList()) {
-                var projection = Build(part);
-                projections[part] = projection;
+            foreach (var (partId, entry) in projections.ToList()) {
+                var projection = Build(partId, entry.IsWave);
+                projections[partId] = (entry.IsWave, projection);
                 changed.Add(projection);
             }
             List<Action<RenderProjection>> snapshot;

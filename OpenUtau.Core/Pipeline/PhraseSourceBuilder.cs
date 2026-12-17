@@ -41,8 +41,20 @@ namespace OpenUtau.Core.Pipeline {
             if (IsCurrent(generation)) {
                 return true;
             }
-            bool signaled = done.Wait(timeout);
+            done.Wait(timeout);
             return IsCurrent(generation);
+        }
+
+        public bool WaitForLatest(TimeSpan timeout) {
+            long target;
+            lock (lockObj) {
+                target = pending;
+                if (completed >= target) {
+                    return true;
+                }
+            }
+            done.Wait(timeout);
+            return IsCurrent(target);
         }
 
         public bool IsCurrent(long generation) {

@@ -17,7 +17,9 @@ namespace OpenUtau.Core.ExpressionGraph {
         public ExpressionGraphFileTest() {
             previousProject = DocManager.Inst.TakeProjectForTest(NewProject());
             DocManager.Inst.CommandSink = cmd => {
-                cmd.Execute();
+                if (cmd is DocEditCommand docCmd) {
+                    OpenUtau.Test.Core.TestCommandRunner.Apply(DocManager.Inst.Project, docCmd);
+                }
                 executed.Add(cmd);
             };
         }

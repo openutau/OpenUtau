@@ -7,7 +7,6 @@ using OpenUtau.Core.Ustx;
 namespace OpenUtau.Core {
     public abstract class ProjectCommand : DocEditCommand {
         public readonly UProject project;
-        protected override UProject? TargetProject => project;
         public ProjectCommand(UProject project) {
             this.project = project;
         }

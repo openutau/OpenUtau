@@ -1,476 +1,605 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
-using OpenUtau.Core.Ustx;
-using OpenUtau.Core.Format;
 using OpenUtau.Core.DiffSinger;
+using OpenUtau.Core.Doc;
+using OpenUtau.Core.Format;
+using OpenUtau.Core.Render;
+using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.Core.Editing {
     public class AddTailNote : BatchEdit {
         public string Name => name;
 
-        private string lyric;
-        private string name;
+        private readonly string lyric;
+        private readonly string name;
 
         public AddTailNote(string lyric, string name) {
             this.lyric = lyric;
             this.name = name;
         }
 
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            List<UNote> toAdd = new List<UNote>();
-            var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-            foreach (var note in notes) {
-                if (note.lyric != lyric && (note.Next == null || note.Next.position > note.End + 120)) {
-                    var addNote = project.CreateNote(note.tone, note.End, 120);
-                    foreach (var exp in note.phonemeExpressions.OrderBy(exp => exp.index)) {
-                        addNote.SetExpression(project, project.tracks[part.trackNo], exp.abbr, new float?[] { exp.value });
-                    }
-                    toAdd.Add(addNote);
-                }
-            }
-            if (toAdd.Count == 0) {
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part) || part.Notes.Length == 0) {
                 return;
             }
-            docManager.StartUndoGroup("command.batch.note", true);
-            foreach (var note in toAdd) {
-                note.lyric = lyric;
-                docManager.ExecuteCmd(new AddNoteCommand(part, note));
-            }
-            docManager.EndUndoGroup();
+            var targetIds = BatchEditHelpers.ResolveTargetNoteIds(part, selectedNoteIds);
+            docManager.ExecuteDocEdit(current => ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
+                var toAdd = new List<NoteDoc>();
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    var note = vp.Notes[i];
+                    if (!targetIds.Contains(note.Id) || note.Lyric == lyric) {
+                        continue;
+                    }
+                    var next = i + 1 < vp.Notes.Length ? vp.Notes[i + 1] : null;
+                    if (next == null || next.Position > note.End + 120) {
+                        var exps = ImmutableArray<NoteExpressionDoc>.Empty;
+                        foreach (var exp in note.PhonemeExpressions.OrderBy(e => e.Index)) {
+                            exps = BatchEditHelpers.SetNoteExpressionIndex0(exps, exp.Abbr, exp.Value);
+                        }
+                        toAdd.Add(NoteDoc.CreateDefault(note.Tone, note.End, 120, lyric) with {
+                            PhonemeExpressions = exps,
+                        });
+                    }
+                }
+                if (toAdd.Count == 0) {
+                    return vp;
+                }
+                var merged = new List<NoteDoc>(vp.Notes.Length + toAdd.Count);
+                merged.AddRange(vp.Notes);
+                merged.AddRange(toAdd);
+                merged.Sort(ProjectDocReducers.CompareNotes);
+                return BatchEditHelpers.EnsureDuration(vp with { Notes = merged.ToImmutableArray() }, current.Resolution);
+            }), nameKey: "command.batch.note", validateOptions: BatchEditHelpers.PartValidateOptions(partId));
         }
     }
 
     public class RemoveTailNote : BatchEdit {
         public string Name => name;
 
-        private string lyric;
-        private string name;
+        private readonly string lyric;
+        private readonly string name;
 
         public RemoveTailNote(string lyric, string name) {
             this.lyric = lyric;
             this.name = name;
         }
 
-        bool NeedToBeRemoved(UNote note) {
-            return note.lyric == lyric
-                && (note.Next == null || note.Next.position > note.End);
-        }
-
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-            List<UNote> toRemove = notes.Where(NeedToBeRemoved).ToList();
-            if (toRemove.Count == 0) {
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part) || part.Notes.Length == 0) {
                 return;
             }
-            docManager.StartUndoGroup("command.batch.note", true);
-            foreach (var note in toRemove) {
-                note.lyric = lyric;
-                docManager.ExecuteCmd(new RemoveNoteCommand(part, note));
-            }
-            docManager.EndUndoGroup();
+            var targetIds = BatchEditHelpers.ResolveTargetNoteIds(part, selectedNoteIds);
+            docManager.ExecuteDocEdit(current => ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
+                var builder = ImmutableArray.CreateBuilder<NoteDoc>(vp.Notes.Length);
+                bool removed = false;
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    var note = vp.Notes[i];
+                    var next = i + 1 < vp.Notes.Length ? vp.Notes[i + 1] : null;
+                    bool shouldRemove = targetIds.Contains(note.Id)
+                        && note.Lyric == lyric
+                        && (next == null || next.Position > note.End);
+                    if (shouldRemove) {
+                        removed = true;
+                    } else {
+                        builder.Add(note);
+                    }
+                }
+                return removed ? vp with { Notes = builder.ToImmutable() } : vp;
+            }), nameKey: "command.batch.note", validateOptions: BatchEditHelpers.PartValidateOptions(partId));
         }
     }
 
     public class AddBreathNote : BatchEdit {
         public string Name => name;
 
-        private string lyric;
-        private string name;
+        private readonly string lyric;
+        private readonly string name;
 
         public AddBreathNote(string lyric) {
             this.lyric = lyric;
             this.name = "pianoroll.menu.notes.addbreath";
         }
 
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            List<UNote> toAdd = new List<UNote>();
-            var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-            foreach (var note in notes) {
-                if (note.lyric != lyric) {
-                    int duration;
-                    if (note.Prev == null) {
-                        duration = 480;
-                    } else if (note.Prev.lyric == lyric || note.position - 120 <= note.Prev.End) {
-                        continue;
-                    } else if (note.Prev.End < note.position - 960) {
-                        duration = 480;
-                    } else {
-                        duration = note.position - note.Prev.End;
-                    }
-                    var addNote = project.CreateNote(note.tone, note.position - duration, duration);
-                    foreach (var exp in note.phonemeExpressions.Where(exp => exp.index == 0)) {
-                        addNote.SetExpression(project, project.tracks[part.trackNo], exp.abbr, new float?[] { exp.value });
-                    }
-                    toAdd.Add(addNote);
-                }
-            }
-            if (toAdd.Count == 0) {
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part) || part.Notes.Length == 0) {
                 return;
             }
-            docManager.StartUndoGroup("command.batch.note", true);
-            foreach (var note in toAdd) {
-                note.lyric = lyric;
-                docManager.ExecuteCmd(new AddNoteCommand(part, note));
-            }
-            docManager.EndUndoGroup();
+            var targetIds = BatchEditHelpers.ResolveTargetNoteIds(part, selectedNoteIds);
+            docManager.ExecuteDocEdit(current => ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
+                var toAdd = new List<NoteDoc>();
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    var note = vp.Notes[i];
+                    if (!targetIds.Contains(note.Id) || note.Lyric == lyric) {
+                        continue;
+                    }
+                    var prev = i > 0 ? vp.Notes[i - 1] : null;
+                    int duration;
+                    if (prev == null) {
+                        duration = 480;
+                    } else if (prev.Lyric == lyric || note.Position - 120 <= prev.End) {
+                        continue;
+                    } else if (prev.End < note.Position - 960) {
+                        duration = 480;
+                    } else {
+                        duration = note.Position - prev.End;
+                    }
+                    var exps = ImmutableArray<NoteExpressionDoc>.Empty;
+                    foreach (var exp in note.PhonemeExpressions.Where(e => e.Index == 0)) {
+                        exps = BatchEditHelpers.SetNoteExpressionIndex0(exps, exp.Abbr, exp.Value);
+                    }
+                    toAdd.Add(NoteDoc.CreateDefault(note.Tone, note.Position - duration, duration, lyric) with {
+                        PhonemeExpressions = exps,
+                    });
+                }
+                if (toAdd.Count == 0) {
+                    return vp;
+                }
+                var merged = new List<NoteDoc>(vp.Notes.Length + toAdd.Count);
+                merged.AddRange(vp.Notes);
+                merged.AddRange(toAdd);
+                merged.Sort(ProjectDocReducers.CompareNotes);
+                return BatchEditHelpers.EnsureDuration(vp with { Notes = merged.ToImmutableArray() }, current.Resolution);
+            }), nameKey: "command.batch.note", validateOptions: BatchEditHelpers.PartValidateOptions(partId));
         }
     }
 
     public class Transpose : BatchEdit {
         public string Name => name;
 
-        private int deltaNoteNum;
-        private string name;
+        private readonly int deltaNoteNum;
+        private readonly string name;
 
         public Transpose(int deltaNoteNum, string name) {
             this.deltaNoteNum = deltaNoteNum;
             this.name = name;
         }
 
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-            docManager.StartUndoGroup("command.batch.note", true);
-            foreach (var note in notes) {
-                docManager.ExecuteCmd(new MoveNoteCommand(part, note, 0, deltaNoteNum));
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part) || part.Notes.Length == 0) {
+                return;
             }
-            docManager.EndUndoGroup();
+            var targetIds = BatchEditHelpers.ResolveTargetNoteIds(part, selectedNoteIds);
+            docManager.ExecuteDocEdit(
+                current => ProjectDocReducers.MoveNotes(current, partId, targetIds, 0, deltaNoteNum),
+                nameKey: "command.batch.note",
+                validateOptions: BatchEditHelpers.PartValidateOptions(partId));
         }
     }
 
     public class QuantizeNotes : BatchEdit {
         public virtual string Name => name;
 
-        private int quantize;
-        private string name;
+        private readonly int quantize;
+        private readonly string name;
 
         public QuantizeNotes(int quantize) {
             this.quantize = quantize;
             name = $"pianoroll.menu.notes.quantize";
         }
 
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-            docManager.StartUndoGroup("command.batch.note", true);
-            foreach (var note in notes) {
-                int pos = note.position;
-                int end = note.End;
-                int newPos = (int)Math.Round(1.0 * pos / quantize) * quantize;
-                int newEnd = (int)Math.Round(1.0 * end / quantize) * quantize;
-                if (newPos != pos) {
-                    docManager.ExecuteCmd(new MoveNoteCommand(part, note, newPos - pos, 0));
-                    docManager.ExecuteCmd(new ResizeNoteCommand(part, note, newEnd - newPos - note.duration));
-                } else if (newEnd != end) {
-                    docManager.ExecuteCmd(new ResizeNoteCommand(part, note, newEnd - newPos - note.duration));
-                }
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part) || part.Notes.Length == 0) {
+                return;
             }
-            docManager.EndUndoGroup();
+            var targetIds = BatchEditHelpers.ResolveTargetNoteIds(part, selectedNoteIds);
+            docManager.ExecuteDocEdit(current => ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
+                var list = new List<NoteDoc>(vp.Notes.Length);
+                bool changed = false;
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    var note = vp.Notes[i];
+                    if (targetIds.Contains(note.Id)) {
+                        int pos = note.Position;
+                        int end = note.End;
+                        int newPos = (int)Math.Round(1.0 * pos / quantize) * quantize;
+                        int newEnd = (int)Math.Round(1.0 * end / quantize) * quantize;
+                        if (newPos != pos || newEnd != end) {
+                            note = note with { Position = newPos, Duration = newEnd - newPos };
+                            changed = true;
+                        }
+                    }
+                    list.Add(note);
+                }
+                if (!changed) {
+                    return vp;
+                }
+                list.Sort(ProjectDocReducers.CompareNotes);
+                return BatchEditHelpers.EnsureDuration(vp with { Notes = list.ToImmutableArray() }, current.Resolution);
+            }), nameKey: "command.batch.note", validateOptions: BatchEditHelpers.PartValidateOptions(partId));
         }
     }
 
     public class AutoLegato : BatchEdit {
         public virtual string Name => name;
+        private readonly string name = $"pianoroll.menu.notes.autolegato";
 
-        private string name;
-
-        public AutoLegato() {
-            name = $"pianoroll.menu.notes.autolegato";
-        }
-
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-            notes.Sort((a, b) => a.position.CompareTo(b.position));
-            docManager.StartUndoGroup("command.batch.note", true);
-            for (int i = 0; i < notes.Count - 1; i++) {
-                docManager.ExecuteCmd(new ResizeNoteCommand(part, notes[i], notes[i + 1].position - notes[i].position - notes[i].duration));
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part) || part.Notes.Length < 2) {
+                return;
             }
-            docManager.EndUndoGroup();
+            var targetIds = BatchEditHelpers.ResolveTargetNoteIds(part, selectedNoteIds);
+            docManager.ExecuteDocEdit(current => ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
+                var targetIndices = new List<int>();
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    if (targetIds.Contains(vp.Notes[i].Id)) {
+                        targetIndices.Add(i);
+                    }
+                }
+                if (targetIndices.Count < 2) {
+                    return vp;
+                }
+                var list = vp.Notes.ToList();
+                bool changed = false;
+                for (int k = 0; k < targetIndices.Count - 1; k++) {
+                    int idx = targetIndices[k];
+                    int nextIdx = targetIndices[k + 1];
+                    int newDur = list[nextIdx].Position - list[idx].Position;
+                    if (newDur != list[idx].Duration) {
+                        list[idx] = list[idx] with { Duration = newDur };
+                        changed = true;
+                    }
+                }
+                if (!changed) {
+                    return vp;
+                }
+                list.Sort(ProjectDocReducers.CompareNotes);
+                return vp with { Notes = list.ToImmutableArray() };
+            }), nameKey: "command.batch.note", validateOptions: BatchEditHelpers.PartValidateOptions(partId));
         }
     }
 
     public class FixOverlap : BatchEdit {
         /// <summary>
         /// Fix overlapping notes.
-        /// If multiple notes start at the same time, only the one with the highest tone will be kept
-        /// If one notes's end is overlapped by another note, the end will be moved to the start of the next note
+        /// If multiple notes start at the same time, only the one with the highest tone will be kept.
+        /// If one note's end is overlapped by another note, the end will be moved to the start of the next note.
         /// </summary>
         public virtual string Name => name;
+        private readonly string name = $"pianoroll.menu.notes.fixoverlap";
 
-        private string name;
-
-        public FixOverlap() {
-            name = $"pianoroll.menu.notes.fixoverlap";
-        }
-
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-            if (notes.Count == 0) {
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part) || part.Notes.Length == 0) {
                 return;
             }
-            docManager.StartUndoGroup("command.batch.note");
-            var currentNote = notes[0];
-            foreach (var note in notes.Skip(1)) {
-                if (note.position == currentNote.position) {
-                    if (note.tone > currentNote.tone) {
-                        docManager.ExecuteCmd(new RemoveNoteCommand(part, currentNote));
+            var targetIds = BatchEditHelpers.ResolveTargetNoteIds(part, selectedNoteIds);
+            docManager.ExecuteDocEdit(current => ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
+                var notes = new List<NoteDoc>();
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    if (targetIds.Contains(vp.Notes[i].Id)) {
+                        notes.Add(vp.Notes[i]);
+                    }
+                }
+                if (notes.Count == 0) {
+                    return vp;
+                }
+                var removedIds = new HashSet<Guid>();
+                var resized = new Dictionary<Guid, int>();
+                var currentNote = notes[0];
+                for (int i = 1; i < notes.Count; i++) {
+                    var note = notes[i];
+                    if (note.Position == currentNote.Position) {
+                        if (note.Tone > currentNote.Tone) {
+                            removedIds.Add(currentNote.Id);
+                            currentNote = note;
+                        } else {
+                            removedIds.Add(note.Id);
+                        }
+                    } else if (note.Position < currentNote.End) {
+                        resized[currentNote.Id] = note.Position - currentNote.Position;
                         currentNote = note;
                     } else {
-                        docManager.ExecuteCmd(new RemoveNoteCommand(part, note));
+                        currentNote = note;
                     }
-                } else if (note.position < currentNote.End) {
-                    docManager.ExecuteCmd(new ResizeNoteCommand(part, currentNote, note.position - currentNote.End));
-                    currentNote = note;
-                } else {
-                    currentNote = note;
                 }
-            }
-            docManager.EndUndoGroup();
+                if (removedIds.Count == 0 && resized.Count == 0) {
+                    return vp;
+                }
+                var list = new List<NoteDoc>(vp.Notes.Length);
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    var n = vp.Notes[i];
+                    if (removedIds.Contains(n.Id)) {
+                        continue;
+                    }
+                    if (resized.TryGetValue(n.Id, out int newDur)) {
+                        n = n with { Duration = newDur };
+                    }
+                    list.Add(n);
+                }
+                list.Sort(ProjectDocReducers.CompareNotes);
+                return vp with { Notes = list.ToImmutableArray() };
+            }), nameKey: "command.batch.note", validateOptions: BatchEditHelpers.PartValidateOptions(partId));
         }
     }
 
     public class CommonnoteCopy : BatchEdit {
         public virtual string Name => name;
+        private readonly string name = $"pianoroll.menu.notes.commonnotecopy";
 
-        private string name;
-
-        public CommonnoteCopy() {
-            name = $"pianoroll.menu.notes.commonnotecopy";
-        }
-
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-            Commonnote.CopyToClipboard(notes, project);
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part)) {
+                return;
+            }
+            var notes = BatchEditHelpers.ResolveTargetNotes(part, selectedNoteIds);
+            Commonnote.CopyToClipboard(notes, doc.Resolution);
         }
     }
 
     public class CommonnotePaste : BatchEdit {
         public virtual string Name => name;
+        private readonly string name = $"pianoroll.menu.notes.commonnotepaste";
 
-        private string name;
-
-        public CommonnotePaste() {
-            name = $"pianoroll.menu.notes.commonnotepaste";
-        }
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            var notes = Commonnote.LoadFromClipboard(project);
-            if (notes == null) {
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part)) {
                 return;
             }
-            int left = DocManager.Inst.playPosTick;
-            int minPosition = notes.Select(note => note.position).Min();
-            if (left < part.position) {
+            var notes = Commonnote.LoadFromClipboard(doc.Resolution);
+            if (notes == null || notes.Count == 0) {
                 return;
             }
-            int offset = left - minPosition - part.position;
-            notes.ForEach(note => note.position += offset);
-            DocManager.Inst.StartUndoGroup("command.batch.note");
-            DocManager.Inst.ExecuteCmd(new AddNoteCommand(part, notes));
-            int minDurTick = part.GetMinDurTick(project);
-            if (part.Duration < minDurTick) {
-                DocManager.Inst.ExecuteCmd(new ResizeVoicePartCommand(project, part, minDurTick - part.Duration, false));
+            int left = docManager.playPosTick;
+            int minPosition = notes.Select(note => note.Position).Min();
+            if (left < part.Position) {
+                return;
             }
-            DocManager.Inst.EndUndoGroup();
+            int offset = left - minPosition - part.Position;
+            var shifted = notes.Select(n => n with { Position = n.Position + offset }).ToList();
+            docManager.ExecuteDocEdit(current => {
+                var updated = ProjectDocReducers.AddNotes(current, partId, shifted);
+                return ProjectDocReducers.UpdateVoicePart(updated, partId, p => BatchEditHelpers.EnsureDuration(p, current.Resolution));
+            }, nameKey: "command.batch.note", validateOptions: BatchEditHelpers.PartValidateOptions(partId));
         }
     }
 
     public class HanziToPinyin : BatchEdit {
         public virtual string Name => name;
+        private readonly string name = "pianoroll.menu.notes.hanzitopinyin";
 
-        private string name;
-
-        public HanziToPinyin() {
-            name = "pianoroll.menu.notes.hanzitopinyin";
-        }
-
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            var pinyinResult = BaseChinesePhonemizer.Romanize(selectedNotes.Select(note => note.lyric));
-            docManager.StartUndoGroup("command.batch.lyric", true);
-            foreach (var t in Enumerable.Zip(selectedNotes, pinyinResult,
-                (note, pinyin) => Tuple.Create(note, pinyin))) {
-                docManager.ExecuteCmd(new ChangeNoteLyricCommand(part, t.Item1, t.Item2));
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            if (selectedNoteIds == null || selectedNoteIds.Count == 0 ||
+                !BatchEditHelpers.TryGetVoicePart(doc, partId, out var part)) {
+                return;
             }
-            docManager.EndUndoGroup();
+            var selected = BatchEditHelpers.ResolveTargetNotes(part, selectedNoteIds);
+            if (selected.Count == 0) {
+                return;
+            }
+            var pinyinResult = BaseChinesePhonemizer.Romanize(selected.Select(note => note.Lyric));
+            var byId = new Dictionary<Guid, string>(selected.Count);
+            for (int i = 0; i < selected.Count && i < pinyinResult.Length; i++) {
+                byId[selected[i].Id] = pinyinResult[i];
+            }
+            docManager.ExecuteDocEdit(current => ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
+                var builder = ImmutableArray.CreateBuilder<NoteDoc>(vp.Notes.Length);
+                bool changed = false;
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    var note = vp.Notes[i];
+                    if (byId.TryGetValue(note.Id, out var pinyin) && pinyin != note.Lyric) {
+                        note = note with { Lyric = pinyin };
+                        changed = true;
+                    }
+                    builder.Add(note);
+                }
+                return changed ? vp with { Notes = builder.MoveToImmutable() } : vp;
+            }), nameKey: "command.batch.lyric", validateOptions: BatchEditHelpers.PartValidateOptions(partId));
         }
     }
 
     public class LengthenCrossfade : BatchEdit {
         public virtual string Name => name;
-        private string name;
-        private double ratio;
+        private readonly string name = "pianoroll.menu.notes.lengthencrossfade";
+        private readonly double ratio;
 
         public LengthenCrossfade(double ratio) {
-            name = "pianoroll.menu.notes.lengthencrossfade";
             this.ratio = ratio;
         }
 
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-            if (notes.Count == 0) {
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part) || part.Notes.Length == 0) {
                 return;
             }
-            docManager.StartUndoGroup("command.batch.note", true);
-            var track = project.tracks[part.trackNo];
-            foreach (var note in notes) {
-                foreach (UPhoneme phoneme in part.phonemes) {
-                    if (phoneme.Parent == note && phoneme.Prev != null && phoneme.PositionMs == phoneme.Prev.EndMs) {
-                        var max = Math.Min(phoneme.maxOtoPreutter, phoneme.Prev.DurationMs - 5);
-                        docManager.ExecuteCmd(new PhonemePreutterCommand(part, note, phoneme.index, phoneme, (float)(max - phoneme.autoPreutter)));
-                        if (phoneme.autoOverlap > 0) {
-                            var overlap = max * ratio;
-                            if (overlap > phoneme.autoOverlap) {
-                                docManager.ExecuteCmd(new PhonemeOverlapCommand(part, note, phoneme.index, phoneme, (float)(overlap - phoneme.autoOverlap)));
-                            }
-                        }
+            if (!Execution.AppSession.Current.WorkGraph.TryGetLivePhonemes(partId, out var livePhonemes)) {
+                return;
+            }
+            var targetIds = BatchEditHelpers.ResolveTargetNoteIds(part, selectedNoteIds);
+            var updates = new List<(Guid NoteId, int PhonemeIndex, float PreutterDelta, float? OverlapDelta)>();
+            var phonemes = livePhonemes.Phonemes;
+            for (int i = 1; i < phonemes.Length; i++) {
+                var phoneme = phonemes[i];
+                var prev = phonemes[i - 1];
+                if (!targetIds.Contains(phoneme.NoteId) || phoneme.PositionMs != prev.EndMs) {
+                    continue;
+                }
+                var max = Math.Min(phoneme.MaxOtoPreutter, prev.DurationMs - 5);
+                float preutterDelta = (float)(max - phoneme.AutoPreutter);
+                float? overlapDelta = null;
+                if (phoneme.AutoOverlap > 0) {
+                    var overlap = max * ratio;
+                    if (overlap > phoneme.AutoOverlap) {
+                        overlapDelta = (float)(overlap - phoneme.AutoOverlap);
                     }
                 }
+                updates.Add((phoneme.NoteId, phoneme.PhonemeIndex, preutterDelta, overlapDelta));
             }
-            docManager.EndUndoGroup();
+            if (updates.Count == 0) {
+                return;
+            }
+            docManager.ExecuteDocEdit(current => {
+                var d = current;
+                foreach (var (noteId, phonemeIndex, preutterDelta, overlapDelta) in updates) {
+                    d = ProjectDocReducers.UpdateNotePhonemeOverride(d, partId, noteId, phonemeIndex, o => o with {
+                        PreutterDelta = preutterDelta,
+                        OverlapDelta = overlapDelta ?? o.OverlapDelta,
+                    });
+                }
+                return d;
+            }, nameKey: "command.batch.note", validateOptions: BatchEditHelpers.PartValidateOptions(partId, skipPhonemizer: true));
         }
     }
 
     public class RandomizeTiming : BatchEdit {
         public virtual string Name => name;
-        private string name;
+        private readonly string name = "pianoroll.menu.notes.randomizetiming";
 
-        public RandomizeTiming() {
-            name = "pianoroll.menu.notes.randomizetiming";
-        }
-
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-            if (notes.Count == 0) {
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part) || part.Notes.Length == 0) {
                 return;
             }
-            docManager.StartUndoGroup("command.batch.note", true);
-            const int maxTick = 20;
-            int delta;
-            Random random = new Random();
-            foreach (var note in notes) {
-                if (random.Next(2) == 0) { // +
-                    var max = Math.Min(maxTick, (int)Math.Round(note.duration / 4f));
-                    delta = random.Next(max / 4, max + 1);
-                } else { // -
-                    var max = maxTick;
-                    if (note.Prev != null && note.Prev.End == note.position) {
-                        max = Math.Min(maxTick, (int)Math.Round(note.Prev.duration / 4f));
+            var targetIds = BatchEditHelpers.ResolveTargetNoteIds(part, selectedNoteIds);
+            docManager.ExecuteDocEdit(current => ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
+                const int maxTick = 20;
+                var random = new Random();
+                var list = vp.Notes.ToList();
+                bool changed = false;
+                for (int i = 0; i < list.Count; i++) {
+                    var note = list[i];
+                    if (!targetIds.Contains(note.Id)) {
+                        continue;
                     }
-                    delta = - random.Next(max / 4, max + 1);
+                    int delta;
+                    bool hasAdjacentPrev = i > 0 && list[i - 1].End == note.Position;
+                    if (random.Next(2) == 0) { // +
+                        var max = Math.Min(maxTick, (int)Math.Round(note.Duration / 4f));
+                        delta = random.Next(max / 4, max + 1);
+                    } else { // -
+                        var max = maxTick;
+                        if (hasAdjacentPrev) {
+                            max = Math.Min(maxTick, (int)Math.Round(list[i - 1].Duration / 4f));
+                        }
+                        delta = -random.Next(max / 4, max + 1);
+                    }
+                    if (delta == 0) {
+                        continue;
+                    }
+                    if (hasAdjacentPrev) {
+                        list[i - 1] = list[i - 1] with { Duration = list[i - 1].Duration + delta };
+                    }
+                    list[i] = note with { Position = note.Position + delta, Duration = note.Duration - delta };
+                    changed = true;
                 }
-                
-                if (note.Prev != null && note.Prev.End == note.position) {
-                    docManager.ExecuteCmd(new ResizeNoteCommand(part, note.Prev, delta));
+                if (!changed) {
+                    return vp;
                 }
-                docManager.ExecuteCmd(new MoveNoteCommand(part, note, delta, 0));
-                docManager.ExecuteCmd(new ResizeNoteCommand(part, note, -delta));
-            }
-            docManager.EndUndoGroup();
+                list.Sort(ProjectDocReducers.CompareNotes);
+                return vp with { Notes = list.ToImmutableArray() };
+            }), nameKey: "command.batch.note", validateOptions: BatchEditHelpers.PartValidateOptions(partId));
         }
     }
 
     public class RandomizePhonemeOffset : BatchEdit {
         public virtual string Name => name;
-        private string name;
+        private readonly string name = "pianoroll.menu.notes.randomizeoffset";
 
-        public RandomizePhonemeOffset() {
-            name = "pianoroll.menu.notes.randomizeoffset";
-        }
-
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-            if (notes.Count == 0) {
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part) || part.Notes.Length == 0) {
                 return;
             }
-            docManager.StartUndoGroup("command.batch.note", true);
-            const int maxTick = 20 ;
-            Random random = new Random();
-            foreach (var note in notes) {
-                for (int i = 0; i < part.phonemes.Count; i++) {
-                    UPhoneme phoneme = part.phonemes[i];
-                    if (phoneme.Parent == note) {
-                        if (random.Next(2) == 0) { // +
-                            var tempo = project.timeAxis.GetBpmAtTick(phoneme.position);
-                            var max = Math.Min(maxTick, (int)Math.Round(MusicMath.TempoTickToMs(tempo, phoneme.Duration) / 4));
-                            docManager.ExecuteCmd(new PhonemeOffsetCommand(part, note, phoneme.index, random.Next(max / 4, max + 1)));
-                        } else { // -
-                            var max = maxTick;
-                            if (phoneme.Prev != null && phoneme.Prev.End == phoneme.position) {
-                                var tempo = project.timeAxis.GetBpmAtTick(part.phonemes[i - 1].position);
-                                max = Math.Min(maxTick, (int)Math.Round(MusicMath.TempoTickToMs(tempo, part.phonemes[i - 1].Duration) / 4));
-                            }
-                            var delta = random.Next(max / 4, max + 1);
-                            docManager.ExecuteCmd(new PhonemeOffsetCommand(part, note, phoneme.index, -delta));
-                        }
-                    }
-                }
+            if (!Execution.AppSession.Current.WorkGraph.TryGetLivePhonemes(partId, out var livePhonemes)) {
+                return;
             }
-            docManager.EndUndoGroup();
+            var targetIds = BatchEditHelpers.ResolveTargetNoteIds(part, selectedNoteIds);
+            const int maxTick = 20;
+            var random = new Random();
+            var updates = new List<(Guid NoteId, int PhonemeIndex, int Offset)>();
+            var phonemes = livePhonemes.Phonemes;
+            for (int i = 0; i < phonemes.Length; i++) {
+                var phoneme = phonemes[i];
+                if (!targetIds.Contains(phoneme.NoteId)) {
+                    continue;
+                }
+                int offset;
+                if (random.Next(2) == 0) { // +
+                    var tempo = doc.TimeAxis.GetBpmAtTick(phoneme.Position);
+                    var max = Math.Min(maxTick, (int)Math.Round(MusicMath.TempoTickToMs(tempo, phoneme.Duration) / 4));
+                    offset = random.Next(max / 4, max + 1);
+                } else { // -
+                    var max = maxTick;
+                    if (i > 0 && phonemes[i - 1].End == phoneme.Position) {
+                        var tempo = doc.TimeAxis.GetBpmAtTick(phonemes[i - 1].Position);
+                        max = Math.Min(maxTick, (int)Math.Round(MusicMath.TempoTickToMs(tempo, phonemes[i - 1].Duration) / 4));
+                    }
+                    offset = -random.Next(max / 4, max + 1);
+                }
+                updates.Add((phoneme.NoteId, phoneme.PhonemeIndex, offset));
+            }
+            if (updates.Count == 0) {
+                return;
+            }
+            docManager.ExecuteDocEdit(current => {
+                var d = current;
+                foreach (var (noteId, phonemeIndex, offset) in updates) {
+                    d = ProjectDocReducers.UpdateNotePhonemeOverride(d, partId, noteId, phonemeIndex, o => o with {
+                        Offset = offset,
+                    });
+                }
+                return d;
+            }, nameKey: "command.batch.note", validateOptions: BatchEditHelpers.PartValidateOptions(partId, skipPhonemizer: true));
         }
     }
 
     public class RandomizeTuning : BatchEdit {
         public virtual string Name => name;
-        private string name;
-        private int max;
+        private readonly string name = "pianoroll.menu.notes.randomizetuning";
+        private readonly int max;
 
         public RandomizeTuning(int max) {
-            name = "pianoroll.menu.notes.randomizetuning";
             this.max = max;
         }
 
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-            if (notes.Count == 0) {
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part) || part.Notes.Length == 0) {
                 return;
             }
-            docManager.StartUndoGroup("command.batch.note", true);
-            Random random = new Random();
-            foreach (var note in notes) {
-                if (random.Next(2) == 0) { // +
-                    docManager.ExecuteCmd(new ChangeNoteTuningCommand(part, note, random.Next(max / 4, max + 1)));
-                } else { // -
-                    var delta = random.Next(max / 4, max + 1);
-                    docManager.ExecuteCmd(new ChangeNoteTuningCommand(part, note, -delta));
+            var targetIds = BatchEditHelpers.ResolveTargetNoteIds(part, selectedNoteIds);
+            docManager.ExecuteDocEdit(current => ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
+                var random = new Random();
+                var builder = ImmutableArray.CreateBuilder<NoteDoc>(vp.Notes.Length);
+                bool changed = false;
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    var note = vp.Notes[i];
+                    if (targetIds.Contains(note.Id)) {
+                        int tuning = random.Next(2) == 0
+                            ? random.Next(max / 4, max + 1)
+                            : -random.Next(max / 4, max + 1);
+                        if (tuning != note.Tuning) {
+                            note = note with { Tuning = tuning };
+                            changed = true;
+                        }
+                    }
+                    builder.Add(note);
                 }
-            }
-            docManager.EndUndoGroup();
+                return changed ? vp with { Notes = builder.MoveToImmutable() } : vp;
+            }), nameKey: "command.batch.note", validateOptions: BatchEditHelpers.PartValidateOptions(partId, skipPhonemizer: true, skipPhoneme: true));
         }
     }
 
     public class LoadRenderedPitch : BatchEdit {
         public virtual string Name => name;
-
         public bool IsAsync => true;
+        private readonly string name = "pianoroll.menu.notes.loadrenderedpitch";
 
-        private string name;
-
-        public LoadRenderedPitch() {
-            name = "pianoroll.menu.notes.loadrenderedpitch";
-        }
-
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            RunAsync(
-                project, part, selectedNotes, docManager,
-                (current, total) => { }, CancellationToken.None);
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            RunAsync(doc, partId, selectedNoteIds, docManager, (_, _) => { }, CancellationToken.None);
         }
 
         public void RunAsync(
-            UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager,
+            ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager,
             Action<int, int> setProgressCallback, CancellationToken cancellationToken) {
             // The pre-render pass holds the same ONNX locks for whole audio phrases, which
             // would cost one audio render per phrase of this edit.
             using var preRenderHold = PlaybackManager.Inst.HoldPreRender();
             RunInternal(
-                project, part, selectedNotes, docManager,
+                doc, partId, selectedNoteIds, docManager,
                 setProgressCallback, cancellationToken);
         }
 
         /// <summary>Live pitch only; must not replace <see cref="RunAsync"/> (BatchEdit interface).</summary>
         internal void RunLive(
-            UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager,
+            ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager,
             CancellationToken cancellationToken, double pitchSteps, bool fastRealtime) {
             RunInternal(
-                project, part, selectedNotes, docManager,
+                doc, partId, selectedNoteIds, docManager,
                 (_, _) => { }, cancellationToken,
                 recordUndo: false,
                 showUnsupportedError: false,
@@ -479,48 +608,49 @@ namespace OpenUtau.Core.Editing {
         }
 
         void RunInternal(
-            UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager,
+            ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager,
             Action<int, int> setProgressCallback, CancellationToken cancellationToken,
             bool recordUndo = true, bool showUnsupportedError = true, double? pitchSteps = null,
             bool fastRealtime = false) {
-            var renderer = project.tracks[part.trackNo].RendererSettings.Renderer;
-            if (renderer == null || !renderer.SupportsRenderPitch) {
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part)) {
+                return;
+            }
+            var track = doc.GetTrackByNo(part.TrackNo);
+            var renderer = BatchEditHelpers.ResolveRenderer(track);
+            if (track == null || renderer == null || !renderer.SupportsRenderPitch) {
                 if (showUnsupportedError) {
                     var e = new MessageCustomizableException(
-                        "Current renderer doesn't support generating pitch curve", 
+                        "Current renderer doesn't support generating pitch curve",
                         $"<translate:errors.editing.autopitch.unsupported>",
                         new Exception());
-                    DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));
+                    docManager.Post(new ErrorMessageNotification(e));
                 }
                 return;
             }
-            var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-            var positions = notes.Select(n => n.position + part.position).ToHashSet();
-            var phrases = Execution.AppSession.Current.WorkGraph
-                .GetRenderPhrases(part)
+            var notes = BatchEditHelpers.ResolveTargetNotes(part, selectedNoteIds);
+            var positions = notes.Select(n => n.Position + part.Position).ToHashSet();
+            var allPhrases = Execution.AppSession.Current.WorkGraph.TryGetRenderPhrases(partId, out var graphPhrases)
+                ? graphPhrases
+                : ImmutableArray<RenderPhrase>.Empty;
+            var phrases = allPhrases
                 .Where(phrase => phrase.notes.Any(n => positions.Contains(phrase.position + n.position)))
                 .ToArray();
             float minPitD = -1200;
-            UExpressionDescriptor? pitdDescriptor = null;
-            if (project.expressions.TryGetValue(Format.Ustx.PITD, out var descriptor)) {
-                minPitD = descriptor.min;
-                pitdDescriptor = descriptor;
+            ExpressionDescriptorDoc? pitdDescriptorDoc = null;
+            if (doc.TryGetExpression(Format.Ustx.PITD, out var descriptor)) {
+                minPitD = descriptor.Min;
+                pitdDescriptorDoc = descriptor;
             }
 
             int finished = 0;
             setProgressCallback(0, phrases.Length);
-            // Points, not commands: one command per point meant a publish, a snapshot
-            // invalidation and a validate merge each, tens of thousands of times.
             var points = new List<(int x, int y, int lastX, int lastY)>();
-            // The model's own pitch goes into the rendered pitch masked curve too, for expression graphs to read.
             var cleared = new List<(int from, int to)>();
             var rendered = new List<(int x, float y)>();
-            // A track whose graph prefers the pitch override keeps PITD as the user's own.
-            bool prefersOverride = ExpressionGraph.ExpressionGraphProgram
-                .PrefersPitchOverride(project, project.tracks[part.trackNo]);
-            for (int ph_i = phrases.Count() - 1; ph_i >= 0; ph_i--) {
+            bool prefersOverride = ExpressionGraph.ExpressionGraphProgram.PrefersPitchOverride(doc, track);
+            for (int ph_i = phrases.Length - 1; ph_i >= 0; ph_i--) {
                 var phrase = phrases[ph_i];
-                Render.RenderPitchResult result;
+                RenderPitchResult result;
                 if (pitchSteps.HasValue && renderer is DiffSingerRenderer diffSingerRenderer) {
                     result = diffSingerRenderer.LoadRenderedPitchLive(
                         phrase, positions, pitchSteps.Value, fastRealtime);
@@ -531,20 +661,15 @@ namespace OpenUtau.Core.Editing {
                     continue;
                 }
                 int clearedBefore = cleared.Count;
-                int phraseStart = phrase.position - part.position;
+                int phraseStart = phrase.position - part.Position;
                 CollectRenderedPitch(result, phraseStart, phrase.duration, cleared, rendered);
-                // The result's padding (1 s for Voicevox) overlaps the neighbouring phrases; only clear the
-                // phrase's own span, so their rendered pitch is not erased.
                 ClampRanges(cleared, clearedBefore, phraseStart - phrase.leading, phraseStart + phrase.duration);
-                // TODO: Optimize interpolation.
                 if (cancellationToken.IsCancellationRequested) break;
                 if (prefersOverride) {
                     finished += 1;
                     setProgressCallback(finished, phrases.Length);
                     continue;
                 }
-                // Take the first negative tick before start and the first tick after end for each segment;
-                // Reverse traversal, so that when the score slices are too close, priority is given to covering the consonant pitch of the next segment, reducing the impact on vowels.
                 foreach (var (start, end) in DiffSingerRetake.GetRetakeFrameRanges(
                     result.retakeMask, result.tones.Length)) {
                     int? lastX = null;
@@ -553,13 +678,10 @@ namespace OpenUtau.Core.Editing {
                         if (result.tones[i] < 0) {
                             continue;
                         }
-                        // Padding and inter-phoneme gap frames are silence: the
-                        // pitch model's output there is an artifact, and writing
-                        // it back produces a spike at the phrase/gap boundary.
                         if (result.voiced != null && i < result.voiced.Length && !result.voiced[i]) {
                             continue;
                         }
-                        int x = phrase.position - part.position + (int)result.ticks[i];
+                        int x = phrase.position - part.Position + (int)result.ticks[i];
                         if (result.ticks[i] < 0) {
                             if (i + 1 < result.ticks.Length && result.ticks[i + 1] > 0) { } else
                                 continue;
@@ -567,7 +689,7 @@ namespace OpenUtau.Core.Editing {
                         if (x >= phrase.position + phrase.duration) {
                             i = end - 1;
                         }
-                        int pitchIndex = Math.Clamp((x - (phrase.position - part.position - phrase.leading)) / 5, 0, phrase.pitches.Length - 1);
+                        int pitchIndex = Math.Clamp((x - (phrase.position - part.Position - phrase.leading)) / 5, 0, phrase.pitches.Length - 1);
                         float basePitch = phrase.pitchesBeforeDeviation[pitchIndex];
                         int y = (int)(result.tones[i] * 100 - basePitch);
                         lastX ??= x;
@@ -586,55 +708,78 @@ namespace OpenUtau.Core.Editing {
             if (points.Count == 0 && cleared.Count == 0) {
                 return;
             }
-            var validateOptions = new ValidateOptions {
-                SkipTiming = true,
-                Part = part,
-                SkipPhonemizer = true,
-                SkipPhoneme = true,
-            };
-            Execution.AppSession.Current.Lanes.Ui.TryPost(() => {
-                var all = new List<UCommand>();
-                if (points.Count > 0 && pitdDescriptor != null) {
-                    // Same curve as one command per point, but one undo step and one publish.
-                    // part.curves is only touched here, on the UI thread.
-                    var curve = part.curves.FirstOrDefault(c => c.abbr == Format.Ustx.PITD);
-                    var oldXs = curve?.xs.ToArray();
-                    var oldYs = curve?.ys.ToArray();
-                    var edited = curve?.Clone() ?? new UCurve(pitdDescriptor);
+            if (!recordUndo && cancellationToken.IsCancellationRequested) {
+                return;
+            }
+            var validateOptions = BatchEditHelpers.PartValidateOptions(partId, skipPhonemizer: true, skipPhoneme: true);
+            Func<ProjectDoc, ProjectDoc> reducer = current => ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
+                var updated = vp;
+                if (points.Count > 0 && pitdDescriptorDoc != null) {
+                    var mutableDesc = MutableProjectBridge.ToMutable(pitdDescriptorDoc);
+                    var existing = vp.FindCurve(Format.Ustx.PITD);
+                    var edited = existing != null
+                        ? MutableProjectBridge.ToMutable(existing, mutableDesc)
+                        : new UCurve(mutableDesc);
                     foreach (var (x, y, lastX, lastY) in points) {
                         edited.Set(x,
-                            (int)Math.Clamp(y, pitdDescriptor.min, pitdDescriptor.max),
+                            (int)Math.Clamp(y, pitdDescriptorDoc.Min, pitdDescriptorDoc.Max),
                             lastX,
-                            (int)Math.Clamp(lastY, pitdDescriptor.min, pitdDescriptor.max));
+                            (int)Math.Clamp(lastY, pitdDescriptorDoc.Min, pitdDescriptorDoc.Max));
                     }
-                    all.Add(new MergedSetCurveCommand(project, part, Format.Ustx.PITD,
-                        oldXs, oldYs, edited.xs.ToArray(), edited.ys.ToArray()));
+                    var nextCurve = MutableProjectBridge.FromMutable(edited);
+                    int idx = -1;
+                    for (int i = 0; i < updated.Curves.Length; i++) {
+                        if (updated.Curves[i].Abbr == Format.Ustx.PITD) {
+                            idx = i;
+                            break;
+                        }
+                    }
+                    updated = idx >= 0
+                        ? updated with { Curves = updated.Curves.SetItem(idx, nextCurve) }
+                        : updated with { Curves = updated.Curves.Add(nextCurve) };
                 }
-                if (cleared.Count > 0 && project.expressions.ContainsKey(Format.Ustx.RPIT)) {
-                    var curve = part.maskedCurves.FirstOrDefault(c => c.abbr == Format.Ustx.RPIT)?.Clone()
-                        ?? new UMaskedCurve(Format.Ustx.RPIT);
-                    // Every retaken range first, so neighbouring phrases don't clear each other's values.
+                if (cleared.Count > 0 && current.TryGetExpression(Format.Ustx.RPIT, out _)) {
+                    var existingMasked = vp.FindMaskedCurve(Format.Ustx.RPIT);
+                    var curve = existingMasked != null
+                        ? MutableProjectBridge.ToMutable(existingMasked)
+                        : new UMaskedCurve(Format.Ustx.RPIT);
                     foreach (var (from, to) in cleared) {
                         curve.Clear(from, to);
                     }
                     curve.SetValues(rendered);
-                    all.Add(new ReplaceMaskedCurveCommand(part, Format.Ustx.RPIT, curve));
+                    var nextMasked = MutableProjectBridge.FromMutable(curve);
+                    int idx = -1;
+                    for (int i = 0; i < updated.MaskedCurves.Length; i++) {
+                        if (updated.MaskedCurves[i].Abbr == Format.Ustx.RPIT) {
+                            idx = i;
+                            break;
+                        }
+                    }
+                    if (nextMasked.IsEmpty) {
+                        if (idx >= 0) {
+                            updated = updated with { MaskedCurves = updated.MaskedCurves.RemoveAt(idx) };
+                        }
+                    } else if (idx >= 0) {
+                        updated = updated with { MaskedCurves = updated.MaskedCurves.SetItem(idx, nextMasked) };
+                    } else {
+                        updated = updated with { MaskedCurves = updated.MaskedCurves.Add(nextMasked) };
+                    }
+                }
+                return updated;
+            });
+
+            Execution.AppSession.Current.Lanes.Ui.TryPost(() => {
+                if (!recordUndo && cancellationToken.IsCancellationRequested) {
+                    return;
                 }
                 if (recordUndo) {
-                    docManager.StartUndoGroup("command.batch.note", true);
-                    all.ForEach(docManager.ExecuteCmd);
-                    docManager.EndUndoGroup();
+                    docManager.ExecuteDocEdit(reducer, nameKey: "command.batch.note", validateOptions: validateOptions);
                 } else {
-                    docManager.ApplyTransient(all, validateOptions, preRender: !fastRealtime);
+                    docManager.ApplyTransientDocEdit(reducer, validateOptions, preRender: !fastRealtime);
                 }
             });
         }
 
-        /// <summary>
-        /// Limits the ranges from <paramref name="startIndex"/> on to [<paramref name="min"/>, <paramref name="max"/>],
-        /// dropping those left empty. A phrase's result also covers its silent padding, which overlaps the
-        /// neighbouring phrases; clearing the pitch stored there would erase pitch the phrase does not own.
-        /// </summary>
         internal static void ClampRanges(List<(int from, int to)> ranges, int startIndex, int min, int max) {
             for (int i = ranges.Count - 1; i >= startIndex; i--) {
                 var (from, to) = ranges[i];
@@ -648,14 +793,7 @@ namespace OpenUtau.Core.Editing {
             }
         }
 
-        /// <summary>
-        /// A result's pitch resampled onto the masked curve grid, in absolute cents: the part-relative tick ranges it
-        /// retakes, and values on the grid between voiced frames, linear from frame to frame. Padding, unvoiced
-        /// frames and rests leave gaps.
-        /// </summary>
-        /// <param name="offset">The part-relative tick of the result's tick 0, i.e. of the phrase.</param>
-        /// <param name="limit">The last tick of the phrase, relative to it; frames after it are padding.</param>
-        internal static void CollectRenderedPitch(Render.RenderPitchResult result, int offset, int limit,
+        internal static void CollectRenderedPitch(RenderPitchResult result, int offset, int limit,
                 List<(int from, int to)> cleared, List<(int x, float y)> values) {
             bool Voiced(int i) => result.tones[i] >= 0 && result.ticks[i] <= limit
                 && (result.voiced == null || i >= result.voiced.Length || result.voiced[i]);
@@ -671,7 +809,6 @@ namespace OpenUtau.Core.Editing {
                     while (last + 1 < end && Voiced(last + 1)) {
                         last++;
                     }
-                    // Grid ticks from the first voiced frame to the last, linear between the frames around each.
                     int k = i;
                     int first = (int)Math.Ceiling((offset + result.ticks[i]) / UMaskedCurve.interval) * UMaskedCurve.interval;
                     for (int x = first; x <= offset + result.ticks[last]; x += UMaskedCurve.interval) {
@@ -693,10 +830,7 @@ namespace OpenUtau.Core.Editing {
 
     public class BakePitch : BatchEdit {
         public virtual string Name => name;
-        private string name;
-        public BakePitch() {
-            name = "pianoroll.menu.notes.bakepitch";
-        }
+        private readonly string name = "pianoroll.menu.notes.bakepitch";
 
         struct Point {
             public int X;
@@ -708,9 +842,7 @@ namespace OpenUtau.Core.Editing {
                 this.shape = shape;
             }
 
-            public Point ChangeShape(PitchPointShape shape) {
-                return new Point(X, Y, shape);
-            }
+            public Point ChangeShape(PitchPointShape shape) => new Point(X, Y, shape);
         }
 
         double deltaY(Point pt, Point lineStart, Point lineEnd, PitchPointShape shape) {
@@ -731,28 +863,15 @@ namespace OpenUtau.Core.Editing {
             return PitchPointShape.l;
         }
 
-        //reference: https://github.com/sdercolin/utaformatix3/blob/0f026f7024386ca8362972043c3471c6f2ac9859/src/main/kotlin/process/RdpSimplification.kt#L43
-        /*
-        * The Ramer–Douglas–Peucker algorithm is a line simplification algorithm
-        * for reducing the number of points used to define its shape.
-        *
-        * Wikipedia: https://en.wikipedia.org/wiki/Ramer%E2%80%93Douglas%E2%80%93Peucker_algorithm
-        * Implementation reference: https://rosettacode.org/wiki/Ramer-Douglas-Peucker_line_simplification
-        * */
-        //perpendicularDistance is replaced with deltaY, because the units of X and Y are different. 
-        //result doesn't contain the last point to enhance performance in recursion
-        List<Point> simplifyShape(List<Point> pointList, Double epsilon) {
+        List<Point> simplifyShape(List<Point> pointList, double epsilon) {
             if (pointList.Count <= 2) {
                 return pointList;
             }
-
-            // Determine line shape
             var middlePoint = pointList[pointList.Count / 2];
             var startPoint = pointList[0];
             var endPoint = pointList[^1];
             var shape = DetermineShape(startPoint, middlePoint, endPoint);
 
-            // Find the point with the maximum distance from line between start and end
             var dmax = 0.0;
             var index = 0;
             var end = pointList.Count - 1;
@@ -763,21 +882,16 @@ namespace OpenUtau.Core.Editing {
                     dmax = d;
                 }
             }
-            // If max distance is greater than epsilon, recursively simplify
-            List<Point> results = new List<Point>();
+            var results = new List<Point>();
             if (dmax > epsilon) {
-                // Recursive call
                 var recResults1 = simplifyShape(pointList.GetRange(0, index + 1), epsilon);
                 var recResults2 = simplifyShape(pointList.GetRange(index, pointList.Count - index), epsilon);
-
-                // Build the result list
                 results.AddRange(recResults1);
                 results.AddRange(recResults2);
                 if (results.Count < 2) {
                     throw new Exception("Problem assembling output");
                 }
             } else {
-                //Just return the start point
                 results.Add(pointList[0].ChangeShape(shape));
             }
             return results;
@@ -785,16 +899,13 @@ namespace OpenUtau.Core.Editing {
 
         public static int LastIndexOfMin<T>(IList<T> self, Func<T, double> selector, int startIndex, int endIndex) {
             if (self == null) {
-                throw new ArgumentNullException("self");
+                throw new ArgumentNullException(nameof(self));
             }
-
             if (self.Count == 0) {
-                throw new ArgumentException("List is empty.", "self");
+                throw new ArgumentException("List is empty.", nameof(self));
             }
-
             var min = selector(self[endIndex - 1]);
             int minIndex = endIndex - 1;
-
             for (int i = endIndex - 1; i >= startIndex; --i) {
                 var value = selector(self[i]);
                 if (value < min) {
@@ -802,29 +913,26 @@ namespace OpenUtau.Core.Editing {
                     minIndex = i;
                 }
             }
-
             return minIndex;
         }
 
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            TimeAxis timeAxis = project.timeAxis;
-            const int pitchInterval = 5;
-            var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-            var positions = notes.Select(n => n.position + part.position).ToHashSet();
-            var phrases = Execution.AppSession.Current.WorkGraph
-                .GetRenderPhrases(part)
-                .Where(phrase => phrase.notes.Any(n => positions.Contains(phrase.position + n.position)));
-            float minPitD = -1200;
-            if (project.expressions.TryGetValue(Format.Ustx.PITD, out var descriptor)) {
-                minPitD = descriptor.min;
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part) || part.Notes.Length == 0) {
+                return;
             }
-            //Dictionary from note start tick to pitch point
-            //value is a tuple of (starttick, endtick, pitch points)
-            //Here starttick and endtick are project absolute tick, and pitch points are ms relative to the starttick
-            var pitchPointsPerNote = new Dictionary<int, Tuple<int, int, List<PitchPoint>>>();
+            const int pitchInterval = 5;
+            var targetNotes = BatchEditHelpers.ResolveTargetNotes(part, selectedNoteIds);
+            var targetIds = targetNotes.Select(n => n.Id).ToHashSet();
+            var positions = targetNotes.Select(n => n.Position + part.Position).ToHashSet();
+            var allPhrases = Execution.AppSession.Current.WorkGraph.TryGetRenderPhrases(partId, out var graphPhrases)
+                ? graphPhrases
+                : ImmutableArray<RenderPhrase>.Empty;
+            var phrases = allPhrases
+                .Where(phrase => phrase.notes.Any(n => positions.Contains(phrase.position + n.position)));
+
+            var pitchPointsPerNote = new Dictionary<int, (int StartTick, int EndTick, List<PitchPointDoc> Pitch)>();
             foreach (var phrase in phrases) {
                 var pitchStart = -phrase.leading;
-                //var ticks = Enumerable.Range(0, phrase.duration).Select(i => i * 5).ToArray();
                 var pitches = phrase.pitches;
                 var points = Enumerable.Zip(
                     Enumerable.Range(0, pitches.Length),
@@ -832,41 +940,33 @@ namespace OpenUtau.Core.Editing {
                     (i, pitch) => new Point(pitchStart + i * pitchInterval, pitch)
                 ).ToList();
 
-                //Reduce pitch point
                 var mustIncludeIndices = phrase.notes
                     .SelectMany(n => new[] {
                         n.position,
-                        n.duration>160 ? n.end-80 : n.position+n.duration/2 })
+                        n.duration > 160 ? n.end - 80 : n.position + n.duration / 2 })
                     .Select(t => (t - pitchStart) / pitchInterval)
                     .Prepend(0)
                     .Append(points.Count - 1)
                     .ToList();
-                //pairwise(mustIncludePointIndices) 
                 points = mustIncludeIndices.Zip(mustIncludeIndices.Skip(1),
                         (a, b) => simplifyShape(points.GetRange(a, b - a), 10))
                     .SelectMany(x => x).Append(points[^1]).ToList();
 
-                //determine where to distribute pitch point
                 int idx = 0;
-                //note_boundary[i] is the index of the first pitch point after the end of note i
                 var note_boundaries = new int[phrase.notes.Length + 1];
                 note_boundaries[0] = 2;
-                foreach (int i in Enumerable.Range(0, phrase.notes.Length)) {
+                for (int i = 0; i < phrase.notes.Length; i++) {
                     var note = phrase.notes[i];
-                    while (idx < points.Count
-                        && points[idx].X < note.end) {
+                    while (idx < points.Count && points[idx].X < note.end) {
                         idx++;
                     }
                     note_boundaries[i + 1] = idx;
                 }
-                //if there is zero point in the note, adjusted_boundaries is the index of the last zero point
-                //otherwise, it is the index of the pitch point with minimal y-distance to the note
                 var adjusted_boundaries = new int[phrase.notes.Length + 1];
                 adjusted_boundaries[0] = 2;
-                foreach (int i in Enumerable.Range(0, phrase.notes.Length - 1)) {
+                for (int i = 0; i < phrase.notes.Length - 1; i++) {
                     var note = phrase.notes[i];
                     var notePitch = note.tone * 100;
-                    //var zero_point = points.FindIndex(note_boundaries[i], note_boundaries[i + 1] - note_boundaries[i], p => p.Y == 0);
                     var zero_point = Enumerable.Range(0, note_boundaries[i + 1] - note_boundaries[i])
                         .Select(j => note_boundaries[i + 1] - 1 - j)
                         .Where(j => (points[j].Y - notePitch) * (points[j - 1].Y - notePitch) <= 0)
@@ -879,98 +979,102 @@ namespace OpenUtau.Core.Editing {
                     }
                 }
                 adjusted_boundaries[^1] = note_boundaries[^1];
-                //distribute pitch point to each note
-                foreach (int i in Enumerable.Range(0, phrase.notes.Length)) {
+                for (int i = 0; i < phrase.notes.Length; i++) {
                     var note = phrase.notes[i];
                     var pitch = points.GetRange(adjusted_boundaries[i] - 2, adjusted_boundaries[i + 1] - (adjusted_boundaries[i] - 2))
-                        .Select(p => new PitchPoint(
-                            (float)timeAxis.MsBetweenTickPos(note.position + part.position, p.X + part.position),
+                        .Select(p => new PitchPointDoc(
+                            (float)doc.TimeAxis.MsBetweenTickPos(note.position + part.Position, p.X + part.Position),
                             (float)(p.Y - note.tone * 100) / 10,
                             p.shape))
                         .ToList();
-                    pitchPointsPerNote[note.position + phrase.position - part.position]
-                        = Tuple.Create(
-                            points[adjusted_boundaries[i] - 2].X + phrase.position,
-                            points[adjusted_boundaries[i + 1] - 1].X + phrase.position,
-                            pitch);
-                }
-            }
-            docManager.StartUndoGroup("command.batch.note", true);
-            //Apply pitch points to notes
-            foreach (var note in notes) {
-                if (pitchPointsPerNote.TryGetValue(note.position, out var tickRangeAndPitch)) {
-                    var pitch = tickRangeAndPitch.Item3;
-                    docManager.ExecuteCmd(new ResetPitchPointsCommand(part, note));
-                    int index = 0;
-                    foreach (var point in pitch) {
-                        docManager.ExecuteCmd(new AddPitchPointCommand(part, note, point, index));
-                        index++;
+                    if (pitch.Count > 0) {
+                        var last = pitch[^1];
+                        pitch[^1] = last with { Y = 0 };
                     }
-                    docManager.ExecuteCmd(new DeletePitchPointCommand(part, note, index));
-                    docManager.ExecuteCmd(new DeletePitchPointCommand(part, note, index));
-                    var lastPitch = note.pitch.data[^1];
-                    docManager.ExecuteCmd(new MovePitchPointCommand(part, lastPitch, 0, -lastPitch.Y));
+                    pitchPointsPerNote[note.position + phrase.position - part.Position] = (
+                        points[adjusted_boundaries[i] - 2].X + phrase.position,
+                        points[adjusted_boundaries[i + 1] - 1].X + phrase.position,
+                        pitch);
+                }
+            }
 
+            docManager.ExecuteDocEdit(current => ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
+                var builder = ImmutableArray.CreateBuilder<NoteDoc>(vp.Notes.Length);
+                var pitdRanges = new List<(int start, int end)>();
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    var note = vp.Notes[i];
+                    if (targetIds.Contains(note.Id)) {
+                        if (pitchPointsPerNote.TryGetValue(note.Position, out var tickRangeAndPitch)) {
+                            note = note with {
+                                Pitch = new PitchDoc(tickRangeAndPitch.Pitch.ToImmutableArray(), SnapFirst: true),
+                            };
+                            pitdRanges.Add((tickRangeAndPitch.StartTick - vp.Position, tickRangeAndPitch.EndTick - vp.Position));
+                        }
+                        if (note.Vibrato.Length > 0) {
+                            note = note with { Vibrato = note.Vibrato with { Length = 0 } };
+                        }
+                        if (note.PhonemeExpressions.Any(e => e.Abbr == Format.Ustx.MODP)) {
+                            note = note with {
+                                PhonemeExpressions = note.PhonemeExpressions
+                                    .Where(e => e.Abbr != Format.Ustx.MODP)
+                                    .ToImmutableArray(),
+                            };
+                        }
+                    }
+                    builder.Add(note);
                 }
-            }
-            //Erase PITD curve that has been converted to pitch points
-            foreach (var note in notes) {
-                if (pitchPointsPerNote.TryGetValue(note.position, out var tickRangeAndPitch)) {
-                    var start = tickRangeAndPitch.Item1 - part.position;
-                    var end = tickRangeAndPitch.Item2 - part.position;
-                    docManager.ExecuteCmd(new PasteCurveCommand(project, part, Format.Ustx.PITD,
-                        start, 0,
-                        end, 0));
+                var updated = vp with { Notes = builder.MoveToImmutable() };
+                if (pitdRanges.Count > 0) {
+                    foreach (var (start, end) in pitdRanges) {
+                        var patched = BatchEditHelpers.PasteCurveRange(current, updated, Format.Ustx.PITD, start, 0, end, 0);
+                        int idx = -1;
+                        for (int c = 0; c < updated.Curves.Length; c++) {
+                            if (updated.Curves[c].Abbr == Format.Ustx.PITD) {
+                                idx = c;
+                                break;
+                            }
+                        }
+                        updated = idx >= 0
+                            ? updated with { Curves = updated.Curves.SetItem(idx, patched) }
+                            : updated with { Curves = updated.Curves.Add(patched) };
+                    }
                 }
-            }
-            //Clear vibratos for selected notes
-            foreach (var note in notes) {
-                if (note.vibrato.length > 0) {
-                    docManager.ExecuteCmd(new VibratoLengthCommand(part, note, 0));
-                }
-            }
-            //Clear MOD+ expressions for selected notes
-            docManager.ExecuteCmd(new SetNotesSameExpressionCommand(project, project.tracks[part.trackNo], part, notes, "mod+", null));
-            docManager.EndUndoGroup();
+                return updated;
+            }), nameKey: "command.batch.note", validateOptions: BatchEditHelpers.PartValidateOptions(partId, skipPhonemizer: true, skipPhoneme: true));
         }
     }
 
     public class RefreshRealCurves : BatchEdit {
         public virtual string Name => name;
-
         public bool IsAsync => true;
+        private readonly string name = "pianoroll.menu.notes.refreshrealcurves";
 
-        private string name;
-
-        public RefreshRealCurves() {
-            name = "pianoroll.menu.notes.refreshrealcurves";
-        }
-
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            RunAsync(
-                project, part, selectedNotes, docManager,
-                (current, total) => { }, CancellationToken.None);
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            RunAsync(doc, partId, selectedNoteIds, docManager, (_, _) => { }, CancellationToken.None);
         }
 
         public void RunAsync(
-            UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager,
+            ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager,
             Action<int, int> setProgressCallback, CancellationToken cancellationToken) {
-            var renderer = project.tracks[part.trackNo].RendererSettings.Renderer;
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part)) {
+                return;
+            }
+            var track = doc.GetTrackByNo(part.TrackNo);
+            var renderer = BatchEditHelpers.ResolveRenderer(track);
             if (renderer == null || !renderer.SupportsRealCurve) {
-                docManager.ExecuteCmd(new ErrorMessageNotification("Not supported"));
+                docManager.Post(new ErrorMessageNotification("Not supported"));
                 return;
             }
 
-            // Same reason as LoadRenderedPitch: the variance runs need the locks the
-            // pre-render pass holds for whole audio phrases.
             using var preRenderHold = PlaybackManager.Inst.HoldPreRender();
-            var partPhrases = Execution.AppSession.Current.WorkGraph.GetRenderPhrases(part);
+            var partPhrases = Execution.AppSession.Current.WorkGraph.TryGetRenderPhrases(partId, out var graphPhrases)
+                ? graphPhrases
+                : ImmutableArray<RenderPhrase>.Empty;
             int finished = 0;
-            setProgressCallback(0, partPhrases.Count);
-            var curveDict = new Dictionary<string, UCurve?>();
+            setProgressCallback(0, partPhrases.Length);
             var newXsDict = new Dictionary<string, List<int>>();
             var newYsDict = new Dictionary<string, List<int>>();
-            for (int ph_i = 0; ph_i < partPhrases.Count; ++ph_i) {
+            for (int ph_i = 0; ph_i < partPhrases.Length; ++ph_i) {
                 var phrase = partPhrases[ph_i];
                 var results = renderer.LoadRenderedRealCurves(phrase);
                 if (results.Count == 0) {
@@ -978,15 +1082,13 @@ namespace OpenUtau.Core.Editing {
                 }
                 if (cancellationToken.IsCancellationRequested) break;
                 foreach (var result in results) {
-                    if (!curveDict.ContainsKey(result.abbr)) {
-                        var curve = part.curves.FirstOrDefault(c => c.abbr == result.abbr);
-                        curveDict[result.abbr] = curve;
-                        newXsDict[result.abbr] = new List<int>();
+                    if (!newXsDict.TryGetValue(result.abbr, out var xs)) {
+                        xs = new List<int>();
+                        newXsDict[result.abbr] = xs;
                         newYsDict[result.abbr] = new List<int>();
                     }
-                    var xs = newXsDict[result.abbr];
                     var ys = newYsDict[result.abbr];
-                    var ticks = result.ticks.Select(t => phrase.position - part.position + (int)t).ToArray();
+                    var ticks = result.ticks.Select(t => phrase.position - part.Position + (int)t).ToArray();
                     if (ticks.Length == 0) {
                         continue;
                     }
@@ -1000,22 +1102,35 @@ namespace OpenUtau.Core.Editing {
                     ys.AddRange(result.values.Select(v => (int)(v * 1000.0)));
                 }
                 finished += 1;
-                setProgressCallback(finished, partPhrases.Count);
+                setProgressCallback(finished, partPhrases.Length);
             }
 
+            if (newXsDict.Count == 0) {
+                return;
+            }
+            var validateOptions = BatchEditHelpers.PartValidateOptions(partId, skipPhonemizer: true, skipPhoneme: true);
             Execution.AppSession.Current.Lanes.Ui.TryPost(() => {
-                var commands = curveDict
-                    .Select(kv => new MergedSetCurveCommand(
-                        project, part, kv.Key,
-                        kv.Value?.realXs.ToArray() ?? Array.Empty<int>(),
-                        kv.Value?.realYs.ToArray() ?? Array.Empty<int>(),
-                        newXsDict[kv.Key].ToArray(),
-                        newYsDict[kv.Key].ToArray(),
-                        true))
-                    .ToList();
-                docManager.StartUndoGroup("command.batch.note", true);
-                commands.ForEach(docManager.ExecuteCmd);
-                docManager.EndUndoGroup();
+                docManager.ExecuteDocEdit(current => ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
+                    var curves = vp.Curves;
+                    foreach (var kv in newXsDict) {
+                        string abbr = kv.Key;
+                        var realXs = kv.Value.ToImmutableArray();
+                        var realYs = newYsDict[abbr].ToImmutableArray();
+                        int idx = -1;
+                        for (int i = 0; i < curves.Length; i++) {
+                            if (curves[i].Abbr == abbr) {
+                                idx = i;
+                                break;
+                            }
+                        }
+                        if (idx >= 0) {
+                            curves = curves.SetItem(idx, curves[idx] with { RealXs = realXs, RealYs = realYs });
+                        } else {
+                            curves = curves.Add(new CurveDoc(abbr, ImmutableArray<int>.Empty, ImmutableArray<int>.Empty, realXs, realYs));
+                        }
+                    }
+                    return vp with { Curves = curves };
+                }), nameKey: "command.batch.note", validateOptions: validateOptions);
             });
         }
     }

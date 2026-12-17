@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
 using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.Core.Doc {
@@ -123,8 +124,54 @@ namespace OpenUtau.Core.Doc {
             return cache.Map.TryGetValue(id, out part);
         }
 
+        public bool TryGetVoicePart(Guid id, [NotNullWhen(true)] out VoicePartDoc? part) {
+            if (TryGetPart(id, out var p) && p is VoicePartDoc vp) {
+                part = vp;
+                return true;
+            }
+            part = null;
+            return false;
+        }
+
         public TrackDoc? GetTrackByNo(int trackNo) {
             return trackNo >= 0 && trackNo < Tracks.Length ? Tracks[trackNo] : null;
+        }
+
+        public bool TryGetExpression(string abbr, [NotNullWhen(true)] out ExpressionDescriptorDoc? expression) {
+            for (int i = 0; i < Expressions.Length; i++) {
+                if (Expressions[i].Key == abbr) {
+                    expression = Expressions[i].Value;
+                    return true;
+                }
+            }
+            expression = null;
+            return false;
+        }
+
+        public bool TryGetTrackExpression(int trackNo, string abbr, [NotNullWhen(true)] out ExpressionDescriptorDoc? expression) {
+            var track = GetTrackByNo(trackNo);
+            if (track != null) {
+                if ((abbr == Format.Ustx.CLR || abbr == Format.Ustx.CLRY) &&
+                    !track.VoiceColorNames.IsDefaultOrEmpty &&
+                    TryGetExpression(abbr, out var baseClr)) {
+                    int max = track.VoiceColorNames.Length - 1;
+                    expression = baseClr with {
+                        Options = track.VoiceColorNames,
+                        Max = max,
+                        CustomDefaultValue = Math.Clamp(baseClr.CustomDefaultValue, baseClr.Min, max),
+                    };
+                    return true;
+                }
+                if (!track.TrackExpressions.IsDefaultOrEmpty) {
+                    for (int i = 0; i < track.TrackExpressions.Length; i++) {
+                        if (track.TrackExpressions[i].Abbr == abbr) {
+                            expression = track.TrackExpressions[i];
+                            return true;
+                        }
+                    }
+                }
+            }
+            return TryGetExpression(abbr, out expression);
         }
     }
 
@@ -184,11 +231,16 @@ namespace OpenUtau.Core.Doc {
         public int MsPosToTickPos(double ms) => axis.MsPosToTickPos(ms);
         public double MsBetweenTickPos(double tickPos, double tickEnd) => axis.MsBetweenTickPos(tickPos, tickEnd);
         public int TicksBetweenMsPos(double msPos, double msEnd) => axis.TicksBetweenMsPos(msPos, msEnd);
+        public double GetBpmAtTick(int tick) => axis.GetBpmAtTick(tick);
         public void TickPosToBarBeat(int tick, out int bar, out int beat, out int remainingTicks)
             => axis.TickPosToBarBeat(tick, out bar, out beat, out remainingTicks);
         public int BarBeatToTickPos(int bar, int beat) => axis.BarBeatToTickPos(bar, beat);
         public TimeSignaturePoint TimeSignatureAtBar(int bar) {
             var ts = axis.TimeSignatureAtBar(bar);
+            return new TimeSignaturePoint(ts.barPosition, ts.beatPerBar, ts.beatUnit);
+        }
+        public TimeSignaturePoint TimeSignatureAtTick(int tick) {
+            var ts = axis.TimeSignatureAtTick(tick);
             return new TimeSignaturePoint(ts.barPosition, ts.beatPerBar, ts.beatUnit);
         }
         public TimeAxis CloneTimeAxis() => axis.Clone();
@@ -218,7 +270,27 @@ namespace OpenUtau.Core.Doc {
         double ReverbSize,
         double ReverbDamp,
         double ReverbWet,
-        double ReverbPreDelayMs);
+        double ReverbPreDelayMs) {
+        public static MixFxDoc CreateDefault(bool enabled = false) => new MixFxDoc(
+            Enabled: enabled,
+            EqEnabled: true,
+            CompEnabled: true,
+            ReverbEnabled: true,
+            EqPreset: "vocal_air",
+            CompPreset: "gentle",
+            ReverbPreset: "small_room",
+            EqLowDb: 0.0,
+            EqMidFreq: 3000.0,
+            EqMidDb: 1.5,
+            EqHighDb: 3.0,
+            CompThresholdDb: -18.0,
+            CompRatio: 2.0,
+            CompMakeupDb: 2.5,
+            ReverbSize: 0.30,
+            ReverbDamp: 0.7,
+            ReverbWet: 1.0,
+            ReverbPreDelayMs: 0.0);
+    }
 
     public sealed record TrackDoc(
         Guid Id,
@@ -248,6 +320,8 @@ namespace OpenUtau.Core.Doc {
             int Position,
             int Duration) {
         public int End => Position + Duration;
+        public abstract int GetMinDurTick(ProjectDoc doc);
+        public abstract int GetMaxPosiTick(ProjectDoc doc);
     }
 
     public sealed record VoicePartDoc(
@@ -261,6 +335,23 @@ namespace OpenUtau.Core.Doc {
             ImmutableArray<CurveDoc> Curves,
             ImmutableArray<MaskedCurveDoc> MaskedCurves)
         : PartDoc(Id, Name, Comment, TrackNo, Position, Duration) {
+        public override int GetMinDurTick(ProjectDoc doc) {
+            int endTicks = Position + (Notes.Length > 0 ? Notes[^1].End : 1);
+            doc.TimeAxis.TickPosToBarBeat(endTicks, out int bar, out int beat, out _);
+            return doc.TimeAxis.BarBeatToTickPos(bar, beat + 1) - Position;
+        }
+
+        public override int GetMaxPosiTick(ProjectDoc doc) {
+            int maxStartTick = Position + (Notes.Length > 0 ? Notes[0].Position : Duration);
+            doc.TimeAxis.TickPosToBarBeat(maxStartTick, out int bar, out int beat, out _);
+            return doc.TimeAxis.BarBeatToTickPos(bar, beat - 1);
+        }
+
+        public int GetMinDurTickForNoteEdit(ProjectDoc doc, int noteEnd) {
+            doc.TimeAxis.TickPosToBarBeat(Position + noteEnd - 1, out int bar, out _, out _);
+            return doc.TimeAxis.BarBeatToTickPos(bar + 2, 0) - Position;
+        }
+
         public CurveDoc? FindCurve(string abbr) {
             for (int i = 0; i < Curves.Length; i++) {
                 if (Curves[i].Abbr == abbr) {
@@ -294,7 +385,10 @@ namespace OpenUtau.Core.Doc {
             int Trim,
             int FadeIn,
             int FadeOut)
-        : PartDoc(Id, Name, Comment, TrackNo, Position, Duration);
+        : PartDoc(Id, Name, Comment, TrackNo, Position, Duration) {
+        public override int GetMinDurTick(ProjectDoc doc) => doc.Resolution;
+        public override int GetMaxPosiTick(ProjectDoc doc) => End - doc.Resolution;
+    }
 
     // --- Notes, Expressions & Curves ---
 
@@ -312,6 +406,21 @@ namespace OpenUtau.Core.Doc {
             ImmutableArray<PhonemeOverrideDoc> PhonemeOverrides) {
         public int End => Position + Duration;
         public float AdjustedTone => Tone + Tuning / 100f;
+
+        public static NoteDoc CreateDefault(int tone, int position, int duration, string? lyric = null) {
+            return new NoteDoc(
+                Id: Guid.NewGuid(),
+                Position: position,
+                Duration: duration,
+                Tone: tone,
+                Tuning: 0,
+                Lyric: lyric ?? Util.NotePresets.Default.DefaultLyric,
+                Pitch: PitchDoc.CreateDefault(),
+                Vibrato: VibratoDoc.CreateDefault(duration),
+                PhonemizerOverride: null,
+                PhonemeExpressions: ImmutableArray<NoteExpressionDoc>.Empty,
+                PhonemeOverrides: ImmutableArray<PhonemeOverrideDoc>.Empty);
+        }
     }
 
     public sealed record ExpressionDescriptorDoc(
@@ -325,7 +434,9 @@ namespace OpenUtau.Core.Doc {
         bool IsFlag,
         string? Flag,
         ImmutableArray<string> Options,
-        bool SkipOutputIfDefault);
+        bool SkipOutputIfDefault) {
+        public override string ToString() => $"{Abbr.ToUpper()}: {Name}";
+    }
 
     public sealed record ExpressionGraphDoc(
         string Id,
@@ -371,10 +482,105 @@ namespace OpenUtau.Core.Doc {
         float Drift,
         float VolLink) {
         public float NormalizedStart => 1f - Length / 100f;
+
+        public Vector2 Evaluate(float nPos, float nPeriod, NoteDoc note) {
+            float nStart = NormalizedStart;
+            float nIn = Length / 100f * In / 100f;
+            float nInPos = nStart + nIn;
+            float nOut = Length / 100f * Out / 100f;
+            float nOutPos = 1f - nOut;
+            float t = (nPos - nStart) / nPeriod + Shift / 100f;
+            float y = (float)Math.Sin(2 * Math.PI * t) * Depth + (Depth / 100 * Drift);
+            if (nPos < nStart) {
+                y = 0;
+            } else if (nPos < nInPos) {
+                y *= (nPos - nStart) / nIn;
+            } else if (nPos > nOutPos) {
+                y *= (1f - nPos) / nOut;
+            }
+            return new Vector2(note.Position + note.Duration * nPos, note.AdjustedTone + y / 100f);
+        }
+
+        public Vector2 GetEnvelopeStart(NoteDoc note) =>
+            new Vector2(note.Position + note.Duration * NormalizedStart, note.Tone - 3f);
+
+        public Vector2 GetEnvelopeFadeIn(NoteDoc note) =>
+            new Vector2(note.Position + note.Duration * (NormalizedStart + Length / 100f * In / 100f), note.Tone - 3f + Depth / 50f);
+
+        public Vector2 GetEnvelopeFadeOut(NoteDoc note) =>
+            new Vector2(note.Position + note.Duration * (1f - Length / 100f * Out / 100f), note.Tone - 3f + Depth / 50f);
+
+        public Vector2 GetEnvelopeEnd(NoteDoc note) =>
+            new Vector2(note.Position + note.Duration, note.Tone - 3f);
+
+        public Vector2 GetToggle(NoteDoc note) =>
+            new Vector2(note.Position + note.Duration, note.Tone - 1.5f);
+
+        public void GetPeriodStartEnd(TimeAxisDoc timeAxis, NoteDoc note, double notePositionMs, out Vector2 start, out Vector2 end) {
+            float periodTick = timeAxis.TicksBetweenMsPos(notePositionMs, notePositionMs + Period);
+            float shiftTick = periodTick * Shift / 100f;
+            start = new Vector2(note.Position + note.Duration * NormalizedStart + shiftTick, note.Tone - 3.5f);
+            end = new Vector2(note.Position + note.Duration * NormalizedStart + shiftTick + periodTick, note.Tone - 3.5f);
+        }
+
+        public static VibratoDoc CreateDefault(int noteDuration = 0) {
+            var preset = Util.NotePresets.Default.DefaultVibrato;
+            float length = Util.NotePresets.Default.AutoVibratoToggle &&
+                noteDuration >= Util.NotePresets.Default.AutoVibratoNoteDuration
+                ? preset.VibratoLength
+                : 0f;
+            return new VibratoDoc(
+                Length: length,
+                Period: preset.VibratoPeriod,
+                Depth: preset.VibratoDepth,
+                In: preset.VibratoIn,
+                Out: preset.VibratoOut,
+                Shift: preset.VibratoShift,
+                Drift: preset.VibratoDrift,
+                VolLink: preset.VibratoVolLink);
+        }
     }
 
     public sealed record PitchDoc(ImmutableArray<PitchPointDoc> Data, bool SnapFirst) {
         public static PitchDoc Empty { get; } = new PitchDoc(ImmutableArray<PitchPointDoc>.Empty, SnapFirst: true);
+
+        public static PitchDoc CreateDefault() {
+            int start = Util.NotePresets.Default.DefaultPortamento.PortamentoStart;
+            int length = Util.NotePresets.Default.DefaultPortamento.PortamentoLength;
+            var shape = Util.NotePresets.Default.DefaultPitchShape;
+            return new PitchDoc(
+                ImmutableArray.Create(
+                    new PitchPointDoc(start, 0, shape),
+                    new PitchPointDoc(start + length, 0, shape)),
+                SnapFirst: true);
+        }
+
+        public double? Sample(TimeAxisDoc timeAxis, int partPosition, double notePositionMs, float? snappedFirstY, double tick) {
+            if (Data.Length == 0) {
+                return null;
+            }
+            float GetY(int idx) => idx == 0 && snappedFirstY.HasValue ? snappedFirstY.Value : Data[idx].Y;
+            for (int i = 0; i < Data.Length - 1; i++) {
+                var p1 = Data[i];
+                int t1 = timeAxis.MsPosToTickPos(notePositionMs + p1.X) - partPosition;
+                var p2 = Data[i + 1];
+                int t2 = timeAxis.MsPosToTickPos(notePositionMs + p2.X) - partPosition;
+                if (t1 <= tick && tick <= t2) {
+                    return MusicMath.InterpolateShape(t1, t2, GetY(i), GetY(i + 1), tick, p1.Shape) * 10;
+                }
+            }
+            var pFirst = Data[0];
+            int tFirst = timeAxis.MsPosToTickPos(notePositionMs + pFirst.X) - partPosition;
+            if (tick < tFirst) {
+                return GetY(0) * 10;
+            }
+            var pLast = Data[^1];
+            int tLast = timeAxis.MsPosToTickPos(notePositionMs + pLast.X) - partPosition;
+            if (tick > tLast) {
+                return GetY(Data.Length - 1) * 10;
+            }
+            return null;
+        }
     }
 
     public sealed record CurveDoc(
