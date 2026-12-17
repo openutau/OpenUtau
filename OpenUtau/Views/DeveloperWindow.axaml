@@ -39,7 +39,7 @@
         </ListBox.ItemTemplate>
       </ListBox>
       <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Left" Spacing="10">
-        <TextBox Name="FilterTextBox" Margin="0" Width="240" Text="{Binding Filter}" Watermark="{DynamicResource debug.filter}"/>
+        <TextBox Name="FilterTextBox" Margin="0" Width="240" Text="{Binding Filter}" PlaceholderText="{DynamicResource debug.filter}"/>
         <ComboBox Margin="0" SelectedIndex="{Binding LogEventLevelIndex}" ToolTip.Tip="{DynamicResource debug.filter.level}">
           <ComboBoxItem Content="Verbose"/>
           <ComboBoxItem Content="Debug"/>
