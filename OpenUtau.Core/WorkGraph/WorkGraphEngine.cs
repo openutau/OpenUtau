@@ -99,7 +99,7 @@ namespace OpenUtau.Core.WorkGraph {
             if (!BackgroundDocWorkerEnabled || Volatile.Read(ref disposed) != 0) {
                 return false;
             }
-            var partId = request.part.Id;
+            var partId = request.partId;
             request.resolveTrackPhonemizer = () => GetOrCreateTrackPhonemizer(request.trackId, request.trackPhonemizerId);
             request.resolveOverridePhonemizer = name => GetOrCreateOverridePhonemizer(partId, name);
             _ = phonemizeCoalescer.EnqueueAsync(partId, async ct => {

@@ -11,7 +11,7 @@ using Serilog;
 namespace OpenUtau.Api {
     internal class PhonemizerRequest {
         public USinger singer;
-        public UVoicePart part;
+        public Guid partId;
         public long timestamp;
         public int[] noteIndexes;
         public Phonemizer.Note[][] notes;
@@ -25,7 +25,7 @@ namespace OpenUtau.Api {
     }
 
     internal class PhonemizerResponse {
-        public UVoicePart part;
+        public Guid partId;
         public long timestamp;
         public int[] noteIndexes;
         public Phonemizer.Phoneme[][] phonemes;
@@ -44,7 +44,7 @@ namespace OpenUtau.Api {
             if (request.singer == null || trackPhonemizer == null) {
                 return ValueTask.FromResult(new PhonemizerResponse() {
                     noteIndexes = request.noteIndexes,
-                    part = request.part,
+                    partId = request.partId,
                     phonemes = new Phonemizer.Phoneme[][] { },
                     timestamp = request.timestamp,
                 });
@@ -177,7 +177,7 @@ namespace OpenUtau.Api {
 
             return ValueTask.FromResult(new PhonemizerResponse() {
                 noteIndexes = request.noteIndexes,
-                part = request.part,
+                partId = request.partId,
                 phonemes = result.ToArray(),
                 timestamp = request.timestamp,
             });

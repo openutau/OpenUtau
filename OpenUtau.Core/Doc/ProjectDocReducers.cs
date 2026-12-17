@@ -571,7 +571,7 @@ namespace OpenUtau.Core.Doc {
             return -1;
         }
 
-        private static int CompareNotes(NoteDoc a, NoteDoc b) {
+        internal static int CompareNotes(NoteDoc a, NoteDoc b) {
             int cmp = a.Position.CompareTo(b.Position);
             if (cmp != 0) {
                 return cmp;

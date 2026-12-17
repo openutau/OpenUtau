@@ -19,8 +19,11 @@ namespace OpenUtau.Core {
     public struct ValidateOptions {
         public bool SkipTiming;
         public UPart Part;
+        public Guid? PartId;
         public bool SkipPhonemizer;
         public bool SkipPhoneme;
+
+        public Guid? TargetPartId => PartId ?? Part?.Id;
     }
 
     public class DocManager : SingletonBase<DocManager> {
@@ -616,9 +619,11 @@ namespace OpenUtau.Core {
 
         /// <summary>Validation that covers both: skip a step only if both skip it.</summary>
         static ValidateOptions Merge(ValidateOptions a, ValidateOptions b) {
+            var aId = a.TargetPartId;
+            var bId = b.TargetPartId;
             return new ValidateOptions {
                 SkipTiming = a.SkipTiming && b.SkipTiming,
-                Part = a.Part == b.Part ? a.Part : null,
+                PartId = aId == bId ? aId : null,
                 SkipPhonemizer = a.SkipPhonemizer && b.SkipPhonemizer,
                 SkipPhoneme = a.SkipPhoneme && b.SkipPhoneme,
             };
@@ -682,6 +687,45 @@ namespace OpenUtau.Core {
             ScheduleRealCurveRefresh(undoGroup.Commands);
             undoGroup = null;
             ExecuteCmd(new PreRenderNotification());
+        }
+
+        /// <summary>
+        /// Applies a pure <see cref="Doc.ProjectDoc"/> reducer without recording undo.
+        /// Still notifies subscribers and runs validation if specified.
+        /// </summary>
+        public void ApplyTransientDocEdit(
+            Func<Doc.ProjectDoc, Doc.ProjectDoc> reducer,
+            ValidateOptions? validateOptions = null,
+            bool preRender = true) {
+            ArgumentNullException.ThrowIfNull(reducer);
+            var uiThread = Volatile.Read(ref mainThread);
+            if (uiThread != null && uiThread != Thread.CurrentThread && Volatile.Read(ref hasUiPoster)) {
+                Execution.AppSession.Current.Lanes.Ui.TryPost(() => ApplyTransientDocEdit(reducer, validateOptions, preRender));
+                return;
+            }
+            Execution.ThreadGuard.AssertUi();
+            RealTimePitchGenerationService.SuppressCallbacks = true;
+            try {
+                var before = EnsureDocSynced();
+                var after = reducer(before);
+                if (ReferenceEquals(before, after)) {
+                    return;
+                }
+                lock (Project) {
+                    Doc.MutableProjectBridge.ApplyToMutable(Project, before, after);
+                }
+                PublishReducedDoc(after);
+                if (validateOptions != null) {
+                    Project.Validate(validateOptions.Value);
+                    RenderView.Inst.InvalidateAll();
+                    if (preRender) {
+                        ExecuteCmd(new PreRenderNotification());
+                    }
+                }
+                Publish(new ValidateProjectNotification());
+            } finally {
+                RealTimePitchGenerationService.SuppressCallbacks = false;
+            }
         }
 
         /// <summary>

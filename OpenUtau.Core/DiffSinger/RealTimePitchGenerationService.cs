@@ -32,7 +32,7 @@ namespace OpenUtau.Core.DiffSinger {
 
         readonly object scheduleLock = new();
         readonly Dictionary<Guid, CancellationTokenSource> debounceTokens = new();
-        readonly Dictionary<Guid, HashSet<UNote>> pendingNotesByPart = new();
+        readonly Dictionary<Guid, HashSet<Guid>> pendingNotesByPart = new();
         readonly HashSet<Guid> lyricPendingParts = new();
         readonly LoadRenderedPitch pitchLoader = new();
 
@@ -111,11 +111,13 @@ namespace OpenUtau.Core.DiffSinger {
                 return;
             }
             if (!pendingNotesByPart.TryGetValue(partId, out var set)) {
-                set = new HashSet<UNote>();
+                set = new HashSet<Guid>();
                 pendingNotesByPart[partId] = set;
             }
             foreach (var note in notes) {
-                set.Add(note);
+                if (note != null) {
+                    set.Add(note.Id);
+                }
             }
         }
 
@@ -167,35 +169,17 @@ namespace OpenUtau.Core.DiffSinger {
             if (!IsDiffSingerPart(doc, partId)) {
                 return;
             }
-            var project = DocManager.Inst.Project;
-            if (project == null) {
-                return;
-            }
-            UVoicePart? part;
-            lock (project) {
-                part = project.parts.OfType<UVoicePart>().FirstOrDefault(p => p.Id == partId);
-            }
-            if (part == null) {
-                return;
-            }
-            List<UNote> affectedNotes;
+            List<Guid> affectedNoteIds;
             lock (scheduleLock) {
                 if (!pendingNotesByPart.TryGetValue(partId, out var set) || set.Count == 0) {
                     return;
                 }
-                affectedNotes = set.ToList();
+                affectedNoteIds = set.ToList();
                 pendingNotesByPart.Remove(partId);
-            }
-            affectedNotes = affectedNotes
-                .Where(n => n != null)
-                .Distinct()
-                .ToList();
-            if (affectedNotes.Count == 0) {
-                return;
             }
             try {
                 pitchLoader.RunLive(
-                    project, part, affectedNotes,
+                    doc, partId, affectedNoteIds,
                     DocManager.Inst,
                     cancellationToken,
                     settings.PitchSteps,

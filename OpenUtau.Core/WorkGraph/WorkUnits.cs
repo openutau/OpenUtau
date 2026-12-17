@@ -212,8 +212,13 @@ namespace OpenUtau.Core.WorkGraph {
         bool HasAttackTimeDelta = false,
         bool HasReleaseTimeDelta = false,
         bool HasOverlapDelta = false,
-        ImmutableArray<Vector2> Envelope = default) {
+        ImmutableArray<Vector2> Envelope = default,
+        string RawPhoneme = "",
+        double AutoPreutter = 0,
+        double AutoOverlap = 0,
+        double MaxOtoPreutter = 0) {
         public int End => Position + Duration;
+        public double EndMs => PositionMs + DurationMs;
     }
 
     /// <summary>
@@ -288,7 +293,11 @@ namespace OpenUtau.Core.WorkGraph {
                     HasAttackTimeDelta: p.attackTimeDelta.HasValue,
                     HasReleaseTimeDelta: p.releaseTimeDelta.HasValue,
                     HasOverlapDelta: p.overlapDelta.HasValue,
-                    Envelope: env));
+                    Envelope: env,
+                    RawPhoneme: p.rawPhoneme ?? string.Empty,
+                    AutoPreutter: p.autoPreutter,
+                    AutoOverlap: p.autoOverlap,
+                    MaxOtoPreutter: p.maxOtoPreutter));
             }
             return new LivePhonemeSnapshot(part.Id, builder.ToImmutable());
         }

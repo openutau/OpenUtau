@@ -126,6 +126,17 @@ namespace OpenUtau.Core.Doc {
         public TrackDoc? GetTrackByNo(int trackNo) {
             return trackNo >= 0 && trackNo < Tracks.Length ? Tracks[trackNo] : null;
         }
+
+        public bool TryGetExpression(string abbr, [NotNullWhen(true)] out ExpressionDescriptorDoc? expression) {
+            for (int i = 0; i < Expressions.Length; i++) {
+                if (Expressions[i].Key == abbr) {
+                    expression = Expressions[i].Value;
+                    return true;
+                }
+            }
+            expression = null;
+            return false;
+        }
     }
 
     // --- TimeAxis ---
@@ -184,6 +195,7 @@ namespace OpenUtau.Core.Doc {
         public int MsPosToTickPos(double ms) => axis.MsPosToTickPos(ms);
         public double MsBetweenTickPos(double tickPos, double tickEnd) => axis.MsBetweenTickPos(tickPos, tickEnd);
         public int TicksBetweenMsPos(double msPos, double msEnd) => axis.TicksBetweenMsPos(msPos, msEnd);
+        public double GetBpmAtTick(int tick) => axis.GetBpmAtTick(tick);
         public void TickPosToBarBeat(int tick, out int bar, out int beat, out int remainingTicks)
             => axis.TickPosToBarBeat(tick, out bar, out beat, out remainingTicks);
         public int BarBeatToTickPos(int bar, int beat) => axis.BarBeatToTickPos(bar, beat);
@@ -312,6 +324,21 @@ namespace OpenUtau.Core.Doc {
             ImmutableArray<PhonemeOverrideDoc> PhonemeOverrides) {
         public int End => Position + Duration;
         public float AdjustedTone => Tone + Tuning / 100f;
+
+        public static NoteDoc CreateDefault(int tone, int position, int duration, string? lyric = null) {
+            return new NoteDoc(
+                Id: Guid.NewGuid(),
+                Position: position,
+                Duration: duration,
+                Tone: tone,
+                Tuning: 0,
+                Lyric: lyric ?? Util.NotePresets.Default.DefaultLyric,
+                Pitch: PitchDoc.CreateDefault(),
+                Vibrato: VibratoDoc.CreateDefault(duration),
+                PhonemizerOverride: null,
+                PhonemeExpressions: ImmutableArray<NoteExpressionDoc>.Empty,
+                PhonemeOverrides: ImmutableArray<PhonemeOverrideDoc>.Empty);
+        }
     }
 
     public sealed record ExpressionDescriptorDoc(
@@ -371,10 +398,38 @@ namespace OpenUtau.Core.Doc {
         float Drift,
         float VolLink) {
         public float NormalizedStart => 1f - Length / 100f;
+
+        public static VibratoDoc CreateDefault(int noteDuration = 0) {
+            var preset = Util.NotePresets.Default.DefaultVibrato;
+            float length = Util.NotePresets.Default.AutoVibratoToggle &&
+                noteDuration >= Util.NotePresets.Default.AutoVibratoNoteDuration
+                ? preset.VibratoLength
+                : 0f;
+            return new VibratoDoc(
+                Length: length,
+                Period: preset.VibratoPeriod,
+                Depth: preset.VibratoDepth,
+                In: preset.VibratoIn,
+                Out: preset.VibratoOut,
+                Shift: preset.VibratoShift,
+                Drift: preset.VibratoDrift,
+                VolLink: preset.VibratoVolLink);
+        }
     }
 
     public sealed record PitchDoc(ImmutableArray<PitchPointDoc> Data, bool SnapFirst) {
         public static PitchDoc Empty { get; } = new PitchDoc(ImmutableArray<PitchPointDoc>.Empty, SnapFirst: true);
+
+        public static PitchDoc CreateDefault() {
+            int start = Util.NotePresets.Default.DefaultPortamento.PortamentoStart;
+            int length = Util.NotePresets.Default.DefaultPortamento.PortamentoLength;
+            var shape = Util.NotePresets.Default.DefaultPitchShape;
+            return new PitchDoc(
+                ImmutableArray.Create(
+                    new PitchPointDoc(start, 0, shape),
+                    new PitchPointDoc(start + length, 0, shape)),
+                SnapFirst: true);
+        }
     }
 
     public sealed record CurveDoc(

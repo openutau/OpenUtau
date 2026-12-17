@@ -189,7 +189,7 @@ namespace OpenUtau.Core.Ustx {
 
                 var request = new PhonemizerRequest() {
                     singer = track.Singer,
-                    part = this,
+                    partId = Id,
                     timestamp = DateTime.Now.ToFileTimeUtc(),
                     noteIndexes = noteIndexes.ToArray(),
                     notes = groups.ToArray(),
@@ -382,15 +382,17 @@ namespace OpenUtau.Core.Ustx {
         }
 
         private static void ApplyPhonemizerResponse(PhonemizerResponse response) {
-            if (DocManager.Inst.Project.parts.Contains(response.part)) {
-                response.part.SetPhonemizerResponse(response);
+            var project = DocManager.Inst.Project;
+            var voicePart = project?.parts.FirstOrDefault(p => p.Id == response.partId) as UVoicePart;
+            if (voicePart != null) {
+                voicePart.SetPhonemizerResponse(response);
             }
-            DocManager.Inst.Project.Validate(new ValidateOptions {
+            project?.Validate(new ValidateOptions {
                 SkipTiming = true,
-                Part = response.part,
+                PartId = response.partId,
                 SkipPhonemizer = true,
             });
-            DocManager.Inst.ExecuteCmd(new PhonemizedNotification(response.part.Id));
+            DocManager.Inst.ExecuteCmd(new PhonemizedNotification(response.partId));
         }
 
         public override UPart Clone() {

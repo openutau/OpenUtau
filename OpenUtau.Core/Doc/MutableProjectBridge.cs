@@ -495,7 +495,7 @@ namespace OpenUtau.Core.Doc {
             return true;
         }
 
-        private static CurveDoc FromMutable(UCurve curve, CurveDoc? previous) {
+        internal static CurveDoc FromMutable(UCurve curve, CurveDoc? previous = null) {
             if (previous != null && CurveEquals(previous, curve)) {
                 return previous;
             }
@@ -537,7 +537,7 @@ namespace OpenUtau.Core.Doc {
             return true;
         }
 
-        private static MaskedCurveDoc FromMutable(UMaskedCurve curve, MaskedCurveDoc? previous) {
+        internal static MaskedCurveDoc FromMutable(UMaskedCurve curve, MaskedCurveDoc? previous = null) {
             if (previous != null && MaskedCurveEquals(previous, curve)) {
                 return previous;
             }
@@ -754,7 +754,7 @@ namespace OpenUtau.Core.Doc {
             return true;
         }
 
-        private static UExpressionGraph ToMutable(ExpressionGraphDoc doc) {
+        internal static UExpressionGraph ToMutable(ExpressionGraphDoc doc) {
             return new UExpressionGraph {
                 id = doc.Id,
                 name = doc.Name,
@@ -1388,7 +1388,7 @@ namespace OpenUtau.Core.Doc {
             };
         }
 
-        private static UExpressionDescriptor ToMutable(ExpressionDescriptorDoc d) {
+        internal static UExpressionDescriptor ToMutable(ExpressionDescriptorDoc d) {
             return new UExpressionDescriptor {
                 name = d.Name,
                 abbr = d.Abbr,
@@ -1403,6 +1403,23 @@ namespace OpenUtau.Core.Doc {
                     : d.Type == UExpressionType.Options ? Array.Empty<string>() : null,
                 skipOutputIfDefault = d.SkipOutputIfDefault,
             };
+        }
+
+        internal static UCurve ToMutable(CurveDoc c, UExpressionDescriptor descriptor) {
+            return new UCurve(descriptor) {
+                xs = c.Xs.ToList(),
+                ys = c.Ys.ToList(),
+                realXs = c.RealXs.IsDefaultOrEmpty ? new List<int>() : c.RealXs.ToList(),
+                realYs = c.RealYs.IsDefaultOrEmpty ? new List<int>() : c.RealYs.ToList(),
+            };
+        }
+
+        internal static UMaskedCurve ToMutable(MaskedCurveDoc mc) {
+            var curve = new UMaskedCurve(mc.Abbr);
+            foreach (var r in mc.Runs) {
+                curve.runs.Add(new UMaskedRun { x = r.X, ys = r.Ys.ToArray() });
+            }
+            return curve;
         }
 
         private static ImmutableDictionary<string, string> ProjectStringDict(

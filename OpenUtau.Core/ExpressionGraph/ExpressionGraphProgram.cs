@@ -376,6 +376,44 @@ namespace OpenUtau.Core.ExpressionGraph {
         }
 
         /// <summary>
+        /// The graph a track renders with: its override, else the project's default for its renderer.
+        /// A graph made for another renderer is not used.
+        /// </summary>
+        public static Doc.ExpressionGraphDoc? GetEffectiveGraph(Doc.ProjectDoc doc, Doc.TrackDoc track) {
+            string? renderer = track.RendererSettings.Renderer;
+            if (doc.ExpressionGraphs.IsDefaultOrEmpty || string.IsNullOrEmpty(renderer)) {
+                return null;
+            }
+            string slot = Render.Renderers.GetExpressionGraphSlot(renderer);
+            string? id = track.ExpressionGraph;
+            if (id == null) {
+                doc.DefaultExpressionGraphs.TryGetValue(slot, out id);
+            }
+            if (id == null) {
+                return null;
+            }
+            for (int i = 0; i < doc.ExpressionGraphs.Length; i++) {
+                var graph = doc.ExpressionGraphs[i];
+                if (graph.Id == id) {
+                    return graph.Renderer != null && Render.Renderers.GetExpressionGraphSlot(graph.Renderer) == slot ? graph : null;
+                }
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Whether the track draws and loads pitch into the pitch override (PITO) instead of PITD: its graph,
+        /// one that runs, prefers PITO. PITD otherwise, as without a graph.
+        /// </summary>
+        public static bool PrefersPitchOverride(Doc.ProjectDoc doc, Doc.TrackDoc track) {
+            var graphDoc = GetEffectiveGraph(doc, track);
+            if (graphDoc == null || graphDoc.PreferredPitchCurve != Format.Ustx.PITO) {
+                return false;
+            }
+            return Compile(Doc.MutableProjectBridge.ToMutable(graphDoc), out _) != null;
+        }
+
+        /// <summary>
         /// Whether the track draws and loads pitch into the pitch override (PITO) instead of PITD: its graph,
         /// one that runs, prefers PITO. PITD otherwise, as without a graph.
         /// </summary>
