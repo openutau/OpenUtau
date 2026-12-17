@@ -400,7 +400,6 @@ namespace OpenUtau.Core.Pipeline {
     /// </summary>
     public sealed class PhraseSource {
         public readonly Guid PartId;
-        public readonly DocRevision Revision;
         /// <summary>Monotonic per-part build generation; stale results are dropped.</summary>
         public readonly long Generation;
 
@@ -445,11 +444,10 @@ namespace OpenUtau.Core.Pipeline {
         internal readonly Lazy<int[][]> PhraseNoteIndex;
 
         internal PhraseSource(
-                Guid partId, DocRevision revision, long generation,
+                Guid partId, long generation,
                 UProject project, UTrack track, UVoicePart part,
                 List<UPhoneme> phonemes, (int Start, int End)[] groups) {
             PartId = partId;
-            Revision = revision;
             Generation = generation;
             PartPosition = part.position;
             Axis = project.timeAxis.Clone();
@@ -578,7 +576,6 @@ namespace OpenUtau.Core.Pipeline {
             }
             return new PhraseSource(
                 part.Id,
-                DocManager.Inst.Revision,
                 generation, project, track, part, phonemes,
                 groups.Select(g => (g.Item1, g.Item2)).ToArray());
         }

@@ -329,7 +329,6 @@ namespace OpenUtau.Core.Ustx {
                 ClearLivePhrases();
                 return;
             }
-            Pipeline.DocumentSnapshotStore.Inst.SetPart(this, source);
             var workGraph = Execution.AppSession.Current.WorkGraph;
             workGraph.MarkPhraseBuildPending(Id, generation);
             if (workGraph.SchedulePhraseBuild(source, ApplyPhraseBuildOnUi)) {

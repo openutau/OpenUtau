@@ -45,16 +45,6 @@ namespace OpenUtau.Core {
         /// </summary>
         public Action<Action>? RequestFrame { get; set; }
 
-        /// <summary>
-        /// Monotonic revision of the mutable document; bumped by every
-        /// committed write on the UI thread.
-        /// </summary>
-        public Pipeline.DocRevision Revision { get; private set; } = new Pipeline.DocRevision(0);
-        private void BumpRevision() {
-            Revision = new Pipeline.DocRevision(Revision.Value + 1);
-            Pipeline.DocumentSnapshotStore.Inst.SetRevision(Revision);
-        }
-
         private Doc.ProjectDoc EnsureDocSynced() {
             var session = Execution.AppSession.Current;
             var currentDoc = session.DocStore.Doc;
@@ -449,18 +439,12 @@ namespace OpenUtau.Core {
                     rangeEndTick = 0;
                     SingerManager.Inst.ReleaseSingersNotInUse(Project);
                     RenderView.Inst.ForgetAll();
-                    Pipeline.DocumentSnapshotStore.Inst.ForgetAll();
-                    BumpRevision();
                     RefreshSingerSnapshots();
                     PublishProjectDoc();
                     Execution.AppSession.Current.WorkGraph.ClearForProject(
                         Execution.AppSession.Current.DocStore.Doc);
                     Project.ValidateFull();
                     DiffSingerRealCurveScheduler.CancelAll();
-                } else if (cmd is PhonemizedNotification) {
-                    // Phonemized output is document content (UPhoneme list);
-                    // stamp a new revision for the snapshots taken from it.
-                    BumpRevision();
                 } else if (cmd is SetPlayPosTickNotification setPlayPosTickNotif) {
                     playPosTick = setPlayPosTickNotif.playPosTick;
                 } else if (cmd is SetRangeSelectionNotification setRange) {
@@ -525,7 +509,6 @@ namespace OpenUtau.Core {
             }
             Publish(docCmd);
             if (!undoGroup.DeferValidate) {
-                Pipeline.DocumentSnapshotStore.Inst.Invalidate(docCmd.Impact);
                 QueueValidate(docCmd.ValidateOptions);
                 if (!docCmd.ValidateOptions.SkipTiming && RequestFrame == null && Project.parts.Any(p => p is UWavePart)) {
                     PublishProjectDoc();
@@ -558,7 +541,6 @@ namespace OpenUtau.Core {
                 Doc.MutableProjectBridge.ApplyToMutable(Project, before, after);
             }
             PublishReducedDoc(after);
-            var impact = notification?.Impact ?? Pipeline.ImpactSet.All;
             if (undoGroup != null) {
                 undoGroup.HasDirectDocEdits = true;
                 undoStack.Record(before, after, nameKey);
@@ -566,12 +548,9 @@ namespace OpenUtau.Core {
                     Publish(notification);
                 }
                 if (!undoGroup.DeferValidate) {
-                    Pipeline.DocumentSnapshotStore.Inst.Invalidate(impact);
                     QueueValidate(validateOptions ?? default);
                 }
             } else {
-                BumpRevision();
-                Pipeline.DocumentSnapshotStore.Inst.Invalidate(impact);
                 if (validateOptions != null) {
                     Project.Validate(validateOptions.Value);
                     RenderView.Inst.InvalidateAll();
@@ -645,12 +624,6 @@ namespace OpenUtau.Core {
             };
         }
 
-        void InvalidateGroup(IEnumerable<UCommand> commands) {
-            foreach (var cmd in commands) {
-                Pipeline.DocumentSnapshotStore.Inst.Invalidate(cmd.Impact);
-            }
-        }
-
         void ScheduleRealCurveRefresh(UCommand cmd) {
             if (cmd is not ExpCommand expCommand) {
                 return;
@@ -689,20 +662,7 @@ namespace OpenUtau.Core {
             }
             FlushValidation();
             bool hasCommands = undoGroup.Commands.Count > 0;
-            bool hasEdits = hasCommands || undoGroup.HasDirectDocEdits;
-            if (hasEdits) {
-                // The group is committed: bump the document revision before any
-                // deferred validate stamps PartSnapshots. Regular groups already
-                // invalidated per command before their validates; deferred groups
-                // invalidate once below.
-                BumpRevision();
-            }
             if (undoGroup.DeferValidate) {
-                if (hasCommands && !undoGroup.HasDirectDocEdits) {
-                    InvalidateGroup(undoGroup.Commands);
-                } else if (hasEdits) {
-                    Pipeline.DocumentSnapshotStore.Inst.Invalidate(Pipeline.ImpactSet.All);
-                }
                 ValidateAndRefresh();
             }
             if (hasCommands) {
@@ -734,8 +694,6 @@ namespace OpenUtau.Core {
                 return;
             }
             var commandList = commands.ToList();
-            BumpRevision();
-            InvalidateGroup(commandList);
             RealTimePitchGenerationService.SuppressCallbacks = true;
             try {
                 foreach (var cmd in commandList) {
@@ -764,13 +722,7 @@ namespace OpenUtau.Core {
             }
             var currentDoc = EnsureDocSynced();
             var rollbackDoc = undoStack.RollbackGroup();
-            BumpRevision();
             if (rollbackDoc != null && !ReferenceEquals(rollbackDoc, currentDoc)) {
-                if (undoGroup.Commands.Count > 0 && !undoGroup.HasDirectDocEdits) {
-                    InvalidateGroup(undoGroup.Commands);
-                } else {
-                    Pipeline.DocumentSnapshotStore.Inst.Invalidate(Pipeline.ImpactSet.All);
-                }
                 lock (Project) {
                     Doc.MutableProjectBridge.ApplyToMutable(Project, currentDoc, rollbackDoc);
                 }
@@ -809,13 +761,7 @@ namespace OpenUtau.Core {
         }
 
         private void RestoreSnapshotEntry(Doc.ProjectDoc fromDoc, Doc.ProjectDoc toDoc, UCommandGroup? group, bool isUndo) {
-            BumpRevision();
             var groupCommands = group?.Commands;
-            if (groupCommands != null && groupCommands.Count > 0 && !group!.HasDirectDocEdits) {
-                InvalidateGroup(groupCommands);
-            } else {
-                Pipeline.DocumentSnapshotStore.Inst.Invalidate(Pipeline.ImpactSet.All);
-            }
             lock (Project) {
                 Doc.MutableProjectBridge.ApplyToMutable(Project, fromDoc, toDoc);
             }

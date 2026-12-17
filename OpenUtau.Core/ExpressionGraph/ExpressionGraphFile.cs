@@ -115,7 +115,7 @@ namespace OpenUtau.Core.ExpressionGraph {
                     docManager.ExecuteCmd(new ConfigureExpressionsCommand(
                         project, project.expressions.Values.Concat(added).ToArray()));
                 }
-                docManager.ExecuteCmd(new SetExpressionGraphsCommand(project, draft.ToState()));
+                docManager.ExecuteCmd(new SetExpressionGraphsCommand(draft.ToState()));
             } finally {
                 docManager.EndUndoGroup();
             }

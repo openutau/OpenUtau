@@ -26,20 +26,6 @@ namespace OpenUtau.Core.ExpressionGraph {
             project.expressionGraphs ?? new List<UExpressionGraph>(),
             project.defaultExpressionGraphs ?? new Dictionary<string, string>(),
             project.tracks.Select(t => t.ExpressionGraph));
-
-        /// <summary>Whether the two differ only in where nodes sit on the canvas, which doesn't change any render.</summary>
-        public bool SameExceptLayout(ExpressionGraphState other) {
-            string Content(ExpressionGraphState state) => Yaml.DefaultSerializer.Serialize(new {
-                graphs = state.Graphs.Select(g => {
-                    var copy = g.Clone();
-                    copy.nodes.ForEach(n => { n.x = 0; n.y = 0; });
-                    return copy;
-                }).ToList(),
-                defaults = state.Defaults,
-                overrides = state.TrackOverrides,
-            });
-            return Content(this) == Content(other);
-        }
     }
 
     /// <summary>
@@ -48,12 +34,9 @@ namespace OpenUtau.Core.ExpressionGraph {
     /// </summary>
     public class SetExpressionGraphsCommand : DocEditCommand {
         readonly ExpressionGraphState after;
-        readonly bool layoutOnly;
 
-        public SetExpressionGraphsCommand(UProject project, ExpressionGraphState after) {
-            var before = ExpressionGraphState.Capture(project);
+        public SetExpressionGraphsCommand(ExpressionGraphState after) {
             this.after = after;
-            layoutOnly = before.SameExceptLayout(after);
         }
 
         public override ValidateOptions ValidateOptions => new ValidateOptions {
@@ -61,8 +44,6 @@ namespace OpenUtau.Core.ExpressionGraph {
             SkipPhonemizer = true,
             SkipPhoneme = true,
         };
-        // Moving nodes doesn't change any render.
-        public override Pipeline.ImpactSet Impact => layoutOnly ? Pipeline.ImpactSet.None : Pipeline.ImpactSet.All;
         public override string ToString() => "Edit expression graphs";
         public override ProjectDoc Reduce(ProjectDoc doc) {
             var graphs = after.Graphs.Count > 0
@@ -143,7 +124,7 @@ namespace OpenUtau.Core.ExpressionGraph {
             var draft = new Draft(project);
             edit(draft);
             docManager.StartUndoGroup("command.expressiongraph.edit");
-            docManager.ExecuteCmd(new SetExpressionGraphsCommand(project, draft.ToState()));
+            docManager.ExecuteCmd(new SetExpressionGraphsCommand(draft.ToState()));
             docManager.EndUndoGroup();
         }
 
