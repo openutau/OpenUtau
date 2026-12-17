@@ -6,6 +6,8 @@ using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
+using OpenUtau.Core.Pipeline;
+using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
 using Serilog;
 
@@ -18,172 +20,155 @@ public class RmvpeResult {
     const int MedianWindowRadius = 2;
     const double AdaptiveSpikeThresholdCents = 75.0;
     const double AdaptiveSpikeBlend = 0.7;
-    const int MaxFilledGapSteps = 12;
-    const double MaxEdgeTrimMs = 25.0;
-    const double MaxEdgeTrimRatio = 0.15;
 
-    struct PitchPoint {
-        public int x;
-        public int y;
-    }
-
-    struct NoteSegment {
-        public double onsetMs;
-        public double durationMs;
-        public int midi;
-        public bool rest;
-    }
-
-    static List<int> MedianFilter(IReadOnlyList<int> values) {
-        var result = new List<int>(values.Count);
-        for (var i = 0; i < values.Count; ++i) {
-            var window = new List<int>();
-            for (var j = Math.Max(0, i - MedianWindowRadius); j <= Math.Min(values.Count - 1, i + MedianWindowRadius); ++j) {
-                window.Add(values[j]);
-            }
-            window.Sort();
-            result.Add(window[window.Count / 2]);
-        }
-        return result;
-    }
-
-    static List<int> AdaptiveSmooth(IReadOnlyList<int> values) {
-        if (values.Count <= 2) {
-            return values.ToList();
-        }
-        var result = values.ToList();
-        for (var i = 1; i < values.Count - 1; ++i) {
-            var neighborAverage = (result[i - 1] + result[i + 1]) / 2.0;
-            var delta = result[i] - neighborAverage;
-            if (Math.Abs(delta) <= AdaptiveSpikeThresholdCents) {
+    // Filter absolute pitch at the model's frame rate, independent of tempo and note boundaries.
+    static float[] SmoothPitch(ReadOnlySpan<float> midi) {
+        var cents = new float[midi.Length];
+        Span<float> window = stackalloc float[2 * MedianWindowRadius + 1];
+        for (int i = 0; i < midi.Length; ++i) {
+            if (!float.IsFinite(midi[i])) {
+                cents[i] = float.NaN;
                 continue;
             }
-            result[i] = (int)Math.Round(result[i] - delta * AdaptiveSpikeBlend);
-        }
-        return result;
-    }
-
-    static List<PitchPoint> FillShortGaps(List<PitchPoint> points) {
-        if (points.Count == 0) {
-            return points;
-        }
-        var expanded = new List<PitchPoint>();
-        expanded.Add(points[0]);
-        for (var i = 1; i < points.Count; ++i) {
-            var prev = expanded[^1];
-            var current = points[i];
-            var gapSteps = Math.Max(0, (current.x - prev.x) / UCurve.interval - 1);
-            if (gapSteps > 0 && gapSteps <= MaxFilledGapSteps) {
-                for (var step = 1; step <= gapSteps; ++step) {
-                    var ratio = step / (double)(gapSteps + 1);
-                    expanded.Add(new PitchPoint {
-                        x = prev.x + step * UCurve.interval,
-                        y = (int)Math.Round(prev.y + (current.y - prev.y) * ratio),
-                    });
+            int count = 0;
+            for (int j = Math.Max(0, i - MedianWindowRadius); j <= Math.Min(midi.Length - 1, i + MedianWindowRadius); ++j) {
+                if (float.IsFinite(midi[j])) {
+                    window[count++] = midi[j];
                 }
             }
-            expanded.Add(current);
+            window[..count].Sort();
+            cents[i] = (window[(count - 1) / 2] + window[count / 2]) * 50;
         }
-        return expanded;
+
+        // Fill unvoiced frames only inside a contiguous score-note run. Rests split
+        // runs before this method is called, while consonants of any duration and
+        // unvoiced note edges retain the pitch inferred from their voiced neighbors.
+        int firstVoiced = Array.FindIndex(cents, float.IsFinite);
+        if (firstVoiced < 0) {
+            return cents;
+        }
+        Array.Fill(cents, cents[firstVoiced], 0, firstVoiced);
+        int previousVoiced = firstVoiced;
+        for (int i = firstVoiced + 1; i < cents.Length; ++i) {
+            if (!float.IsFinite(cents[i])) {
+                continue;
+            }
+            int gapLength = i - previousVoiced;
+            float left = cents[previousVoiced];
+            float right = cents[i];
+            for (int j = 1; j < gapLength; ++j) {
+                float t = (float)j / gapLength;
+                float weight = t * t * (3 - 2 * t);
+                cents[previousVoiced + j] = left + (right - left) * weight;
+            }
+            previousVoiced = i;
+        }
+        Array.Fill(cents, cents[previousVoiced], previousVoiced + 1, cents.Length - previousVoiced - 1);
+
+        for (int i = 1; i < cents.Length - 1; ++i) {
+            var delta = cents[i] - (cents[i - 1] + cents[i + 1]) / 2;
+            if (Math.Abs(delta) > AdaptiveSpikeThresholdCents) {
+                cents[i] -= (float)(delta * AdaptiveSpikeBlend);
+            }
+        }
+        return cents;
     }
 
-    static void FlushPendingPoints(UCurve curve, List<PitchPoint> points, ref int totalPoints) {
-        if (points.Count == 0) {
-            return;
+    static float[] GetBasePitches(TimeAxis axis, int partPosition, ReadOnlySpan<UNote> notes, int startTick, int length) {
+        var sources = new NoteSource[notes.Length];
+        for (int i = 0; i < notes.Length; ++i) {
+            var note = notes[i];
+            sources[i] = new NoteSource(i, note, axis, partPosition, i - 1, i + 1 < notes.Length ? i + 1 : -1, -1);
+            // A newly transcribed part may still be waiting for UNote.Validate to snap its bends.
+            if (note.pitch.snapFirst && sources[i].PitchPoints.Count > 0) {
+                sources[i].PitchPoints[0].Y = i == 0 ? 0 : (notes[i - 1].AdjustedTone - note.AdjustedTone) * 10;
+            }
         }
-        var processedPoints = FillShortGaps(points);
-        var rawYs = processedPoints.Select(p => p.y).ToList();
-        var smoothedYs = AdaptiveSmooth(MedianFilter(rawYs));
-        int? lastX = null;
-        int? lastY = null;
-        for (int i = 0; i < processedPoints.Count; i++) {
-            lastX ??= processedPoints[i].x;
-            lastY ??= smoothedYs[i];
-            curve.Set(processedPoints[i].x, smoothedYs[i], lastX.Value, lastY.Value);
-            lastX = processedPoints[i].x;
-            lastY = smoothedYs[i];
-        }
-        totalPoints += processedPoints.Count;
+        var pitches = new float[length];
+        RenderPhrase.BuildNotePitches(axis, partPosition, sources, Enumerable.Range(0, notes.Length).ToArray(),
+            startTick, pitches, false, out _, out _);
+        return pitches;
     }
 
-    static List<NoteSegment> BuildSegments(UProject project, UVoicePart part) {
-        return part.notes
-            .OrderBy(note => note.position)
-            .Select(note => {
-                var onsetTick = part.position + note.position;
-                var endTick = part.position + note.End;
-                var onsetMs = project.timeAxis.TickPosToMsPos(onsetTick);
-                var endMs = project.timeAxis.TickPosToMsPos(endTick);
-                return new NoteSegment {
-                    onsetMs = onsetMs,
-                    durationMs = endMs - onsetMs,
-                    midi = note.tone,
-                    rest = false,
-                };
-            })
-            .ToList();
+    int ApplyToRun(TimeAxis axis, int partPosition, ReadOnlySpan<UNote> notes, double sourceStartMs, UCurve curve) {
+        double frameMs = TimeStepSeconds * 1000;
+        double FrameAt(int tick) => (axis.TickPosToMsPos(partPosition + tick) - sourceStartMs) / frameMs;
+        int first = Math.Max(0, (int)Math.Ceiling(FrameAt(notes[0].position)));
+        int end = Math.Min(MidiPitch.Length, (int)Math.Ceiling(FrameAt(notes[^1].End)));
+        if (first >= end) {
+            return 0;
+        }
+        int startTick = (int)Math.Ceiling((double)notes[0].position / UCurve.interval) * UCurve.interval;
+        int length = (int)Math.Ceiling((double)(notes[^1].End - startTick) / UCurve.interval);
+        if (length <= 0) {
+            return 0;
+        }
+        var cents = SmoothPitch(MidiPitch.AsSpan(first, end - first));
+        var basePitches = GetBasePitches(axis, partPosition, notes, startTick, length);
+
+        // A new UCurve stroke restores the old value on each side. Start one only
+        // after a real break, never at an internal note boundary.
+        var stroke = new UCurve(curve.descriptor);
+        int total = 0;
+        void FlushStroke() {
+            if (stroke.xs.Count == 0) {
+                return;
+            }
+            total += stroke.xs.Count;
+            stroke.Simplify();
+            for (int i = 0; i < stroke.xs.Count; ++i) {
+                int prev = Math.Max(0, i - 1);
+                curve.Set(stroke.xs[i], stroke.ys[i], stroke.xs[prev], stroke.ys[prev]);
+            }
+            stroke.xs.Clear();
+            stroke.ys.Clear();
+        }
+
+        for (int i = 0; i < length; ++i) {
+            int tick = startTick + i * UCurve.interval;
+            double frame = FrameAt(tick) - first;
+            if (frame < -0.5 || frame >= cents.Length - 0.5) {
+                continue;
+            }
+            frame = Math.Clamp(frame, 0, cents.Length - 1);
+            int left = (int)Math.Floor(frame);
+            int right = (int)Math.Ceiling(frame);
+            double target = cents[left] + (cents[right] - cents[left]) * (frame - left);
+            if (!double.IsFinite(target)) {
+                FlushStroke();
+                continue;
+            }
+            var deviation = Math.Clamp(target - basePitches[i], curve.descriptor.min, curve.descriptor.max);
+            stroke.xs.Add(tick);
+            stroke.ys.Add((int)Math.Round(deviation));
+        }
+        FlushStroke();
+        return total;
     }
 
     public void ApplyToPart(UProject project, UVoicePart part, double offsetMs = 0) {
-        ApplyToPart(project, part, BuildSegments(project, part), offsetMs);
-    }
-
-    void ApplyToPart(UProject project, UVoicePart part, IReadOnlyList<NoteSegment> notes, double offsetMs) {
-        if (MidiPitch.Length == 0 || notes.Count == 0 || !project.expressions.TryGetValue(Format.Ustx.PITD, out var descriptor)) {
+        var notes = part.notes.ToArray();
+        if (MidiPitch.Length == 0 || notes.Length == 0 || !project.expressions.TryGetValue(Format.Ustx.PITD, out var descriptor)) {
             Log.Information(
                 "RMVPE apply skipped. pitch={PitchCount} notes={NoteCount} hasPITD={HasPitd}",
                 MidiPitch.Length,
-                notes.Count,
+                notes.Length,
                 project.expressions.ContainsKey(Format.Ustx.PITD));
             return;
         }
-        var frameMs = TimeStepSeconds * 1000.0;
-        var partStartMs = project.timeAxis.TickPosToMsPos(part.position);
+        var sourceStartMs = project.timeAxis.TickPosToMsPos(part.position) + offsetMs;
         var existingCurve = part.curves.FirstOrDefault(c => c.abbr == Format.Ustx.PITD);
         var curve = existingCurve?.Clone() ?? new UCurve(descriptor);
-        var pendingPoints = new List<PitchPoint>();
-        var pendingNoteIndex = -1;
-        int noteIndex = 0;
         int totalPoints = 0;
-        for (int i = 0; i < MidiPitch.Length; ++i) {
-            var midiPitch = MidiPitch[i];
-            var localTimeMs = i * frameMs;
-            var absoluteTimeMs = partStartMs + localTimeMs + offsetMs;
-            while (noteIndex + 1 < notes.Count && notes[noteIndex].onsetMs + notes[noteIndex].durationMs <= absoluteTimeMs) {
-                noteIndex++;
+        // Never use a pitch across a score rest to fill a consonant.
+        for (int start = 0; start < notes.Length;) {
+            int end = start + 1;
+            while (end < notes.Length && notes[end - 1].End == notes[end].position) {
+                ++end;
             }
-            if (noteIndex >= notes.Count) {
-                break;
-            }
-            var note = notes[noteIndex];
-            if (pendingPoints.Count > 0 && pendingNoteIndex != noteIndex) {
-                FlushPendingPoints(curve, pendingPoints, ref totalPoints);
-                pendingPoints.Clear();
-                pendingNoteIndex = -1;
-            }
-            var isInNote = note.onsetMs <= absoluteTimeMs && absoluteTimeMs < note.onsetMs + note.durationMs;
-            if (!isInNote || note.rest || float.IsNaN(midiPitch)) {
-                continue;
-            }
-            var noteOffsetMs = absoluteTimeMs - note.onsetMs;
-            var edgeTrimMs = Math.Min(MaxEdgeTrimMs, note.durationMs * MaxEdgeTrimRatio);
-            if (note.durationMs > edgeTrimMs * 2 &&
-                (noteOffsetMs < edgeTrimMs || note.durationMs - noteOffsetMs <= edgeTrimMs)) {
-                continue;
-            }
-            var tick = project.timeAxis.MsPosToTickPos(absoluteTimeMs);
-            var x = tick - part.position;
-            var y = (int)Math.Round(Math.Clamp((midiPitch - note.midi) * 100.0, descriptor.min, descriptor.max));
-            var snappedX = (int)Math.Round((double)x / UCurve.interval) * UCurve.interval;
-            pendingNoteIndex = noteIndex;
-            if (pendingPoints.Count > 0 && pendingPoints[^1].x == snappedX) {
-                pendingPoints[^1] = new PitchPoint { x = snappedX, y = y };
-            } else {
-                pendingPoints.Add(new PitchPoint { x = snappedX, y = y });
-            }
+            totalPoints += ApplyToRun(project.timeAxis, part.position, notes.AsSpan(start, end - start), sourceStartMs, curve);
+            start = end;
         }
-        FlushPendingPoints(curve, pendingPoints, ref totalPoints);
-        curve.Simplify();
         if (totalPoints > 0) {
             DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(
                 project, part, Format.Ustx.PITD,
@@ -280,7 +265,7 @@ public class RmvpeTranscriber : IDisposable {
             if (f0.Length != uv.Length) {
                 throw new InvalidDataException($"Unexpected RMVPE output sizes: f0={f0.Length}, uv={uv.Length}");
             }
-            var midiPitch = ConvertToInterpolatedMidiPitch(f0, uv);
+            var midiPitch = ConvertToMidiPitch(f0, uv);
             return new RmvpeResult {
                 TimeStepSeconds = (double)HopLength / SampleRate,
                 MidiPitch = midiPitch,
@@ -293,59 +278,15 @@ public class RmvpeTranscriber : IDisposable {
         }
     }
 
-    static float[] ConvertToInterpolatedMidiPitch(float[] f0, bool[] uv) {
+    static float[] ConvertToMidiPitch(float[] f0, bool[] uv) {
         var midi = new float[f0.Length];
         for (int i = 0; i < midi.Length; ++i) {
-            var voiced = !uv[i] && f0[i] > 0;
+            var voiced = !uv[i] && float.IsFinite(f0[i]) && f0[i] > 0;
             midi[i] = voiced
                 ? (float)(69.0 + 12.0 * Math.Log2(f0[i] / 440.0))
                 : float.NaN;
         }
-        InterpolateMidiPitch(midi);
         return midi;
-    }
-
-    static void InterpolateMidiPitch(float[] midi) {
-        int firstVoiced = -1;
-        for (int i = 0; i < midi.Length; ++i) {
-            if (!float.IsNaN(midi[i])) {
-                firstVoiced = i;
-                break;
-            }
-        }
-        if (firstVoiced < 0) {
-            return;
-        }
-        for (int i = 0; i < firstVoiced; ++i) {
-            midi[i] = midi[firstVoiced];
-        }
-        int previousVoiced = firstVoiced;
-        int index = firstVoiced + 1;
-        while (index < midi.Length) {
-            if (!float.IsNaN(midi[index])) {
-                previousVoiced = index;
-                ++index;
-                continue;
-            }
-            int gapStart = index;
-            while (index < midi.Length && float.IsNaN(midi[index])) {
-                ++index;
-            }
-            if (index < midi.Length) {
-                var left = midi[previousVoiced];
-                var right = midi[index];
-                var gapLength = index - previousVoiced;
-                for (int i = 1; i < gapLength; ++i) {
-                    var ratio = (float)i / gapLength;
-                    midi[previousVoiced + i] = left + (right - left) * ratio;
-                }
-                previousVoiced = index;
-            } else {
-                for (int i = gapStart; i < midi.Length; ++i) {
-                    midi[i] = midi[previousVoiced];
-                }
-            }
-        }
     }
 
     static string ResolveWaveformInputName(InferenceSession session) {
