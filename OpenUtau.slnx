@@ -5,6 +5,9 @@
     <File Path="LICENSE.txt" />
     <File Path="README.md" />
   </Folder>
+  <Project Path="OpenUtau.Cli/OpenUtau.Cli.csproj">
+    <BuildDependency Project="OpenUtau.Core/OpenUtau.Core.csproj" />
+  </Project>
   <Project Path="OpenUtau.Core/OpenUtau.Core.csproj" />
   <Project Path="OpenUtau.Plugin.Builtin/OpenUtau.Plugin.Builtin.csproj" />
   <Project Path="OpenUtau.Test/OpenUtau.Test.csproj">
