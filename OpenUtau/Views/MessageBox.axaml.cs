@@ -49,9 +49,9 @@ namespace OpenUtau.App.Views {
                 bool fromNotif, Action onClosed) {
             string text = message;
             string title = ThemeManager.GetString("errors.caption");
-            if (fromNotif && Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) {
-                IReadOnlyList<Window> dialogs = desktop.Windows;
-                foreach (var dialog in dialogs) {
+            if (fromNotif
+                && Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) {
+                foreach (var dialog in desktop.Windows) {
                     if (dialog.IsActive) {
                         parent = dialog;
                         break;
