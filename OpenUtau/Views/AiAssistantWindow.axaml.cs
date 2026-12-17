@@ -46,7 +46,7 @@ namespace OpenUtau.App.Views {
         public AiAssistantWindow(AiAssistantMode mode, string? initialPrompt) {
             this.mode = mode;
             InitializeComponent();
-            agent = new AiAgent(DocManager.Inst.Project!, ApplyLyricsThroughUndo);
+            agent = new AiAgent(new AiProjectHost());
             ChatList.ItemsSource = lines;
             ThinkCheck.IsChecked = AiClient.Inst.Settings.deepThinking;
             SearchCheck.IsChecked = AiClient.Inst.Settings.webSearch;
@@ -103,8 +103,8 @@ namespace OpenUtau.App.Views {
                     var part = parts[i];
                     choices.Add(new PartChoice {
                         Index = i,
-                        Display = $"#{i} · {ThemeManager.GetString("ai.track")} {part.trackNo + 1} · " +
-                            $"{(int)Project.timeAxis.TickPosToMsPos(part.position) / 1000.0:0.0}s · {part.notes.Count}",
+                        Display = $"#{i} · {ThemeManager.GetString("ai.track")} {part.TrackNo + 1} · " +
+                            $"{(int)agent.Doc.TimeAxis.TickPosToMsPos(part.Position) / 1000.0:0.0}s · {part.Notes.Length}",
                     });
                 }
             }
@@ -250,18 +250,6 @@ namespace OpenUtau.App.Views {
 
         static string Trim(string text, int length) =>
             text.Length <= length ? text : text.Substring(0, length) + "…";
-
-        /// <summary>
-        /// Writes go through the normal undoable command, so an AI edit can be undone with
-        /// Ctrl+Z exactly like a hand edit.
-        /// </summary>
-        void ApplyLyricsThroughUndo(UVoicePart part, UNote[] notes, string[] lyrics) {
-            Dispatcher.UIThread.Post(() => {
-                DocManager.Inst.StartUndoGroup("ai.edit");
-                DocManager.Inst.ExecuteCmd(new ChangeNoteLyricCommand(part, notes, lyrics));
-                DocManager.Inst.EndUndoGroup();
-            });
-        }
 
         /// <summary>Takes the last answer as lyrics text and writes it onto the selected part.</summary>
         async void OnApplyToPart(object? sender, RoutedEventArgs e) {
