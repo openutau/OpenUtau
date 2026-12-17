@@ -2256,20 +2256,31 @@ namespace OpenUtau.App.Views {
             }
         }
         void SetVoiceColorRemapping(UTrack track, IEnumerable<UVoicePart> parts, VoiceColorMappingViewModel vm) {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (track.TrackNo < 0 || track.TrackNo >= doc.Tracks.Length) {
+                return;
+            }
+            var trackDoc = doc.Tracks[track.TrackNo];
+            var workGraph = Core.Execution.AppSession.Current.WorkGraph;
             foreach (var part in parts) {
-                foreach (var phoneme in part.phonemes) {
-                    var tuple = phoneme.GetExpression(DocManager.Inst.Project, track, Ustx.CLR);
-                    if (vm.ColorMappings.Any(m => m.OldIndex == tuple.Item1)) {
-                        var mapping = vm.ColorMappings.First(m => m.OldIndex == tuple.Item1);
+                if (!doc.TryGetVoicePart(part.Id, out var partDoc) ||
+                    !workGraph.TryGetLivePhonemes(part.Id, out var live) || live == null) {
+                    continue;
+                }
+                var layout = workGraph.GetOrBuildNoteLayout(doc, part.Id);
+                for (int i = 0; i < live.Phonemes.Length; i++) {
+                    var phoneme = live.Phonemes[i];
+                    var leadingNote = layout?.ResolveLeadingNote(partDoc, phoneme.NoteId);
+                    Guid leadingNoteId = leadingNote?.Id ?? phoneme.NoteId;
+                    var (val, _) = phoneme.GetExpression(doc, trackDoc, partDoc, layout, Ustx.CLR);
+                    var mapping = vm.ColorMappings.FirstOrDefault(m => m.OldIndex == val);
+                    if (mapping != null) {
                         if (mapping.OldIndex != mapping.SelectedIndex) {
-                            if (mapping.SelectedIndex == 0) {
-                                DocManager.Inst.ExecuteCmd(new SetPhonemeExpressionCommand(DocManager.Inst.Project, track, part, phoneme, Ustx.CLR, null));
-                            } else {
-                                DocManager.Inst.ExecuteCmd(new SetPhonemeExpressionCommand(DocManager.Inst.Project, track, part, phoneme, Ustx.CLR, mapping.SelectedIndex));
-                            }
+                            float? newVal = mapping.SelectedIndex == 0 ? null : mapping.SelectedIndex;
+                            DocManager.Inst.ExecuteCmd(new SetPhonemeExpressionCommand(partDoc.Id, leadingNoteId, phoneme.PhonemeIndex, Ustx.CLR, newVal));
                         }
                     } else {
-                        DocManager.Inst.ExecuteCmd(new SetPhonemeExpressionCommand(DocManager.Inst.Project, track, part, phoneme, Ustx.CLR, null));
+                        DocManager.Inst.ExecuteCmd(new SetPhonemeExpressionCommand(partDoc.Id, leadingNoteId, phoneme.PhonemeIndex, Ustx.CLR, null));
                     }
                 }
             }

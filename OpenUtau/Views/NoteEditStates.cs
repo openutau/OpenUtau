@@ -371,7 +371,17 @@ namespace OpenUtau.App.Views {
             if (!notesVm.Selection.Contains(note)) {
                 notesVm.DeselectNotes();
             }
-            neighborNote = fromStart ? note.Prev : note.Next;
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVm.PartId is Guid partId && doc.TryGetVoicePart(partId, out var partDoc)) {
+                var layout = Core.Execution.AppSession.Current.WorkGraph.GetOrBuildNoteLayout(doc, partId);
+                if (layout != null && layout.TryGetEntry(note.Id, out var entry)) {
+                    int neighborIdx = fromStart ? entry.PrevIndex : entry.NextIndex;
+                    if (neighborIdx >= 0 && neighborIdx < partDoc.Notes.Length && notesVm.Part != null) {
+                        var neighborId = partDoc.Notes[neighborIdx].Id;
+                        neighborNote = notesVm.Part.notes.FirstOrDefault(n => n.Id == neighborId);
+                    }
+                }
+            }
             neighborNoteLength = neighborNote?.duration ?? 0;
             this.fromStart = fromStart;
         }
@@ -724,9 +734,12 @@ namespace OpenUtau.App.Views {
         }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            int partPos = notesVm.Part?.position ?? 0;
-            double x = notesVm.Project.timeAxis.TickPosToMsPos(notesVm.PointToTick(point) + partPos);
-            double deltaX = x - (note.PositionMs + pitchPoint.X);
+            var doc = DocManager.Inst.ProjectDoc;
+            Core.Doc.VoicePartDoc? partDoc = null;
+            int partPos = notesVm.PartId is Guid pid && doc.TryGetVoicePart(pid, out partDoc) ? partDoc.Position : 0;
+            double notePosMs = doc.TimeAxis.TickPosToMsPos(partPos + note.position);
+            double x = doc.TimeAxis.TickPosToMsPos(notesVm.PointToTick(point) + partPos);
+            double deltaX = x - (notePosMs + pitchPoint.X);
             bool isFirst = index == 0;
             bool isLast = index == note.pitch.data.Count - 1;
             if (!isFirst) {
@@ -739,8 +752,17 @@ namespace OpenUtau.App.Views {
             if (isLast) {
                 deltaY = -pitchPoint.Y;
             } else if (isFirst && note.pitch.snapFirst) {
-                var snapTo = note.Prev == null ? note : note.Prev.End == note.position ? note.Prev : note;
-                deltaY = (snapTo.AdjustedTone - note.AdjustedTone) * 10 - pitchPoint.Y;
+                float snapTone = note.AdjustedTone;
+                if (partDoc != null) {
+                    var layout = Core.Execution.AppSession.Current.WorkGraph.GetOrBuildNoteLayout(doc, partDoc.Id);
+                    if (layout != null && layout.TryGetEntry(note.Id, out var entry) && entry.PrevIndex >= 0 && entry.PrevIndex < partDoc.Notes.Length) {
+                        var prevDoc = partDoc.Notes[entry.PrevIndex];
+                        if (prevDoc.End == note.position) {
+                            snapTone = prevDoc.AdjustedTone;
+                        }
+                    }
+                }
+                deltaY = (snapTone - note.AdjustedTone) * 10 - pitchPoint.Y;
             } else if (ctrlHeld) {
                 var snappedSemitone = Math.Round(notesVm.PointToToneDouble(point) - note.AdjustedTone, MidpointRounding.AwayFromZero);
                 deltaY = snappedSemitone * 10 - pitchPoint.Y;
@@ -1589,8 +1611,10 @@ namespace OpenUtau.App.Views {
         }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            var project = notesVm.Project;
-            float periodTick = project.timeAxis.TicksBetweenMsPos(note.PositionMs, note.PositionMs + note.vibrato.period);
+            var doc = DocManager.Inst.ProjectDoc;
+            int partPos = notesVm.PartId is Guid pid && doc.TryGetVoicePart(pid, out var partDoc) ? partDoc.Position : 0;
+            double notePosMs = doc.TimeAxis.TickPosToMsPos(partPos + note.position);
+            float periodTick = doc.TimeAxis.TicksBetweenMsPos(notePosMs, notePosMs + note.vibrato.period);
             float deltaTick = notesVm.PointToTick(point) - notesVm.PointToTick(hitPoint);
             float deltaShift = deltaTick / periodTick * 100f;
             float newShift = initialShift + deltaShift;
@@ -1602,8 +1626,9 @@ namespace OpenUtau.App.Views {
     }
 
     class PhonemeMoveState : NoteEditState {
-        public readonly UNote leadingNote;
-        public readonly UPhoneme phoneme;
+        public readonly Guid partId;
+        public readonly Guid leadingNoteId;
+        public readonly Guid phonemeNoteId;
         public readonly int index;
         public int startOffset;
         protected override string? commandNameKey => "command.phoneme.edit";
@@ -1612,35 +1637,54 @@ namespace OpenUtau.App.Views {
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UNote leadingNote,
-            UPhoneme phoneme,
+            Guid partId,
+            Guid leadingNoteId,
+            Guid phonemeNoteId,
             int index) : base(control, vm, valueTip) {
-            this.leadingNote = leadingNote;
-            this.phoneme = phoneme;
+            this.partId = partId;
+            this.leadingNoteId = leadingNoteId;
+            this.phonemeNoteId = phonemeNoteId;
             this.index = index;
         }
         public override void Begin(IPointer pointer, Point point) {
             base.Begin(pointer, point);
-            startOffset = leadingNote.GetPhonemeOverride(index).offset ?? 0;
+            var doc = DocManager.Inst.ProjectDoc;
+            if (doc.TryGetVoicePart(partId, out var partDoc)) {
+                for (int i = 0; i < partDoc.Notes.Length; i++) {
+                    if (partDoc.Notes[i].Id == leadingNoteId) {
+                        var overrides = partDoc.Notes[i].PhonemeOverrides;
+                        for (int j = 0; j < overrides.Length; j++) {
+                            if (overrides[j].Index == index) {
+                                startOffset = overrides[j].Offset ?? 0;
+                                break;
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
         }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            int partPos = notesVm.Part?.position ?? 0;
-            int offset = startOffset + notesVm.PointToTick(point) - notesVm.PointToTick(startPoint);
-            if (notesVm.Part == null) {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (!doc.TryGetVoicePart(partId, out var partDoc)) {
                 return;
             }
-            DocManager.Inst.ExecuteCmd(new PhonemeOffsetCommand(
-                notesVm.Part, leadingNote, index, offset));
-            var project = notesVm.Project;
-            double offsetMs = project.timeAxis.TickPosToMsPos(phoneme.position + offset + partPos) - phoneme.PositionMs;
-            valueTip.UpdateValueTip($"{offsetMs:0.0}ms");
+            int partPos = partDoc.Position;
+            int offset = startOffset + notesVm.PointToTick(point) - notesVm.PointToTick(startPoint);
+            DocManager.Inst.ExecuteCmd(new PhonemeOffsetCommand(partId, leadingNoteId, index, offset));
+            if (Core.Execution.AppSession.Current.WorkGraph.TryGetLivePhonemes(partId, out var live) && live != null &&
+                live.TryGetPhoneme(phonemeNoteId, index, out var phoneme, out _, out _)) {
+                double offsetMs = doc.TimeAxis.TickPosToMsPos(phoneme.Position + offset + partPos) - phoneme.PositionMs;
+                valueTip.UpdateValueTip($"{offsetMs:0.0}ms");
+            }
         }
     }
 
     class PhonemeChangePreutterState : NoteEditState {
-        public readonly UNote leadingNote;
-        public readonly UPhoneme phoneme;
+        public readonly Guid partId;
+        public readonly Guid leadingNoteId;
+        public readonly Guid phonemeNoteId;
         public readonly int index;
         protected override string? commandNameKey => "command.phoneme.edit";
 
@@ -1648,87 +1692,112 @@ namespace OpenUtau.App.Views {
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UNote leadingNote,
-            UPhoneme phoneme,
+            Guid partId,
+            Guid leadingNoteId,
+            Guid phonemeNoteId,
             int index) : base(control, vm, valueTip) {
-            this.leadingNote = leadingNote;
-            this.phoneme = phoneme;
+            this.partId = partId;
+            this.leadingNoteId = leadingNoteId;
+            this.phonemeNoteId = phonemeNoteId;
             this.index = index;
         }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            var project = notesVm.Project;
-            double preutter = project.timeAxis.MsBetweenTickPos(notesVm.PointToTick(point), phoneme.position);
-            double preutterDelta = preutter - phoneme.autoPreutter;
-            if (notesVm.Part == null) {
+            var doc = DocManager.Inst.ProjectDoc;
+            var workGraph = Core.Execution.AppSession.Current.WorkGraph;
+            if (!workGraph.TryGetLivePhonemes(partId, out var live) || live == null ||
+                !live.TryGetPhoneme(phonemeNoteId, index, out var phoneme, out var prevPhoneme, out _)) {
                 return;
             }
-            DocManager.Inst.ExecuteCmd(new PhonemePreutterCommand(notesVm.Part, leadingNote, index, phoneme, (float)preutterDelta));
-            valueTip.UpdateValueTip($"{ThemeManager.GetString("pianoroll.tooltip.preutter")}: {phoneme.preutter:0.0}ms ({phoneme.preutterDelta ?? 0:+0.0;-0.0;0}ms)");
+            double preutter = doc.TimeAxis.MsBetweenTickPos(notesVm.PointToTick(point), phoneme.Position);
+            double preutterDelta = preutter - phoneme.AutoPreutter;
+            DocManager.Inst.ExecuteCmd(new PhonemePreutterCommand(partId, leadingNoteId, index, phoneme, prevPhoneme, (float)preutterDelta));
+            if (workGraph.TryGetLivePhonemes(partId, out live) && live != null &&
+                live.TryGetPhoneme(phonemeNoteId, index, out var updated, out _, out _)) {
+                valueTip.UpdateValueTip($"{ThemeManager.GetString("pianoroll.tooltip.preutter")}: {updated.Preutter:0.0}ms ({updated.PreutterDelta ?? 0:+0.0;-0.0;0}ms)");
+            }
         }
     }
 
     class PhonemeChangeAttackTimeState : NoteEditState {
-        public readonly UNote leadingNote;
-        public readonly UPhoneme phoneme;
+        public readonly Guid partId;
+        public readonly Guid leadingNoteId;
+        public readonly Guid phonemeNoteId;
         public readonly int index;
         public PhonemeChangeAttackTimeState(
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UNote leadingNote,
-            UPhoneme phoneme,
+            Guid partId,
+            Guid leadingNoteId,
+            Guid phonemeNoteId,
             int index) : base(control, vm, valueTip) {
-            this.leadingNote = leadingNote;
-            this.phoneme = phoneme;
+            this.partId = partId;
+            this.leadingNoteId = leadingNoteId;
+            this.phonemeNoteId = phonemeNoteId;
             this.index = index;
         }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            var project = notesVm.Project;
-            int partPos = notesVm.Part?.position ?? 0;
-            double p1x = phoneme.PositionMs + Math.Max(-phoneme.preutter + 5, -phoneme.preutter + phoneme.GetFadeIn());
-            double attackTimeDelta = project.timeAxis.TickPosToMsPos(notesVm.PointToTick(point) + partPos) - p1x;
-            if (notesVm.Part == null) {
+            var doc = DocManager.Inst.ProjectDoc;
+            var workGraph = Core.Execution.AppSession.Current.WorkGraph;
+            if (!doc.TryGetVoicePart(partId, out var partDoc) ||
+                !workGraph.TryGetLivePhonemes(partId, out var live) || live == null ||
+                !live.TryGetPhoneme(phonemeNoteId, index, out var phoneme, out _, out _)) {
                 return;
             }
-            DocManager.Inst.ExecuteCmd(new PhonemeAttackTimeCommand(notesVm.Part, leadingNote, index, phoneme, (float)attackTimeDelta));
-            valueTip.UpdateValueTip($"{ThemeManager.GetString("pianoroll.tooltip.attack")}: {phoneme.attackTimeDelta ?? 0:+0.0;-0.0;0}ms");
+            double p1x = phoneme.PositionMs + Math.Max(-phoneme.Preutter + 5, -phoneme.Preutter + phoneme.FadeIn);
+            double attackTimeDelta = doc.TimeAxis.TickPosToMsPos(notesVm.PointToTick(point) + partDoc.Position) - p1x;
+            DocManager.Inst.ExecuteCmd(new PhonemeAttackTimeCommand(partId, leadingNoteId, index, phoneme, (float)attackTimeDelta));
+            if (workGraph.TryGetLivePhonemes(partId, out live) && live != null &&
+                live.TryGetPhoneme(phonemeNoteId, index, out var updated, out _, out _)) {
+                valueTip.UpdateValueTip($"{ThemeManager.GetString("pianoroll.tooltip.attack")}: {updated.AttackTimeDelta ?? 0:+0.0;-0.0;0}ms");
+            }
         }
     }
 
     class PhonemeChangeReleaseTimeState : NoteEditState {
-        public readonly UNote leadingNote;
-        public readonly UPhoneme phoneme;
+        public readonly Guid partId;
+        public readonly Guid leadingNoteId;
+        public readonly Guid phonemeNoteId;
         public readonly int index;
         public PhonemeChangeReleaseTimeState(
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UNote leadingNote,
-            UPhoneme phoneme,
+            Guid partId,
+            Guid leadingNoteId,
+            Guid phonemeNoteId,
             int index) : base(control, vm, valueTip) {
-            this.leadingNote = leadingNote;
-            this.phoneme = phoneme;
+            this.partId = partId;
+            this.leadingNoteId = leadingNoteId;
+            this.phonemeNoteId = phonemeNoteId;
             this.index = index;
         }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            var project = notesVm.Project;
-            int partPos = notesVm.Part?.position ?? 0;
-            double p3x = phoneme.PositionMs + Math.Max(phoneme.envelope.data[2].X, phoneme.envelope.data[4].X - phoneme.GetFadeOut());
-            double releaseTimeDelta = p3x - project.timeAxis.TickPosToMsPos(notesVm.PointToTick(point) + partPos);
-            if (notesVm.Part == null) {
+            var doc = DocManager.Inst.ProjectDoc;
+            var workGraph = Core.Execution.AppSession.Current.WorkGraph;
+            if (!doc.TryGetVoicePart(partId, out var partDoc) ||
+                !workGraph.TryGetLivePhonemes(partId, out var live) || live == null ||
+                !live.TryGetPhoneme(phonemeNoteId, index, out var phoneme, out _, out _) ||
+                phoneme.Envelope.IsDefault || phoneme.Envelope.Length < 5) {
                 return;
             }
-            DocManager.Inst.ExecuteCmd(new PhonemeReleaseTimeCommand(notesVm.Part, leadingNote, index, phoneme, (float)releaseTimeDelta));
-            valueTip.UpdateValueTip($"{ThemeManager.GetString("pianoroll.tooltip.release")}: {phoneme.releaseTimeDelta ?? 0:+0.0;-0.0;0}ms");
+            double p3x = phoneme.PositionMs + Math.Max(phoneme.Envelope[2].X, phoneme.Envelope[4].X - phoneme.FadeOut);
+            double releaseTimeDelta = p3x - doc.TimeAxis.TickPosToMsPos(notesVm.PointToTick(point) + partDoc.Position);
+            DocManager.Inst.ExecuteCmd(new PhonemeReleaseTimeCommand(partId, leadingNoteId, index, phoneme, (float)releaseTimeDelta));
+            if (workGraph.TryGetLivePhonemes(partId, out live) && live != null &&
+                live.TryGetPhoneme(phonemeNoteId, index, out var updated, out _, out _)) {
+                valueTip.UpdateValueTip($"{ThemeManager.GetString("pianoroll.tooltip.release")}: {updated.ReleaseTimeDelta ?? 0:+0.0;-0.0;0}ms");
+            }
         }
     }
 
     class PhonemeChangeOverlapState : NoteEditState {
-        public readonly UNote leadingNote;
-        public readonly UPhoneme phoneme;
+        public readonly Guid partId;
+        public readonly Guid leadingNoteId;
+        public readonly Guid phonemeNoteId;
         public readonly int index;
         protected override string? commandNameKey => "command.phoneme.edit";
 
@@ -1736,24 +1805,30 @@ namespace OpenUtau.App.Views {
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UNote leadingNote,
-            UPhoneme phoneme,
+            Guid partId,
+            Guid leadingNoteId,
+            Guid phonemeNoteId,
             int index) : base(control, vm, valueTip) {
-            this.leadingNote = leadingNote;
-            this.phoneme = phoneme;
+            this.partId = partId;
+            this.leadingNoteId = leadingNoteId;
+            this.phonemeNoteId = phonemeNoteId;
             this.index = index;
         }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            var project = notesVm.Project;
-            int partPos = notesVm.Part?.position ?? 0;
-            double overlap = - phoneme.preutter + phoneme.autoOverlap;
-            double overlapDelta = project.timeAxis.TickPosToMsPos(notesVm.PointToTick(point) - phoneme.position) - overlap;
-            if (notesVm.Part == null) {
+            var doc = DocManager.Inst.ProjectDoc;
+            var workGraph = Core.Execution.AppSession.Current.WorkGraph;
+            if (!workGraph.TryGetLivePhonemes(partId, out var live) || live == null ||
+                !live.TryGetPhoneme(phonemeNoteId, index, out var phoneme, out var prevPhoneme, out _)) {
                 return;
             }
-            DocManager.Inst.ExecuteCmd(new PhonemeOverlapCommand(notesVm.Part, leadingNote, index, phoneme, (float)overlapDelta));
-            valueTip.UpdateValueTip($"{ThemeManager.GetString("pianoroll.tooltip.overlap")}: {phoneme.overlap:0.0}ms ({phoneme.overlapDelta ?? 0:+0.0;-0.0;0}ms)");
+            double overlap = -phoneme.Preutter + phoneme.AutoOverlap;
+            double overlapDelta = doc.TimeAxis.TickPosToMsPos(notesVm.PointToTick(point) - phoneme.Position) - overlap;
+            DocManager.Inst.ExecuteCmd(new PhonemeOverlapCommand(partId, leadingNoteId, index, phoneme, prevPhoneme, (float)overlapDelta));
+            if (workGraph.TryGetLivePhonemes(partId, out live) && live != null &&
+                live.TryGetPhoneme(phonemeNoteId, index, out var updated, out _, out _)) {
+                valueTip.UpdateValueTip($"{ThemeManager.GetString("pianoroll.tooltip.overlap")}: {updated.Overlap:0.0}ms ({updated.OverlapDelta ?? 0:+0.0;-0.0;0}ms)");
+            }
         }
     }
 
@@ -1768,41 +1843,46 @@ namespace OpenUtau.App.Views {
             IValueTip valueTip) : base(control, vm, valueTip) { }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVm.PartId is not Guid partId || !doc.TryGetVoicePart(partId, out var partDoc)) {
+                return;
+            }
+            var workGraph = Core.Execution.AppSession.Current.WorkGraph;
+            var layout = workGraph.GetOrBuildNoteLayout(doc, partId);
+            Guid ResolveLeadingId(Guid noteId) => layout?.ResolveLeadingNote(partDoc, noteId)?.Id ?? noteId;
             var hitInfo = notesVm.HitTest.HitTestPhoneme(point);
-            if (hitInfo.hit && notesVm.Part != null) {
-                var phoneme = hitInfo.phoneme;
-                var parent = phoneme.Parent;
-                var leadingNote = parent.Extends ?? parent;
-                int index = phoneme.index;
+            if (hitInfo.hit && hitInfo.PhonemeDoc != null) {
+                var phoneme = hitInfo.PhonemeDoc;
+                var leadingNoteId = ResolveLeadingId(phoneme.NoteId);
+                int index = phoneme.PhonemeIndex;
+                workGraph.TryGetLivePhonemes(partId, out var live);
+                Core.WorkGraph.PhonemeDoc? prevPhoneme = null;
+                Core.WorkGraph.PhonemeDoc? nextPhoneme = null;
+                live?.TryGetPhoneme(phoneme.NoteId, phoneme.PhonemeIndex, out _, out prevPhoneme, out nextPhoneme);
                 if (hitInfo.hitPosition) {
-                    DocManager.Inst.ExecuteCmd(new PhonemeOffsetCommand(notesVm.Part, leadingNote, index, 0));
+                    DocManager.Inst.ExecuteCmd(new PhonemeOffsetCommand(partId, leadingNoteId, index, 0));
                 } else if (hitInfo.hitPreutter) {
-                    DocManager.Inst.ExecuteCmd(new PhonemePreutterCommand(notesVm.Part, leadingNote, index, phoneme, 0));
+                    DocManager.Inst.ExecuteCmd(new PhonemePreutterCommand(partId, leadingNoteId, index, phoneme, prevPhoneme, 0));
                 } else if (hitInfo.hitOverlap) {
-                    if (phoneme.Next == null) {
+                    if (nextPhoneme == null) {
                         return;
                     }
-                    phoneme = phoneme.Next;
-                    parent = phoneme.Parent;
-                    leadingNote = parent.Extends ?? parent;
-                    index = phoneme.index;
-                    DocManager.Inst.ExecuteCmd(new PhonemeOverlapCommand(notesVm.Part, leadingNote, index, phoneme, 0));
+                    var nextLeadingId = ResolveLeadingId(nextPhoneme.NoteId);
+                    DocManager.Inst.ExecuteCmd(new PhonemeOverlapCommand(partId, nextLeadingId, nextPhoneme.PhonemeIndex, nextPhoneme, phoneme, 0));
                 } else if (hitInfo.hitAttackTime) {
-                    DocManager.Inst.ExecuteCmd(new PhonemeAttackTimeCommand(notesVm.Part, leadingNote, index, phoneme, 0));
+                    DocManager.Inst.ExecuteCmd(new PhonemeAttackTimeCommand(partId, leadingNoteId, index, phoneme, 0));
                 } else if (hitInfo.hitReleaseTime) {
-                    DocManager.Inst.ExecuteCmd(new PhonemeReleaseTimeCommand(notesVm.Part, leadingNote, index, phoneme, 0));
+                    DocManager.Inst.ExecuteCmd(new PhonemeReleaseTimeCommand(partId, leadingNoteId, index, phoneme, 0));
                 }
                 return;
             }
             var aliasHitInfo = notesVm.HitTest.HitTestAlias(point);
-            if (aliasHitInfo.hit) {
-                var phoneme = aliasHitInfo.phoneme;
-                if (phoneme.rawPhoneme != phoneme.phoneme && notesVm.Part != null) {
-                    var note = phoneme.Parent;
-                    int index = phoneme.index;
+            if (aliasHitInfo.hit && aliasHitInfo.PhonemeDoc != null) {
+                var phoneme = aliasHitInfo.PhonemeDoc;
+                if (phoneme.RawPhoneme != phoneme.Phoneme) {
+                    var leadingNoteId = ResolveLeadingId(phoneme.NoteId);
                     DocManager.Inst.ExecuteCmd(
-                        new ChangePhonemeAliasCommand(
-                            notesVm.Part, note.Extends ?? note, index, null));
+                        new ChangePhonemeAliasCommand(partId, leadingNoteId, phoneme.PhonemeIndex, null));
                 }
             }
         }

@@ -404,38 +404,45 @@ namespace OpenUtau.Core {
     }
 
     public class PhonemeOffsetCommand : NoteCommand {
-        readonly UNote note;
+        readonly Guid noteId;
         readonly int index;
         readonly int newOffset;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
             Part = Part,
+            PartId = PartId,
             SkipPhonemizer = true,
         };
         public PhonemeOffsetCommand(UVoicePart part, UNote note, int index, int offset) : base(part, note) {
-            this.note = note;
+            noteId = note.Id;
+            this.index = index;
+            newOffset = offset;
+        }
+        public PhonemeOffsetCommand(Guid partId, Guid noteId, int index, int offset) : base(partId, noteId) {
+            this.noteId = noteId;
             this.index = index;
             newOffset = offset;
         }
         public override ProjectDoc Reduce(ProjectDoc doc) {
             int? offsetVal = newOffset == 0 ? null : newOffset;
-            return ProjectDocReducers.UpdateNotePhonemeOverride(doc, Part.Id, note.Id, index,
+            return ProjectDocReducers.UpdateNotePhonemeOverride(doc, PartId, noteId, index,
                 o => o with { Offset = offsetVal });
         }
         public override string ToString() => "Set phoneme offset";
     }
 
     public class PhonemePreutterCommand : NoteCommand {
-        readonly UNote note;
+        readonly Guid noteId;
         readonly int index;
         readonly float newDelta;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
             Part = Part,
+            PartId = PartId,
             SkipPhonemizer = true,
         };
         public PhonemePreutterCommand(UVoicePart part, UNote note, int index, UPhoneme phoneme, float delta) : base(part, note) {
-            this.note = note;
+            noteId = note.Id;
             this.index = index;
             double max = phoneme.maxFilePreutter - phoneme.autoPreutter;
             if (phoneme.Prev != null) {
@@ -453,100 +460,153 @@ namespace OpenUtau.Core {
             double min = -phoneme.autoPreutter;
             newDelta = (float)Math.Max(Math.Min(delta, max), min);
         }
+        public PhonemePreutterCommand(Guid partId, Guid noteId, int index, WorkGraph.PhonemeDoc phoneme, WorkGraph.PhonemeDoc? prevPhoneme, float delta) : base(partId, noteId) {
+            this.noteId = noteId;
+            this.index = index;
+            double max = phoneme.MaxFilePreutter - phoneme.AutoPreutter;
+            if (prevPhoneme != null) {
+                if (phoneme.Adjacent) {
+                    if (prevPhoneme.Preutter < 5) {
+                        max = Math.Min(max, prevPhoneme.DurationMs + prevPhoneme.Preutter - 5 - phoneme.AutoPreutter);
+                    } else {
+                        max = Math.Min(max, prevPhoneme.DurationMs - phoneme.AutoPreutter);
+                    }
+                } else {
+                    max = Math.Min(max, phoneme.PositionMs - prevPhoneme.EndMs - phoneme.AutoPreutter);
+                }
+            }
+            max = Math.Max(0, max);
+            double min = -phoneme.AutoPreutter;
+            newDelta = (float)Math.Max(Math.Min(delta, max), min);
+        }
         public override ProjectDoc Reduce(ProjectDoc doc) {
             float? deltaVal = newDelta == 0 ? null : newDelta;
-            return ProjectDocReducers.UpdateNotePhonemeOverride(doc, Part.Id, note.Id, index,
+            return ProjectDocReducers.UpdateNotePhonemeOverride(doc, PartId, noteId, index,
                 o => o with { PreutterDelta = deltaVal });
         }
         public override string ToString() => "Set phoneme preutter";
     }
 
     public class PhonemeOverlapCommand : NoteCommand {
-        readonly UNote note;
+        readonly Guid noteId;
         readonly int index;
         readonly float newDelta;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
             Part = Part,
+            PartId = PartId,
             SkipPhonemizer = true,
         };
         public PhonemeOverlapCommand(UVoicePart part, UNote note, int index, UPhoneme phoneme, float delta) : base(part, note) {
-            this.note = note;
+            noteId = note.Id;
             this.index = index;
             double overlap = phoneme.preutter - phoneme.autoOverlap;
             double max = phoneme.envelope.data[3].X + overlap;
             double min = -phoneme.Prev?.DurationMs + 5 + overlap ?? 0;
             newDelta = (float)Math.Max(Math.Min(delta, max), min);
         }
+        public PhonemeOverlapCommand(Guid partId, Guid noteId, int index, WorkGraph.PhonemeDoc phoneme, WorkGraph.PhonemeDoc? prevPhoneme, float delta) : base(partId, noteId) {
+            this.noteId = noteId;
+            this.index = index;
+            double overlap = phoneme.Preutter - phoneme.AutoOverlap;
+            double env3X = !phoneme.Envelope.IsDefault && phoneme.Envelope.Length > 3 ? phoneme.Envelope[3].X : 0;
+            double max = env3X + overlap;
+            double min = prevPhoneme != null ? -prevPhoneme.DurationMs + 5 + overlap : 0;
+            newDelta = (float)Math.Max(Math.Min(delta, max), min);
+        }
         public override ProjectDoc Reduce(ProjectDoc doc) {
             float? deltaVal = newDelta == 0 ? null : newDelta;
-            return ProjectDocReducers.UpdateNotePhonemeOverride(doc, Part.Id, note.Id, index,
+            return ProjectDocReducers.UpdateNotePhonemeOverride(doc, PartId, noteId, index,
                 o => o with { OverlapDelta = deltaVal });
         }
         public override string ToString() => "Set phoneme overlap";
     }
 
     public class PhonemeAttackTimeCommand : NoteCommand {
-        readonly UNote note;
+        readonly Guid noteId;
         readonly int index;
         readonly float newDelta;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
             Part = Part,
+            PartId = PartId,
             SkipPhonemizer = true,
         };
         public PhonemeAttackTimeCommand(UVoicePart part, UNote note, int index, UPhoneme phoneme, float delta) : base(part, note) {
-            this.note = note;
+            noteId = note.Id;
             this.index = index;
             double max = phoneme.autoPreutter - phoneme.GetFadeIn() + phoneme.envelope.data[3].X;
             double min = -phoneme.GetFadeIn() + 5;
             newDelta = (float)Math.Max(Math.Min(delta, max), min);
         }
+        public PhonemeAttackTimeCommand(Guid partId, Guid noteId, int index, WorkGraph.PhonemeDoc phoneme, float delta) : base(partId, noteId) {
+            this.noteId = noteId;
+            this.index = index;
+            double env3X = !phoneme.Envelope.IsDefault && phoneme.Envelope.Length > 3 ? phoneme.Envelope[3].X : 0;
+            double max = phoneme.AutoPreutter - phoneme.FadeIn + env3X;
+            double min = -phoneme.FadeIn + 5;
+            newDelta = (float)Math.Max(Math.Min(delta, max), min);
+        }
         public override ProjectDoc Reduce(ProjectDoc doc) {
             float? deltaVal = newDelta == 0 ? null : newDelta;
-            return ProjectDocReducers.UpdateNotePhonemeOverride(doc, Part.Id, note.Id, index,
+            return ProjectDocReducers.UpdateNotePhonemeOverride(doc, PartId, noteId, index,
                 o => o with { AttackTimeDelta = deltaVal });
         }
         public override string ToString() => "Set phoneme attack time";
     }
 
     public class PhonemeReleaseTimeCommand : NoteCommand {
-        readonly UNote note;
+        readonly Guid noteId;
         readonly int index;
         readonly float newDelta;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
             Part = Part,
+            PartId = PartId,
             SkipPhonemizer = true,
         };
         public PhonemeReleaseTimeCommand(UVoicePart part, UNote note, int index, UPhoneme phoneme, float delta) : base(part, note) {
-            this.note = note;
+            noteId = note.Id;
             this.index = index;
             var p3x = phoneme.envelope.data[4].X - phoneme.GetFadeOut();
             double max = p3x - phoneme.envelope.data[2].X;
             double min = -phoneme.GetFadeOut() + 5;
             newDelta = (float)Math.Max(Math.Min(delta, max), min);
         }
+        public PhonemeReleaseTimeCommand(Guid partId, Guid noteId, int index, WorkGraph.PhonemeDoc phoneme, float delta) : base(partId, noteId) {
+            this.noteId = noteId;
+            this.index = index;
+            double env2X = !phoneme.Envelope.IsDefault && phoneme.Envelope.Length > 2 ? phoneme.Envelope[2].X : 0;
+            double env4X = !phoneme.Envelope.IsDefault && phoneme.Envelope.Length > 4 ? phoneme.Envelope[4].X : 0;
+            double p3x = env4X - phoneme.FadeOut;
+            double max = p3x - env2X;
+            double min = -phoneme.FadeOut + 5;
+            newDelta = (float)Math.Max(Math.Min(delta, max), min);
+        }
         public override ProjectDoc Reduce(ProjectDoc doc) {
             float? deltaVal = newDelta == 0 ? null : newDelta;
-            return ProjectDocReducers.UpdateNotePhonemeOverride(doc, Part.Id, note.Id, index,
+            return ProjectDocReducers.UpdateNotePhonemeOverride(doc, PartId, noteId, index,
                 o => o with { ReleaseTimeDelta = deltaVal });
         }
         public override string ToString() => "Set phoneme release time";
     }
 
     public class ClearPhonemeTimingCommand : NoteCommand {
-        readonly UNote note;
+        readonly Guid noteId;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
             Part = Part,
+            PartId = PartId,
             SkipPhonemizer = true,
         };
         public ClearPhonemeTimingCommand(UVoicePart part, UNote note) : base(part, note) {
-            this.note = note;
+            noteId = note.Id;
+        }
+        public ClearPhonemeTimingCommand(Guid partId, Guid noteId) : base(partId, noteId) {
+            this.noteId = noteId;
         }
         public override ProjectDoc Reduce(ProjectDoc doc) =>
-            ProjectDocReducers.UpdateNote(doc, Part.Id, note.Id, n => {
+            ProjectDocReducers.UpdateNote(doc, PartId, noteId, n => {
                 if (n.PhonemeOverrides.IsDefaultOrEmpty) {
                     return n;
                 }

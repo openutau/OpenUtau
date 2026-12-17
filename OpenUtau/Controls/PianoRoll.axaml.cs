@@ -350,10 +350,28 @@ namespace OpenUtau.App.Controls {
             try {
                 USinger? singer = null;
                 UOto? oto = null;
-                if (ViewModel.NotesViewModel.Part != null) {
-                    singer = ViewModel.NotesViewModel.Project.tracks[ViewModel.NotesViewModel.Part.trackNo].Singer;
-                    if (!ViewModel.NotesViewModel.Selection.IsEmpty && ViewModel.NotesViewModel.Part.phonemes.Count() > 0) {
-                        oto = ViewModel.NotesViewModel.Part.phonemes.First(p => p.Parent == ViewModel.NotesViewModel.Selection.First()).oto;
+                var doc = DocManager.Inst.ProjectDoc;
+                if (ViewModel.NotesViewModel.PartId is Guid partId && doc.TryGetVoicePart(partId, out var partDoc) &&
+                    partDoc.TrackNo >= 0 && partDoc.TrackNo < doc.Tracks.Length) {
+                    var singerId = doc.Tracks[partDoc.TrackNo].SingerId;
+                    if (!string.IsNullOrEmpty(singerId)) {
+                        singer = SingerManager.Inst.GetSinger(singerId);
+                    }
+                    if (!ViewModel.NotesViewModel.Selection.IsEmpty &&
+                        Core.Execution.AppSession.Current.WorkGraph.TryGetLivePhonemes(partId, out var live) && live != null) {
+                        var firstId = ViewModel.NotesViewModel.Selection.FirstDocOrDefault()?.Id;
+                        if (firstId != null) {
+                            for (int i = 0; i < live.Phonemes.Length; i++) {
+                                if (live.Phonemes[i].NoteId == firstId.Value) {
+                                    var p = live.Phonemes[i];
+                                    string alias = !string.IsNullOrEmpty(p.PhonemeMapped) ? p.PhonemeMapped : p.Phoneme;
+                                    if (singer != null && singer.TryGetOto(alias, out var foundOto)) {
+                                        oto = foundOto;
+                                    }
+                                    break;
+                                }
+                            }
+                        }
                     }
                 }
                 DocManager.Inst.ExecuteCmd(new GotoOtoNotification(singer, oto));
@@ -1399,17 +1417,32 @@ namespace OpenUtau.App.Controls {
                 OpenOtherPart(otherPart);
             }
             if (point.Properties.IsLeftButtonPressed) {
+                var doc = DocManager.Inst.ProjectDoc;
+                var partId = ViewModel.NotesViewModel.PartId;
+                if (partId == null || !doc.TryGetVoicePart(partId.Value, out var partDoc)) {
+                    return;
+                }
                 if (args.KeyModifiers == cmdKey) {
                     var hitAliasInfo = ViewModel.NotesViewModel.HitTest.HitTestAlias(args.GetPosition(control));
-                    if (hitAliasInfo.hit) {
-                        var singer = ViewModel.NotesViewModel.Project.tracks[ViewModel.NotesViewModel.Part.trackNo].Singer;
-                        if (Preferences.Default.OtoEditor == 1 && !string.IsNullOrEmpty(Preferences.Default.VLabelerPath)) {
-                            Integrations.VLabelerClient.Inst.GotoOto(singer, hitAliasInfo.phoneme.oto);
+                    if (hitAliasInfo.hit && hitAliasInfo.PhonemeDoc != null) {
+                        var singerId = partDoc.TrackNo >= 0 && partDoc.TrackNo < doc.Tracks.Length
+                            ? doc.Tracks[partDoc.TrackNo].SingerId
+                            : null;
+                        var singer = !string.IsNullOrEmpty(singerId) ? SingerManager.Inst.GetSinger(singerId) : null;
+                        UOto? hitOto = null;
+                        string hitAlias = !string.IsNullOrEmpty(hitAliasInfo.PhonemeDoc.PhonemeMapped)
+                            ? hitAliasInfo.PhonemeDoc.PhonemeMapped
+                            : hitAliasInfo.PhonemeDoc.Phoneme;
+                        if (singer != null && singer.TryGetOto(hitAlias, out var foundOto)) {
+                            hitOto = foundOto;
+                        }
+                        if (Preferences.Default.OtoEditor == 1 && !string.IsNullOrEmpty(Preferences.Default.VLabelerPath) && singer != null) {
+                            Integrations.VLabelerClient.Inst.GotoOto(singer, hitOto);
                         } else if (Preferences.Default.OtoEditor == 2 && Integrations.SetParamClient.IsAvailable
-                            && hitAliasInfo.phoneme.oto != null) {
+                            && singer != null && hitOto != null) {
                             try {
                                 await Integrations.SetParamClient.OpenAsync(
-                                    ViewModel.NotesViewModel.Project, singer, hitAliasInfo.phoneme.oto);
+                                    ViewModel.NotesViewModel.Project, singer, hitOto);
                             } catch (Exception e) {
                                 _ = MessageBox.ShowError(RootWindow, e);
                             }
@@ -1418,7 +1451,7 @@ namespace OpenUtau.App.Controls {
                                 await MainWindow.OpenSingersWindowAsync();
                             }
                             RootWindow.Activate();
-                            DocManager.Inst.ExecuteCmd(new GotoOtoNotification(singer, hitAliasInfo.phoneme.oto));
+                            DocManager.Inst.ExecuteCmd(new GotoOtoNotification(singer, hitOto));
                         }
                         return;
                     }
@@ -1426,37 +1459,41 @@ namespace OpenUtau.App.Controls {
                 // NEW: Alt + Click to show full, copyable error dialog
                 else if (args.KeyModifiers == KeyModifiers.Alt) {
                     var clickAliasInfo = ViewModel.NotesViewModel.HitTest.HitTestAlias(args.GetPosition(control));
-                    if (clickAliasInfo.hit && clickAliasInfo.phoneme.Error && clickAliasInfo.phoneme.ErrorException != null) {
-                        _ = MessageBox.ShowError(RootWindow, clickAliasInfo.phoneme.ErrorException);
+                    if (clickAliasInfo.hit && clickAliasInfo.PhonemeDoc != null &&
+                        clickAliasInfo.PhonemeDoc.Error && clickAliasInfo.PhonemeDoc.ErrorException != null) {
+                        _ = MessageBox.ShowError(RootWindow, clickAliasInfo.PhonemeDoc.ErrorException);
                         return;
                     }
                 }
                 var hitInfo = ViewModel.NotesViewModel.HitTest.HitTestPhoneme(point.Position);
-                if (hitInfo.hit) {
-                    var phoneme = hitInfo.phoneme;
-                    var note = phoneme.Parent;
-                    var index = phoneme.index;
+                if (hitInfo.hit && hitInfo.PhonemeDoc != null) {
+                    var workGraph = Core.Execution.AppSession.Current.WorkGraph;
+                    var layout = workGraph.GetOrBuildNoteLayout(doc, partDoc.Id);
+                    var phoneme = hitInfo.PhonemeDoc;
+                    Guid ResolveLeadingId(Guid noteId) => layout?.ResolveLeadingNote(partDoc, noteId)?.Id ?? noteId;
+                    var leadingNoteId = ResolveLeadingId(phoneme.NoteId);
+                    var index = phoneme.PhonemeIndex;
                     if (hitInfo.hitPosition) {
                         editState = new PhonemeMoveState(
-                            control, ViewModel, this, note.Extends ?? note, phoneme, index);
+                            control, ViewModel, this, partDoc.Id, leadingNoteId, phoneme.NoteId, index);
                     } else if (hitInfo.hitPreutter) {
                         editState = new PhonemeChangePreutterState(
-                            control, ViewModel, this, note.Extends ?? note, phoneme, index);
+                            control, ViewModel, this, partDoc.Id, leadingNoteId, phoneme.NoteId, index);
                     } else if (hitInfo.hitOverlap) {
-                        if (phoneme.Next == null || !phoneme.Next.adjacent) {
+                        if (!workGraph.TryGetLivePhonemes(partDoc.Id, out var live) || live == null ||
+                            !live.TryGetPhoneme(phoneme.NoteId, phoneme.PhonemeIndex, out _, out _, out var nextPhoneme) ||
+                            nextPhoneme == null || !nextPhoneme.Adjacent) {
                             return;
                         }
-                        phoneme = hitInfo.phoneme.Next;
-                        note = phoneme.Parent;
-                        index = phoneme.index;
+                        var nextLeadingId = ResolveLeadingId(nextPhoneme.NoteId);
                         editState = new PhonemeChangeOverlapState(
-                            control, ViewModel, this, note.Extends ?? note, phoneme, index);
+                            control, ViewModel, this, partDoc.Id, nextLeadingId, nextPhoneme.NoteId, nextPhoneme.PhonemeIndex);
                     } else if (hitInfo.hitAttackTime) {
                         editState = new PhonemeChangeAttackTimeState(
-                            control, ViewModel, this, note.Extends ?? note, phoneme, index);
+                            control, ViewModel, this, partDoc.Id, leadingNoteId, phoneme.NoteId, index);
                     } else if (hitInfo.hitReleaseTime) {
                         editState = new PhonemeChangeReleaseTimeState(
-                            control, ViewModel, this, note.Extends ?? note, phoneme, index);
+                            control, ViewModel, this, partDoc.Id, leadingNoteId, phoneme.NoteId, index);
                     }
                 }
             } else if (point.Properties.IsRightButtonPressed) {

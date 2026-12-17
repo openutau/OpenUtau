@@ -174,39 +174,58 @@ namespace OpenUtau.Core {
             Format.Ustx.ALT, Format.Ustx.CLR, Format.Ustx.SHFT, Format.Ustx.VEL
         };
 
-        public readonly UProject project;
-        public readonly UTrack track;
-        public readonly UPhoneme phoneme;
+        public readonly UProject? project;
+        public readonly UTrack? track;
+        public readonly UPhoneme? phoneme;
+        public readonly Guid noteId;
+        public readonly int phonemeIndex;
         public readonly float? newValue;
         public override ValidateOptions ValidateOptions
             => new ValidateOptions {
                 SkipTiming = true,
                 Part = Part,
+                PartId = PartId,
                 SkipPhonemizer = !needsPhonemizer.Contains(Key),
             };
         public SetPhonemeExpressionCommand(UProject project, UTrack track, UVoicePart part, UPhoneme phoneme, string abbr, float? value) : base(part) {
             this.project = project;
             this.track = track;
             this.phoneme = phoneme;
+            var targetNote = phoneme.Parent.Extends ?? phoneme.Parent;
+            noteId = targetNote.Id;
+            phonemeIndex = phoneme.index;
+            Key = abbr;
+            newValue = value;
+        }
+        public SetPhonemeExpressionCommand(Guid partId, Guid noteId, int phonemeIndex, string abbr, float? value) : base(partId) {
+            this.noteId = noteId;
+            this.phonemeIndex = phonemeIndex;
             Key = abbr;
             newValue = value;
         }
         public override string ToString() => $"Set phoneme expression {Key}";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            if (!track.TryGetExpDescriptor(project, Key, out _)) {
-                return doc;
+            if (project != null && track != null) {
+                if (!track.TryGetExpDescriptor(project, Key, out _)) {
+                    return doc;
+                }
+            } else {
+                if (!doc.TryGetPart(PartId, out var partDoc) ||
+                    !doc.TryGetTrackExpression(partDoc.TrackNo, Key, out _)) {
+                    return doc;
+                }
             }
-            var targetNote = phoneme.Parent.Extends ?? phoneme.Parent;
-            int phonemeIdx = phoneme.index;
-            var validIndexes = targetNote.phonemeIndexes;
-            return ProjectDocReducers.UpdateNote(doc, Part.Id, targetNote.Id, n => {
+            Guid targetNoteId = phoneme != null ? (phoneme.Parent.Extends ?? phoneme.Parent).Id : noteId;
+            int phonemeIdx = phoneme != null ? phoneme.index : phonemeIndex;
+            var validIndexes = phoneme != null ? (phoneme.Parent.Extends ?? phoneme.Parent).phonemeIndexes : null;
+            return ProjectDocReducers.UpdateNote(doc, PartId, targetNoteId, n => {
                 if (newValue == null) {
                     var builder = ImmutableArray.CreateBuilder<NoteExpressionDoc>(n.PhonemeExpressions.Length);
                     bool removed = false;
                     for (int i = 0; i < n.PhonemeExpressions.Length; i++) {
                         var exp = n.PhonemeExpressions[i];
                         if ((exp.Abbr == Key && exp.Index == phonemeIdx) ||
-                            (exp.Index != null && !validIndexes.Contains(exp.Index.Value))) {
+                            (validIndexes != null && exp.Index != null && !validIndexes.Contains(exp.Index.Value))) {
                             removed = true;
                         } else {
                             builder.Add(exp);

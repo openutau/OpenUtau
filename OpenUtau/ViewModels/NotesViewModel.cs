@@ -710,20 +710,6 @@ namespace OpenUtau.App.ViewModels {
             RebuildPlaybackNoteIndex();
         }
 
-        private static IRenderer? ResolveTrackRenderer(TrackDoc trackDoc) {
-            var singer = !string.IsNullOrEmpty(trackDoc.SingerId)
-                ? SingerManager.Inst.GetSinger(trackDoc.SingerId)
-                : null;
-            if (singer == null || !singer.Found || !singer.Loaded) {
-                return Preferences.Default.PlaySineWhenNoSinger ? SineRenderer.Instance : null;
-            }
-            string? name = trackDoc.RendererSettings.Renderer;
-            if (string.IsNullOrEmpty(name)) {
-                name = Renderers.GetDefaultRenderer(singer.SingerType);
-            }
-            return Renderers.GetOrCreate(name);
-        }
-
         void UpdateIsDiffSinger() {
             var partDoc = CurrentPartDoc;
             var trackDoc = partDoc != null ? DocManager.Inst.ProjectDoc.GetTrackByNo(partDoc.TrackNo) : null;
@@ -731,7 +717,7 @@ namespace OpenUtau.App.ViewModels {
                 IsDiffSinger = false;
                 return;
             }
-            var renderer = ResolveTrackRenderer(trackDoc);
+            var renderer = Renderers.ResolveRenderer(trackDoc);
             IsDiffSinger = renderer != null && renderer.SingerType == USingerType.DiffSinger;
         }
 
@@ -1339,7 +1325,7 @@ namespace OpenUtau.App.ViewModels {
             if (partDoc == null || doc.GetTrackByNo(partDoc.TrackNo) is not { } trackDoc) {
                 return true;
             }
-            var renderer = ResolveTrackRenderer(trackDoc);
+            var renderer = Renderers.ResolveRenderer(trackDoc);
             if (renderer == null) {
                 return true;
             }
