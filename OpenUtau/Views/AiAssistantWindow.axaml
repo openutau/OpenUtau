@@ -1,0 +1,89 @@
+﻿<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:views="using:OpenUtau.App.Views"
+        mc:Ignorable="d" d:DesignWidth="720" d:DesignHeight="620"
+        x:Class="OpenUtau.App.Views.AiAssistantWindow"
+        Icon="/Assets/open-utau.ico"
+        Title="{DynamicResource dialogs.ai.caption}"
+        WindowStartupLocation="CenterOwner"
+        Width="720" Height="620" MinWidth="520" MinHeight="420">
+  <Window.Styles>
+    <Style Selector="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}"/>
+    </Style>
+    <Style Selector="ComboBoxItem">
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}"/>
+    </Style>
+    <Style Selector="CheckBox">
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}"/>
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}"/>
+    </Style>
+    <Style Selector="SelectableTextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}"/>
+    </Style>
+  </Window.Styles>
+  <Border Margin="{Binding $parent[Window].WindowDecorationMargin}">
+    <Grid RowDefinitions="Auto,*,Auto" Margin="12" RowSpacing="8">
+
+      <!-- Which model answers, and the two switches the menu also exposes. -->
+      <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="8">
+        <TextBlock Grid.Column="0" Text="{DynamicResource ai.model}"/>
+        <ComboBox Grid.Column="1" Name="ModelBox" HorizontalAlignment="Stretch"
+                  SelectionChanged="OnModelChanged"/>
+        <CheckBox Grid.Column="2" Name="ThinkCheck" Content="{DynamicResource ai.deepthinking}"
+                  IsChecked="False" Click="OnSwitchChanged"/>
+        <CheckBox Grid.Column="3" Name="SearchCheck" Content="{DynamicResource ai.websearch}"
+                  IsChecked="False" Click="OnSwitchChanged"/>
+        <Button Grid.Column="4" Content="{DynamicResource ai.settings}" Click="OnOpenSettings"/>
+        <Button Grid.Column="5" Content="{DynamicResource ai.clear}" Click="OnClearChat"/>
+      </Grid>
+
+      <Border Grid.Row="1" BorderBrush="{DynamicResource MenuFlyoutPresenterBorderBrush}" BorderThickness="1" CornerRadius="4">
+        <ScrollViewer Name="ChatScroll" Padding="8" VerticalScrollBarVisibility="Auto">
+          <ItemsControl Name="ChatList">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="views:AiChatLine">
+                <StackPanel Margin="0,0,0,10" Spacing="2">
+                  <TextBlock Text="{Binding Role}" FontSize="11" FontWeight="SemiBold"
+                             Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"/>
+                  <SelectableTextBlock Text="{Binding Text}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Border>
+
+      <Grid Grid.Row="2" RowDefinitions="Auto,Auto" RowSpacing="8">
+        <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="8">
+          <TextBlock Grid.Column="0" Text="{DynamicResource ai.targetpart}"/>
+          <ComboBox Grid.Column="1" Name="PartBox" MinWidth="160"/>
+          <TextBlock Grid.Column="2" Name="StatusText" TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"/>
+          <Button Grid.Column="3" Name="ApplyButton" Content="{DynamicResource ai.applytopart}"
+                  Click="OnApplyToPart"/>
+          <Button Grid.Column="4" Name="StopButton" Content="{DynamicResource ai.stop}"
+                  IsVisible="False" Click="OnStop"/>
+        </Grid>
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+          <TextBox Grid.Column="0" Name="InputBox" AcceptsReturn="True" MinHeight="72"
+                   MaxHeight="160" TextWrapping="Wrap"
+                   Watermark="{DynamicResource ai.inputwatermark}"
+                   KeyDown="OnInputKeyDown"/>
+          <StackPanel Grid.Column="1" Spacing="6">
+            <Button Content="{DynamicResource ai.attach}" Click="OnAttachFile"/>
+            <Button Name="SendButton" Content="{DynamicResource ai.send}" Click="OnSend"/>
+          </StackPanel>
+        </Grid>
+      </Grid>
+    </Grid>
+  </Border>
+</Window>

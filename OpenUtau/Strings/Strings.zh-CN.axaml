@@ -1,7 +1,52 @@
-<!--UI strings. Entries commented out are untranslated and fall back to en-US.-->
+﻿<!--UI strings. Entries commented out are untranslated and fall back to en-US.-->
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:system="clr-namespace:System;assembly=mscorlib"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <system:String x:Key="ai.applied">已应用：{0}</system:String>
+  <system:String x:Key="ai.applytopart">应用到片段</system:String>
+  <system:String x:Key="ai.assistant">助手</system:String>
+  <system:String x:Key="ai.attach">附加...</system:String>
+  <system:String x:Key="ai.baseurl">服务地址</system:String>
+  <system:String x:Key="ai.clear">清空</system:String>
+  <system:String x:Key="ai.deepthinking">深度思考</system:String>
+  <system:String x:Key="ai.downloaddone">已下载 {0}</system:String>
+  <system:String x:Key="ai.downloadfailed">下载失败（退出码 {0}）</system:String>
+  <system:String x:Key="ai.downloadlog">下载进度显示在这里</system:String>
+  <system:String x:Key="ai.downloadrecommended">下载推荐模型</system:String>
+  <system:String x:Key="ai.downloadselected">下载</system:String>
+  <system:String x:Key="ai.empty">（空回复）</system:String>
+  <system:String x:Key="ai.error.noollama">PATH 中找不到 Ollama。请从 ollama.com 安装后重新打开此窗口。</system:String>
+  <system:String x:Key="ai.error.noprovider">尚未配置 AI 提供方，请先打开 AI 设置。</system:String>
+  <system:String x:Key="ai.filetosend">选择歌词或文本文件</system:String>
+  <system:String x:Key="ai.inputwatermark">向助手提问，或粘贴歌词。Shift+Enter 换行。</system:String>
+  <system:String x:Key="ai.intro.chat">可以让我编辑工程、解释某个片段，或起草歌词。我能直接调用工程工具。</system:String>
+  <system:String x:Key="ai.intro.draft">我会为选中片段起草带时间戳的歌词。可以指定行数，也可以交给我判断。</system:String>
+  <system:String x:Key="ai.intro.fill">粘贴或附加歌词（LRC、SRT 或纯文本），我会把它填入选中片段的音符。</system:String>
+  <system:String x:Key="ai.keyenv">API Key 环境变量</system:String>
+  <system:String x:Key="ai.localmodels">本地模型</system:String>
+  <system:String x:Key="ai.model">模型</system:String>
+  <system:String x:Key="ai.provider">提供方</system:String>
+  <system:String x:Key="ai.send">发送</system:String>
+  <system:String x:Key="ai.settings">AI 设置...</system:String>
+  <system:String x:Key="ai.settings.caption">AI 设置</system:String>
+  <system:String x:Key="ai.settings.hint">本地提供方需要 Ollama、llama.cpp 或 LM Studio 提供 OpenAI 兼容端点并保持运行。云端提供方从指定环境变量读取密钥，设置文件里不会写入密钥。</system:String>
+  <system:String x:Key="ai.stop">停止</system:String>
+  <system:String x:Key="ai.stopped">已停止。</system:String>
+  <system:String x:Key="ai.system">系统</system:String>
+  <system:String x:Key="ai.targetpart">片段</system:String>
+  <system:String x:Key="ai.thinking">思考中...</system:String>
+  <system:String x:Key="ai.tool">工具</system:String>
+  <system:String x:Key="ai.tool.limit">工具调用次数过多，已停止。</system:String>
+  <system:String x:Key="ai.track">轨道</system:String>
+  <system:String x:Key="ai.websearch">联网搜索</system:String>
+  <system:String x:Key="ai.you">你</system:String>
+  <system:String x:Key="dialogs.ai.caption">AI 助手</system:String>
+  <system:String x:Key="menu.ai">AI</system:String>
+  <system:String x:Key="menu.ai.chat">自由对话...</system:String>
+  <system:String x:Key="menu.ai.draft">生成 LRC/SRT 草稿...</system:String>
+  <system:String x:Key="menu.ai.fill">填入歌词...</system:String>
+  <system:String x:Key="menu.ai.settings">AI 设置...</system:String>
 
   <system:String x:Key="button.apply">应用</system:String>
   <system:String x:Key="button.cancel">取消</system:String>

@@ -19,6 +19,7 @@ using OpenUtau.App.Controls;
 using OpenUtau.App.ViewModels;
 using OpenUtau.Classic;
 using OpenUtau.Core;
+using OpenUtau.Core.Ai;
 using OpenUtau.Core.Analysis;
 using OpenUtau.Core.DawIntegration;
 using OpenUtau.Core.DiffSinger;
@@ -707,6 +708,37 @@ namespace OpenUtau.App.Views {
 
         void OnMenuUndo(object sender, RoutedEventArgs args) => viewModel.Undo();
         void OnMenuRedo(object sender, RoutedEventArgs args) => viewModel.Redo();
+
+
+        /// <summary>
+        /// The AI entries share one window; only the starting prompt differs, so a user who
+        /// opened "fill lyrics" can switch to a free question without losing the session.
+        /// </summary>
+        void OnMenuAiChat(object sender, RoutedEventArgs args) => OpenAi(AiAssistantMode.Chat, null);
+
+        void OnMenuAiDraft(object sender, RoutedEventArgs args) =>
+            OpenAi(AiAssistantMode.LyricsDraft, ThemeManager.GetString("ai.intro.draft"));
+
+        void OnMenuAiFill(object sender, RoutedEventArgs args) =>
+            OpenAi(AiAssistantMode.FillLyrics, ThemeManager.GetString("ai.intro.fill"));
+
+        async void OnMenuAiSettings(object sender, RoutedEventArgs args) {
+            await new AiSettingsWindow().ShowDialog(this);
+        }
+
+        async void OpenAi(AiAssistantMode mode, string? prompt) {
+            if (DocManager.Inst.Project == null) {
+                return;
+            }
+            if (!AiClient.Inst.IsConfigured) {
+                // Sending the user to the settings first is friendlier than an error on send.
+                await new AiSettingsWindow().ShowDialog(this);
+                if (!AiClient.Inst.IsConfigured) {
+                    return;
+                }
+            }
+            await new AiAssistantWindow(mode, prompt).ShowDialog(this);
+        }
 
         void OnMenuExpressionss(object sender, RoutedEventArgs args) {
             ExpressionsDialog.Open(this);

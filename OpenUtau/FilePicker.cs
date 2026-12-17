@@ -83,6 +83,11 @@ namespace OpenUtau.App {
         public static FilePickerFileType OUDEP { get; } = new("OpenUtau dependency") {
             Patterns = new[] { "*.oudep" },
         };
+        /// <summary>Text the assistant can read: lyrics, timestamps, plain notes.</summary>
+        public static FilePickerFileType TextFiles { get; } = new("Text") {
+            Patterns = new[] { "*.txt", "*.lrc", "*.srt", "*.md", "*.json", "*.csv" },
+            MimeTypes = new[] { "text/plain" },
+        };
         public static FilePickerFileType UnixExecutable { get; } = new("Executable") {
             MimeTypes = new[] { "application/x-executable" },
             AppleUniformTypeIdentifiers = new[] { "public.unix-executable" },

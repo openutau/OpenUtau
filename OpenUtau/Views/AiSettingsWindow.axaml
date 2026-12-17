@@ -1,0 +1,72 @@
+﻿<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d" d:DesignWidth="560" d:DesignHeight="640"
+        x:Class="OpenUtau.App.Views.AiSettingsWindow"
+        Icon="/Assets/open-utau.ico"
+        Title="{DynamicResource ai.settings.caption}"
+        WindowStartupLocation="CenterOwner"
+        Width="560" Height="640" MinWidth="480" MinHeight="480">
+  <Window.Styles>
+    <Style Selector="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}"/>
+    </Style>
+    <Style Selector="ComboBoxItem">
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}"/>
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}"/>
+    </Style>
+    <Style Selector="ListBoxItem">
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}"/>
+    </Style>
+  </Window.Styles>
+  <Border Margin="{Binding $parent[Window].WindowDecorationMargin}">
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto" Margin="12" RowSpacing="8">
+
+      <TextBlock Grid.Row="0" Text="{DynamicResource ai.provider}" FontWeight="SemiBold"/>
+      <ComboBox Grid.Row="1" Name="ProviderBox" HorizontalAlignment="Stretch"
+                SelectionChanged="OnProviderChanged"/>
+
+      <Grid Grid.Row="2" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="8">
+        <TextBlock Grid.Row="0" Grid.Column="0" Text="{DynamicResource ai.baseurl}"/>
+        <TextBox Grid.Row="0" Grid.Column="1" Name="BaseUrlBox" TextChanged="OnSettingEdited"/>
+        <TextBlock Grid.Row="1" Grid.Column="0" Text="{DynamicResource ai.keyenv}"/>
+        <TextBox Grid.Row="1" Grid.Column="1" Name="KeyEnvBox" TextChanged="OnSettingEdited"/>
+        <TextBlock Grid.Row="2" Grid.Column="0" Text="{DynamicResource ai.model}"/>
+        <TextBox Grid.Row="2" Grid.Column="1" Name="ModelBox" TextChanged="OnSettingEdited"/>
+      </Grid>
+
+      <Border Grid.Row="3" Height="1" Background="{DynamicResource MenuFlyoutPresenterBorderBrush}"/>
+
+      <!-- Local models: what fits this machine, and a one click install through Ollama. -->
+      <StackPanel Grid.Row="4" Spacing="4">
+        <TextBlock Text="{DynamicResource ai.localmodels}" FontWeight="SemiBold"/>
+        <TextBlock Name="HardwareText" TextWrapping="Wrap"
+                   Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"/>
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+          <ComboBox Grid.Column="0" Name="DownloadBox" HorizontalAlignment="Stretch"/>
+          <Button Grid.Column="1" Content="{DynamicResource ai.downloadselected}" Click="OnDownloadSelected"/>
+          <Button Grid.Column="2" Content="{DynamicResource ai.downloadrecommended}" Click="OnDownloadRecommended"/>
+        </Grid>
+      </StackPanel>
+
+      <TextBox Grid.Row="5" Name="LogBox" IsReadOnly="True" AcceptsReturn="True"
+               MinHeight="90" MaxHeight="160" TextWrapping="Wrap"
+               Watermark="{DynamicResource ai.downloadlog}"/>
+
+      <TextBlock Grid.Row="6" Name="HintText" TextWrapping="Wrap" VerticalAlignment="Top"
+                 Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"
+                 Text="{DynamicResource ai.settings.hint}"/>
+
+      <StackPanel Grid.Row="7" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button Content="{DynamicResource button.ok}" Click="OnOk"/>
+      </StackPanel>
+    </Grid>
+  </Border>
+</Window>
