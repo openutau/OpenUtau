@@ -604,7 +604,7 @@ namespace OpenUtau.App.Controls {
                 return false;
             }
             notesVm.DeselectNotes();
-            var state = new NoteSplitEditState(lastNotesCanvas, ViewModel, this, hit.note);
+            var state = new NoteSplitEditState(lastNotesCanvas, ViewModel, this, hit.NoteId);
             if (state.BeginKeyboardSplit(lastNotesCanvasPoint)) {
                 keyboardSplitState = state;       // a cut exists: follow the pointer, ignore clicks
             } else {
@@ -848,67 +848,66 @@ namespace OpenUtau.App.Controls {
             // Pitch Point Tool
             var pitchPointTool = tool == EditTools.PitchPointTool && args.KeyModifiers != cmdKey;
             var pitHitInfo = ViewModel.NotesViewModel.HitTest.HitTestPitchPoint(point.Position, pitchPointTool);
-            if (pitHitInfo.Note != null) {
+            if (pitHitInfo.NoteId != Guid.Empty) {
                 editState = new PitchPointEditState(control, ViewModel, this,
-                    pitHitInfo.Note, pitHitInfo.Index, pitHitInfo.OnPoint, pitHitInfo.X, pitHitInfo.Y);
+                    pitHitInfo.NoteId, pitHitInfo.Index, pitHitInfo.OnPoint, pitHitInfo.X, pitHitInfo.Y);
                 return;
             }
             if (pitchPointTool) return;
             // Other Tools or holding cmdKey
             var vbrHitInfo = ViewModel.NotesViewModel.HitTest.HitTestVibrato(point.Position);
-            if (vbrHitInfo.hit) {
+            if (vbrHitInfo.hit && vbrHitInfo.NoteId != Guid.Empty) {
                 if (vbrHitInfo.hitToggle) {
-                    ViewModel.NotesViewModel.ToggleVibrato(vbrHitInfo.note);
+                    ViewModel.NotesViewModel.ToggleVibrato(vbrHitInfo.NoteId);
                     return;
                 }
                 if (vbrHitInfo.hitStart) {
-                    editState = new VibratoChangeStartState(control, ViewModel, this, vbrHitInfo.note);
+                    editState = new VibratoChangeStartState(control, ViewModel, this, vbrHitInfo.NoteId);
                     return;
                 }
                 if (vbrHitInfo.hitIn) {
-                    editState = new VibratoChangeInState(control, ViewModel, this, vbrHitInfo.note);
+                    editState = new VibratoChangeInState(control, ViewModel, this, vbrHitInfo.NoteId);
                     return;
                 }
                 if (vbrHitInfo.hitOut) {
-                    editState = new VibratoChangeOutState(control, ViewModel, this, vbrHitInfo.note);
+                    editState = new VibratoChangeOutState(control, ViewModel, this, vbrHitInfo.NoteId);
                     return;
                 }
                 if (vbrHitInfo.hitDepth) {
-                    editState = new VibratoChangeDepthState(control, ViewModel, this, vbrHitInfo.note);
+                    editState = new VibratoChangeDepthState(control, ViewModel, this, vbrHitInfo.NoteId);
                     return;
                 }
                 if (vbrHitInfo.hitPeriod) {
-                    editState = new VibratoChangePeriodState(control, ViewModel, this, vbrHitInfo.note);
+                    editState = new VibratoChangePeriodState(control, ViewModel, this, vbrHitInfo.NoteId);
                     return;
                 }
                 if (vbrHitInfo.hitShift) {
                     editState = new VibratoChangeShiftState(
-                        control, ViewModel, this, vbrHitInfo.note, vbrHitInfo.point, vbrHitInfo.initialShift);
+                        control, ViewModel, this, vbrHitInfo.NoteId, vbrHitInfo.point, vbrHitInfo.initialShift);
                     return;
                 }
                 return;
             }
             var noteHitInfo = ViewModel.NotesViewModel.HitTest.HitTestNote(point.Position);
-            if (noteHitInfo.hitBody) {
-                var selectedNotes = ViewModel.NotesViewModel.Selection.ToList();
+            if (noteHitInfo.hitBody && noteHitInfo.NoteId != Guid.Empty) {
                 if (noteHitInfo.hitResizeArea) {
                     editState = new NoteResizeEditState(
-                        control, ViewModel, this, noteHitInfo.note,
+                        control, ViewModel, this, noteHitInfo.NoteId,
                         fromStart: noteHitInfo.hitResizeAreaFromStart);
                     Cursor = ViewConstants.cursorSizeWE;
                 } else if (args.KeyModifiers == cmdKey) {
-                    ViewModel.NotesViewModel.ToggleSelectNote(noteHitInfo.note);
-                } else if (args.KeyModifiers == KeyModifiers.Shift && selectedNotes.Count > 0) {
-                    ViewModel.NotesViewModel.SelectNotesUntil(noteHitInfo.note);
+                    ViewModel.NotesViewModel.ToggleSelectNote(noteHitInfo.NoteId);
+                } else if (args.KeyModifiers == KeyModifiers.Shift && ViewModel.NotesViewModel.Selection.Count > 0) {
+                    ViewModel.NotesViewModel.SelectNotesUntil(noteHitInfo.NoteId);
                 } else if (tool == EditTools.KnifeTool && args.KeyModifiers != cmdKey) {
                     ViewModel.NotesViewModel.DeselectNotes();
                     editState = new NoteSplitEditState(
-                            control, ViewModel, this, noteHitInfo.note);
+                            control, ViewModel, this, noteHitInfo.NoteId);
                 } else if (args.KeyModifiers == KeyModifiers.Alt) {
-                    editState = new NoteMoveEditState(control, ViewModel, this, noteHitInfo.note, true);
+                    editState = new NoteMoveEditState(control, ViewModel, this, noteHitInfo.NoteId, true);
                     Cursor = ViewConstants.cursorSizeAll;
                 } else {
-                    editState = new NoteMoveEditState(control, ViewModel, this, noteHitInfo.note);
+                    editState = new NoteMoveEditState(control, ViewModel, this, noteHitInfo.NoteId);
                     Cursor = ViewConstants.cursorSizeAll;
                 }
                 return;
@@ -947,9 +946,9 @@ namespace OpenUtau.App.Controls {
             // Pitch point context menu
             if (ViewModel.NotesViewModel.ShowPitch) {
                 var pitHitInfo = ViewModel.NotesViewModel.HitTest.HitTestPitchPoint(point.Position, false);
-                if (pitHitInfo.Note != null) {
+                if (pitHitInfo.NoteDoc != null && pitHitInfo.Index >= 0 && pitHitInfo.Index < pitHitInfo.NoteDoc.Pitch.Data.Length) {
                     var shapes = new List<MenuItemViewModel>();
-                    var currentShape = pitHitInfo.Note.pitch.data[pitHitInfo.Index].shape;
+                    var currentShape = pitHitInfo.NoteDoc.Pitch.Data[pitHitInfo.Index].Shape;
                     shapes.Add(new MenuItemViewModel(currentShape == PitchPointShape.io) {
                         Header = ThemeManager.GetString("context.pitch.easeinout"),
                         Command = ViewModel.PitEaseInOutCommand,
@@ -980,14 +979,14 @@ namespace OpenUtau.App.Controls {
                         Items = shapes,
                     });
                     if (pitHitInfo.OnPoint && pitHitInfo.Index == 0) {
-                        ViewModel.NotesContextMenuItems.Add(new MenuItemViewModel(pitHitInfo.Note.pitch.snapFirst) {
+                        ViewModel.NotesContextMenuItems.Add(new MenuItemViewModel(pitHitInfo.NoteDoc.Pitch.SnapFirst) {
                             Header = ThemeManager.GetString("context.pitch.pointsnapprev"),
                             Command = ViewModel.PitSnapCommand,
                             CommandParameter = pitHitInfo,
                         });
                     }
                     if (pitHitInfo.OnPoint && pitHitInfo.Index != 0 &&
-                        pitHitInfo.Index != pitHitInfo.Note.pitch.data.Count - 1) {
+                        pitHitInfo.Index != pitHitInfo.NoteDoc.Pitch.Data.Length - 1) {
                         ViewModel.NotesContextMenuItems.Add(new MenuItemViewModel() {
                             Header = ThemeManager.GetString("context.pitch.pointdel"),
                             Command = ViewModel.PitDelCommand,
@@ -1009,10 +1008,10 @@ namespace OpenUtau.App.Controls {
             if (ViewModel.EditTool.IsMatch([EditTools.CursorTool, EditTools.PenTool, EditTools.KnifeTool, EditTools.PitchPointTool]) || args.KeyModifiers == cmdKey) {
                 var hitInfo = ViewModel.NotesViewModel.HitTest.HitTestNote(point.Position);
                 var vibHitInfo = ViewModel.NotesViewModel.HitTest.HitTestVibrato(point.Position);
-                if ((hitInfo.hitBody && hitInfo.note != null) || vibHitInfo.hit) {
-                    if (hitInfo.note != null && !selectedNotes.Contains(hitInfo.note)) {
+                if ((hitInfo.hitBody && hitInfo.NoteId != Guid.Empty) || vibHitInfo.hit) {
+                    if (hitInfo.NoteId != Guid.Empty && !ViewModel.NotesViewModel.Selection.Contains(hitInfo.NoteId)) {
                         ViewModel.NotesViewModel.DeselectNotes();
-                        ViewModel.NotesViewModel.SelectNote(hitInfo.note, false);
+                        ViewModel.NotesViewModel.SelectNote(hitInfo.NoteId, false);
                     }
                     if (ViewModel.NotesViewModel.Selection.Count > 0) {
                         ViewModel.NotesContextMenuItems.Add(new MenuItemViewModel() {
@@ -1522,13 +1521,13 @@ namespace OpenUtau.App.Controls {
             }
             
             var aliasHitInfo = ViewModel.NotesViewModel.HitTest.HitTestAlias(point.Position);
-            if (aliasHitInfo.hit) {
-                ViewModel.MouseoverPhoneme(aliasHitInfo.phoneme);
+            if (aliasHitInfo.hit && aliasHitInfo.PhonemeDoc != null) {
+                ViewModel.MouseoverPhoneme(aliasHitInfo.PhonemeDoc);
                 Cursor = null;
 
-                if (aliasHitInfo.phoneme.Error && aliasHitInfo.phoneme.ErrorException != null) {
+                if (aliasHitInfo.PhonemeDoc.Error && aliasHitInfo.PhonemeDoc.ErrorException != null) {
                     // Grab just the main message, ignoring the massive stack trace
-                    string briefMessage = aliasHitInfo.phoneme.ErrorException.Message.Split('\n')[0];
+                    string briefMessage = aliasHitInfo.PhonemeDoc.ErrorException.Message.Split('\n')[0];
                     ((IValueTip)this).UpdateValueTip($"{briefMessage}\n({ThemeManager.GetString("phoneme.show.error")})");
                     ((IValueTip)this).ShowValueTip();
                 } else {

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using OpenUtau.Core.Doc;
 using OpenUtau.Core.Ustx;
@@ -30,11 +31,29 @@ namespace OpenUtau.Core {
             }
             PartId = part!.Id;
             if (part is UVoicePart voicePart) {
-                project!.EnsureUniqueNoteIds(voicePart.notes);
-                MutableProjectBridge.RegisterNoteInstances(project, voicePart.notes);
+                DeduplicateNoteIds(doc, voicePart.notes);
             }
-            MutableProjectBridge.RegisterPartInstance(project!, part);
             return ProjectDocReducers.AddPart(doc, MutableProjectBridge.FromMutable(part));
+        }
+
+        internal static void DeduplicateNoteIds(ProjectDoc doc, IEnumerable<UNote> notes) {
+            var existingIds = new HashSet<Guid>();
+            for (int p = 0; p < doc.Parts.Length; p++) {
+                if (doc.Parts[p] is VoicePartDoc vp) {
+                    for (int i = 0; i < vp.Notes.Length; i++) {
+                        existingIds.Add(vp.Notes[i].Id);
+                    }
+                }
+            }
+            foreach (var note in notes) {
+                if (note.Id == Guid.Empty || !existingIds.Add(note.Id)) {
+                    Guid next;
+                    do {
+                        next = Guid.NewGuid();
+                    } while (!existingIds.Add(next));
+                    note.Id = next;
+                }
+            }
         }
     }
 
@@ -159,10 +178,8 @@ namespace OpenUtau.Core {
             }
             NewPartId = newPart.Id;
             if (newPart is UVoicePart newVoice) {
-                project!.EnsureUniqueNoteIds(newVoice.notes);
-                MutableProjectBridge.RegisterNoteInstances(project, newVoice.notes);
+                AddPartCommand.DeduplicateNoteIds(doc, newVoice.notes);
             }
-            MutableProjectBridge.RegisterPartInstance(project!, newPart);
             return ProjectDocReducers.ReplacePart(doc, PartId, MutableProjectBridge.FromMutable(newPart));
         }
     }

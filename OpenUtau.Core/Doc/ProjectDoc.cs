@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Numerics;
 using OpenUtau.Core.Ustx;
 
@@ -152,15 +153,26 @@ namespace OpenUtau.Core.Doc {
             var track = GetTrackByNo(trackNo);
             if (track != null) {
                 if ((abbr == Format.Ustx.CLR || abbr == Format.Ustx.CLRY) &&
-                    !track.VoiceColorNames.IsDefaultOrEmpty &&
                     TryGetExpression(abbr, out var baseClr)) {
-                    int max = track.VoiceColorNames.Length - 1;
-                    expression = baseClr with {
-                        Options = track.VoiceColorNames,
-                        Max = max,
-                        CustomDefaultValue = Math.Clamp(baseClr.CustomDefaultValue, baseClr.Min, max),
-                    };
-                    return true;
+                    ImmutableArray<string> colors = default;
+                    if (!string.IsNullOrEmpty(track.SingerId)) {
+                        var singer = SingerManager.Inst.GetSinger(track.SingerId);
+                        if (singer != null && singer.Found && singer.Loaded && singer.Subbanks.Count > 0) {
+                            colors = singer.Subbanks.Select(s => s.Color).Distinct().OrderBy(c => c).ToImmutableArray();
+                        }
+                    }
+                    if (colors.IsDefaultOrEmpty) {
+                        colors = track.VoiceColorNames;
+                    }
+                    if (!colors.IsDefaultOrEmpty) {
+                        int max = colors.Length - 1;
+                        expression = baseClr with {
+                            Options = colors,
+                            Max = max,
+                            CustomDefaultValue = Math.Clamp(baseClr.CustomDefaultValue, baseClr.Min, max),
+                        };
+                        return true;
+                    }
                 }
                 if (!track.TrackExpressions.IsDefaultOrEmpty) {
                     for (int i = 0; i < track.TrackExpressions.Length; i++) {
@@ -350,6 +362,15 @@ namespace OpenUtau.Core.Doc {
         public int GetMinDurTickForNoteEdit(ProjectDoc doc, int noteEnd) {
             doc.TimeAxis.TickPosToBarBeat(Position + noteEnd - 1, out int bar, out _, out _);
             return doc.TimeAxis.BarBeatToTickPos(bar + 2, 0) - Position;
+        }
+
+        public NoteDoc? FindNote(Guid noteId) {
+            for (int i = 0; i < Notes.Length; i++) {
+                if (Notes[i].Id == noteId) {
+                    return Notes[i];
+                }
+            }
+            return null;
         }
 
         public CurveDoc? FindCurve(string abbr) {

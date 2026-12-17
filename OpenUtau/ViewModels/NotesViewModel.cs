@@ -732,18 +732,22 @@ namespace OpenUtau.App.ViewModels {
             MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
         }
 
-        public void ToggleSelectNote(UNote note) {
+        public void ToggleSelectNote(UNote note) => ToggleSelectNote(note.Id);
+
+        public void ToggleSelectNote(Guid noteId) {
             /// <summary>
             /// Change the selection state of a note without affecting the selection state of the other notes.
             /// Add it to selection if it isn't selected, or deselect it if it is already selected.
             /// </summary>
-            if (Part == null) {
+            if (PartId == null) {
                 return;
             }
-            if (Selection.Contains(note)) {
-                DeselectNote(note);
+            if (Selection.Contains(noteId)) {
+                if (Selection.Remove(noteId)) {
+                    MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
+                }
             } else {
-                SelectNote(note, false);
+                SelectNote(noteId, false);
             }
         }
 

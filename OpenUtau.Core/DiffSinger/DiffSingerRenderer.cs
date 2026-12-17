@@ -611,6 +611,10 @@ namespace OpenUtau.Core.DiffSinger {
             DiffSingerRealCurveScheduler.TrySchedule(project, part, command);
         }
 
+        public void ScheduleRealCurveRefresh(Doc.ProjectDoc doc, Guid partId, UCommand command) {
+            DiffSingerRealCurveScheduler.TrySchedule(doc, partId, command);
+        }
+
         public List<RenderRealCurveResult> LoadRenderedRealCurves(RenderPhrase phrase) {
             if (!Preferences.Default.DiffSingerTensorCache) {
                 throw new Exception("Please enable DiffSinger tensor cache and re-render the phrase to display correct base curves.");

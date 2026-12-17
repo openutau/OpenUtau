@@ -141,51 +141,56 @@ namespace OpenUtau.App.ViewModels {
                 NotesViewModel.ClearPhraseCache();
             });
             PitEaseInOutCommand = ReactiveCommand.Create<PitchPointHitInfo>(info => {
-                if (NotesViewModel.Part == null) { return; }
+                if (NotesViewModel.PartId is not Guid partId || info.NoteId == Guid.Empty) { return; }
                 DocManager.Inst.StartUndoGroup("command.pitch.editpoint");
-                DocManager.Inst.ExecuteCmd(new ChangePitchPointShapeCommand(NotesViewModel.Part, info.Note.pitch.data[info.Index], PitchPointShape.io));
+                DocManager.Inst.ExecuteCmd(new ChangePitchPointShapeCommand(partId, info.NoteId, info.Index, PitchPointShape.io));
                 DocManager.Inst.EndUndoGroup();
             });
             PitLinearCommand = ReactiveCommand.Create<PitchPointHitInfo>(info => {
-                if (NotesViewModel.Part == null) { return; }
+                if (NotesViewModel.PartId is not Guid partId || info.NoteId == Guid.Empty) { return; }
                 DocManager.Inst.StartUndoGroup("command.pitch.editpoint");
-                DocManager.Inst.ExecuteCmd(new ChangePitchPointShapeCommand(NotesViewModel.Part, info.Note.pitch.data[info.Index], PitchPointShape.l));
+                DocManager.Inst.ExecuteCmd(new ChangePitchPointShapeCommand(partId, info.NoteId, info.Index, PitchPointShape.l));
                 DocManager.Inst.EndUndoGroup();
             });
             PitEaseInCommand = ReactiveCommand.Create<PitchPointHitInfo>(info => {
-                if (NotesViewModel.Part == null) { return; }
+                if (NotesViewModel.PartId is not Guid partId || info.NoteId == Guid.Empty) { return; }
                 DocManager.Inst.StartUndoGroup("command.pitch.editpoint");
-                DocManager.Inst.ExecuteCmd(new ChangePitchPointShapeCommand(NotesViewModel.Part, info.Note.pitch.data[info.Index], PitchPointShape.i));
+                DocManager.Inst.ExecuteCmd(new ChangePitchPointShapeCommand(partId, info.NoteId, info.Index, PitchPointShape.i));
                 DocManager.Inst.EndUndoGroup();
             });
             PitEaseOutCommand = ReactiveCommand.Create<PitchPointHitInfo>(info => {
-                if (NotesViewModel.Part == null) { return; }
+                if (NotesViewModel.PartId is not Guid partId || info.NoteId == Guid.Empty) { return; }
                 DocManager.Inst.StartUndoGroup("command.pitch.editpoint");
-                DocManager.Inst.ExecuteCmd(new ChangePitchPointShapeCommand(NotesViewModel.Part, info.Note.pitch.data[info.Index], PitchPointShape.o));
+                DocManager.Inst.ExecuteCmd(new ChangePitchPointShapeCommand(partId, info.NoteId, info.Index, PitchPointShape.o));
                 DocManager.Inst.EndUndoGroup();
             });
             PitSplineCommand = ReactiveCommand.Create<PitchPointHitInfo>(info => {
-                if (NotesViewModel.Part == null) { return; }
+                if (NotesViewModel.PartId is not Guid partId || info.NoteId == Guid.Empty) { return; }
                 DocManager.Inst.StartUndoGroup("command.pitch.editpoint");
-                DocManager.Inst.ExecuteCmd(new ChangePitchPointShapeCommand(NotesViewModel.Part, info.Note.pitch.data[info.Index], PitchPointShape.sp));
+                DocManager.Inst.ExecuteCmd(new ChangePitchPointShapeCommand(partId, info.NoteId, info.Index, PitchPointShape.sp));
                 DocManager.Inst.EndUndoGroup();
             });
             PitSnapCommand = ReactiveCommand.Create<PitchPointHitInfo>(info => {
-                if (NotesViewModel.Part == null) { return; }
+                if (NotesViewModel.PartId is not Guid partId || info.NoteId == Guid.Empty) { return; }
+                float px = 0, py = 0;
+                if (info.NoteDoc != null && info.NoteDoc.Pitch.Data.Length > 0) {
+                    px = info.NoteDoc.Pitch.Data[0].X;
+                    py = info.NoteDoc.Pitch.Data[0].Y;
+                }
                 DocManager.Inst.StartUndoGroup("command.pitch.editpoint");
-                DocManager.Inst.ExecuteCmd(new SnapPitchPointCommand(NotesViewModel.Part, info.Note));
+                DocManager.Inst.ExecuteCmd(new SnapPitchPointCommand(partId, info.NoteId, px, py));
                 DocManager.Inst.EndUndoGroup();
             });
             PitDelCommand = ReactiveCommand.Create<PitchPointHitInfo>(info => {
-                if (NotesViewModel.Part == null) { return; }
+                if (NotesViewModel.PartId is not Guid partId || info.NoteId == Guid.Empty) { return; }
                 DocManager.Inst.StartUndoGroup("command.pitch.delete");
-                DocManager.Inst.ExecuteCmd(new DeletePitchPointCommand(NotesViewModel.Part, info.Note, info.Index));
+                DocManager.Inst.ExecuteCmd(new DeletePitchPointCommand(partId, info.NoteId, info.Index));
                 DocManager.Inst.EndUndoGroup();
             });
             PitAddCommand = ReactiveCommand.Create<PitchPointHitInfo>(info => {
-                if (NotesViewModel.Part == null) { return; }
+                if (NotesViewModel.PartId is not Guid partId || info.NoteId == Guid.Empty) { return; }
                 DocManager.Inst.StartUndoGroup("command.pitch.add");
-                DocManager.Inst.ExecuteCmd(new AddPitchPointCommand(NotesViewModel.Part, info.Note, new PitchPoint(info.X, info.Y, NotePresets.Default.DefaultPitchShape), info.Index + 1));
+                DocManager.Inst.ExecuteCmd(new AddPitchPointCommand(partId, info.NoteId, new PitchPoint(info.X, info.Y, NotePresets.Default.DefaultPitchShape), info.Index + 1));
                 DocManager.Inst.EndUndoGroup();
             });
 
@@ -307,8 +312,8 @@ namespace OpenUtau.App.ViewModels {
         public void Delete() => NotesViewModel.DeleteSelectedNotes();
         public void SelectAll() => NotesViewModel.SelectAllNotes();
 
-        public void MouseoverPhoneme(UPhoneme? phoneme) {
-            MessageBus.Current.SendMessage(new PhonemeMouseoverEvent(phoneme?.Parent?.Id, phoneme?.index ?? -1));
+        public void MouseoverPhoneme(Core.WorkGraph.PhonemeDoc? phoneme) {
+            MessageBus.Current.SendMessage(new PhonemeMouseoverEvent(phoneme?.NoteId, phoneme?.PhonemeIndex ?? -1));
         }
 
         #region ICmdSubscriber

@@ -80,18 +80,20 @@ namespace OpenUtau.Core {
         }
         public override string ToString() => "Add note";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            NoteDoc[] noteDocs;
-            if (docNotes != null) {
-                var existingIds = new HashSet<Guid>();
-                if (doc.TryGetVoicePart(PartId, out var vp)) {
+            var existingIds = new HashSet<Guid>();
+            for (int p = 0; p < doc.Parts.Length; p++) {
+                if (doc.Parts[p] is VoicePartDoc vp) {
                     for (int i = 0; i < vp.Notes.Length; i++) {
                         existingIds.Add(vp.Notes[i].Id);
                     }
                 }
+            }
+            NoteDoc[] noteDocs;
+            if (docNotes != null) {
                 noteDocs = new NoteDoc[docNotes.Length];
                 for (int i = 0; i < docNotes.Length; i++) {
                     var n = docNotes[i];
-                    if (!existingIds.Add(n.Id)) {
+                    if (n.Id == Guid.Empty || !existingIds.Add(n.Id)) {
                         Guid next;
                         do {
                             next = Guid.NewGuid();
@@ -102,28 +104,14 @@ namespace OpenUtau.Core {
                     noteDocs[i] = n;
                 }
             } else {
-                var proj = project ?? DocManager.Inst.Project;
-                if (proj != null && Part != null && proj.parts.Contains(Part)) {
-                    proj.EnsureUniqueNoteIds(Notes);
-                } else {
-                    var existingIds = new HashSet<Guid>();
-                    if (doc.TryGetVoicePart(PartId, out var vp)) {
-                        for (int i = 0; i < vp.Notes.Length; i++) {
-                            existingIds.Add(vp.Notes[i].Id);
-                        }
+                foreach (var note in Notes) {
+                    if (note.Id == Guid.Empty || !existingIds.Add(note.Id)) {
+                        Guid next;
+                        do {
+                            next = Guid.NewGuid();
+                        } while (!existingIds.Add(next));
+                        note.Id = next;
                     }
-                    foreach (var note in Notes) {
-                        if (!existingIds.Add(note.Id)) {
-                            Guid next;
-                            do {
-                                next = Guid.NewGuid();
-                            } while (!existingIds.Add(next));
-                            note.Id = next;
-                        }
-                    }
-                }
-                if (proj != null) {
-                    MutableProjectBridge.RegisterNoteInstances(proj, Notes);
                 }
                 noteDocs = new NoteDoc[Notes.Length];
                 for (int i = 0; i < Notes.Length; i++) {
@@ -325,9 +313,12 @@ namespace OpenUtau.Core {
         public VibratoFadeInCommand(UVoicePart part, UNote note, float fadeIn) : base(part, note) {
             newFadeIn = Math.Clamp(fadeIn, 0, 100);
         }
+        public VibratoFadeInCommand(Guid partId, Guid noteId, float fadeIn) : base(partId, noteId) {
+            newFadeIn = Math.Clamp(fadeIn, 0, 100);
+        }
         public override string ToString() => "Change vibrato fade in";
         public override ProjectDoc Reduce(ProjectDoc doc) =>
-            ProjectDocReducers.UpdateNote(doc, Part.Id, note.Id, n => {
+            ProjectDocReducers.UpdateNote(doc, PartId, noteId, n => {
                 float outVal = Math.Min(n.Vibrato.Out, 100 - newFadeIn);
                 var nextVib = n.Vibrato with { In = newFadeIn, Out = outVal };
                 return nextVib == n.Vibrato ? n : n with { Vibrato = nextVib };
@@ -339,9 +330,12 @@ namespace OpenUtau.Core {
         public VibratoFadeOutCommand(UVoicePart part, UNote note, float fadeOut) : base(part, note) {
             newFadeOut = Math.Clamp(fadeOut, 0, 100);
         }
+        public VibratoFadeOutCommand(Guid partId, Guid noteId, float fadeOut) : base(partId, noteId) {
+            newFadeOut = Math.Clamp(fadeOut, 0, 100);
+        }
         public override string ToString() => "Change vibrato fade out";
         public override ProjectDoc Reduce(ProjectDoc doc) =>
-            ProjectDocReducers.UpdateNote(doc, Part.Id, note.Id, n => {
+            ProjectDocReducers.UpdateNote(doc, PartId, noteId, n => {
                 float inVal = Math.Min(n.Vibrato.In, 100 - newFadeOut);
                 var nextVib = n.Vibrato with { Out = newFadeOut, In = inVal };
                 return nextVib == n.Vibrato ? n : n with { Vibrato = nextVib };
@@ -353,9 +347,12 @@ namespace OpenUtau.Core {
         public VibratoDepthCommand(UVoicePart part, UNote note, float depth) : base(part, note) {
             newDepth = Math.Clamp(depth, 5, 200);
         }
+        public VibratoDepthCommand(Guid partId, Guid noteId, float depth) : base(partId, noteId) {
+            newDepth = Math.Clamp(depth, 5, 200);
+        }
         public override string ToString() => "Change vibrato depth";
         public override ProjectDoc Reduce(ProjectDoc doc) =>
-            ProjectDocReducers.UpdateNote(doc, Part.Id, note.Id,
+            ProjectDocReducers.UpdateNote(doc, PartId, noteId,
                 n => n.Vibrato.Depth == newDepth ? n : n with { Vibrato = n.Vibrato with { Depth = newDepth } });
     }
 
@@ -364,9 +361,12 @@ namespace OpenUtau.Core {
         public VibratoPeriodCommand(UVoicePart part, UNote note, float period) : base(part, note) {
             newPeriod = Math.Clamp(period, 5, 500);
         }
+        public VibratoPeriodCommand(Guid partId, Guid noteId, float period) : base(partId, noteId) {
+            newPeriod = Math.Clamp(period, 5, 500);
+        }
         public override string ToString() => "Change vibrato period";
         public override ProjectDoc Reduce(ProjectDoc doc) =>
-            ProjectDocReducers.UpdateNote(doc, Part.Id, note.Id,
+            ProjectDocReducers.UpdateNote(doc, PartId, noteId,
                 n => n.Vibrato.Period == newPeriod ? n : n with { Vibrato = n.Vibrato with { Period = newPeriod } });
     }
 
@@ -375,9 +375,12 @@ namespace OpenUtau.Core {
         public VibratoShiftCommand(UVoicePart part, UNote note, float shift) : base(part, note) {
             newShift = Math.Clamp(shift, 0, 100);
         }
+        public VibratoShiftCommand(Guid partId, Guid noteId, float shift) : base(partId, noteId) {
+            newShift = Math.Clamp(shift, 0, 100);
+        }
         public override string ToString() => "Change vibrato shift";
         public override ProjectDoc Reduce(ProjectDoc doc) =>
-            ProjectDocReducers.UpdateNote(doc, Part.Id, note.Id,
+            ProjectDocReducers.UpdateNote(doc, PartId, noteId,
                 n => n.Vibrato.Shift == newShift ? n : n with { Vibrato = n.Vibrato with { Shift = newShift } });
     }
 
@@ -386,9 +389,12 @@ namespace OpenUtau.Core {
         public VibratoDriftCommand(UVoicePart part, UNote note, float drift) : base(part, note) {
             newDrift = Math.Clamp(drift, -100, 100);
         }
+        public VibratoDriftCommand(Guid partId, Guid noteId, float drift) : base(partId, noteId) {
+            newDrift = Math.Clamp(drift, -100, 100);
+        }
         public override string ToString() => "Change vibrato drift";
         public override ProjectDoc Reduce(ProjectDoc doc) =>
-            ProjectDocReducers.UpdateNote(doc, Part.Id, note.Id,
+            ProjectDocReducers.UpdateNote(doc, PartId, noteId,
                 n => n.Vibrato.Drift == newDrift ? n : n with { Vibrato = n.Vibrato with { Drift = newDrift } });
     }
 
@@ -397,9 +403,12 @@ namespace OpenUtau.Core {
         public VibratoVolumeLinkCommand(UVoicePart part, UNote note, float volLink) : base(part, note) {
             newVolLink = Math.Clamp(volLink, -100, 100);
         }
+        public VibratoVolumeLinkCommand(Guid partId, Guid noteId, float volLink) : base(partId, noteId) {
+            newVolLink = Math.Clamp(volLink, -100, 100);
+        }
         public override string ToString() => "Change vibrato volume link";
         public override ProjectDoc Reduce(ProjectDoc doc) =>
-            ProjectDocReducers.UpdateNote(doc, Part.Id, note.Id,
+            ProjectDocReducers.UpdateNote(doc, PartId, noteId,
                 n => n.Vibrato.VolLink == newVolLink ? n : n with { Vibrato = n.Vibrato with { VolLink = newVolLink } });
     }
 

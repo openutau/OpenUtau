@@ -27,7 +27,6 @@ namespace OpenUtau.Core {
                 track!.Id = Guid.NewGuid();
             }
             TrackId = track!.Id;
-            MutableProjectBridge.RegisterTrackInstance(project!, track);
             int insertAt = track.TrackNo >= 0 && track.TrackNo < doc.Tracks.Length
                 ? track.TrackNo
                 : doc.Tracks.Length;
@@ -149,10 +148,6 @@ namespace OpenUtau.Core {
         }
         public override string ToString() => "Change singer";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            if (project != null) {
-                MutableProjectBridge.RegisterSingerInstance(project, track?.Singer);
-                MutableProjectBridge.RegisterSingerInstance(project, newSinger);
-            }
             string? singerId = newSinger?.Id;
             return ProjectDocReducers.UpdateTrack(doc, TrackId, t => t.SingerId == singerId ? t : t with { SingerId = singerId });
         }
@@ -174,10 +169,6 @@ namespace OpenUtau.Core {
         }
         public override string ToString() => "Change phonemizer";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            if (project != null) {
-                MutableProjectBridge.RegisterPhonemizerInstance(project, TrackId, track?.Phonemizer);
-                MutableProjectBridge.RegisterPhonemizerInstance(project, TrackId, newPhonemizer);
-            }
             return ProjectDocReducers.UpdateTrack(doc, TrackId,
                 t => t.PhonemizerName == newPhonemizerId ? t : t with { PhonemizerName = newPhonemizerId });
         }

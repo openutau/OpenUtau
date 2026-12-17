@@ -161,8 +161,12 @@ namespace OpenUtau.App.ViewModels {
             // means the audio thread never sees a half-updated set.
             Changed.Subscribe(_ => {
                 if (track != null) {
-                    track.MixFx = BuildUMixFx();
-                    DocManager.Inst.SyncProjectDoc();
+                    var mixFx = BuildUMixFx();
+                    track.MixFx = mixFx;
+                    DocManager.Inst.ApplyTransientDocEdit(
+                        doc => Core.Doc.ProjectDocReducers.UpdateTrack(doc, track.Id,
+                            t => t with { MixFx = Core.Doc.MutableProjectBridge.FromMutable(mixFx) }),
+                        notify: false);
                 }
             });
 
@@ -327,15 +331,22 @@ namespace OpenUtau.App.ViewModels {
         public void Revert() {
             if (track != null) {
                 track.MixFx = original!;
-                DocManager.Inst.SyncProjectDoc();
+                DocManager.Inst.ApplyTransientDocEdit(
+                    doc => Core.Doc.ProjectDocReducers.UpdateTrack(doc, track.Id,
+                        t => t with { MixFx = original != null ? Core.Doc.MutableProjectBridge.FromMutable(original) : null }),
+                    notify: false);
             }
         }
 
         /// <summary>Commit dialog state back to the track + Preferences.  Called on OK.</summary>
         public void Apply() {
             if (track != null) {
-                track.MixFx = BuildUMixFx();
-                DocManager.Inst.SyncProjectDoc();
+                var mixFx = BuildUMixFx();
+                track.MixFx = mixFx;
+                DocManager.Inst.ApplyTransientDocEdit(
+                    doc => Core.Doc.ProjectDocReducers.UpdateTrack(doc, track.Id,
+                        t => t with { MixFx = Core.Doc.MutableProjectBridge.FromMutable(mixFx) }),
+                    notify: false);
             }
             Preferences.Default.MixFxApplyOnExportMixdown = ApplyOnExportMixdown;
             Preferences.Save();

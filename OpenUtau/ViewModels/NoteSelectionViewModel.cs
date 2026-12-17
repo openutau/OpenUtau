@@ -131,6 +131,20 @@ namespace OpenUtau.App.ViewModels {
         public bool Contains(Guid id) => _selectedIds.Contains(id);
         public bool Contains(UNote? note) => note != null && _selectedIds.Contains(note.Id);
 
+        public List<NoteDoc> ToDocList() {
+            var part = CurrentPartDoc;
+            var result = new List<NoteDoc>();
+            if (part == null || _selectedIds.Count == 0) {
+                return result;
+            }
+            for (int i = 0; i < part.Notes.Length; i++) {
+                if (_selectedIds.Contains(part.Notes[i].Id)) {
+                    result.Add(part.Notes[i]);
+                }
+            }
+            return result;
+        }
+
         public UNote? FirstOrDefault() {
             var part = CurrentMutablePart;
             if (part == null || _selectedIds.Count == 0) {

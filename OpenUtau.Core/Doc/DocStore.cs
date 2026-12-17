@@ -41,7 +41,7 @@ namespace OpenUtau.Core.Doc {
         /// <paramref name="project"/> (active in <see cref="DocManager"/> with matching id).
         /// </summary>
         public bool TryGetForProject(UProject? project, out ProjectDoc doc) {
-            if (project != null && ReferenceEquals(project, DocManager.Inst.Project)) {
+            if (project != null) {
                 var currentDoc = Doc;
                 if (currentDoc.Id == project.Id) {
                     doc = currentDoc;
