@@ -32,6 +32,12 @@ jobs:
     - name: restore
       run: dotnet restore OpenUtau -r ${{ matrix.os.arch }}
 
+    # The command line tool is not covered by the test project, so at least make sure it
+    # still builds on every platform.
+    - name: build cli
+      run: dotnet build OpenUtau.Cli/OpenUtau.Cli.csproj
+      timeout-minutes: 10
+
     - name: test
       run: dotnet run --project OpenUtau.Test/OpenUtau.Test.csproj
       timeout-minutes: 30
