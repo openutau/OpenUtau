@@ -282,11 +282,15 @@ namespace OpenUtau.Core.Ustx {
         }
 
         public void GetWholeCurveAndSelection(string abbr, UCurve? curve, out List<int> wholeXs, out List<int> wholeYs) {
+            GetWholeCurveAndSelection(abbr, curve?.xs, curve?.ys, out wholeXs, out wholeYs);
+        }
+
+        public void GetWholeCurveAndSelection(string abbr, IReadOnlyList<int>? curveXs, IReadOnlyList<int>? curveYs, out List<int> wholeXs, out List<int> wholeYs) {
             wholeXs = new List<int>();
             wholeYs = new List<int>();
-            if (curve != null) {
-                wholeXs.AddRange(curve.xs);
-                wholeYs.AddRange(curve.ys);
+            if (curveXs != null && curveYs != null) {
+                wholeXs.AddRange(curveXs);
+                wholeYs.AddRange(curveYs);
             }
             if (HasValue(abbr)) {
                 bool flag = false;

@@ -16,9 +16,11 @@ using ReactiveUI.SourceGenerators;
 
 namespace OpenUtau.App.ViewModels {
     public class PhonemeMouseoverEvent {
-        public readonly UPhoneme? mouseoverPhoneme;
-        public PhonemeMouseoverEvent(UPhoneme? mouseoverPhoneme) {
-            this.mouseoverPhoneme = mouseoverPhoneme;
+        public Guid? NoteId { get; }
+        public int PhonemeIndex { get; }
+        public PhonemeMouseoverEvent(Guid? noteId, int phonemeIndex) {
+            NoteId = noteId;
+            PhonemeIndex = phonemeIndex;
         }
     }
 
@@ -302,7 +304,7 @@ namespace OpenUtau.App.ViewModels {
         public void SelectAll() => NotesViewModel.SelectAllNotes();
 
         public void MouseoverPhoneme(UPhoneme? phoneme) {
-            MessageBus.Current.SendMessage(new PhonemeMouseoverEvent(phoneme));
+            MessageBus.Current.SendMessage(new PhonemeMouseoverEvent(phoneme?.Parent?.Id, phoneme?.index ?? -1));
         }
 
         #region ICmdSubscriber

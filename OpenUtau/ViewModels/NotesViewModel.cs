@@ -94,6 +94,7 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial double ExpHeightMin { get; set; }
         [Reactive] public partial double ExpHeightMax { get; set; }
         [Reactive] public partial UVoicePart? Part { get; set; }
+        [Reactive] public partial Guid? PartId { get; set; }
         [Reactive] public partial Bitmap? Avatar { get; set; }
         [Reactive] public partial Bitmap? Portrait { get; set; }
         [Reactive] public partial IBrush? PortraitMask { get; set; }
@@ -350,10 +351,13 @@ namespace OpenUtau.App.ViewModels {
             HitTest = new NotesViewModelHitTest(this);
             DocManager.Inst.AddSubscriber(this);
 
-            ObservableMixins.WhereNotNull(this.WhenAnyValue(x => x.Part))
+            this.WhenAnyValue(x => x.Part)
                 .Subscribe(p => {
-                    MessageBus.Current.SendMessage(new PianoRollOpenPartChangedEvent(p?.Id));
-                    PublishPianoRollViewport();
+                    PartId = p?.Id;
+                    if (p != null) {
+                        MessageBus.Current.SendMessage(new PianoRollOpenPartChangedEvent(p.Id));
+                        PublishPianoRollViewport();
+                    }
                 });
 
             this.WhenAnyValue(x => x.TickOffset, x => x.ViewportTicks, x => x.Bounds)

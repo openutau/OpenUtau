@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
 using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.Core.Doc {
@@ -136,6 +137,32 @@ namespace OpenUtau.Core.Doc {
             }
             expression = null;
             return false;
+        }
+
+        public bool TryGetTrackExpression(int trackNo, string abbr, [NotNullWhen(true)] out ExpressionDescriptorDoc? expression) {
+            var track = GetTrackByNo(trackNo);
+            if (track != null) {
+                if ((abbr == Format.Ustx.CLR || abbr == Format.Ustx.CLRY) &&
+                    !track.VoiceColorNames.IsDefaultOrEmpty &&
+                    TryGetExpression(abbr, out var baseClr)) {
+                    int max = track.VoiceColorNames.Length - 1;
+                    expression = baseClr with {
+                        Options = track.VoiceColorNames,
+                        Max = max,
+                        CustomDefaultValue = Math.Clamp(baseClr.CustomDefaultValue, baseClr.Min, max),
+                    };
+                    return true;
+                }
+                if (!track.TrackExpressions.IsDefaultOrEmpty) {
+                    for (int i = 0; i < track.TrackExpressions.Length; i++) {
+                        if (track.TrackExpressions[i].Abbr == abbr) {
+                            expression = track.TrackExpressions[i];
+                            return true;
+                        }
+                    }
+                }
+            }
+            return TryGetExpression(abbr, out expression);
         }
     }
 
@@ -398,6 +425,46 @@ namespace OpenUtau.Core.Doc {
         float Drift,
         float VolLink) {
         public float NormalizedStart => 1f - Length / 100f;
+
+        public Vector2 Evaluate(float nPos, float nPeriod, NoteDoc note) {
+            float nStart = NormalizedStart;
+            float nIn = Length / 100f * In / 100f;
+            float nInPos = nStart + nIn;
+            float nOut = Length / 100f * Out / 100f;
+            float nOutPos = 1f - nOut;
+            float t = (nPos - nStart) / nPeriod + Shift / 100f;
+            float y = (float)Math.Sin(2 * Math.PI * t) * Depth + (Depth / 100 * Drift);
+            if (nPos < nStart) {
+                y = 0;
+            } else if (nPos < nInPos) {
+                y *= (nPos - nStart) / nIn;
+            } else if (nPos > nOutPos) {
+                y *= (1f - nPos) / nOut;
+            }
+            return new Vector2(note.Position + note.Duration * nPos, note.AdjustedTone + y / 100f);
+        }
+
+        public Vector2 GetEnvelopeStart(NoteDoc note) =>
+            new Vector2(note.Position + note.Duration * NormalizedStart, note.Tone - 3f);
+
+        public Vector2 GetEnvelopeFadeIn(NoteDoc note) =>
+            new Vector2(note.Position + note.Duration * (NormalizedStart + Length / 100f * In / 100f), note.Tone - 3f + Depth / 50f);
+
+        public Vector2 GetEnvelopeFadeOut(NoteDoc note) =>
+            new Vector2(note.Position + note.Duration * (1f - Length / 100f * Out / 100f), note.Tone - 3f + Depth / 50f);
+
+        public Vector2 GetEnvelopeEnd(NoteDoc note) =>
+            new Vector2(note.Position + note.Duration, note.Tone - 3f);
+
+        public Vector2 GetToggle(NoteDoc note) =>
+            new Vector2(note.Position + note.Duration, note.Tone - 1.5f);
+
+        public void GetPeriodStartEnd(TimeAxisDoc timeAxis, NoteDoc note, double notePositionMs, out Vector2 start, out Vector2 end) {
+            float periodTick = timeAxis.TicksBetweenMsPos(notePositionMs, notePositionMs + Period);
+            float shiftTick = periodTick * Shift / 100f;
+            start = new Vector2(note.Position + note.Duration * NormalizedStart + shiftTick, note.Tone - 3.5f);
+            end = new Vector2(note.Position + note.Duration * NormalizedStart + shiftTick + periodTick, note.Tone - 3.5f);
+        }
 
         public static VibratoDoc CreateDefault(int noteDuration = 0) {
             var preset = Util.NotePresets.Default.DefaultVibrato;
