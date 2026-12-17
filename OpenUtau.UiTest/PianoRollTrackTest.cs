@@ -89,8 +89,19 @@ namespace OpenUtau.UiTest {
             var preRender = Core.Util.Preferences.Default.PreRender;
             Core.Util.Preferences.Default.PreRender = false;
             var project = document.Project;
-            project.tracks[0].Singer = new Singer();
-            project.tracks[0].Phonemizer = new OnePhonemePhonemizer();
+            var singer = new Singer();
+            var phonemizer = new OnePhonemePhonemizer();
+            project.tracks[0].Singer = singer;
+            project.tracks[0].Phonemizer = phonemizer;
+            // The work graph resolves the track's singer from the project doc plus the session's
+            // snapshot store, so the doc has to learn about the singer too: publish the snapshot and
+            // record the singer and phonemizer on the doc's track the way the track header does.
+            // Commands only run inside an undo group.
+            Core.Execution.AppSession.Current.Singers.Publish(singer);
+            document.StartUndoGroup();
+            document.ExecuteCmd(new TrackChangeSingerCommand(project, project.tracks[0], singer));
+            document.ExecuteCmd(new TrackChangePhonemizerCommand(project, project.tracks[0], phonemizer));
+            document.EndUndoGroup();
             var model = new PianoRollViewModel();
             var pianoRoll = new PianoRoll(model);
             model.PlaybackViewModel = new PlaybackViewModel();
@@ -263,8 +274,8 @@ namespace OpenUtau.UiTest {
             HeadlessUi.Flush();
             Assert.Same(first, notesVm.Part);
             // The note under the playhead, for its highlight, is found in the other part too.
-            Assert.Same(second.notes.First(), notesVm.FindVoiceNoteAtTick(second.position + 240 - first.position));
-            Assert.Same(first.notes.First(), notesVm.FindVoiceNoteAtTick(240));
+            Assert.Equal(second.notes.First().Id, notesVm.FindVoiceNoteAtTick(second.position + 240 - first.position));
+            Assert.Equal(first.notes.First().Id, notesVm.FindVoiceNoteAtTick(240));
             Assert.Null(notesVm.FindVoiceNoteAtTick(second.position - 240 - first.position));
         });
 
