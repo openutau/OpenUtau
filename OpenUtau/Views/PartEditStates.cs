@@ -263,7 +263,10 @@ namespace OpenUtau.App.Views {
             var project = DocManager.Inst.Project;
             var control = base.control.InputHitTest(point);
             if (control is PartControl partControl) {
-                DocManager.Inst.ExecuteCmd(new RemovePartCommand(project, partControl.part));
+                var part = project.parts.FirstOrDefault(p => p.Id == partControl.PartId);
+                if (part != null) {
+                    DocManager.Inst.ExecuteCmd(new RemovePartCommand(project, part));
+                }
             }
         }
     }

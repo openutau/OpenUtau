@@ -352,7 +352,7 @@ namespace OpenUtau.App.ViewModels {
 
             ObservableMixins.WhereNotNull(this.WhenAnyValue(x => x.Part))
                 .Subscribe(p => {
-                    MessageBus.Current.SendMessage(new PianoRollOpenPartChangedEvent(p));
+                    MessageBus.Current.SendMessage(new PianoRollOpenPartChangedEvent(p?.Id));
                     PublishPianoRollViewport();
                 });
 
