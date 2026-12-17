@@ -18,6 +18,7 @@ namespace OpenUtau.App {
         public static IBrush NeutralAccentBrush = Brushes.Gray;
         public static IBrush NeutralAccentBrushSemi = Brushes.Gray;
         public static IPen NeutralAccentPen = new Pen(Brushes.Black);
+        public static IPen NeutralAccentPenThickness3 = new Pen(Brushes.Black, 3, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
         public static IPen NeutralAccentPenSemi = new Pen(Brushes.Black);
         public static IBrush AccentBrush1 = Brushes.White;
         public static IPen AccentPen1 = new Pen(Brushes.White);
@@ -103,7 +104,8 @@ namespace OpenUtau.App {
             }
             if (resDict.TryGetResource("NeutralAccentBrush", themeVariant, out outVar)) {
                 NeutralAccentBrush = (IBrush)outVar!;
-                NeutralAccentPen = new Pen(NeutralAccentBrush, 1);
+                NeutralAccentPen = new Pen(NeutralAccentBrush, 1, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                NeutralAccentPenThickness3 = new Pen(NeutralAccentBrush, 3, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
             }
             if (resDict.TryGetResource("NeutralAccentBrushSemi", themeVariant, out outVar)) {
                 NeutralAccentBrushSemi = (IBrush)outVar!;
@@ -111,28 +113,28 @@ namespace OpenUtau.App {
             }
             if (resDict.TryGetResource("AccentBrush1", themeVariant, out outVar)) {
                 AccentBrush1 = (IBrush)outVar!;
-                AccentPen1 = new Pen(AccentBrush1);
-                AccentPen1Thickness2 = new Pen(AccentBrush1, 2);
-                AccentPen1Thickness3 = new Pen(AccentBrush1, 3);
-                AccentPen1Thickness4 = new Pen(AccentBrush1, 4);
+                AccentPen1 = new Pen(AccentBrush1, 1, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                AccentPen1Thickness2 = new Pen(AccentBrush1, 2, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                AccentPen1Thickness3 = new Pen(AccentBrush1, 3, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                AccentPen1Thickness4 = new Pen(AccentBrush1, 4, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
             }
             if (resDict.TryGetResource("AccentBrush1Semi", themeVariant, out outVar)) {
                 AccentBrush1Semi = (IBrush)outVar!;
             }
             if (resDict.TryGetResource("AccentBrush2", themeVariant, out outVar)) {
                 AccentBrush2 = (IBrush)outVar!;
-                AccentPen2 = new Pen(AccentBrush2, 1);
-                AccentPen2Thickness2 = new Pen(AccentBrush2, 2);
-                AccentPen2Thickness3 = new Pen(AccentBrush2, 3);
-                AccentPen2Thickness4 = new Pen(AccentBrush2, 4);
+                AccentPen2 = new Pen(AccentBrush2, 1, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                AccentPen2Thickness2 = new Pen(AccentBrush2, 2, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                AccentPen2Thickness3 = new Pen(AccentBrush2, 3, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                AccentPen2Thickness4 = new Pen(AccentBrush2, 4, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
             }
             if (resDict.TryGetResource("AccentBrush2Semi", themeVariant, out outVar)) {
                 AccentBrush2Semi = (IBrush)outVar!;
             }
             if (resDict.TryGetResource("AccentBrush3", themeVariant, out outVar)) {
                 AccentBrush3 = (IBrush)outVar!;
-                AccentPen3 = new Pen(AccentBrush3, 1);
-                AccentPen3Thick = new Pen(AccentBrush3, 3);
+                AccentPen3 = new Pen(AccentBrush3, 1, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                AccentPen3Thick = new Pen(AccentBrush3, 3, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
             }
             if (resDict.TryGetResource("AccentBrush3Semi", themeVariant, out outVar)) {
                 AccentBrush3Semi = (IBrush)outVar!;
@@ -146,7 +148,7 @@ namespace OpenUtau.App {
             }
             if (resDict.TryGetResource("FinalPitchBrush", themeVariant, out outVar)) {
                 FinalPitchBrush = (IBrush)outVar!;
-                FinalPitchPen = new Pen(FinalPitchBrush, 1);
+                FinalPitchPen = new Pen(FinalPitchBrush, 1, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
             }
             if (resDict.TryGetResource("RealCurveFillBrush", themeVariant, out outVar)) {
                 RealCurveFillBrush = (IBrush)outVar!;

@@ -1854,6 +1854,7 @@ namespace OpenUtau.App.Views {
                 ? vm.NotesViewModel.HitTest.SampleOverwritePitch(samplePoint)
                 : vm.NotesViewModel.HitTest.SamplePitch(samplePoint);
             if (pitch == null || vm.NotesViewModel.Part == null) {
+                lastPitch = null;
                 return;
             }
             double tone = vm.NotesViewModel.PointToToneDouble(point);

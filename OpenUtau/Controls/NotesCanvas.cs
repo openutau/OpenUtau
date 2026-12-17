@@ -784,20 +784,14 @@ namespace OpenUtau.App.Controls {
                                 p2.X, p2.Y);
                 }
                 // Draw arc
-                double x0 = p0.X;
-                double y0 = p0.Y;
-                double x1 = p0.X;
-                double y1 = p0.Y;
                 if (p1.X - p0.X < 5) {
                     points.Add(p1);
                 } else {
-                    points.Add(new Point(x0, y0));
-                    while (x0 < p1.X) {
-                        x1 = Math.Min(x1 + 4, p1.X);
-                        y1 = curve?.GetY(x1) ?? MusicMath.InterpolateShape(p0.X, p1.X, p0.Y, p1.Y, x1, pts[i - 1].shape);
-                        points.Add(new Point(x1, y1));
-                        x0 = x1;
-                        y0 = y1;
+                    double x = p0.X;
+                    while (x < p1.X) {
+                        x = Math.Min(x + 4, p1.X);
+                        double y = curve?.GetY(x) ?? MusicMath.InterpolateShape(p0.X, p1.X, p0.Y, p1.Y, x, pts[i - 1].shape);
+                        points.Add(new Point(x, y));
                     }
                 }
                 p_1 = p0;
@@ -887,12 +881,18 @@ namespace OpenUtau.App.Controls {
                 int endIdx = (int)Math.Min(phrase.pitches.Length, (rightTick - pitchStart) / 5 + 1);
                 var points = new Points();
                 for (int i = startIdx; i < endIdx; ++i) {
-                    int t = pitchStart + i * 5;
                     float p = phrase.pitches[i];
+                    if (i > startIdx && i < endIdx - 1 &&
+                        p == phrase.pitches[i - 1] && p == phrase.pitches[i + 1]) {
+                        continue;
+                    }
+                    int t = pitchStart + i * 5;
                     points.Add(viewModel.TickToneToPoint(t, p / 100 - 0.5));
                 }
-                var geometry = new PolylineGeometry(points, false);
-                context.DrawGeometry(null, pen, geometry);
+                if (points.Count >= 2) {
+                    var geometry = new PolylineGeometry(points, false);
+                    context.DrawGeometry(null, pen, geometry);
+                }
             }
         }
     }

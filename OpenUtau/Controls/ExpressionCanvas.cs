@@ -158,9 +158,9 @@ namespace OpenUtau.App.Controls {
                 double defaultHeight = Math.Round(Bounds.Height - Bounds.Height * (descriptor.defaultValue - descriptor.min) / (descriptor.max - descriptor.min));
                 
                 var lPen = DisplayMode == ExpDisMode.Shadow ? ThemeManager.NeutralAccentPen : ThemeManager.AccentPen1;
-                var lPen2 = DisplayMode == ExpDisMode.Shadow ? new Pen(ThemeManager.NeutralAccentBrush, 3) : ThemeManager.AccentPen1Thickness3;
+                var lPen2 = DisplayMode == ExpDisMode.Shadow ? ThemeManager.NeutralAccentPenThickness3 : ThemeManager.AccentPen1Thickness3;
                 var lPenSelected = DisplayMode == ExpDisMode.Shadow ? ThemeManager.NeutralAccentPen : ThemeManager.AccentPen2;
-                var lPen2Selected = DisplayMode == ExpDisMode.Shadow ? new Pen(ThemeManager.NeutralAccentBrush, 3) : ThemeManager.AccentPen2Thickness3;
+                var lPen2Selected = DisplayMode == ExpDisMode.Shadow ? ThemeManager.NeutralAccentPenThickness3 : ThemeManager.AccentPen2Thickness3;
                 var lPen3 = new Pen(ThemeManager.NeutralAccentBrush, 1, new DashStyle(new double[] { 4, 4 }, 0));
                 var brush = DisplayMode == ExpDisMode.Shadow ? ThemeManager.NeutralAccentBrush : ThemeManager.AccentBrush1;
                 
@@ -202,6 +202,18 @@ namespace OpenUtau.App.Controls {
                 var fillFigure = new PathFigure { IsClosed = true };
                 bool fillStarted = false;
 
+                IPen? activePen = null;
+                var runPoints = new Points();
+                void FlushRun() {
+                    if (activePen != null && runPoints.Count >= 2) {
+                        context.DrawGeometry(null, activePen, new PolylineGeometry(runPoints, false));
+                        runPoints = new Points();
+                    } else {
+                        runPoints.Clear();
+                    }
+                    activePen = null;
+                }
+
                 while (index < xs.Count) {
                     float tick1 = index < 0 ? lTick : xs[index];
                     float value1 = index < 0 ? descriptor.defaultValue : ys[index];
@@ -234,12 +246,24 @@ namespace OpenUtau.App.Controls {
                     } else {
                         pen = value1 == descriptor.defaultValue && value2 == descriptor.defaultValue ? lPen : lPen2;
                     }
-                    context.DrawLine(pen, new Point(x1, y1), new Point(x2, y2));
+                    var p1 = new Point(x1, y1);
+                    var p2 = new Point(x2, y2);
+                    if (!ReferenceEquals(pen, activePen)) {
+                        FlushRun();
+                        activePen = pen;
+                        runPoints.Add(p1);
+                    }
+                    if (runPoints.Count >= 2 && runPoints[^1].Y == p2.Y && runPoints[^2].Y == p2.Y) {
+                        runPoints[^1] = p2;
+                    } else {
+                        runPoints.Add(p2);
+                    }
                     index++;
                     if (tick2 >= rTick) {
                         break;
                     }
                 }
+                FlushRun();
                 
                 if (fillStarted) {
                     fillGeometry.Figures!.Add(fillFigure);
@@ -396,7 +420,7 @@ namespace OpenUtau.App.Controls {
             }
         }
 
-        static IPen DrivenPen => new Pen(ThemeManager.FinalPitchBrush, 1.5, new DashStyle(new double[] { 3, 2 }, 0));
+        static IPen DrivenPen => new Pen(ThemeManager.FinalPitchBrush, 1.5, new DashStyle(new double[] { 3, 2 }, 0), lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
 
         /// <summary>A masked curve's runs; nothing is drawn where it has no value.</summary>
         private void DrawMaskedCurve(DrawingContext context, NotesViewModel viewModel, UExpressionDescriptor descriptor,
@@ -406,13 +430,16 @@ namespace OpenUtau.App.Controls {
                 if (runEnd < leftTick || runX > rightTick) {
                     return;
                 }
-                pen ??= DisplayMode == ExpDisMode.Shadow ? new Pen(ThemeManager.NeutralAccentBrush, 3) : ThemeManager.AccentPen1Thickness3;
+                pen ??= DisplayMode == ExpDisMode.Shadow ? ThemeManager.NeutralAccentPenThickness3 : ThemeManager.AccentPen1Thickness3;
+                int startIdx = Math.Max(0, (int)Math.Floor((leftTick - UMaskedCurve.interval - runX) / UMaskedCurve.interval));
+                int endIdx = Math.Min(ys.Length, (int)Math.Ceiling((rightTick + UMaskedCurve.interval - runX) / UMaskedCurve.interval) + 1);
                 var points = new Points();
-                for (int i = 0; i < ys.Length; ++i) {
-                    int tick = runX + i * UMaskedCurve.interval;
-                    if (tick < leftTick - UMaskedCurve.interval || tick > rightTick + UMaskedCurve.interval) {
+                for (int i = startIdx; i < endIdx; ++i) {
+                    if (i > startIdx && i < endIdx - 1 &&
+                        ys[i] == ys[i - 1] && ys[i] == ys[i + 1]) {
                         continue;
                     }
+                    int tick = runX + i * UMaskedCurve.interval;
                     double x = viewModel.TickToneToPoint(tick, 0).X;
                     double y = Bounds.Height - Bounds.Height * (ys[i] - descriptor.min) / (descriptor.max - descriptor.min);
                     points.Add(new Point(x, y));
@@ -420,7 +447,9 @@ namespace OpenUtau.App.Controls {
                 if (points.Count == 1) {
                     points.Add(points[0] + new Vector(1, 0));
                 }
-                context.DrawGeometry(null, pen, new PolylineGeometry(points, false));
+                if (points.Count >= 2) {
+                    context.DrawGeometry(null, pen, new PolylineGeometry(points, false));
+                }
             }
 
             var doc = Core.Execution.AppSession.Current.DocStore.Doc;
@@ -459,11 +488,18 @@ namespace OpenUtau.App.Controls {
                 int endIdx = (int)Math.Min(values.Length, (rightTick - start) / 5 + 1);
                 var points = new Points();
                 for (int i = startIdx; i < endIdx; ++i) {
+                    float v = values[i];
+                    if (i > startIdx && i < endIdx - 1 &&
+                        v == values[i - 1] && v == values[i + 1]) {
+                        continue;
+                    }
                     double x = viewModel.TickToneToPoint(start + i * 5, 0).X;
-                    double y = Bounds.Height - Bounds.Height * (values[i] - descriptor.min) / (descriptor.max - descriptor.min);
+                    double y = Bounds.Height - Bounds.Height * (v - descriptor.min) / (descriptor.max - descriptor.min);
                     points.Add(new Point(x, y));
                 }
-                context.DrawGeometry(null, DrivenPen, new PolylineGeometry(points, false));
+                if (points.Count >= 2) {
+                    context.DrawGeometry(null, DrivenPen, new PolylineGeometry(points, false));
+                }
             }
         }
 
