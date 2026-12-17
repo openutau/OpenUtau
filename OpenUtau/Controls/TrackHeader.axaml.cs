@@ -276,12 +276,9 @@ namespace OpenUtau.App.Controls {
                     int idx = Math.Clamp(position, 0, tracksMaxIdx);
 
                     if (td.TrackNo != idx) {
-                        var track = DocManager.Inst.Project.tracks.FirstOrDefault(t => t.Id == trackId);
-                        if (track != null) {
-                            DocManager.Inst.StartUndoGroup("command.track.order");
-                            DocManager.Inst.ExecuteCmd(new SetTrackNoCommand(DocManager.Inst.Project, track, idx));
-                            DocManager.Inst.EndUndoGroup();
-                        }
+                        DocManager.Inst.StartUndoGroup("command.track.order");
+                        DocManager.Inst.ExecuteCmd(new SetTrackNoCommand(trackId, td.TrackNo, idx));
+                        DocManager.Inst.EndUndoGroup();
                     }
                 }
                 if (canvas.TrackMover != null) {

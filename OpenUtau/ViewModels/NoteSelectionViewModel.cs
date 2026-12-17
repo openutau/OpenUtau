@@ -2,19 +2,31 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using OpenUtau.Core;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.App.ViewModels {
     public class NoteSelectionViewModel : IEnumerable<UNote> {
-        private readonly Func<UVoicePart?> partProvider;
+        private readonly Func<Guid?> partIdProvider;
 
-        public NoteSelectionViewModel(Func<UVoicePart?> partProvider) {
-            this.partProvider = partProvider;
+        public NoteSelectionViewModel(Func<Guid?> partIdProvider) {
+            this.partIdProvider = partIdProvider;
         }
 
+        private VoicePartDoc? CurrentPartDoc =>
+            partIdProvider() is Guid id && DocManager.Inst.ProjectDoc.TryGetVoicePart(id, out var vp)
+                ? vp
+                : null;
+
+        private UVoicePart? CurrentMutablePart =>
+            partIdProvider() is Guid id
+                ? DocManager.Inst.Project.parts.FirstOrDefault(p => p.Id == id) as UVoicePart
+                : null;
+
         /// <summary>
-        /// Selected note UUIDs. Live UNote instances are resolved from the current part in sorted
-        /// order so selection survives instance replacement (e.g. immutable snapshots).
+        /// Selected note UUIDs. Resolved against the current VoicePartDoc in sorted order
+        /// so selection survives immutable snapshot replacement.
         /// </summary>
         private readonly HashSet<Guid> _selectedIds = new HashSet<Guid>();
         private readonly HashSet<Guid> _tempSelectedIds = new HashSet<Guid>();
@@ -28,24 +40,67 @@ namespace OpenUtau.App.ViewModels {
         public IReadOnlySet<Guid> TempSelectedIds => _tempSelectedIds;
 
         private List<UNote> ResolveSelected() {
-            var part = partProvider();
+            var part = CurrentMutablePart;
             if (part == null || _selectedIds.Count == 0) {
                 return new List<UNote>();
             }
             return part.notes.Where(n => _selectedIds.Contains(n.Id)).ToList();
         }
 
-        public UNote[] GetTempSelectedNotes() {
-            var part = partProvider();
-            if (part == null || _tempSelectedIds.Count == 0) {
-                return Array.Empty<UNote>();
+        public List<NoteDoc> ResolveSelectedDocs() {
+            var part = CurrentPartDoc;
+            if (part == null || _selectedIds.Count == 0) {
+                return new List<NoteDoc>();
             }
-            return part.notes.Where(n => _tempSelectedIds.Contains(n.Id)).ToArray();
+            var list = new List<NoteDoc>(_selectedIds.Count);
+            for (int i = 0; i < part.Notes.Length; i++) {
+                if (_selectedIds.Contains(part.Notes[i].Id)) {
+                    list.Add(part.Notes[i]);
+                }
+            }
+            return list;
+        }
+
+        private int FindFirstSelectedIndex(VoicePartDoc part) {
+            for (int i = 0; i < part.Notes.Length; i++) {
+                if (_selectedIds.Contains(part.Notes[i].Id)) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        private int FindLastSelectedIndex(VoicePartDoc part) {
+            for (int i = part.Notes.Length - 1; i >= 0; i--) {
+                if (_selectedIds.Contains(part.Notes[i].Id)) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        public NoteDoc? FirstDocOrDefault() {
+            var part = CurrentPartDoc;
+            if (part == null || _selectedIds.Count == 0) {
+                return null;
+            }
+            int idx = FindFirstSelectedIndex(part);
+            return idx >= 0 ? part.Notes[idx] : null;
+        }
+
+        public NoteDoc? LastDocOrDefault() {
+            var part = CurrentPartDoc;
+            if (part == null || _selectedIds.Count == 0) {
+                return null;
+            }
+            int idx = FindLastSelectedIndex(part);
+            return idx >= 0 ? part.Notes[idx] : null;
         }
 
         /// <summary>
         /// The selection move/change point (either first/last of selection)
         /// </summary>
+        public NoteDoc? HeadDoc => IsReversed ? FirstDocOrDefault() : LastDocOrDefault();
         public UNote? Head => IsReversed ? FirstOrDefault() : LastOrDefault();
 
         /// <summary>
@@ -54,13 +109,13 @@ namespace OpenUtau.App.ViewModels {
         /// </summary>
         public int Count {
             get {
-                var part = partProvider();
+                var part = CurrentPartDoc;
                 if (part == null || _selectedIds.Count == 0) {
                     return 0;
                 }
                 int count = 0;
-                foreach (var note in part.notes) {
-                    if (_selectedIds.Contains(note.Id)) {
+                for (int i = 0; i < part.Notes.Length; i++) {
+                    if (_selectedIds.Contains(part.Notes[i].Id)) {
                         count++;
                     }
                 }
@@ -71,13 +126,13 @@ namespace OpenUtau.App.ViewModels {
         /// <summary>
         /// True if no selected note is present in the current part. Stops at the first match.
         /// </summary>
-        public bool IsEmpty => FirstOrDefault() == null;
+        public bool IsEmpty => FirstDocOrDefault() == null;
 
         public bool Contains(Guid id) => _selectedIds.Contains(id);
         public bool Contains(UNote? note) => note != null && _selectedIds.Contains(note.Id);
 
         public UNote? FirstOrDefault() {
-            var part = partProvider();
+            var part = CurrentMutablePart;
             if (part == null || _selectedIds.Count == 0) {
                 return null;
             }
@@ -90,7 +145,7 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public UNote? LastOrDefault() {
-            var part = partProvider();
+            var part = CurrentMutablePart;
             if (part == null || _selectedIds.Count == 0) {
                 return null;
             }
@@ -107,11 +162,15 @@ namespace OpenUtau.App.ViewModels {
         /// Drops any selected IDs that are no longer present in the current part.
         /// </summary>
         public void Cleanup() {
-            var part = partProvider();
+            var part = CurrentPartDoc;
             if (part == null) {
                 _selectedIds.Clear();
             } else {
-                _selectedIds.IntersectWith(part.notes.Select(n => n.Id));
+                var present = new HashSet<Guid>(part.Notes.Length);
+                for (int i = 0; i < part.Notes.Length; i++) {
+                    present.Add(part.Notes[i].Id);
+                }
+                _selectedIds.IntersectWith(present);
             }
             if (_selectedIds.Count <= 1) {
                 IsReversed = false;
@@ -122,47 +181,40 @@ namespace OpenUtau.App.ViewModels {
         /// Add note to selection
         /// </summary>
         public bool Add(UNote note) => _selectedIds.Add(note.Id);
+        public bool Add(Guid noteId) => _selectedIds.Add(noteId);
 
-        public bool Add(IEnumerable<UNote> notes) {
-            bool wasChange = false;
-            var initialFirstId = FirstOrDefault()?.Id;
-            foreach (var note in notes) {
-                if (_selectedIds.Add(note.Id)) {
-                    wasChange = true;
-                }
-            }
-            if (wasChange) {
-                IsReversed = initialFirstId != FirstOrDefault()?.Id;
-            }
-            return wasChange;
-        }
+        public bool Add(IEnumerable<UNote> notes) => AddIds(notes.Select(n => n.Id));
 
         public bool AddIds(IEnumerable<Guid> ids) {
             bool wasChange = false;
-            var initialFirstId = FirstOrDefault()?.Id;
+            var initialFirstId = FirstDocOrDefault()?.Id;
             foreach (var id in ids) {
                 if (_selectedIds.Add(id)) {
                     wasChange = true;
                 }
             }
             if (wasChange) {
-                IsReversed = initialFirstId != FirstOrDefault()?.Id;
+                IsReversed = initialFirstId != FirstDocOrDefault()?.Id;
             }
             return wasChange;
         }
 
-        public bool Remove(UNote note) {
-            bool wasRemoved = _selectedIds.Remove(note.Id);
+        public bool Remove(UNote note) => Remove(note.Id);
+
+        public bool Remove(Guid noteId) {
+            bool wasRemoved = _selectedIds.Remove(noteId);
             if (wasRemoved && _selectedIds.Count <= 1) {
                 IsReversed = false;
             }
             return wasRemoved;
         }
 
-        public bool Remove(IEnumerable<UNote> notes) {
+        public bool Remove(IEnumerable<UNote> notes) => RemoveIds(notes.Select(n => n.Id));
+
+        public bool RemoveIds(IEnumerable<Guid> ids) {
             bool wasChange = false;
-            foreach (var note in notes) {
-                wasChange |= _selectedIds.Remove(note.Id);
+            foreach (var id in ids) {
+                wasChange |= _selectedIds.Remove(id);
             }
             if (wasChange && _selectedIds.Count <= 1) {
                 IsReversed = false;
@@ -173,50 +225,66 @@ namespace OpenUtau.App.ViewModels {
         /// <summary>
         /// Swap out current selection with single note
         /// </summary>
-        public bool Select(UNote? note) {
-            if (note != null && _selectedIds.Count == 1 && _selectedIds.Contains(note.Id)) {
+        public bool Select(UNote? note) => Select(note?.Id);
+
+        public bool Select(Guid? noteId) {
+            if (noteId is Guid id && _selectedIds.Count == 1 && _selectedIds.Contains(id)) {
                 return false;
             }
             SelectNone();
-            if (note != null) {
-                _selectedIds.Add(note.Id);
+            if (noteId is Guid idToAdd) {
+                _selectedIds.Add(idToAdd);
+            }
+            return true;
+        }
+
+        public bool SelectIds(IEnumerable<Guid> ids) {
+            SelectNone();
+            foreach (var id in ids) {
+                _selectedIds.Add(id);
             }
             return true;
         }
 
         public bool Select(UVoicePart part) => Select(part.notes);
 
-        public bool Select(IEnumerable<UNote> notes) {
-            SelectNone();
-            foreach (var note in notes) {
-                _selectedIds.Add(note.Id);
-            }
-            return true;
-        }
+        public bool Select(IEnumerable<UNote> notes) => SelectIds(notes.Select(n => n.Id));
 
-        public bool Select(UNote start, UNote end) {
-            if (start.position > end.position) {
-                (start, end) = (end, start);
+        public bool Select(UNote start, UNote end) => SelectRange(start.Id, end.Id);
+
+        public bool SelectRange(Guid startId, Guid endId) {
+            var part = CurrentPartDoc;
+            if (part == null) {
+                return false;
             }
-            var cursor = start;
+            int i0 = -1, i1 = -1;
+            for (int i = 0; i < part.Notes.Length; i++) {
+                if (part.Notes[i].Id == startId) i0 = i;
+                if (part.Notes[i].Id == endId) i1 = i;
+            }
+            if (i0 < 0 || i1 < 0) {
+                return false;
+            }
+            if (i0 > i1) {
+                (i0, i1) = (i1, i0);
+            }
             SelectNone();
-            do {
-                _selectedIds.Add(cursor.Id);
-                cursor = cursor.Next;
-            } while (cursor != end && cursor?.Next != null);
+            for (int i = i0; i <= i1; i++) {
+                _selectedIds.Add(part.Notes[i].Id);
+            }
             return true;
         }
 
         public bool SelectAll() {
-            var part = partProvider();
+            var part = CurrentPartDoc;
             IsReversed = false;
             _tempSelectedIds.Clear();
             if (part == null) {
                 return false;
             }
             int initialCount = _selectedIds.Count;
-            foreach (var note in part.notes) {
-                _selectedIds.Add(note.Id);
+            for (int i = 0; i < part.Notes.Length; i++) {
+                _selectedIds.Add(part.Notes[i].Id);
             }
             return _selectedIds.Count != initialCount;
         }
@@ -230,43 +298,73 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public bool SelectToStart() {
+            var part = CurrentPartDoc;
             _tempSelectedIds.Clear();
             IsReversed = true;
+            if (part == null) {
+                return false;
+            }
+            int firstIdx = FindFirstSelectedIndex(part);
+            if (firstIdx <= 0) {
+                return false;
+            }
             bool wasChange = false;
-            var cursor = FirstOrDefault();
-            while ((cursor = cursor?.Prev) != null) {
-                wasChange |= _selectedIds.Add(cursor.Id);
+            for (int i = firstIdx - 1; i >= 0; i--) {
+                wasChange |= _selectedIds.Add(part.Notes[i].Id);
             }
             return wasChange;
         }
 
         public bool SelectToEnd() {
+            var part = CurrentPartDoc;
             _tempSelectedIds.Clear();
             IsReversed = false;
+            if (part == null) {
+                return false;
+            }
+            int lastIdx = FindLastSelectedIndex(part);
+            if (lastIdx < 0 || lastIdx >= part.Notes.Length - 1) {
+                return false;
+            }
             bool wasChange = false;
-            var cursor = LastOrDefault();
-            while ((cursor = cursor?.Next) != null) {
-                wasChange |= _selectedIds.Add(cursor.Id);
+            for (int i = lastIdx + 1; i < part.Notes.Length; i++) {
+                wasChange |= _selectedIds.Add(part.Notes[i].Id);
             }
             return wasChange;
         }
 
-        public bool SelectTo(UNote note) {
-            if (note == null) {
+        public bool SelectTo(UNote? note) => note != null && SelectTo(note.Id);
+
+        public bool SelectTo(Guid noteId) {
+            var part = CurrentPartDoc;
+            if (part == null) {
+                return false;
+            }
+            int targetIdx = -1;
+            for (int i = 0; i < part.Notes.Length; i++) {
+                if (part.Notes[i].Id == noteId) {
+                    targetIdx = i;
+                    break;
+                }
+            }
+            if (targetIdx < 0) {
                 return false;
             }
             _tempSelectedIds.Clear();
-            var first = FirstOrDefault();
-            if (first == null) {
-                return Select(note);
+            int firstIdx = FindFirstSelectedIndex(part);
+            if (firstIdx < 0) {
+                return Select(noteId);
             }
             bool wasChange = false;
-            IsReversed = note.position <= first.position;
-            var cursor = IsReversed ? first : LastOrDefault();
-            while ((cursor = IsReversed ? cursor?.Prev : cursor?.Next) != null) {
-                wasChange |= _selectedIds.Add(cursor.Id);
-                if (cursor.Id == note.Id) {
-                    break;
+            IsReversed = targetIdx < firstIdx;
+            if (IsReversed) {
+                for (int i = firstIdx - 1; i >= targetIdx; i--) {
+                    wasChange |= _selectedIds.Add(part.Notes[i].Id);
+                }
+            } else {
+                int lastIdx = FindLastSelectedIndex(part);
+                for (int i = lastIdx + 1; i <= targetIdx; i++) {
+                    wasChange |= _selectedIds.Add(part.Notes[i].Id);
                 }
             }
             return wasChange;
@@ -277,26 +375,22 @@ namespace OpenUtau.App.ViewModels {
         /// </summary>
         /// <param name="delta">1 for Next, -1 for Prev</param>
         public bool Move(int delta) {
-            var selected = ResolveSelected();
-            if (selected.Count == 0) {
+            var part = CurrentPartDoc;
+            if (part == null || _selectedIds.Count == 0) {
                 return false;
             }
-            int movesRemaining = Math.Abs(delta);
+            int firstIdx = FindFirstSelectedIndex(part);
+            if (firstIdx < 0) {
+                return false;
+            }
+            int lastIdx = FindLastSelectedIndex(part);
             bool isForwardMove = delta > 0;
-            if (selected.Count > 1) {
-                return Select(isForwardMove ? selected[^1] : selected[0]);
+            if (firstIdx != lastIdx) {
+                return Select(part.Notes[isForwardMove ? lastIdx : firstIdx].Id);
             }
-            bool wasChange = false;
-            UNote? cursor = IsReversed ? selected[0] : selected[^1];
-            while (
-                movesRemaining-- > 0 &&
-                (cursor = isForwardMove ? cursor?.Next : cursor?.Prev) != null
-            ) {
-                wasChange = true;
-            }
-            if (wasChange) {
-                Select(cursor);
-                return true;
+            int nextIdx = Math.Clamp(firstIdx + delta, 0, part.Notes.Length - 1);
+            if (nextIdx != firstIdx) {
+                return Select(part.Notes[nextIdx].Id);
             }
             return false;
         }
@@ -306,30 +400,34 @@ namespace OpenUtau.App.ViewModels {
         /// </summary>
         /// <param name="delta">Move selection "head" left (-1) or right (1)</param>
         public bool Resize(int delta) {
-            var selected = ResolveSelected();
-            if (selected.Count == 0 || delta == 0) {
+            var part = CurrentPartDoc;
+            if (part == null || _selectedIds.Count == 0 || delta == 0) {
+                return false;
+            }
+            int headIdx = IsReversed ? FindFirstSelectedIndex(part) : FindLastSelectedIndex(part);
+            if (headIdx < 0) {
                 return false;
             }
             int movesRemaining = Math.Abs(delta);
             bool isForwardMove = delta > 0;
+            int step = isForwardMove ? 1 : -1;
             bool wasChange = false;
 
-            UNote head = IsReversed ? selected[0] : selected[^1];
-            UNote? cursor = head;
-            while (
-                movesRemaining-- > 0 &&
-                (cursor = isForwardMove ? cursor?.Next : cursor?.Prev) != null
-            ) {
+            while (movesRemaining-- > 0) {
+                int nextIdx = headIdx + step;
+                if (nextIdx < 0 || nextIdx >= part.Notes.Length) {
+                    break;
+                }
                 if (_selectedIds.Count == 1) {
                     IsReversed = !isForwardMove;
                 }
                 bool isShrink = IsReversed ? isForwardMove : !isForwardMove;
                 if (isShrink) {
-                    wasChange |= _selectedIds.Remove(head.Id);
+                    wasChange |= _selectedIds.Remove(part.Notes[headIdx].Id);
                 } else {
-                    wasChange |= _selectedIds.Add(cursor.Id);
+                    wasChange |= _selectedIds.Add(part.Notes[nextIdx].Id);
                 }
-                head = cursor;
+                headIdx = nextIdx;
             }
 
             return wasChange;
@@ -340,7 +438,7 @@ namespace OpenUtau.App.ViewModels {
         public bool Expand(int delta = 1) => Resize(IsReversed ? -delta : delta);
         public bool Shrink(int delta = 1) {
             if (Count - delta <= 0) {
-                return Select(Head);
+                return Select(HeadDoc?.Id);
             }
             return Resize(IsReversed ? delta : -delta);
         }
@@ -349,24 +447,26 @@ namespace OpenUtau.App.ViewModels {
         /// If multiple selection shrink to 1, otherwise clear
         /// </summary>
         public bool Cancel() {
-            var selected = ResolveSelected();
-            switch (selected.Count) {
+            int count = Count;
+            switch (count) {
                 case 0:
                     return false;
                 case 1:
                     SelectNone();
                     return true;
                 default:
-                    var singleNote = Head ?? selected[0];
-                    Select(singleNote);
+                    var singleId = HeadDoc?.Id ?? FirstDocOrDefault()?.Id;
+                    Select(singleId);
                     return true;
             }
         }
 
-        public void SetTemporarySelection(IEnumerable<UNote> notes) {
+        public void SetTemporarySelection(IEnumerable<UNote> notes) => SetTemporarySelectionIds(notes.Select(n => n.Id));
+
+        public void SetTemporarySelectionIds(IEnumerable<Guid> ids) {
             _tempSelectedIds.Clear();
-            foreach (var note in notes) {
-                _tempSelectedIds.Add(note.Id);
+            foreach (var id in ids) {
+                _tempSelectedIds.Add(id);
             }
         }
 

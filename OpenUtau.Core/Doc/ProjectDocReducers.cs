@@ -469,6 +469,44 @@ namespace OpenUtau.Core.Doc {
             });
         }
 
+        public static ProjectDoc UpdateNotes(ProjectDoc doc, Guid partId, IReadOnlySet<Guid> noteIds, Func<NoteDoc, NoteDoc> transform) {
+            ArgumentNullException.ThrowIfNull(noteIds);
+            ArgumentNullException.ThrowIfNull(transform);
+            if (noteIds.Count == 0) {
+                return doc;
+            }
+            return UpdateVoicePart(doc, partId, vp => {
+                bool changed = false;
+                bool needsSort = false;
+                List<NoteDoc>? list = null;
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    var current = vp.Notes[i];
+                    if (!noteIds.Contains(current.Id)) {
+                        continue;
+                    }
+                    var updated = transform(current);
+                    if (ReferenceEquals(updated, current)) {
+                        continue;
+                    }
+                    if (!changed) {
+                        list = new List<NoteDoc>(vp.Notes);
+                        changed = true;
+                    }
+                    if (updated.Position != current.Position || updated.Duration != current.Duration) {
+                        needsSort = true;
+                    }
+                    list![i] = updated;
+                }
+                if (!changed) {
+                    return vp;
+                }
+                if (needsSort) {
+                    list!.Sort(CompareNotes);
+                }
+                return vp with { Notes = list!.ToImmutableArray() };
+            });
+        }
+
         public static ProjectDoc UpdateNotePhonemeOverride(
             ProjectDoc doc,
             Guid partId,

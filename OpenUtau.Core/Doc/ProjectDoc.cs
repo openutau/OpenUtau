@@ -124,6 +124,15 @@ namespace OpenUtau.Core.Doc {
             return cache.Map.TryGetValue(id, out part);
         }
 
+        public bool TryGetVoicePart(Guid id, [NotNullWhen(true)] out VoicePartDoc? part) {
+            if (TryGetPart(id, out var p) && p is VoicePartDoc vp) {
+                part = vp;
+                return true;
+            }
+            part = null;
+            return false;
+        }
+
         public TrackDoc? GetTrackByNo(int trackNo) {
             return trackNo >= 0 && trackNo < Tracks.Length ? Tracks[trackNo] : null;
         }
@@ -230,6 +239,10 @@ namespace OpenUtau.Core.Doc {
             var ts = axis.TimeSignatureAtBar(bar);
             return new TimeSignaturePoint(ts.barPosition, ts.beatPerBar, ts.beatUnit);
         }
+        public TimeSignaturePoint TimeSignatureAtTick(int tick) {
+            var ts = axis.TimeSignatureAtTick(tick);
+            return new TimeSignaturePoint(ts.barPosition, ts.beatPerBar, ts.beatUnit);
+        }
         public TimeAxis CloneTimeAxis() => axis.Clone();
     }
 
@@ -257,7 +270,27 @@ namespace OpenUtau.Core.Doc {
         double ReverbSize,
         double ReverbDamp,
         double ReverbWet,
-        double ReverbPreDelayMs);
+        double ReverbPreDelayMs) {
+        public static MixFxDoc CreateDefault(bool enabled = false) => new MixFxDoc(
+            Enabled: enabled,
+            EqEnabled: true,
+            CompEnabled: true,
+            ReverbEnabled: true,
+            EqPreset: "vocal_air",
+            CompPreset: "gentle",
+            ReverbPreset: "small_room",
+            EqLowDb: 0.0,
+            EqMidFreq: 3000.0,
+            EqMidDb: 1.5,
+            EqHighDb: 3.0,
+            CompThresholdDb: -18.0,
+            CompRatio: 2.0,
+            CompMakeupDb: 2.5,
+            ReverbSize: 0.30,
+            ReverbDamp: 0.7,
+            ReverbWet: 1.0,
+            ReverbPreDelayMs: 0.0);
+    }
 
     public sealed record TrackDoc(
         Guid Id,
@@ -287,6 +320,8 @@ namespace OpenUtau.Core.Doc {
             int Position,
             int Duration) {
         public int End => Position + Duration;
+        public abstract int GetMinDurTick(ProjectDoc doc);
+        public abstract int GetMaxPosiTick(ProjectDoc doc);
     }
 
     public sealed record VoicePartDoc(
@@ -300,6 +335,23 @@ namespace OpenUtau.Core.Doc {
             ImmutableArray<CurveDoc> Curves,
             ImmutableArray<MaskedCurveDoc> MaskedCurves)
         : PartDoc(Id, Name, Comment, TrackNo, Position, Duration) {
+        public override int GetMinDurTick(ProjectDoc doc) {
+            int endTicks = Position + (Notes.Length > 0 ? Notes[^1].End : 1);
+            doc.TimeAxis.TickPosToBarBeat(endTicks, out int bar, out int beat, out _);
+            return doc.TimeAxis.BarBeatToTickPos(bar, beat + 1) - Position;
+        }
+
+        public override int GetMaxPosiTick(ProjectDoc doc) {
+            int maxStartTick = Position + (Notes.Length > 0 ? Notes[0].Position : Duration);
+            doc.TimeAxis.TickPosToBarBeat(maxStartTick, out int bar, out int beat, out _);
+            return doc.TimeAxis.BarBeatToTickPos(bar, beat - 1);
+        }
+
+        public int GetMinDurTickForNoteEdit(ProjectDoc doc, int noteEnd) {
+            doc.TimeAxis.TickPosToBarBeat(Position + noteEnd - 1, out int bar, out _, out _);
+            return doc.TimeAxis.BarBeatToTickPos(bar + 2, 0) - Position;
+        }
+
         public CurveDoc? FindCurve(string abbr) {
             for (int i = 0; i < Curves.Length; i++) {
                 if (Curves[i].Abbr == abbr) {
@@ -333,7 +385,10 @@ namespace OpenUtau.Core.Doc {
             int Trim,
             int FadeIn,
             int FadeOut)
-        : PartDoc(Id, Name, Comment, TrackNo, Position, Duration);
+        : PartDoc(Id, Name, Comment, TrackNo, Position, Duration) {
+        public override int GetMinDurTick(ProjectDoc doc) => doc.Resolution;
+        public override int GetMaxPosiTick(ProjectDoc doc) => End - doc.Resolution;
+    }
 
     // --- Notes, Expressions & Curves ---
 
@@ -379,7 +434,9 @@ namespace OpenUtau.Core.Doc {
         bool IsFlag,
         string? Flag,
         ImmutableArray<string> Options,
-        bool SkipOutputIfDefault);
+        bool SkipOutputIfDefault) {
+        public override string ToString() => $"{Abbr.ToUpper()}: {Name}";
+    }
 
     public sealed record ExpressionGraphDoc(
         string Id,
@@ -496,6 +553,33 @@ namespace OpenUtau.Core.Doc {
                     new PitchPointDoc(start, 0, shape),
                     new PitchPointDoc(start + length, 0, shape)),
                 SnapFirst: true);
+        }
+
+        public double? Sample(TimeAxisDoc timeAxis, int partPosition, double notePositionMs, float? snappedFirstY, double tick) {
+            if (Data.Length == 0) {
+                return null;
+            }
+            float GetY(int idx) => idx == 0 && snappedFirstY.HasValue ? snappedFirstY.Value : Data[idx].Y;
+            for (int i = 0; i < Data.Length - 1; i++) {
+                var p1 = Data[i];
+                int t1 = timeAxis.MsPosToTickPos(notePositionMs + p1.X) - partPosition;
+                var p2 = Data[i + 1];
+                int t2 = timeAxis.MsPosToTickPos(notePositionMs + p2.X) - partPosition;
+                if (t1 <= tick && tick <= t2) {
+                    return MusicMath.InterpolateShape(t1, t2, GetY(i), GetY(i + 1), tick, p1.Shape) * 10;
+                }
+            }
+            var pFirst = Data[0];
+            int tFirst = timeAxis.MsPosToTickPos(notePositionMs + pFirst.X) - partPosition;
+            if (tick < tFirst) {
+                return GetY(0) * 10;
+            }
+            var pLast = Data[^1];
+            int tLast = timeAxis.MsPosToTickPos(notePositionMs + pLast.X) - partPosition;
+            if (tick > tLast) {
+                return GetY(Data.Length - 1) * 10;
+            }
+            return null;
         }
     }
 

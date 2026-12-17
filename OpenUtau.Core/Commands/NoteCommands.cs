@@ -8,23 +8,43 @@ using OpenUtau.Core.Ustx;
 namespace OpenUtau.Core {
     public abstract class NoteCommand : DocEditCommand {
         public readonly UNote[] Notes;
-        public readonly UVoicePart Part;
+        public readonly UVoicePart? Part;
+        public Guid PartId { get; }
+        public Guid[] TargetNoteIds { get; }
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
             Part = Part,
+            PartId = PartId,
         };
         public NoteCommand(UVoicePart part, UNote note) {
             Part = part;
+            PartId = part.Id;
             Notes = new UNote[] { note };
+            TargetNoteIds = new Guid[] { note.Id };
         }
         public NoteCommand(UVoicePart part, IEnumerable<UNote> notes) {
             Part = part;
+            PartId = part.Id;
             Notes = notes.ToArray();
+            TargetNoteIds = new Guid[Notes.Length];
+            for (int i = 0; i < Notes.Length; i++) {
+                TargetNoteIds[i] = Notes[i].Id;
+            }
+        }
+        protected NoteCommand(Guid partId, Guid noteId) {
+            PartId = partId;
+            Notes = Array.Empty<UNote>();
+            TargetNoteIds = new Guid[] { noteId };
+        }
+        protected NoteCommand(Guid partId, IEnumerable<Guid> noteIds) {
+            PartId = partId;
+            Notes = Array.Empty<UNote>();
+            TargetNoteIds = noteIds.ToArray();
         }
         protected HashSet<Guid> NoteIds() {
-            var ids = new HashSet<Guid>(Notes.Length);
-            for (int i = 0; i < Notes.Length; i++) {
-                ids.Add(Notes[i].Id);
+            var ids = new HashSet<Guid>(TargetNoteIds.Length);
+            for (int i = 0; i < TargetNoteIds.Length; i++) {
+                ids.Add(TargetNoteIds[i]);
             }
             return ids;
         }
@@ -145,12 +165,21 @@ namespace OpenUtau.Core {
             }
             NewLyrics = newLyrics;
         }
+        public ChangeNoteLyricCommand(Guid partId, Guid noteId, string newLyric) : base(partId, noteId) {
+            NewLyrics = new string[] { newLyric };
+        }
+        public ChangeNoteLyricCommand(Guid partId, Guid[] noteIds, string[] newLyrics) : base(partId, noteIds) {
+            if (noteIds.Length != newLyrics.Length) {
+                throw new ArgumentException($"notes count {noteIds.Length} and lyrics count {newLyrics.Length} does not match.");
+            }
+            NewLyrics = newLyrics;
+        }
         public override string ToString() => "Change notes lyric";
         public override ProjectDoc Reduce(ProjectDoc doc) {
             var next = doc;
-            for (int i = 0; i < Notes.Length; i++) {
+            for (int i = 0; i < TargetNoteIds.Length; i++) {
                 string lyric = NewLyrics[i];
-                next = ProjectDocReducers.UpdateNote(next, Part.Id, Notes[i].Id,
+                next = ProjectDocReducers.UpdateNote(next, PartId, TargetNoteIds[i],
                     n => n.Lyric == lyric ? n : n with { Lyric = lyric });
             }
             return next;
@@ -469,21 +498,27 @@ namespace OpenUtau.Core {
     }
 
     public class ChangePhonemeAliasCommand : NoteCommand {
-        readonly UNote note;
+        readonly Guid noteId;
         readonly int index;
         readonly string? newAlias;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
             Part = Part,
+            PartId = PartId,
         };
         public ChangePhonemeAliasCommand(UVoicePart part, UNote note, int index, string? alias) : base(part, note) {
-            this.note = note;
+            noteId = note.Id;
+            this.index = index;
+            newAlias = alias;
+        }
+        public ChangePhonemeAliasCommand(Guid partId, Guid noteId, int index, string? alias) : base(partId, noteId) {
+            this.noteId = noteId;
             this.index = index;
             newAlias = alias;
         }
         public override ProjectDoc Reduce(ProjectDoc doc) {
             string? aliasVal = string.IsNullOrWhiteSpace(newAlias) ? null : newAlias;
-            return ProjectDocReducers.UpdateNotePhonemeOverride(doc, Part.Id, note.Id, index,
+            return ProjectDocReducers.UpdateNotePhonemeOverride(doc, PartId, noteId, index,
                 o => o with { Phoneme = aliasVal });
         }
         public override string ToString() => "Change phoneme alias";

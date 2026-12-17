@@ -5,7 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using OpenUtau.App.ViewModels;
 using OpenUtau.Core;
-using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Execution;
 using Serilog;
 
 namespace OpenUtau.App.Controls {
@@ -131,36 +131,50 @@ namespace OpenUtau.App.Controls {
         }
 
         private void OnTab(KeyModifiers keyModifiers) {
-            UVoicePart? part = viewModel.Part;
+            Guid? partId = viewModel.PartId;
             var tabFrom = viewModel.NoteOrPhoneme;
             LyricBoxNoteOrPhoneme? tabTo = null;
-            UNote? focusNote = null;
+            Guid? focusNoteId = null;
             string? text = null;
-            if (tabFrom is LyricBoxNote noteBox) {
-                UNote? note = noteBox.Unwrap();
-                note = keyModifiers == KeyModifiers.None ? note.Next
-                    : keyModifiers == KeyModifiers.Shift ? note.Prev
-                    : null;
-                if (note != null) {
-                    tabTo = new LyricBoxNote(note);
-                    focusNote = note;
-                    text = note.lyric;
-                }
-            } else if (tabFrom is LyricBoxPhoneme phonemeBox) {
-                UPhoneme? phoneme = phonemeBox.Unwrap();
-                phoneme = keyModifiers == KeyModifiers.None ? phoneme.Next
-                    : keyModifiers == KeyModifiers.Shift ? phoneme.Prev
-                    : null;
-                if (phoneme != null) {
-                    tabTo = new LyricBoxPhoneme(phoneme);
-                    focusNote = phoneme.Parent;
-                    text = phoneme.phoneme;
+            int step = keyModifiers == KeyModifiers.None ? 1
+                : keyModifiers == KeyModifiers.Shift ? -1
+                : 0;
+            if (partId is Guid id && step != 0) {
+                if (tabFrom is LyricBoxNote noteBox &&
+                    DocManager.Inst.ProjectDoc.TryGetVoicePart(id, out var partDoc)) {
+                    for (int i = 0; i < partDoc.Notes.Length; i++) {
+                        if (partDoc.Notes[i].Id == noteBox.NoteId) {
+                            int nextIdx = i + step;
+                            if (nextIdx >= 0 && nextIdx < partDoc.Notes.Length) {
+                                var nextNote = partDoc.Notes[nextIdx];
+                                tabTo = new LyricBoxNote(nextNote.Id);
+                                focusNoteId = nextNote.Id;
+                                text = nextNote.Lyric;
+                            }
+                            break;
+                        }
+                    }
+                } else if (tabFrom is LyricBoxPhoneme phonemeBox &&
+                    AppSession.Current.WorkGraph.TryGetLivePhonemes(id, out var live) && live != null) {
+                    for (int i = 0; i < live.Phonemes.Length; i++) {
+                        var p = live.Phonemes[i];
+                        if (p.NoteId == phonemeBox.NoteId && p.PhonemeIndex == phonemeBox.PhonemeIndex) {
+                            int nextIdx = i + step;
+                            if (nextIdx >= 0 && nextIdx < live.Phonemes.Length) {
+                                var nextPhoneme = live.Phonemes[nextIdx];
+                                tabTo = new LyricBoxPhoneme(nextPhoneme.NoteId, nextPhoneme.PhonemeIndex);
+                                focusNoteId = nextPhoneme.NoteId;
+                                text = nextPhoneme.Phoneme;
+                            }
+                            break;
+                        }
+                    }
                 }
             }
             EndEdit(true);
-            if (tabTo != null && focusNote != null && text != null && part != null) {
-                DocManager.Inst.ExecuteCmd(new FocusNoteNotification(part, focusNote));
-                Show(part, tabTo, text);
+            if (tabTo != null && focusNoteId is Guid targetNoteId && text != null && partId is Guid targetPartId) {
+                DocManager.Inst.ExecuteCmd(new FocusNoteNotification(targetPartId, targetNoteId));
+                Show(targetPartId, tabTo, text);
             }
         }
 
@@ -172,8 +186,8 @@ namespace OpenUtau.App.Controls {
             EndEdit(true);
         }
 
-        public void Show(UVoicePart part, LyricBoxNoteOrPhoneme noteOrPhoneme, string text) {
-            viewModel.Part = part;
+        public void Show(Guid partId, LyricBoxNoteOrPhoneme noteOrPhoneme, string text) {
+            viewModel.PartId = partId;
             viewModel.NoteOrPhoneme = noteOrPhoneme;
             viewModel.Text = text;
             viewModel.IsVisible = true;
@@ -199,7 +213,7 @@ namespace OpenUtau.App.Controls {
             if (commit) {
                 viewModel.Commit();
             }
-            viewModel.Part = null;
+            viewModel.PartId = null;
             viewModel.NoteOrPhoneme = null;
             viewModel.IsVisible = false;
             viewModel.Text = string.Empty;

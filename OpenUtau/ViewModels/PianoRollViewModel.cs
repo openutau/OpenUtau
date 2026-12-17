@@ -277,14 +277,18 @@ namespace OpenUtau.App.ViewModels {
         public void Redo() => DocManager.Inst.Redo();
         public void Cut() {
             if (CurveViewModel.IsSelected(NotesViewModel.PrimaryKey)) {
-                CurveViewModel.Cut(NotesViewModel.Part!);
+                if (NotesViewModel.PartId is Guid partId) {
+                    CurveViewModel.Cut(partId);
+                }
             } else {
                 NotesViewModel.CutNotes();
             }
         }
         public void Copy() {
             if (CurveViewModel.IsSelected(NotesViewModel.PrimaryKey)) {
-                CurveViewModel.Copy(NotesViewModel.Part!);
+                if (NotesViewModel.PartId is Guid partId) {
+                    CurveViewModel.Copy(partId);
+                }
             } else {
                 NotesViewModel.CopyNotes();
             }
@@ -292,11 +296,11 @@ namespace OpenUtau.App.ViewModels {
         public void Paste() {
             if (DocManager.Inst.NotesClipboard != null && DocManager.Inst.NotesClipboard.Count > 0) {
                 NotesViewModel.PasteNotes();
-            } else if (DocManager.Inst.CurvesClipboard != null && NotesViewModel.Part != null) {
-                var track = NotesViewModel.Project.tracks[NotesViewModel.Part.trackNo];
-                if (track.TryGetExpDescriptor(NotesViewModel.Project, NotesViewModel.PrimaryKey, out var descriptor)) {
-                    CurveViewModel.Paste(NotesViewModel.Part, descriptor);
-                }
+            } else if (DocManager.Inst.CurvesClipboard != null &&
+                NotesViewModel.PartId is Guid partId &&
+                DocManager.Inst.ProjectDoc.TryGetVoicePart(partId, out var partDoc) &&
+                DocManager.Inst.ProjectDoc.TryGetTrackExpression(partDoc.TrackNo, NotesViewModel.PrimaryKey, out var descriptor)) {
+                CurveViewModel.Paste(partId, descriptor);
             }
         }
         public void PastePlain() => NotesViewModel.PastePlainNotes();

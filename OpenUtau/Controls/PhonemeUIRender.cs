@@ -3,7 +3,6 @@ using Avalonia.Media.TextFormatting;
 using OpenUtau.App.ViewModels;
 using OpenUtau.Core;
 using OpenUtau.Core.DiffSinger;
-using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 
 namespace OpenUtau.App.Controls {
@@ -39,19 +38,6 @@ namespace OpenUtau.App.Controls {
         //Calculates the position of a phoneme alias on a piano roll view, 
         //considering factors like tick width, phoneme text, and text layout. 
         //It returns the x-coordinate and text y-coordinate of the alias
-        public static (double textX, double textY, Size size, TextLayout textLayout)
-            AliasPosition(NotesViewModel viewModel, UPhoneme phoneme, string? langCode, ref double lastTextEndX, ref bool raiseText) {
-            return AliasPosition(
-                viewModel,
-                phoneme.position,
-                phoneme.phoneme,
-                phoneme.phonemeMapped,
-                phoneme.phoneme != phoneme.rawPhoneme,
-                langCode,
-                ref lastTextEndX,
-                ref raiseText);
-        }
-
         public static (double textX, double textY, Size size, TextLayout textLayout)
             AliasPosition(NotesViewModel viewModel, Core.WorkGraph.PhonemeDoc phoneme, string? langCode, ref double lastTextEndX, ref bool raiseText) {
             return AliasPosition(

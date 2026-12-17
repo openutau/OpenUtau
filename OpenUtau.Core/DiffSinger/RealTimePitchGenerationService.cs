@@ -79,10 +79,10 @@ namespace OpenUtau.Core.DiffSinger {
             }
             var settings = GetSettings();
             if (cmd is ChangeNoteLyricCommand lyricCmd) {
-                var partId = lyricCmd.Part.Id;
+                var partId = lyricCmd.PartId;
                 lock (scheduleLock) {
                     lyricPendingParts.Add(partId);
-                    TrackAffectedNotes(partId, lyricCmd.Notes);
+                    TrackAffectedNotes(partId, lyricCmd.TargetNoteIds);
                 }
                 SchedulePart(partId, settings.LyricFallbackMs);
                 return;
@@ -98,26 +98,24 @@ namespace OpenUtau.Core.DiffSinger {
                 return;
             }
             if (cmd is NoteCommand noteCmd && TriggerCommandTypes.Contains(cmd.GetType())) {
-                var partId = noteCmd.Part.Id;
+                var partId = noteCmd.PartId;
                 lock (scheduleLock) {
-                    TrackAffectedNotes(partId, noteCmd.Notes);
+                    TrackAffectedNotes(partId, noteCmd.TargetNoteIds);
                 }
                 SchedulePart(partId, settings.DebounceMs);
             }
         }
 
-        void TrackAffectedNotes(Guid partId, UNote[] notes) {
-            if (notes == null || notes.Length == 0) {
+        void TrackAffectedNotes(Guid partId, Guid[] noteIds) {
+            if (noteIds == null || noteIds.Length == 0) {
                 return;
             }
             if (!pendingNotesByPart.TryGetValue(partId, out var set)) {
                 set = new HashSet<Guid>();
                 pendingNotesByPart[partId] = set;
             }
-            foreach (var note in notes) {
-                if (note != null) {
-                    set.Add(note.Id);
-                }
+            foreach (var noteId in noteIds) {
+                set.Add(noteId);
             }
         }
 

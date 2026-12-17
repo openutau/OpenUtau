@@ -8,17 +8,63 @@ using OpenUtau.Core.Util;
 
 namespace OpenUtau.Core {
     public abstract class ExpCommand : DocEditCommand {
-        public UVoicePart Part;
-        public UNote Note;
+        public UVoicePart? Part;
+        public Guid PartId { get; }
+        public UNote? Note;
         public string Key;
         public override ValidateOptions ValidateOptions
             => new ValidateOptions {
                 SkipTiming = true,
                 Part = Part,
+                PartId = PartId,
                 SkipPhonemizer = true,
             };
         public ExpCommand(UVoicePart part) {
             Part = part;
+            PartId = part.Id;
+        }
+        protected ExpCommand(Guid partId) {
+            PartId = partId;
+        }
+
+        internal static ProjectDoc SetNoteExpressionInDoc(
+            ProjectDoc doc, Guid partId, Guid noteId, string abbr, float?[] values) {
+            if (!doc.TryGetVoicePart(partId, out var vp) ||
+                !doc.TryGetTrackExpression(vp.TrackNo, abbr, out _) ||
+                values.Length == 0) {
+                return doc;
+            }
+            var phonemeIndexes = new HashSet<int>();
+            int maxIndex = 0;
+            if (Execution.AppSession.Current.WorkGraph.TryGetLivePhonemes(partId, out var live) && live != null) {
+                for (int i = 0; i < live.Phonemes.Length; i++) {
+                    if (live.Phonemes[i].NoteId == noteId) {
+                        int idx = live.Phonemes[i].PhonemeIndex;
+                        phonemeIndexes.Add(idx);
+                        if (idx > maxIndex) {
+                            maxIndex = idx;
+                        }
+                    }
+                }
+            }
+            return ProjectDocReducers.UpdateNote(doc, partId, noteId, n => {
+                var builder = ImmutableArray.CreateBuilder<NoteExpressionDoc>();
+                for (int i = 0; i < n.PhonemeExpressions.Length; i++) {
+                    if (n.PhonemeExpressions[i].Abbr != abbr) {
+                        builder.Add(n.PhonemeExpressions[i]);
+                    }
+                }
+                for (int i = 0; i <= maxIndex; i++) {
+                    if (i == 0 || phonemeIndexes.Contains(i)) {
+                        float? value = values.Length > i ? values[i] : values[values.Length - 1];
+                        if (value == null) {
+                            continue;
+                        }
+                        builder.Add(new NoteExpressionDoc(i, abbr, value.Value));
+                    }
+                }
+                return n with { PhonemeExpressions = builder.ToImmutable() };
+            });
         }
 
         internal static ProjectDoc SetNoteExpressionInDoc(
@@ -80,14 +126,16 @@ namespace OpenUtau.Core {
             Format.Ustx.ALT, Format.Ustx.CLR, Format.Ustx.SHFT, Format.Ustx.VEL
         };
 
-        public readonly UProject project;
-        public readonly UTrack track;
+        public readonly UProject? project;
+        public readonly UTrack? track;
         public readonly UNote[] notes;
+        public readonly Guid[] noteIds;
         public readonly float? newValue;
         public override ValidateOptions ValidateOptions
             => new ValidateOptions {
                 SkipTiming = true,
                 Part = Part,
+                PartId = PartId,
                 SkipPhonemizer = !needsPhonemizer.Contains(Key),
             };
         public SetNotesSameExpressionCommand(UProject project, UTrack track, UVoicePart part, IEnumerable<UNote> notes, string abbr, float? value) : base(part) {
@@ -95,14 +143,27 @@ namespace OpenUtau.Core {
             this.track = track;
             Key = abbr;
             this.notes = notes.ToArray();
+            noteIds = this.notes.Select(n => n.Id).ToArray();
+            newValue = value;
+        }
+        public SetNotesSameExpressionCommand(Guid partId, IEnumerable<Guid> noteIds, string abbr, float? value) : base(partId) {
+            Key = abbr;
+            notes = Array.Empty<UNote>();
+            this.noteIds = noteIds.ToArray();
             newValue = value;
         }
         public override string ToString() => $"Set note expression {Key}";
         public override ProjectDoc Reduce(ProjectDoc doc) {
             var next = doc;
             var singleValue = new float?[] { newValue };
-            for (int i = 0; i < notes.Length; i++) {
-                next = SetNoteExpressionInDoc(next, project, track, Part.Id, notes[i], Key, singleValue);
+            if (project != null && track != null && notes.Length > 0) {
+                for (int i = 0; i < notes.Length; i++) {
+                    next = SetNoteExpressionInDoc(next, project, track, PartId, notes[i], Key, singleValue);
+                }
+            } else {
+                for (int i = 0; i < noteIds.Length; i++) {
+                    next = SetNoteExpressionInDoc(next, PartId, noteIds[i], Key, singleValue);
+                }
             }
             return next;
         }
@@ -498,19 +559,28 @@ namespace OpenUtau.Core {
     }
 
     public class PasteCurveCommand : ExpCommand {
-        readonly UProject project;
         readonly string abbr;
         readonly int[] xs;
         readonly int[] ys;
         public PasteCurveCommand(UProject project, UVoicePart part, string abbr, IEnumerable<int> xs, IEnumerable<int> ys) : base(part) {
-            this.project = project;
             this.abbr = abbr;
             Key = abbr;
             this.xs = xs.ToArray();
             this.ys = ys.ToArray();
         }
         public PasteCurveCommand(UProject project, UVoicePart part, string abbr, int startX, int startY, int endX, int endY) : base(part) {
-            this.project = project;
+            this.abbr = abbr;
+            Key = abbr;
+            this.xs = new int[] { startX, endX };
+            this.ys = new int[] { startY, endY };
+        }
+        public PasteCurveCommand(Guid partId, string abbr, IEnumerable<int> xs, IEnumerable<int> ys) : base(partId) {
+            this.abbr = abbr;
+            Key = abbr;
+            this.xs = xs.ToArray();
+            this.ys = ys.ToArray();
+        }
+        public PasteCurveCommand(Guid partId, string abbr, int startX, int startY, int endX, int endY) : base(partId) {
             this.abbr = abbr;
             Key = abbr;
             this.xs = new int[] { startX, endX };
@@ -518,11 +588,12 @@ namespace OpenUtau.Core {
         }
         public override string ToString() => "Edit Curve";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            if (Part.trackNo < 0 || Part.trackNo >= project.tracks.Count ||
-                !project.tracks[Part.trackNo].TryGetExpDescriptor(project, abbr, out var descriptor)) {
+            if (!doc.TryGetVoicePart(PartId, out var partDoc) ||
+                !doc.TryGetTrackExpression(partDoc.TrackNo, abbr, out var descDoc)) {
                 return doc;
             }
-            return ProjectDocReducers.UpdateVoicePart(doc, Part.Id, vp => {
+            var descriptor = MutableProjectBridge.ToMutable(descDoc);
+            return ProjectDocReducers.UpdateVoicePart(doc, PartId, vp => {
                 var existing = vp.FindCurve(abbr);
                 var working = new UCurve(descriptor) {
                     xs = existing != null ? existing.Xs.ToList() : new List<int>(),

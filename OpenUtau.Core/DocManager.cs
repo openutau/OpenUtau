@@ -633,8 +633,8 @@ namespace OpenUtau.Core {
             if (cmd is not ExpCommand expCommand) {
                 return;
             }
-            var part = expCommand.Part;
-            if (!Project.parts.Contains(part) ||
+            var part = expCommand.Part ?? Project.parts.FirstOrDefault(p => p.Id == expCommand.PartId) as UVoicePart;
+            if (part == null || !Project.parts.Contains(part) ||
                 part.trackNo < 0 ||
                 part.trackNo >= Project.tracks.Count) {
                 return;
@@ -696,11 +696,12 @@ namespace OpenUtau.Core {
         public void ApplyTransientDocEdit(
             Func<Doc.ProjectDoc, Doc.ProjectDoc> reducer,
             ValidateOptions? validateOptions = null,
-            bool preRender = true) {
+            bool preRender = true,
+            bool notify = true) {
             ArgumentNullException.ThrowIfNull(reducer);
             var uiThread = Volatile.Read(ref mainThread);
             if (uiThread != null && uiThread != Thread.CurrentThread && Volatile.Read(ref hasUiPoster)) {
-                Execution.AppSession.Current.Lanes.Ui.TryPost(() => ApplyTransientDocEdit(reducer, validateOptions, preRender));
+                Execution.AppSession.Current.Lanes.Ui.TryPost(() => ApplyTransientDocEdit(reducer, validateOptions, preRender, notify));
                 return;
             }
             Execution.ThreadGuard.AssertUi();
@@ -722,7 +723,9 @@ namespace OpenUtau.Core {
                         ExecuteCmd(new PreRenderNotification());
                     }
                 }
-                Publish(new ValidateProjectNotification());
+                if (notify) {
+                    Publish(new ValidateProjectNotification());
+                }
             } finally {
                 RealTimePitchGenerationService.SuppressCallbacks = false;
             }

@@ -1138,8 +1138,11 @@ namespace OpenUtau.App.Views {
                 vm.CurveViewModel.ClearSelect();
                 return;
             }
-            var curve = notesVm.Part.curves.FirstOrDefault(c => c.abbr == descriptor.abbr);
-            vm.CurveViewModel.Select(descriptor, minTick, maxTick, curve);
+            if (notesVm.PartId is Guid partId &&
+                DocManager.Inst.ProjectDoc.TryGetVoicePart(partId, out var partDoc) &&
+                DocManager.Inst.ProjectDoc.TryGetTrackExpression(partDoc.TrackNo, descriptor.abbr, out var descDoc)) {
+                vm.CurveViewModel.Select(descDoc, minTick, maxTick, partDoc.FindCurve(descriptor.abbr));
+            }
         }
     }
     abstract class CurveTransformState : NoteEditState {
@@ -1202,11 +1205,14 @@ namespace OpenUtau.App.Views {
                     newYs));
 
                 // Keep the displayed selection in sync with the edited curve while dragging.
-                vm.CurveViewModel.Select(
-                    descriptor,
-                    lastStartTick,
-                    lastEndTick,
-                    curve);
+                if (DocManager.Inst.ProjectDoc.TryGetVoicePart(part.Id, out var partDoc) &&
+                    DocManager.Inst.ProjectDoc.TryGetTrackExpression(partDoc.TrackNo, abbr, out var descDoc)) {
+                    vm.CurveViewModel.Select(
+                        descDoc,
+                        lastStartTick,
+                        lastEndTick,
+                        partDoc.FindCurve(abbr));
+                }
             }
         }
 

@@ -246,12 +246,13 @@ namespace OpenUtau.App.ViewModels {
                 left = right = 0;
                 return;
             }
+            var doc = DocManager.Inst.ProjectDoc;
             double minLineTick = ViewConstants.MinTicklineWidth / TickWidth;
-            var timeSig = Project.timeAxis.TimeSignatureAtTick(tick);
-            Project.timeAxis.TickPosToBarBeat(tick, out int bar, out int beat, out int remainingTicks);
-            int barTick = Project.timeAxis.BarBeatToTickPos(bar, 0);
-            int nextBarTick = Project.timeAxis.BarBeatToTickPos(bar + 1, 0);
-            int ticksPerBeat = Project.resolution * 4 * timeSig.beatPerBar / timeSig.beatUnit;
+            var timeSig = doc.TimeAxis.TimeSignatureAtTick(tick);
+            doc.TimeAxis.TickPosToBarBeat(tick, out int bar, out int beat, out int remainingTicks);
+            int barTick = doc.TimeAxis.BarBeatToTickPos(bar, 0);
+            int nextBarTick = doc.TimeAxis.BarBeatToTickPos(bar + 1, 0);
+            int ticksPerBeat = doc.Resolution * 4 * timeSig.BeatPerBar / timeSig.BeatUnit;
             int ticksPerLine = SnapUnit;
             if (ticksPerBeat < SnapUnit) {
                 ticksPerLine = ticksPerBeat;
@@ -292,24 +293,24 @@ namespace OpenUtau.App.ViewModels {
             DocManager.Inst.EndUndoGroup();
         }
 
-        public UPart? MaybeAddPart(Point point) {
+        public Guid? MaybeAddPart(Point point) {
             int trackNo = PointToTrackNo(point);
-            var project = DocManager.Inst.Project;
-            if (trackNo >= project.tracks.Count) {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (trackNo < 0 || trackNo >= doc.Tracks.Length) {
                 return null;
             }
             PointToLineTick(point, out int left, out int right);
-            project.timeAxis.TickPosToBarBeat(left, out int bar, out int beat, out int remainingTicks);
-            var durTick = project.timeAxis.BarBeatToTickPos(bar + 4, beat) + remainingTicks - left;
+            doc.TimeAxis.TickPosToBarBeat(left, out int bar, out int beat, out int remainingTicks);
+            var durTick = doc.TimeAxis.BarBeatToTickPos(bar + 4, beat) + remainingTicks - left;
             UVoicePart part = new UVoicePart() {
                 position = left,
                 trackNo = trackNo,
                 Duration = durTick,
             };
             DocManager.Inst.StartUndoGroup("command.part.add");
-            DocManager.Inst.ExecuteCmd(new AddPartCommand(project, part));
+            DocManager.Inst.ExecuteCmd(new AddPartCommand(DocManager.Inst.Project, part));
             DocManager.Inst.EndUndoGroup();
-            return part;
+            return part.Id;
         }
 
         public void DeselectParts() {
@@ -411,13 +412,13 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void DeleteSelectedParts() {
-            var selectedParts = SelectedParts;
-            if (selectedParts.Count <= 0) {
+            if (selectedPartIds.Count <= 0) {
                 return;
             }
+            var toDelete = selectedPartIds.ToArray();
             DocManager.Inst.StartUndoGroup("command.part.delete");
-            foreach (var part in selectedParts) {
-                DocManager.Inst.ExecuteCmd(new RemovePartCommand(Project, part));
+            foreach (var partId in toDelete) {
+                DocManager.Inst.ExecuteCmd(new RemovePartCommand(partId));
             }
             DocManager.Inst.EndUndoGroup();
             DeselectParts();
@@ -503,51 +504,51 @@ namespace OpenUtau.App.ViewModels {
         public void OnNext(UCommand cmd, bool isUndo) {
             if (cmd is NoteCommand noteCommand) {
                 if (noteCommand is ResizeNoteCommand || noteCommand is AddNoteCommand || noteCommand is MoveNoteCommand) {
-                    MessageBus.Current.SendMessage(new PartRefreshEvent(noteCommand.Part.Id));
+                    MessageBus.Current.SendMessage(new PartRefreshEvent(noteCommand.PartId));
                 }
-                MessageBus.Current.SendMessage(new PartRedrawEvent(noteCommand.Part.Id));
+                MessageBus.Current.SendMessage(new PartRedrawEvent(noteCommand.PartId));
             } else if (cmd is PartCommand partCommand) {
                 if (partCommand is AddPartCommand) {
                     if (!isUndo) {
-                        PartIds.Add(partCommand.part.Id);
+                        PartIds.Add(partCommand.PartId);
                     } else {
-                        PartIds.Remove(partCommand.part.Id);
-                        selectedPartIds.Remove(partCommand.part.Id);
+                        PartIds.Remove(partCommand.PartId);
+                        selectedPartIds.Remove(partCommand.PartId);
                     }
                 } else if (partCommand is RemovePartCommand) {
                     if (!isUndo) {
-                        PartIds.Remove(partCommand.part.Id);
-                        selectedPartIds.Remove(partCommand.part.Id);
+                        PartIds.Remove(partCommand.PartId);
+                        selectedPartIds.Remove(partCommand.PartId);
                     } else {
-                        PartIds.Add(partCommand.part.Id);
+                        PartIds.Add(partCommand.PartId);
                     }
                 } else if (partCommand is ReplacePartCommand replacePart) {
                     if (!isUndo) {
-                        PartIds.Remove(replacePart.part.Id);
-                        selectedPartIds.Remove(replacePart.part.Id);
-                        PartIds.Add(replacePart.newPart.Id);
+                        PartIds.Remove(replacePart.PartId);
+                        selectedPartIds.Remove(replacePart.PartId);
+                        PartIds.Add(replacePart.NewPartId);
                     } else {
-                        PartIds.Remove(replacePart.newPart.Id);
-                        selectedPartIds.Remove(replacePart.newPart.Id);
-                        PartIds.Add(replacePart.part.Id);
+                        PartIds.Remove(replacePart.NewPartId);
+                        selectedPartIds.Remove(replacePart.NewPartId);
+                        PartIds.Add(replacePart.PartId);
                     }
                 }
-                MessageBus.Current.SendMessage(new PartRefreshEvent(partCommand.part.Id));
+                MessageBus.Current.SendMessage(new PartRefreshEvent(partCommand.PartId));
                 Notify();
             } else if (cmd is TrackCommand) {
                 if (cmd is AddTrackCommand addTrack) {
                     if (!isUndo) {
-                        TrackIds.Add(addTrack.track.Id);
+                        TrackIds.Add(addTrack.TrackId);
                     } else {
-                        TrackIds.Remove(addTrack.track.Id);
-                        selectedTrackIds.Remove(addTrack.track.Id);
+                        TrackIds.Remove(addTrack.TrackId);
+                        selectedTrackIds.Remove(addTrack.TrackId);
                     }
                 } else if (cmd is RemoveTrackCommand removeTrack) {
                     if (!isUndo) {
-                        TrackIds.Remove(removeTrack.track.Id);
-                        selectedTrackIds.Remove(removeTrack.track.Id);
+                        TrackIds.Remove(removeTrack.TrackId);
+                        selectedTrackIds.Remove(removeTrack.TrackId);
                     } else {
-                        TrackIds.Add(removeTrack.track.Id);
+                        TrackIds.Add(removeTrack.TrackId);
                     }
                 }
                 Notify();

@@ -344,12 +344,22 @@ namespace OpenUtau.Core {
     }
 
     public class FocusNoteNotification : UNotification {
-        public readonly UNote note;
+        public readonly UNote? note;
+        public Guid PartId { get; }
+        public Guid NoteId { get; }
         public FocusNoteNotification(UPart part, UNote note) {
             this.part = part;
             this.note = note;
+            PartId = part.Id;
+            NoteId = note.Id;
         }
-        public override string ToString() => $"Focus note {note.lyric} at {note.position}.";
+        public FocusNoteNotification(Guid partId, Guid noteId) {
+            PartId = partId;
+            NoteId = noteId;
+        }
+        public override string ToString() => note != null
+            ? $"Focus note {note.lyric} at {note.position}."
+            : $"Focus note {NoteId} in part {PartId}.";
     }
 
     public class PreRenderNotification : UNotification {

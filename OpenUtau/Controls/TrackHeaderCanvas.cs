@@ -192,11 +192,10 @@ namespace OpenUtau.App.Controls {
         }
 
         void Add(Guid trackId) {
-            var track = DocManager.Inst.Project.tracks.FirstOrDefault(t => t.Id == trackId);
-            if (track == null) {
+            if (!DocManager.Inst.ProjectDoc.TryGetTrack(trackId, out _)) {
                 return;
             }
-            var vm = new TrackHeaderViewModel(track);
+            var vm = new TrackHeaderViewModel(trackId);
             if (DataContext is TracksViewModel tracksViewModel) {
                 vm.IsSelected = tracksViewModel.SelectedTrackIds.Contains(trackId);
             }

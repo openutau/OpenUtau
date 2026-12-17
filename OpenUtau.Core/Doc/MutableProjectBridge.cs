@@ -903,6 +903,11 @@ namespace OpenUtau.Core.Doc {
             if (before.Name != after.Name) project.name = after.Name;
             if (before.Comment != after.Comment) project.comment = after.Comment;
             if (before.Key != after.Key) project.key = after.Key;
+            if (before.ExpPrimary != after.ExpPrimary) project.expPrimary = after.ExpPrimary;
+            if (before.ExpSecondary != after.ExpSecondary) project.expSecondary = after.ExpSecondary;
+            if (before.ExpSelectors != after.ExpSelectors) {
+                project.expSelectors = after.ExpSelectors.Length > 0 ? after.ExpSelectors.ToArray() : Array.Empty<string>();
+            }
             if (before.FilePath != after.FilePath) project.FilePath = after.FilePath;
             if (before.Saved != after.Saved) project.Saved = after.Saved;
 
@@ -1002,6 +1007,9 @@ namespace OpenUtau.Core.Doc {
                                 wavtool = td.RendererSettings.Wavtool,
                             };
                             track.RendererSettings.Validate(track);
+                        }
+                        if (prevTd == null || !Equals(prevTd.MixFx, td.MixFx)) {
+                            track.MixFx = ToMutable(td.MixFx);
                         }
                         if (prevTd == null || prevTd.TrackExpressions != td.TrackExpressions) {
                             track.TrackExpressions = td.TrackExpressions.Select(ToMutable).ToList();
@@ -1251,31 +1259,38 @@ namespace OpenUtau.Core.Doc {
                 Muted = trackDoc.Muted,
                 Volume = trackDoc.Volume,
                 Pan = trackDoc.Pan,
-                MixFx = trackDoc.MixFx == null ? null : new UMixFx {
-                    Enabled = trackDoc.MixFx.Enabled,
-                    EqEnabled = trackDoc.MixFx.EqEnabled,
-                    CompEnabled = trackDoc.MixFx.CompEnabled,
-                    ReverbEnabled = trackDoc.MixFx.ReverbEnabled,
-                    EqPreset = trackDoc.MixFx.EqPreset,
-                    CompPreset = trackDoc.MixFx.CompPreset,
-                    ReverbPreset = trackDoc.MixFx.ReverbPreset,
-                    EqLowDb = trackDoc.MixFx.EqLowDb,
-                    EqMidFreq = trackDoc.MixFx.EqMidFreq,
-                    EqMidDb = trackDoc.MixFx.EqMidDb,
-                    EqHighDb = trackDoc.MixFx.EqHighDb,
-                    CompThresholdDb = trackDoc.MixFx.CompThresholdDb,
-                    CompRatio = trackDoc.MixFx.CompRatio,
-                    CompMakeupDb = trackDoc.MixFx.CompMakeupDb,
-                    ReverbSize = trackDoc.MixFx.ReverbSize,
-                    ReverbDamp = trackDoc.MixFx.ReverbDamp,
-                    ReverbWet = trackDoc.MixFx.ReverbWet,
-                    ReverbPreDelayMs = trackDoc.MixFx.ReverbPreDelayMs,
-                },
+                MixFx = ToMutable(trackDoc.MixFx),
                 TrackExpressions = trackDoc.TrackExpressions.Select(ToMutable).ToList(),
                 ExpressionGraph = trackDoc.ExpressionGraph,
                 VoiceColorNames = trackDoc.VoiceColorNames.Length > 0
                     ? trackDoc.VoiceColorNames.ToArray()
                     : new[] { "" },
+            };
+        }
+
+        private static UMixFx? ToMutable(MixFxDoc? mixFx) {
+            if (mixFx == null) {
+                return null;
+            }
+            return new UMixFx {
+                Enabled = mixFx.Enabled,
+                EqEnabled = mixFx.EqEnabled,
+                CompEnabled = mixFx.CompEnabled,
+                ReverbEnabled = mixFx.ReverbEnabled,
+                EqPreset = mixFx.EqPreset,
+                CompPreset = mixFx.CompPreset,
+                ReverbPreset = mixFx.ReverbPreset,
+                EqLowDb = mixFx.EqLowDb,
+                EqMidFreq = mixFx.EqMidFreq,
+                EqMidDb = mixFx.EqMidDb,
+                EqHighDb = mixFx.EqHighDb,
+                CompThresholdDb = mixFx.CompThresholdDb,
+                CompRatio = mixFx.CompRatio,
+                CompMakeupDb = mixFx.CompMakeupDb,
+                ReverbSize = mixFx.ReverbSize,
+                ReverbDamp = mixFx.ReverbDamp,
+                ReverbWet = mixFx.ReverbWet,
+                ReverbPreDelayMs = mixFx.ReverbPreDelayMs,
             };
         }
 
@@ -1388,7 +1403,7 @@ namespace OpenUtau.Core.Doc {
             };
         }
 
-        internal static UExpressionDescriptor ToMutable(ExpressionDescriptorDoc d) {
+        public static UExpressionDescriptor ToMutable(ExpressionDescriptorDoc d) {
             return new UExpressionDescriptor {
                 name = d.Name,
                 abbr = d.Abbr,

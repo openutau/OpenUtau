@@ -523,7 +523,7 @@ namespace OpenUtau.App.Controls {
 
         private Guid? FindPlaybackNoteId() {
             var viewModel = ((PianoRollViewModel?)DataContext)?.NotesViewModel;
-            return viewModel?.FindVoiceNoteAtTick(PlayPosTick)?.Id;
+            return viewModel?.FindVoiceNoteAtTick(PlayPosTick);
         }
 
         private Vector GetPlaybackBounceOffset(Guid noteId) {
