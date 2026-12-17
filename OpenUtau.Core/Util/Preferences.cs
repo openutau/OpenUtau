@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json.Serialization;
+using OpenUtau.Core.Ai;
 using OpenUtau.Core.Render;
 using Serilog;
 
@@ -217,6 +218,8 @@ namespace OpenUtau.Core.Util {
             /// </summary>
             public bool DiffSingerMergeNearbyPhrases = false;
             public bool Metronome = false;
+            /// <summary>AI assistant settings: providers, default model and the menu switches.</summary>
+            public AiPreferences Ai = new AiPreferences();
             public bool SkipRenderingMutedTracks = false;
             public string Language = string.Empty;
             public string? SortingOrder = null;
