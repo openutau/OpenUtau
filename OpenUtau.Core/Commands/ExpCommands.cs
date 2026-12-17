@@ -11,8 +11,6 @@ namespace OpenUtau.Core {
         public UVoicePart Part;
         public UNote Note;
         public string Key;
-        protected override UProject? TargetProject => DocManager.Inst.Project;
-        protected override UPart? TargetPart => Part;
         public override Pipeline.ImpactSet Impact => Pipeline.ImpactSet.CurvesOf(Part, Key);
         public override ValidateOptions ValidateOptions
             => new ValidateOptions {
@@ -60,7 +58,6 @@ namespace OpenUtau.Core {
         public readonly UProject project;
         public readonly UTrack track;
         public readonly float?[] newValue;
-        protected override UProject? TargetProject => project;
         public override ValidateOptions ValidateOptions
             => new ValidateOptions {
                 SkipTiming = true,
@@ -88,7 +85,6 @@ namespace OpenUtau.Core {
         public readonly UTrack track;
         public readonly UNote[] notes;
         public readonly float? newValue;
-        protected override UProject? TargetProject => project;
         public override ValidateOptions ValidateOptions
             => new ValidateOptions {
                 SkipTiming = true,
@@ -122,7 +118,6 @@ namespace OpenUtau.Core {
         public readonly UTrack track;
         public readonly UPhoneme phoneme;
         public readonly float? newValue;
-        protected override UProject? TargetProject => project;
         public override ValidateOptions ValidateOptions
             => new ValidateOptions {
                 SkipTiming = true,
@@ -207,11 +202,9 @@ namespace OpenUtau.Core {
 
     public class DeletePitchPointCommand : PitchExpCommand {
         public int Index;
-        public PitchPoint Point;
         public DeletePitchPointCommand(UVoicePart part, UNote note, int index) : base(part) {
             this.Note = note;
             this.Index = index;
-            this.Point = Note.pitch.data[Index];
         }
         public override string ToString() => "Delete pitch point";
         public override ProjectDoc Reduce(ProjectDoc doc) =>
@@ -222,12 +215,10 @@ namespace OpenUtau.Core {
     }
 
     public class ChangePitchPointShapeCommand : PitchExpCommand {
-        public PitchPoint Point;
         public PitchPointShape NewShape;
         readonly Guid noteId;
         readonly int pointIndex;
         public ChangePitchPointShapeCommand(UVoicePart part, PitchPoint point, PitchPointShape shape) : base(part) {
-            this.Point = point;
             this.NewShape = shape;
             (noteId, pointIndex) = FindPitchPoint(part, point);
         }
@@ -391,9 +382,6 @@ namespace OpenUtau.Core {
         readonly int y;
         readonly int lastX;
         readonly int lastY;
-        readonly int[]? oldXs;
-        readonly int[]? oldYs;
-        protected override UProject? TargetProject => project;
         public override ValidateOptions ValidateOptions
             => new ValidateOptions {
                 SkipTiming = true,
@@ -417,9 +405,6 @@ namespace OpenUtau.Core {
             this.y = (int)Math.Round(y0);
             this.lastX = lastX;
             this.lastY = (int)Math.Round(y1);
-            var curve = part.curves.FirstOrDefault(c => c.abbr == abbr);
-            oldXs = curve?.xs.ToArray();
-            oldYs = curve?.ys.ToArray();
         }
         public override string ToString() => "Edit Curve";
         public override ProjectDoc Reduce(ProjectDoc doc) {
@@ -453,7 +438,6 @@ namespace OpenUtau.Core {
             return commands.All(c => c is SetCurveCommand);
         }
         public override UCommand Merge(IList<UCommand> commands) {
-            var first = (SetCurveCommand)commands.First();
             var last = (SetCurveCommand)commands.Last();
             var curve = Part.curves.FirstOrDefault(c => c.abbr == abbr);
             curve?.Simplify();
@@ -461,7 +445,7 @@ namespace OpenUtau.Core {
             int[]? newYs = curve?.ys.ToArray();
             return new MergedSetCurveCommand(
                 last.project, last.Part, last.abbr,
-                first.oldXs, first.oldYs, newXs, newYs);
+                newXs, newYs);
         }
     }
 
@@ -471,7 +455,6 @@ namespace OpenUtau.Core {
         readonly int[]? newXs;
         readonly int[]? newYs;
         readonly bool setReal;
-        protected override UProject? TargetProject => project;
         // Curve-only edit: same options as the SetCurveCommand it replaces in batch writes.
         public override ValidateOptions ValidateOptions
             => new ValidateOptions {
@@ -481,7 +464,7 @@ namespace OpenUtau.Core {
                 SkipPhoneme = true,
             };
         public MergedSetCurveCommand(UProject project, UVoicePart part,
-            string abbr, int[]? oldXs, int[]? oldYs, int[]? newXs, int[]? newYs, bool setReal = false) : base(part) {
+            string abbr, int[]? newXs, int[]? newYs, bool setReal = false) : base(part) {
             this.project = project;
             this.abbr = abbr;
             Key = setReal ? string.Empty : abbr;
@@ -520,7 +503,6 @@ namespace OpenUtau.Core {
         readonly string abbr;
         readonly int[] xs;
         readonly int[] ys;
-        protected override UProject? TargetProject => project;
         public PasteCurveCommand(UProject project, UVoicePart part, string abbr, IEnumerable<int> xs, IEnumerable<int> ys) : base(part) {
             this.project = project;
             this.abbr = abbr;

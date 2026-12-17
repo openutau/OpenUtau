@@ -50,9 +50,8 @@ namespace OpenUtau.Core.DawIntegration {
         }
 
         /// <summary>An edit that is not a notification, i.e. something that changed the document.</summary>
-        private sealed class FakeEdit : UCommand {
-            public override void Execute() { }
-            public override void Unexecute() { }
+        private sealed class FakeEdit : DocEditCommand {
+            public override Doc.ProjectDoc Reduce(Doc.ProjectDoc doc) => doc;
             public override string ToString() => "fake edit";
         }
 
@@ -277,7 +276,12 @@ namespace OpenUtau.Core.DawIntegration {
             // Move "Harmony" above "Lead", undo it, and redo it: ids follow the tracks, and
             // every part's trackId names the track it sits on, whatever its trackNo is now.
             var move = new MoveTrackCommand(project, project.tracks[1], up: true);
-            foreach (var step in new Action[] { move.Execute, move.Unexecute, move.Execute }) {
+            (Doc.ProjectDoc before, Doc.ProjectDoc after) moveStep = default;
+            foreach (var step in new Action[] {
+                () => moveStep = OpenUtau.Test.Core.TestCommandRunner.Apply(project, move),
+                () => OpenUtau.Test.Core.TestCommandRunner.Revert(project, moveStep),
+                () => OpenUtau.Test.Core.TestCommandRunner.Apply(project, move),
+            }) {
                 step();
                 int tracksBefore = plugin.Received.Count(k => k == DawMessageKind.UpdateTracks);
                 int layoutsBefore = plugin.Received.Count(k => k == DawMessageKind.UpdatePartLayout);

@@ -27,15 +27,6 @@ namespace OpenUtau.Core.ExpressionGraph {
             project.defaultExpressionGraphs ?? new Dictionary<string, string>(),
             project.tracks.Select(t => t.ExpressionGraph));
 
-        /// <summary>Puts copies into the project; an empty library is stored as none.</summary>
-        public void ApplyTo(UProject project) {
-            project.expressionGraphs = Graphs.Count > 0 ? Graphs.Select(g => g.Clone()).ToList() : null;
-            project.defaultExpressionGraphs = Defaults.Count > 0 ? new Dictionary<string, string>(Defaults) : null;
-            for (int i = 0; i < project.tracks.Count && i < TrackOverrides.Count; ++i) {
-                project.tracks[i].ExpressionGraph = TrackOverrides[i];
-            }
-        }
-
         /// <summary>Whether the two differ only in where nodes sit on the canvas, which doesn't change any render.</summary>
         public bool SameExceptLayout(ExpressionGraphState other) {
             string Content(ExpressionGraphState state) => Yaml.DefaultSerializer.Serialize(new {
@@ -56,13 +47,10 @@ namespace OpenUtau.Core.ExpressionGraph {
     /// the editor builds the new state from a copy and executes this.
     /// </summary>
     public class SetExpressionGraphsCommand : DocEditCommand {
-        readonly UProject project;
         readonly ExpressionGraphState after;
         readonly bool layoutOnly;
-        protected override UProject? TargetProject => project;
 
         public SetExpressionGraphsCommand(UProject project, ExpressionGraphState after) {
-            this.project = project;
             var before = ExpressionGraphState.Capture(project);
             this.after = after;
             layoutOnly = before.SameExceptLayout(after);

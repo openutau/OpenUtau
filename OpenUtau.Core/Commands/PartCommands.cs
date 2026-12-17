@@ -7,7 +7,6 @@ namespace OpenUtau.Core {
     public abstract class PartCommand : DocEditCommand {
         public readonly UProject project;
         public readonly UPart part;
-        protected override UProject? TargetProject => project;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
         };
@@ -41,14 +40,10 @@ namespace OpenUtau.Core {
 
     public class MovePartCommand : PartCommand {
         public readonly int newPos;
-        public readonly int oldPos;
         public readonly int newTrackNo;
-        public readonly int oldTrackNo;
         public MovePartCommand(UProject project, UPart part, int position, int trackNo) : base(project, part) {
             newPos = position;
             newTrackNo = trackNo;
-            oldPos = part.position;
-            oldTrackNo = part.trackNo;
         }
         public override string ToString() => "Move parts";
         public override ProjectDoc Reduce(ProjectDoc doc) =>
@@ -123,10 +118,8 @@ namespace OpenUtau.Core {
     }
 
     public class ReplacePartCommand : PartCommand {
-        public readonly int index;
         public readonly UPart newPart;
         public ReplacePartCommand(UProject project, UPart part, UPart newPart) : base(project, part) {
-            index = project.parts.IndexOf(part);
             this.newPart = newPart;
         }
         public override string ToString() => "Replace part";

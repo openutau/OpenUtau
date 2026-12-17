@@ -598,8 +598,6 @@ namespace OpenUtau.Core.Editing {
                     // Same curve as one command per point, but one undo step and one publish.
                     // part.curves is only touched here, on the UI thread.
                     var curve = part.curves.FirstOrDefault(c => c.abbr == Format.Ustx.PITD);
-                    var oldXs = curve?.xs.ToArray();
-                    var oldYs = curve?.ys.ToArray();
                     var edited = curve?.Clone() ?? new UCurve(pitdDescriptor);
                     foreach (var (x, y, lastX, lastY) in points) {
                         edited.Set(x,
@@ -608,7 +606,7 @@ namespace OpenUtau.Core.Editing {
                             (int)Math.Clamp(lastY, pitdDescriptor.min, pitdDescriptor.max));
                     }
                     all.Add(new MergedSetCurveCommand(project, part, Format.Ustx.PITD,
-                        oldXs, oldYs, edited.xs.ToArray(), edited.ys.ToArray()));
+                        edited.xs.ToArray(), edited.ys.ToArray()));
                 }
                 if (cleared.Count > 0 && project.expressions.ContainsKey(Format.Ustx.RPIT)) {
                     var curve = part.maskedCurves.FirstOrDefault(c => c.abbr == Format.Ustx.RPIT)?.Clone()
@@ -1007,8 +1005,6 @@ namespace OpenUtau.Core.Editing {
                 var commands = curveDict
                     .Select(kv => new MergedSetCurveCommand(
                         project, part, kv.Key,
-                        kv.Value?.realXs.ToArray() ?? Array.Empty<int>(),
-                        kv.Value?.realYs.ToArray() ?? Array.Empty<int>(),
                         newXsDict[kv.Key].ToArray(),
                         newYsDict[kv.Key].ToArray(),
                         true))

@@ -9,7 +9,6 @@ namespace OpenUtau.Core {
     public abstract class TrackCommand : DocEditCommand {
         public UProject project;
         public UTrack track;
-        protected override UProject? TargetProject => project;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
         };

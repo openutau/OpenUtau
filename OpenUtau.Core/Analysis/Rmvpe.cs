@@ -140,8 +140,6 @@ public class RmvpeResult {
         var frameMs = TimeStepSeconds * 1000.0;
         var partStartMs = project.timeAxis.TickPosToMsPos(part.position);
         var existingCurve = part.curves.FirstOrDefault(c => c.abbr == Format.Ustx.PITD);
-        var oldXs = existingCurve?.xs.ToArray();
-        var oldYs = existingCurve?.ys.ToArray();
         var curve = existingCurve?.Clone() ?? new UCurve(descriptor);
         var pendingPoints = new List<PitchPoint>();
         var pendingNoteIndex = -1;
@@ -189,7 +187,6 @@ public class RmvpeResult {
         if (totalPoints > 0) {
             DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(
                 project, part, Format.Ustx.PITD,
-                oldXs, oldYs,
                 curve.xs.ToArray(), curve.ys.ToArray()));
         }
         Log.Information("RMVPE applied pitch curve. points={PointCount}", totalPoints);

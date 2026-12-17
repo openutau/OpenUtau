@@ -262,7 +262,6 @@ namespace OpenUtau.Core {
 
         readonly Doc.DocUndoStack undoStack = new Doc.DocUndoStack();
         UCommandGroup? undoGroup = null;
-        bool undoGroupHasDocEdits = false;
         // Validation owed by the commands since the last frame, merged into one.
         ValidateOptions? pendingValidate;
         long savedEntryId = 0;
@@ -440,7 +439,6 @@ namespace OpenUtau.Core {
                 } else if (cmd is LoadProjectNotification notification) {
                     undoStack.Clear();
                     undoGroup = null;
-                    undoGroupHasDocEdits = false;
                     pendingValidate = null;
                     savedEntryId = 0;
                     autosavedEntryId = 0;
@@ -516,30 +514,24 @@ namespace OpenUtau.Core {
                 Log.Error($"No active UndoGroup {cmd}");
                 return;
             }
-            undoGroup.Commands.Add(cmd);
-            if (cmd is DocEditCommand docCmd) {
-                ApplyDocEditCommand(docCmd);
-                undoGroupHasDocEdits = true;
-            } else {
-                lock (Project) {
-                    cmd.Execute();
-                }
-                PublishProjectDoc();
+            if (cmd is not DocEditCommand docCmd) {
+                throw new InvalidOperationException($"Unsupported command type: {cmd.GetType().Name}");
             }
-            if (!cmd.Silent) {
+            undoGroup.Commands.Add(docCmd);
+            ApplyDocEditCommand(docCmd);
+            if (!docCmd.Silent) {
                 // A drag runs one command per pointer move; EndUndoGroup logs the
                 // group once at Information level.
-                Log.Debug("ExecuteCmd {Command}", cmd);
+                Log.Debug("ExecuteCmd {Command}", docCmd);
             }
-            Publish(cmd);
+            Publish(docCmd);
             if (!undoGroup.DeferValidate) {
-                Pipeline.DocumentSnapshotStore.Inst.Invalidate(cmd.Impact);
-                QueueValidate(cmd.ValidateOptions);
-                if (cmd is not DocEditCommand ||
-                    (!cmd.ValidateOptions.SkipTiming && RequestFrame == null && Project.parts.Any(p => p is UWavePart))) {
+                Pipeline.DocumentSnapshotStore.Inst.Invalidate(docCmd.Impact);
+                QueueValidate(docCmd.ValidateOptions);
+                if (!docCmd.ValidateOptions.SkipTiming && RequestFrame == null && Project.parts.Any(p => p is UWavePart)) {
                     PublishProjectDoc();
                 }
-                ScheduleRealCurveRefresh(cmd);
+                ScheduleRealCurveRefresh(docCmd);
             }
         }
 
@@ -569,7 +561,6 @@ namespace OpenUtau.Core {
             PublishReducedDoc(after);
             var impact = notification?.Impact ?? Pipeline.ImpactSet.All;
             if (undoGroup != null) {
-                undoGroupHasDocEdits = true;
                 undoGroup.HasDirectDocEdits = true;
                 undoStack.Record(before, after, nameKey);
                 if (notification != null) {
@@ -689,7 +680,6 @@ namespace OpenUtau.Core {
             var beforeDoc = EnsureDocSynced();
             undoStack.BeginGroup(beforeDoc, nameKey);
             undoGroup = new UCommandGroup(nameKey, deferValidate);
-            undoGroupHasDocEdits = false;
             Log.Debug("undoGroup started");
         }
 
@@ -700,7 +690,7 @@ namespace OpenUtau.Core {
             }
             FlushValidation();
             bool hasCommands = undoGroup.Commands.Count > 0;
-            bool hasEdits = hasCommands || undoGroupHasDocEdits;
+            bool hasEdits = hasCommands || undoGroup.HasDirectDocEdits;
             if (hasEdits) {
                 // The group is committed: bump the document revision before any
                 // deferred validate stamps PartSnapshots. Regular groups already
@@ -709,9 +699,9 @@ namespace OpenUtau.Core {
                 BumpRevision();
             }
             if (undoGroup.DeferValidate) {
-                if (hasCommands) {
+                if (hasCommands && !undoGroup.HasDirectDocEdits) {
                     InvalidateGroup(undoGroup.Commands);
-                } else if (undoGroupHasDocEdits) {
+                } else if (hasEdits) {
                     Pipeline.DocumentSnapshotStore.Inst.Invalidate(Pipeline.ImpactSet.All);
                 }
                 ValidateAndRefresh();
@@ -725,14 +715,13 @@ namespace OpenUtau.Core {
                 }
                 Log.Information("Undo group {Name}: {Commands}", undoGroup.NameKey, DescribeCommands(undoGroup.Commands));
                 undoStack.CommitGroup(Execution.AppSession.Current.DocStore.Doc, tag: undoGroup, recordIfUnchanged: true);
-            } else if (undoGroupHasDocEdits) {
+            } else if (undoGroup.HasDirectDocEdits) {
                 undoStack.CommitGroup(Execution.AppSession.Current.DocStore.Doc);
             } else {
                 undoStack.RollbackGroup();
             }
             ScheduleRealCurveRefresh(undoGroup.Commands);
             undoGroup = null;
-            undoGroupHasDocEdits = false;
             ExecuteCmd(new PreRenderNotification());
         }
 
@@ -751,15 +740,11 @@ namespace OpenUtau.Core {
             RealTimePitchGenerationService.SuppressCallbacks = true;
             try {
                 foreach (var cmd in commandList) {
-                    if (cmd is DocEditCommand docCmd) {
-                        ApplyDocEditCommand(docCmd);
-                    } else {
-                        lock (Project) {
-                            cmd.Execute();
-                        }
-                        PublishProjectDoc();
+                    if (cmd is not DocEditCommand docCmd) {
+                        throw new InvalidOperationException($"Unsupported command type: {cmd.GetType().Name}");
                     }
-                    Publish(cmd);
+                    ApplyDocEditCommand(docCmd);
+                    Publish(docCmd);
                 }
                 if (validateOptions != null) {
                     Project.Validate(validateOptions.Value);
@@ -803,7 +788,6 @@ namespace OpenUtau.Core {
                 ScheduleRealCurveRefresh(undoGroup.Commands);
                 undoGroup.Commands.Clear();
             }
-            undoGroupHasDocEdits = false;
             undoGroup.HasDirectDocEdits = false;
             undoStack.BeginGroup(Execution.AppSession.Current.DocStore.Doc, undoGroup.NameKey);
             ExecuteCmd(new PreRenderNotification());

@@ -9,8 +9,6 @@ namespace OpenUtau.Core {
     public abstract class NoteCommand : DocEditCommand {
         public readonly UNote[] Notes;
         public readonly UVoicePart Part;
-        protected override UProject? TargetProject => DocManager.Inst.Project;
-        protected override UPart? TargetPart => Part;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
             Part = Part,
@@ -48,7 +46,6 @@ namespace OpenUtau.Core {
 
     public class AddNoteCommand : NoteCommand {
         readonly UProject? project;
-        protected override UProject? TargetProject => project ?? DocManager.Inst.Project;
         public AddNoteCommand(UVoicePart part, UNote note, UProject? project = null) : base(part, note) {
             this.project = project;
         }
@@ -93,14 +90,8 @@ namespace OpenUtau.Core {
     }
 
     public class RemoveNoteCommand : NoteCommand {
-        readonly UProject? project;
-        protected override UProject? TargetProject => project ?? DocManager.Inst.Project;
-        public RemoveNoteCommand(UVoicePart part, UNote note, UProject? project = null) : base(part, note) {
-            this.project = project;
-        }
-        public RemoveNoteCommand(UVoicePart part, List<UNote> notes, UProject? project = null) : base(part, notes) {
-            this.project = project;
-        }
+        public RemoveNoteCommand(UVoicePart part, UNote note, UProject? project = null) : base(part, note) { }
+        public RemoveNoteCommand(UVoicePart part, List<UNote> notes, UProject? project = null) : base(part, notes) { }
         public override string ToString() => "Remove note";
         public override ProjectDoc Reduce(ProjectDoc doc) =>
             ProjectDocReducers.RemoveNotes(doc, Part.Id, NoteIds());
