@@ -401,23 +401,20 @@ namespace OpenUtau.App.Controls {
         /// <summary>A masked curve's runs; nothing is drawn where it has no value.</summary>
         private void DrawMaskedCurve(DrawingContext context, NotesViewModel viewModel, UExpressionDescriptor descriptor,
                 double leftTick, double rightTick) {
-            var curve = Part!.maskedCurves.FirstOrDefault(c => c.abbr == descriptor.abbr);
-            if (curve == null) {
-                return;
-            }
-            var pen = DisplayMode == ExpDisMode.Shadow ? new Pen(ThemeManager.NeutralAccentBrush, 3) : ThemeManager.AccentPen1Thickness3;
-            foreach (var run in curve.runs) {
-                if (run.End < leftTick || run.x > rightTick) {
-                    continue;
+            IPen? pen = null;
+            void DrawRun(int runX, int runEnd, ReadOnlySpan<float> ys) {
+                if (runEnd < leftTick || runX > rightTick) {
+                    return;
                 }
+                pen ??= DisplayMode == ExpDisMode.Shadow ? new Pen(ThemeManager.NeutralAccentBrush, 3) : ThemeManager.AccentPen1Thickness3;
                 var points = new Points();
-                for (int i = 0; i < run.ys.Length; ++i) {
-                    int tick = run.x + i * UMaskedCurve.interval;
+                for (int i = 0; i < ys.Length; ++i) {
+                    int tick = runX + i * UMaskedCurve.interval;
                     if (tick < leftTick - UMaskedCurve.interval || tick > rightTick + UMaskedCurve.interval) {
                         continue;
                     }
                     double x = viewModel.TickToneToPoint(tick, 0).X;
-                    double y = Bounds.Height - Bounds.Height * (run.ys[i] - descriptor.min) / (descriptor.max - descriptor.min);
+                    double y = Bounds.Height - Bounds.Height * (ys[i] - descriptor.min) / (descriptor.max - descriptor.min);
                     points.Add(new Point(x, y));
                 }
                 if (points.Count == 1) {
@@ -425,18 +422,39 @@ namespace OpenUtau.App.Controls {
                 }
                 context.DrawGeometry(null, pen, new PolylineGeometry(points, false));
             }
+
+            var doc = Core.Execution.AppSession.Current.DocStore.Doc;
+            if (doc.TryGetPart(Part!.Id, out var partDoc) && partDoc is Core.Doc.VoicePartDoc voicePartDoc) {
+                var curveDoc = voicePartDoc.FindMaskedCurve(descriptor.abbr);
+                if (curveDoc == null) {
+                    return;
+                }
+                foreach (var run in curveDoc.Runs) {
+                    DrawRun(run.X, run.End, run.Ys.AsSpan());
+                }
+                return;
+            }
+            var curve = Part.maskedCurves.FirstOrDefault(c => c.abbr == descriptor.abbr);
+            if (curve == null) {
+                return;
+            }
+            foreach (var run in curve.runs) {
+                DrawRun(run.x, run.End, run.ys);
+            }
         }
 
         /// <summary>What the track's expression graph drives this lane's curve to, from the built phrases.</summary>
         private void DrawDrivenCurve(DrawingContext context, NotesViewModel viewModel, UExpressionDescriptor descriptor,
                 double leftTick, double rightTick) {
             var part = Part!;
-            foreach (var phrase in Core.Execution.AppSession.Current.WorkGraph.GetRenderPhrases(part)) {
+            var session = Core.Execution.AppSession.Current;
+            int partPos = session.DocStore.Doc.TryGetPart(part.Id, out var partDoc) ? partDoc.Position : part.position;
+            foreach (var phrase in session.WorkGraph.GetRenderPhrases(part)) {
                 if (phrase.drivenCurves == null || !phrase.drivenCurves.TryGetValue(key, out var values)
-                        || phrase.position - part.position > rightTick || phrase.end - part.position < leftTick) {
+                        || phrase.position - partPos > rightTick || phrase.end - partPos < leftTick) {
                     continue;
                 }
-                int start = phrase.position - phrase.leading - part.position;
+                int start = phrase.position - phrase.leading - partPos;
                 int startIdx = (int)Math.Max(0, (leftTick - start) / 5);
                 int endIdx = (int)Math.Min(values.Length, (rightTick - start) / 5 + 1);
                 var points = new Points();
@@ -453,10 +471,12 @@ namespace OpenUtau.App.Controls {
         private Dictionary<int, float> DrivenPhonemeValues() {
             var result = new Dictionary<int, float>();
             var part = Part!;
-            foreach (var phrase in Core.Execution.AppSession.Current.WorkGraph.GetRenderPhrases(part)) {
+            var session = Core.Execution.AppSession.Current;
+            int partPos = session.DocStore.Doc.TryGetPart(part.Id, out var partDoc) ? partDoc.Position : part.position;
+            foreach (var phrase in session.WorkGraph.GetRenderPhrases(part)) {
                 foreach (var phone in phrase.phones) {
                     if (phone.drivenExpressions != null && phone.drivenExpressions.TryGetValue(key, out float value)) {
-                        result[phrase.position - part.position + phone.position] = value;
+                        result[phrase.position - partPos + phone.position] = value;
                     }
                 }
             }

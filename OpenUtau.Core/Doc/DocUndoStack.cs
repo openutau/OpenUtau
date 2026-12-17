@@ -5,10 +5,15 @@ using System.Diagnostics.CodeAnalysis;
 namespace OpenUtau.Core.Doc {
     /// <summary>
     /// Immutable snapshot entry stored on the undo/redo stack. Because <see cref="ProjectDoc"/>
-    /// shares unchanged subtrees structurally, each entry stores only the root reference and label
-    /// without needing per-command <c>Unexecute()</c> logic.
+    /// shares unchanged subtrees structurally, each entry stores only the root reference, label,
+    /// monotonic entry id, and an optional caller tag (e.g. a legacy <c>UCommandGroup</c>).
     /// </summary>
-    public readonly record struct DocUndoEntry(ProjectDoc Before, ProjectDoc After, string? NameKey);
+    public readonly record struct DocUndoEntry(
+        ProjectDoc Before,
+        ProjectDoc After,
+        string? NameKey,
+        long Id = 0,
+        object? Tag = null);
 
     /// <summary>
     /// Coalescing snapshot undo/redo stack for immutable <see cref="ProjectDoc"/> roots.
@@ -20,6 +25,7 @@ namespace OpenUtau.Core.Doc {
         private readonly Stack<DocUndoEntry> redoEntries = new Stack<DocUndoEntry>();
         private readonly Func<int> undoLimitProvider;
 
+        private long nextEntryId;
         private ProjectDoc? activeGroupBefore;
         private string? activeGroupNameKey;
 
@@ -30,6 +36,11 @@ namespace OpenUtau.Core.Doc {
         public bool HasOpenGroup => activeGroupBefore != null;
         public int UndoCount => undoEntries.Count;
         public int RedoCount => redoEntries.Count;
+        /// <summary>
+        /// Monotonic id of the top undo entry, or <c>0</c> when the undo stack is empty.
+        /// Used for O(1) save-point and autosave-point tracking across undo/redo.
+        /// </summary>
+        public long CurrentEntryId => undoEntries.Count > 0 ? undoEntries.Last!.Value.Id : 0;
 
         public void BeginGroup(ProjectDoc currentDoc, string? nameKey = null) {
             ArgumentNullException.ThrowIfNull(currentDoc);
@@ -40,7 +51,7 @@ namespace OpenUtau.Core.Doc {
             activeGroupNameKey = nameKey;
         }
 
-        public bool CommitGroup(ProjectDoc currentDoc) {
+        public bool CommitGroup(ProjectDoc currentDoc, object? tag = null, bool recordIfUnchanged = false) {
             ArgumentNullException.ThrowIfNull(currentDoc);
             if (activeGroupBefore == null) {
                 return false;
@@ -50,10 +61,10 @@ namespace OpenUtau.Core.Doc {
             activeGroupBefore = null;
             activeGroupNameKey = null;
 
-            if (ReferenceEquals(before, currentDoc)) {
+            if (!recordIfUnchanged && ReferenceEquals(before, currentDoc)) {
                 return false;
             }
-            PushEntry(new DocUndoEntry(before, currentDoc, nameKey));
+            PushEntry(new DocUndoEntry(before, currentDoc, nameKey, ++nextEntryId, tag));
             return true;
         }
 
@@ -65,7 +76,7 @@ namespace OpenUtau.Core.Doc {
         }
 
         /// <summary>Records a single-step edit outside an explicit group.</summary>
-        public bool Record(ProjectDoc before, ProjectDoc after, string? nameKey = null) {
+        public bool Record(ProjectDoc before, ProjectDoc after, string? nameKey = null, object? tag = null) {
             ArgumentNullException.ThrowIfNull(before);
             ArgumentNullException.ThrowIfNull(after);
             if (ReferenceEquals(before, after)) {
@@ -75,31 +86,47 @@ namespace OpenUtau.Core.Doc {
                 // Coalesced into the open group; CommitGroup records the whole gesture once.
                 return true;
             }
-            PushEntry(new DocUndoEntry(before, after, nameKey));
+            PushEntry(new DocUndoEntry(before, after, nameKey, ++nextEntryId, tag));
             return true;
         }
 
         public bool TryUndo([NotNullWhen(true)] out ProjectDoc? restored) {
+            if (TryUndoEntry(out var entry)) {
+                restored = entry.Before;
+                return true;
+            }
+            restored = null;
+            return false;
+        }
+
+        public bool TryUndoEntry(out DocUndoEntry entry) {
             if (activeGroupBefore != null || undoEntries.Count == 0) {
-                restored = null;
+                entry = default;
                 return false;
             }
-            var entry = undoEntries.Last!.Value;
+            entry = undoEntries.Last!.Value;
             undoEntries.RemoveLast();
             redoEntries.Push(entry);
-            restored = entry.Before;
             return true;
         }
 
         public bool TryRedo([NotNullWhen(true)] out ProjectDoc? restored) {
+            if (TryRedoEntry(out var entry)) {
+                restored = entry.After;
+                return true;
+            }
+            restored = null;
+            return false;
+        }
+
+        public bool TryRedoEntry(out DocUndoEntry entry) {
             if (activeGroupBefore != null || redoEntries.Count == 0) {
-                restored = null;
+                entry = default;
                 return false;
             }
-            var entry = redoEntries.Pop();
+            entry = redoEntries.Pop();
             undoEntries.AddLast(entry);
             TrimToLimit();
-            restored = entry.After;
             return true;
         }
 

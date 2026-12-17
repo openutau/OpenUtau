@@ -192,7 +192,7 @@ namespace OpenUtau.App.Views {
             if (Math.Abs(delta.X) + Math.Abs(delta.Y) < 4) {
                 return;
             }
-            var project = DocManager.Inst.Project;
+            var doc = DocManager.Inst.ProjectDoc;
             var notesVm = vm.NotesViewModel;
             var part = notesVm.Part;
             if (part == null) {
@@ -212,7 +212,7 @@ namespace OpenUtau.App.Views {
             }
             deltaTone = Math.Clamp(deltaTone, minDeltaTone, maxDeltaTone);
 
-            int snapUnit = project.resolution * 4 / notesVm.SnapDiv;
+            int snapUnit = doc.Resolution * 4 / notesVm.SnapDiv;
             int newPos = notesVm.PointToTick(point - new Point(xOffset, 0));
             if (notesVm.IsSnapOn) {
                 newPos = (int)Math.Floor((double)newPos / snapUnit) * snapUnit;
@@ -301,7 +301,6 @@ namespace OpenUtau.App.Views {
             if (note == null) {
                 return;
             }
-            var project = DocManager.Inst.Project;
             var notesVm = vm.NotesViewModel;
             var part = notesVm.Part;
             if (part == null) {
@@ -315,7 +314,7 @@ namespace OpenUtau.App.Views {
                 activeTone = tone;
             }
             int deltaTone = tone - note.tone;
-            int snapUnit = project.resolution * 4 / notesVm.SnapDiv;
+            int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / notesVm.SnapDiv;
             int newEnd = notesVm.PointToTick(point);
             if (notesVm.IsSnapOn) {
                 newEnd = (int)Math.Floor((double)newEnd / snapUnit + 1) * snapUnit;
@@ -377,14 +376,13 @@ namespace OpenUtau.App.Views {
             this.fromStart = fromStart;
         }
         public override void Update(IPointer pointer, Point point) {
-            var project = DocManager.Inst.Project;
             var notesVm = vm.NotesViewModel;
             var part = notesVm.Part;
             this.resizeNeighbor = altHeld;
             if (part == null) {
                 return;
             }
-            int snapUnit = project.resolution * 4 / notesVm.SnapDiv;
+            int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / notesVm.SnapDiv;
             int newTick = notesVm.PointToTick(point);
             if (notesVm.IsSnapOn) {
                 newTick = fromStart
@@ -552,12 +550,11 @@ namespace OpenUtau.App.Views {
         }
 
         private void UpdateSplit(Point point) {
-            var project = DocManager.Inst.Project;
             var notesVm = vm.NotesViewModel;
             if (notesVm.Part == null || newNote == null) {
                 return;
             }
-            int snapUnit = project.resolution * 4 / notesVm.SnapDiv;
+            int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / notesVm.SnapDiv;
             int tick = notesVm.PointToTick(point);
             int roundedSnappedTick = (int)Math.Round((double)tick / snapUnit) * snapUnit;
             int deltaDuration = notesVm.IsSnapOn
@@ -609,7 +606,7 @@ namespace OpenUtau.App.Views {
                     DocManager.Inst.ExecuteCmd(new VibratoFadeInCommand(notesVm.Part, newNote, 0));
                     DocManager.Inst.ExecuteCmd(new VibratoFadeOutCommand(notesVm.Part, newNote, oldVibFadeOutTicks * 100 / newNote.duration));
                     //phase correction
-                    double newVibLengthMs = project.timeAxis.MsBetweenTickPos(newNote.position, newNote.position + newVibLengthTicks);
+                    double newVibLengthMs = DocManager.Inst.ProjectDoc.TimeAxis.MsBetweenTickPos(newNote.position, newNote.position + newVibLengthTicks);
                     float newVibShift = (float)(100 * (newVibLengthMs % vibPeriod / vibPeriod)) + oldVibShift;
                     if (newVibShift > 100) newVibShift -= 100;
                     DocManager.Inst.ExecuteCmd(new VibratoShiftCommand(notesVm.Part, newNote, newVibShift));

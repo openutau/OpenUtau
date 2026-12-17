@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
+using OpenUtau.Core.Execution;
+using OpenUtau.Core.Render;
+using OpenUtau.Core.Ustx;
 using Xunit;
 
 namespace OpenUtau.Core.Doc.Tests {
@@ -127,6 +131,202 @@ namespace OpenUtau.Core.Doc.Tests {
             Assert.True(stack.TryUndo(out var u2));
             Assert.Same(d2, u2);
             Assert.False(stack.TryUndo(out _));
+        }
+
+        [Fact]
+        public void DocUndoStackTracksMonotonicEntryIdsAndTagsAcrossBranches() {
+            var stack = new DocUndoStack(() => 10);
+            var d0 = ProjectDoc.Empty;
+            Assert.Equal(0, stack.CurrentEntryId);
+
+            var d1 = ProjectDocReducers.SetKey(d0, 1);
+            stack.BeginGroup(d0, "edit1");
+            Assert.True(stack.CommitGroup(d1, tag: "tag1"));
+            long id1 = stack.CurrentEntryId;
+            Assert.True(id1 > 0);
+
+            Assert.True(stack.TryUndoEntry(out var undone));
+            Assert.Equal(id1, undone.Id);
+            Assert.Equal("tag1", undone.Tag);
+            Assert.Same(d0, undone.Before);
+            Assert.Same(d1, undone.After);
+            Assert.Equal(0, stack.CurrentEntryId);
+
+            Assert.True(stack.TryRedoEntry(out var redone));
+            Assert.Equal(id1, redone.Id);
+            Assert.Equal("tag1", redone.Tag);
+            Assert.Equal(id1, stack.CurrentEntryId);
+
+            // Undo back and create a new branch: new entry gets a strictly greater id so savedEntryId != new branch.
+            Assert.True(stack.TryUndoEntry(out _));
+            var d2 = ProjectDocReducers.SetKey(d0, 2);
+            stack.BeginGroup(d0, "edit2");
+            Assert.True(stack.CommitGroup(d2, tag: "tag2"));
+            Assert.True(stack.CurrentEntryId > id1);
+            Assert.Equal(0, stack.RedoCount);
+        }
+
+        [Fact]
+        public void ApplyToMutableSyncsChangesWhilePreservingExistingIdentities() {
+            var project = new UProject();
+            project.RegisterExpression(new UExpressionDescriptor("velocity", "vel", 0, 200, 100));
+            var track = project.tracks[0];
+            track.TrackName = "Lead";
+            var part = new UVoicePart { trackNo = 0, position = 0, Duration = 1920, name = "Verse" };
+            var note = project.CreateNote(60, 240, 480);
+            note.lyric = "a";
+            part.notes.Add(note);
+            project.parts.Add(part);
+            project.timeAxis.BuildSegments(project);
+
+            var before = MutableProjectBridge.FromMutable(project);
+            var after = ProjectDocReducers.SetKey(before, 3);
+            after = ProjectDocReducers.SetTempo(after, 0, 140);
+            after = ProjectDocReducers.MovePart(after, part.Id, 480, 0);
+            after = ProjectDocReducers.RenamePart(after, part.Id, "Chorus");
+            after = ProjectDocReducers.MoveNotes(after, part.Id, new HashSet<Guid> { note.Id }, deltaPos: 120, deltaTone: 2);
+            after = ProjectDocReducers.UpdateNote(after, part.Id, note.Id, n => n with { Lyric = "i" });
+
+            MutableProjectBridge.ApplyToMutable(project, before, after);
+
+            Assert.Equal(3, project.key);
+            Assert.Equal(140, project.tempos[0].bpm);
+            Assert.Same(track, project.tracks[0]);
+            Assert.Same(part, project.parts[0]);
+            Assert.Equal(480, part.position);
+            Assert.Equal("Chorus", part.name);
+            Assert.Single(part.notes);
+            Assert.Same(note, part.notes.First());
+            Assert.Equal(360, note.position);
+            Assert.Equal(62, note.tone);
+            Assert.Equal("i", note.lyric);
+
+            // Reverse sync restores original state cleanly.
+            MutableProjectBridge.ApplyToMutable(project, after, before);
+            Assert.Equal(0, project.key);
+            Assert.Equal(120, project.tempos[0].bpm);
+            Assert.Equal(0, part.position);
+            Assert.Equal("Verse", part.name);
+            Assert.Equal(240, note.position);
+            Assert.Equal(60, note.tone);
+            Assert.Equal("a", note.lyric);
+        }
+    }
+
+    [Collection(RenderSingletonCollection.Name)]
+    public class DocManagerReducerTest {
+        private static UProject MakeProject(out UVoicePart part, out UNote note) {
+            var project = new UProject { Saved = true };
+            project.tracks[0].TrackName = "Track 1";
+            part = new UVoicePart { trackNo = 0, position = 0, Duration = 1920, name = "Part 1" };
+            note = project.CreateNote(60, 240, 480);
+            note.lyric = "a";
+            part.notes.Add(note);
+            project.parts.Add(part);
+            project.timeAxis.BuildSegments(project);
+            return project;
+        }
+
+        [Fact]
+        public void ExecuteDocEditSupportsUndoRedoRollbackAndSaveState() {
+            var project = MakeProject(out var part, out var note);
+            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
+            Assert.True(DocManager.Inst.ChangesSaved);
+
+            // Direct reducer edit outside a group.
+            Assert.True(DocManager.Inst.ExecuteDocEdit(
+                doc => ProjectDocReducers.SetKey(doc, 5),
+                nameKey: "command.key.change"));
+            Assert.Equal(5, DocManager.Inst.Project.key);
+            Assert.Equal(5, AppSession.Current.DocStore.Doc.Key);
+            Assert.False(DocManager.Inst.ChangesSaved);
+            Assert.True(DocManager.Inst.GetUndoState(out var undoName));
+            Assert.Equal("command.key.change", undoName);
+
+            // Undo & redo restore both DocStore and mutable Project.
+            DocManager.Inst.Undo();
+            Assert.Equal(0, DocManager.Inst.Project.key);
+            Assert.Equal(0, AppSession.Current.DocStore.Doc.Key);
+            Assert.True(DocManager.Inst.ChangesSaved);
+
+            DocManager.Inst.Redo();
+            Assert.Equal(5, DocManager.Inst.Project.key);
+            Assert.Equal(5, AppSession.Current.DocStore.Doc.Key);
+
+            // Grouped reducer edits coalesce and support RollBackUndoGroup.
+            DocManager.Inst.StartUndoGroup("command.note.edit");
+            Assert.True(DocManager.Inst.ExecuteDocEdit(
+                doc => ProjectDocReducers.MoveNotes(doc, part.Id, new HashSet<Guid> { note.Id }, 120, 2)));
+            Assert.Equal(360, note.position);
+            Assert.Equal(62, note.tone);
+
+            DocManager.Inst.RollBackUndoGroup();
+            Assert.Equal(240, note.position);
+            Assert.Equal(60, note.tone);
+
+            Assert.True(DocManager.Inst.ExecuteDocEdit(
+                doc => ProjectDocReducers.UpdateNote(doc, part.Id, note.Id, n => n with { Lyric = "o" })));
+            DocManager.Inst.EndUndoGroup();
+            Assert.Equal("o", note.lyric);
+
+            DocManager.Inst.Undo();
+            Assert.Equal("a", note.lyric);
+            Assert.Equal(5, DocManager.Inst.Project.key);
+        }
+
+        [Fact]
+        public void ExecuteDocEditMultiStepReducersAndUndoParity() {
+            var project = MakeProject(out var part, out var note);
+            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
+
+            DocManager.Inst.StartUndoGroup("test.reducers");
+            DocManager.Inst.ExecuteDocEdit(doc => ProjectDocReducers.SetKey(doc, 2));
+            DocManager.Inst.ExecuteDocEdit(doc => ProjectDocReducers.SetTempo(doc, 0, 135));
+            DocManager.Inst.ExecuteDocEdit(doc => ProjectDocReducers.MovePart(doc, part.Id, 480, 0));
+            DocManager.Inst.ExecuteDocEdit(doc => ProjectDocReducers.RenamePart(doc, part.Id, "Renamed"));
+            DocManager.Inst.ExecuteDocEdit(doc => ProjectDocReducers.MoveNotes(doc, part.Id, new HashSet<Guid> { note.Id }, 120, 3));
+            DocManager.Inst.ExecuteDocEdit(doc => ProjectDocReducers.ResizeNotes(doc, part.Id, new HashSet<Guid> { note.Id }, 240));
+            DocManager.Inst.ExecuteDocEdit(doc => ProjectDocReducers.UpdateNote(doc, part.Id, note.Id, n => n with { Lyric = "u" }));
+            DocManager.Inst.EndUndoGroup();
+
+            var doc = AppSession.Current.DocStore.Doc;
+            Assert.Equal(2, doc.Key);
+            Assert.Equal(135, doc.TimeAxis.Tempos[0].Bpm);
+            var vp = Assert.IsType<VoicePartDoc>(doc.Parts[0]);
+            Assert.Equal(480, vp.Position);
+            Assert.Equal("Renamed", vp.Name);
+            Assert.Single(vp.Notes);
+            Assert.Equal(360, vp.Notes[0].Position);
+            Assert.Equal(720, vp.Notes[0].Duration);
+            Assert.Equal(63, vp.Notes[0].Tone);
+            Assert.Equal("u", vp.Notes[0].Lyric);
+
+            // Mutable Project matches DocStore identically.
+            Assert.Equal(2, project.key);
+            Assert.Equal(135, project.tempos[0].bpm);
+            Assert.Equal(480, part.position);
+            Assert.Equal("Renamed", part.name);
+            Assert.Equal(360, note.position);
+            Assert.Equal(720, note.duration);
+            Assert.Equal(63, note.tone);
+            Assert.Equal("u", note.lyric);
+
+            // Undo restores both DocStore and mutable Project cleanly.
+            DocManager.Inst.Undo();
+            var undoneDoc = AppSession.Current.DocStore.Doc;
+            Assert.Equal(0, undoneDoc.Key);
+            Assert.Equal(120, undoneDoc.TimeAxis.Tempos[0].Bpm);
+            var undoneVp = Assert.IsType<VoicePartDoc>(undoneDoc.Parts[0]);
+            Assert.Equal(0, undoneVp.Position);
+            Assert.Equal("Part 1", undoneVp.Name);
+            Assert.Equal(240, undoneVp.Notes[0].Position);
+            Assert.Equal(480, undoneVp.Notes[0].Duration);
+            Assert.Equal(60, undoneVp.Notes[0].Tone);
+            Assert.Equal("a", undoneVp.Notes[0].Lyric);
+            Assert.Equal(0, project.key);
+            Assert.Equal(120, project.tempos[0].bpm);
+            Assert.Equal(240, note.position);
+            Assert.Equal("a", note.lyric);
         }
     }
 }

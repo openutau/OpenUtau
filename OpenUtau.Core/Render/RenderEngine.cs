@@ -151,8 +151,8 @@ namespace OpenUtau.Core.Render {
         /// </summary>
         public async Task<(WaveMix Mix, List<Fader> Faders)> RenderMixdownAsync(
                 CancellationTokenSource cancellation, bool wait, bool applyMixFx, MixPlanner planner) {
-            double startMs = project.timeAxis.TickPosToMsPos(startTick);
-            double endMs = endTick == -1 ? double.PositiveInfinity : project.timeAxis.TickPosToMsPos(endTick);
+            double startMs = TickPosToMsPos(startTick);
+            double endMs = endTick == -1 ? double.PositiveInfinity : TickPosToMsPos(endTick);
             var faders = new List<Fader>();
             // Each track is wrapped with its own UMixFx (no global FX bus).
             // Tracks with MixFx == null or Enabled = false pass through unchanged
@@ -315,10 +315,16 @@ namespace OpenUtau.Core.Render {
                     if (PlaybackManager.Inst.PlayingMaster) {
                         PlaybackManager.Inst.StopPlayback();
                     }
-                    DocManager.Inst.ExecuteCmd(new ToastNotification("Pianoroll", "Failed to pre-render.", "errors.failed.prerender", e));
+                    DocManager.Inst.Post(new ToastNotification("Pianoroll", "Failed to pre-render.", "errors.failed.prerender", e));
                 }
             }
         }
+
+        private bool TryGetDoc(out Doc.ProjectDoc doc) =>
+            AppSession.Current.DocStore.TryGetForProject(project, out doc);
+
+        private double TickPosToMsPos(double tick) =>
+            TryGetDoc(out var doc) ? doc.TimeAxis.TickPosToMsPos(tick) : project.timeAxis.TickPosToMsPos(tick);
 
         private RenderPartRequest[] PrepareRequests() {
             (UVoicePart part, int trackNo)[] parts;
@@ -337,18 +343,14 @@ namespace OpenUtau.Core.Render {
             var workGraph = AppSession.Current.WorkGraph;
             var requests = new List<RenderPartRequest>(parts.Length);
             foreach (var (part, partTrackNo) in parts) {
-                if (workGraph.TryGetRenderPhrases(part.Id, out var graphPhrases)) {
-                    requests.Add(new RenderPartRequest() {
-                        part = part,
-                        trackNo = partTrackNo,
-                        phrases = graphPhrases.ToArray(),
-                    });
-                } else {
-                    var req = part.GetRenderRequest();
-                    if (req != null) {
-                        requests.Add(req);
-                    }
-                }
+                var phrases = workGraph.TryGetRenderPhrases(part.Id, out var graphPhrases)
+                    ? graphPhrases.ToArray()
+                    : Array.Empty<RenderPhrase>();
+                requests.Add(new RenderPartRequest() {
+                    part = part,
+                    trackNo = partTrackNo,
+                    phrases = phrases,
+                });
             }
             foreach (var request in requests) {
                 if (endTick != -1) {
@@ -540,10 +542,13 @@ namespace OpenUtau.Core.Render {
                     int frameCount = Math.Max(1, (totalSamples - fftSize) / hopSize + 1);
                     float[] frameRatios = new float[frameCount];
                     int pitchStart = phrase.position - phrase.leading;
+                    var xsyTimeAxis = TryGetDoc(out var xsyDoc) ? xsyDoc.TimeAxis : null;
                     for (int f = 0; f < frameCount; f++) {
                         double timeMs = phrase.positionMs - phrase.leadingMs
                             + (double)(f * hopSize) / 44100.0 * 1000.0;
-                        double tick = project.timeAxis.MsPosToTickPos(timeMs);
+                        double tick = xsyTimeAxis != null
+                            ? xsyTimeAxis.MsPosToTickPos(timeMs)
+                            : project.timeAxis.MsPosToTickPos(timeMs);
                         int curveIndex = (int)Math.Max(0, (tick - pitchStart) / 5);
                         if (phrase.xsy.Length > 0) {
                             frameRatios[f] = curveIndex < phrase.xsy.Length
@@ -640,7 +645,7 @@ namespace OpenUtau.Core.Render {
 
         private (RenderPhrase phrase, double offsetMs, double estimatedLengthMs, RenderPartRequest request)[] OrderForPlayback(
             (RenderPhrase phrase, double offsetMs, double estimatedLengthMs, RenderPartRequest request)[] tuples) {
-            double playbackStartMs = project.timeAxis.TickPosToMsPos(startTick);
+            double playbackStartMs = TickPosToMsPos(startTick);
             return tuples
                 .Select((tuple, index) => (tuple, index))
                 .OrderBy(item => RenderPriority.PlaybackBucket(

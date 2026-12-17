@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -202,7 +203,96 @@ namespace OpenUtau.Core.WorkGraph {
         double TailIntrude,
         double TailOverlap,
         bool Error,
-        OtoSnapshot? Oto);
+        OtoSnapshot? Oto,
+        int RawPosition = 0,
+        bool IsOverridden = false,
+        bool ParentOverlapError = false,
+        bool Adjacent = false,
+        bool HasPreutterDelta = false,
+        bool HasAttackTimeDelta = false,
+        bool HasReleaseTimeDelta = false,
+        bool HasOverlapDelta = false,
+        ImmutableArray<Vector2> Envelope = default) {
+        public int End => Position + Duration;
+    }
+
+    /// <summary>
+    /// Immutable snapshot of a part's validated phonemes with O(1) per-note error lookup
+    /// for UI canvases (<see cref="PhonemeDoc"/> list + per-note status map).
+    /// </summary>
+    public sealed class LivePhonemeSnapshot {
+        private readonly Dictionary<Guid, (int Count, bool HasError)> noteStatus;
+
+        public Guid PartId { get; }
+        public ImmutableArray<PhonemeDoc> Phonemes { get; }
+
+        public LivePhonemeSnapshot(Guid partId, ImmutableArray<PhonemeDoc> phonemes) {
+            PartId = partId;
+            Phonemes = phonemes.IsDefault ? ImmutableArray<PhonemeDoc>.Empty : phonemes;
+            noteStatus = new Dictionary<Guid, (int Count, bool HasError)>();
+            for (int i = 0; i < Phonemes.Length; i++) {
+                var p = Phonemes[i];
+                if (noteStatus.TryGetValue(p.NoteId, out var cur)) {
+                    noteStatus[p.NoteId] = (cur.Count + 1, cur.HasError || p.Error);
+                } else {
+                    noteStatus[p.NoteId] = (1, p.Error);
+                }
+            }
+        }
+
+        public bool TryGetNoteStatus(Guid noteId, out int count, out bool hasError) {
+            if (noteStatus.TryGetValue(noteId, out var status)) {
+                count = status.Count;
+                hasError = status.HasError;
+                return true;
+            }
+            count = 0;
+            hasError = false;
+            return false;
+        }
+
+        public static LivePhonemeSnapshot FromPart(Ustx.UVoicePart part) {
+            ArgumentNullException.ThrowIfNull(part);
+            var builder = ImmutableArray.CreateBuilder<PhonemeDoc>(part.phonemes.Count);
+            for (int i = 0; i < part.phonemes.Count; i++) {
+                var p = part.phonemes[i];
+                var note = p.Parent;
+                if (note == null) {
+                    continue;
+                }
+                var envData = p.envelope?.data;
+                var env = envData != null && envData.Count >= 5
+                    ? ImmutableArray.Create(envData[0], envData[1], envData[2], envData[3], envData[4])
+                    : ImmutableArray<Vector2>.Empty;
+                builder.Add(new PhonemeDoc(
+                    NoteId: note.Id,
+                    NoteIndex: 0,
+                    PhonemeIndex: p.index,
+                    Phoneme: p.phoneme ?? string.Empty,
+                    PhonemeMapped: p.phonemeMapped ?? string.Empty,
+                    Position: p.position,
+                    Duration: p.Duration,
+                    PositionMs: p.PositionMs,
+                    DurationMs: p.DurationMs,
+                    Preutter: p.preutter,
+                    Overlap: p.overlap,
+                    TailIntrude: p.tailIntrude,
+                    TailOverlap: p.tailOverlap,
+                    Error: p.Error,
+                    Oto: null,
+                    RawPosition: p.rawPosition,
+                    IsOverridden: p.phoneme != p.rawPhoneme,
+                    ParentOverlapError: note.OverlapError,
+                    Adjacent: p.adjacent,
+                    HasPreutterDelta: p.preutterDelta.HasValue,
+                    HasAttackTimeDelta: p.attackTimeDelta.HasValue,
+                    HasReleaseTimeDelta: p.releaseTimeDelta.HasValue,
+                    HasOverlapDelta: p.overlapDelta.HasValue,
+                    Envelope: env));
+            }
+            return new LivePhonemeSnapshot(part.Id, builder.ToImmutable());
+        }
+    }
 
     /// <summary>
     /// Reference-identity memoization key for <see cref="PartPhonemeData"/>.

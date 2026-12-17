@@ -1,12 +1,16 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.Core {
-    public abstract class NoteCommand : UCommand {
+    public abstract class NoteCommand : DocEditCommand {
         public readonly UNote[] Notes;
         public readonly UVoicePart Part;
+        protected override UProject? TargetProject => DocManager.Inst.Project;
+        protected override UPart? TargetPart => Part;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
             Part = Part,
@@ -20,38 +24,49 @@ namespace OpenUtau.Core {
             Part = part;
             Notes = notes.ToArray();
         }
+        protected HashSet<Guid> NoteIds() {
+            var ids = new HashSet<Guid>(Notes.Length);
+            for (int i = 0; i < Notes.Length; i++) {
+                ids.Add(Notes[i].Id);
+            }
+            return ids;
+        }
+        protected static ProjectDoc EnsurePartDurationForLastNote(ProjectDoc doc, Guid partId, Guid lastNoteId) {
+            if (!doc.TryGetPart(partId, out var part) || part is not VoicePartDoc vp) {
+                return doc;
+            }
+            for (int i = vp.Notes.Length - 1; i >= 0; i--) {
+                if (vp.Notes[i].Id == lastNoteId) {
+                    doc.TimeAxis.TickPosToBarBeat(vp.Position + vp.Notes[i].End - 1, out int bar, out int _, out int _);
+                    int minDurTick = doc.TimeAxis.BarBeatToTickPos(bar + 2, 0) - vp.Position;
+                    return vp.Duration < minDurTick ? ProjectDocReducers.ResizePart(doc, partId, minDurTick) : doc;
+                }
+            }
+            return doc;
+        }
     }
 
     public class AddNoteCommand : NoteCommand {
         readonly UProject? project;
-        readonly int NewPartDuration;
-        readonly int OldPartDuration;
+        protected override UProject? TargetProject => project ?? DocManager.Inst.Project;
         public AddNoteCommand(UVoicePart part, UNote note, UProject? project = null) : base(part, note) {
             this.project = project;
-            OldPartDuration = part.Duration;
-            int minDurTick = part.GetMinDurTickForNoteEdit(project ?? DocManager.Inst.Project, note.End);
-            if (part.Duration < minDurTick) {
-                NewPartDuration = minDurTick;
-            }
         }
         public AddNoteCommand(UVoicePart part, List<UNote> notes, UProject? project = null) : base(part, notes) {
             this.project = project;
-            OldPartDuration = part.Duration;
-            var note = notes.LastOrDefault();
-            if (note != null) {
-                int minDurTick = part.GetMinDurTickForNoteEdit(project ?? DocManager.Inst.Project, note.End);
-                if (part.Duration < minDurTick) {
-                    NewPartDuration = minDurTick;
-                }
-            }
         }
-        public override string ToString() { return "Add note"; }
-        public override void Execute() {
+        public override string ToString() => "Add note";
+        public override ProjectDoc Reduce(ProjectDoc doc) {
             var proj = project ?? DocManager.Inst.Project;
             if (proj != null && proj.parts.Contains(Part)) {
                 proj.EnsureUniqueNoteIds(Notes);
             } else {
-                var existingIds = new HashSet<Guid>(Part.notes.Select(n => n.Id));
+                var existingIds = new HashSet<Guid>();
+                if (doc.TryGetPart(Part.Id, out var partDoc) && partDoc is VoicePartDoc vp) {
+                    for (int i = 0; i < vp.Notes.Length; i++) {
+                        existingIds.Add(vp.Notes[i].Id);
+                    }
+                }
                 foreach (var note in Notes) {
                     if (!existingIds.Add(note.Id)) {
                         Guid next;
@@ -62,206 +77,124 @@ namespace OpenUtau.Core {
                     }
                 }
             }
-            foreach (var note in Notes) {
-                Part.notes.Add(note);
+            if (proj != null) {
+                MutableProjectBridge.RegisterNoteInstances(proj, Notes);
             }
-            if (NewPartDuration > 0) {
-                Part.Duration = NewPartDuration;
+            var noteDocs = new NoteDoc[Notes.Length];
+            for (int i = 0; i < Notes.Length; i++) {
+                noteDocs[i] = MutableProjectBridge.FromMutable(Notes[i]);
             }
-        }
-        public override void Unexecute() {
-            foreach (var note in Notes) {
-                Part.notes.Remove(note);
+            var nextDoc = ProjectDocReducers.AddNotes(doc, Part.Id, noteDocs);
+            if (Notes.Length > 0) {
+                nextDoc = EnsurePartDurationForLastNote(nextDoc, Part.Id, Notes[^1].Id);
             }
-            var proj = project ?? DocManager.Inst.Project;
-            if (proj != null && proj.parts.Contains(Part)) {
-                proj.UntrackNoteIds(Notes);
-            }
-            Part.Duration = OldPartDuration;
+            return nextDoc;
         }
     }
 
     public class RemoveNoteCommand : NoteCommand {
         readonly UProject? project;
+        protected override UProject? TargetProject => project ?? DocManager.Inst.Project;
         public RemoveNoteCommand(UVoicePart part, UNote note, UProject? project = null) : base(part, note) {
             this.project = project;
         }
         public RemoveNoteCommand(UVoicePart part, List<UNote> notes, UProject? project = null) : base(part, notes) {
             this.project = project;
         }
-        public override string ToString() { return "Remove note"; }
-        public override void Execute() {
-            foreach (var note in Notes) {
-                Part.notes.Remove(note);
-            }
-            var proj = project ?? DocManager.Inst.Project;
-            if (proj != null && proj.parts.Contains(Part)) {
-                proj.UntrackNoteIds(Notes);
-            }
-        }
-        public override void Unexecute() {
-            foreach (var note in Notes) {
-                Part.notes.Add(note);
-            }
-            var proj = project ?? DocManager.Inst.Project;
-            if (proj != null && proj.parts.Contains(Part)) {
-                proj.TrackNoteIds(Notes);
-            }
-        }
+        public override string ToString() => "Remove note";
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.RemoveNotes(doc, Part.Id, NoteIds());
     }
 
     public class MoveNoteCommand : NoteCommand {
         readonly int DeltaPos, DeltaNoteNum;
-        readonly int NewPartDuration;
-        readonly int OldPartDuration;
         public MoveNoteCommand(UVoicePart part, UNote note, int deltaPos, int deltaNoteNum) : base(part, note) {
             DeltaPos = deltaPos;
             DeltaNoteNum = deltaNoteNum;
-            OldPartDuration = part.Duration;
-            int minDurTick = part.GetMinDurTickForNoteEdit(DocManager.Inst.Project, note.End + deltaPos);
-            if (part.Duration < minDurTick) {
-                NewPartDuration = minDurTick;
-            }
         }
         public MoveNoteCommand(UVoicePart part, List<UNote> notes, int deltaPos, int deltaNoteNum) : base(part, notes) {
             DeltaPos = deltaPos;
             DeltaNoteNum = deltaNoteNum;
-            OldPartDuration = part.Duration;
-            var note = notes.LastOrDefault();
-            if (note != null) {
-                int minDurTick = part.GetMinDurTickForNoteEdit(DocManager.Inst.Project, note.End + deltaPos);
-                if (part.Duration < minDurTick) {
-                    NewPartDuration = minDurTick;
-                }
-            }
         }
-        public override string ToString() { return $"Move {Notes.Count()} notes"; }
-        public override void Execute() {
-            foreach (UNote note in Notes) {
-                Part.notes.Remove(note);
-                note.position += DeltaPos;
-                note.tone += DeltaNoteNum;
-                Part.notes.Add(note);
+        public override string ToString() => $"Move {Notes.Length} notes";
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            var next = ProjectDocReducers.MoveNotes(doc, Part.Id, NoteIds(), DeltaPos, DeltaNoteNum);
+            if (Notes.Length > 0) {
+                next = EnsurePartDurationForLastNote(next, Part.Id, Notes[^1].Id);
             }
-            if (NewPartDuration > 0) {
-                Part.Duration = NewPartDuration;
-            }
-        }
-        public override void Unexecute() {
-            foreach (UNote note in Notes) {
-                Part.notes.Remove(note);
-                note.position -= DeltaPos;
-                note.tone -= DeltaNoteNum;
-                Part.notes.Add(note);
-            }
-            Part.Duration = OldPartDuration;
+            return next;
         }
     }
 
     public class ResizeNoteCommand : NoteCommand {
-        readonly int NewPartDuration;
-        readonly int OldPartDuration;
         readonly int DeltaDur;
         public ResizeNoteCommand(UVoicePart part, UNote note, int deltaDur) : base(part, note) {
             DeltaDur = deltaDur;
-            OldPartDuration = part.Duration;
-            int minDurTick = part.GetMinDurTickForNoteEdit(DocManager.Inst.Project, note.End + deltaDur);
-            if (part.Duration < minDurTick) {
-                NewPartDuration = minDurTick;
-            }
         }
         public ResizeNoteCommand(UVoicePart part, List<UNote> notes, int deltaDur) : base(part, notes) {
             DeltaDur = deltaDur;
-            OldPartDuration = part.Duration;
-            var note = notes.LastOrDefault();
-            if (note != null) {
-                int minDurTick = part.GetMinDurTickForNoteEdit(DocManager.Inst.Project, note.End + deltaDur);
-                if (part.Duration < minDurTick) {
-                    NewPartDuration = minDurTick;
-                }
-            }
         }
-        public override string ToString() { return $"Change {Notes.Count()} notes duration"; }
-        public override void Execute() {
-            foreach (var note in Notes) {
-                note.duration += DeltaDur;
+        public override string ToString() => $"Change {Notes.Length} notes duration";
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            var next = ProjectDocReducers.ResizeNotes(doc, Part.Id, NoteIds(), DeltaDur);
+            if (Notes.Length > 0) {
+                next = EnsurePartDurationForLastNote(next, Part.Id, Notes[^1].Id);
             }
-            if (NewPartDuration > 0) {
-                Part.Duration = NewPartDuration;
-            }
-        }
-        public override void Unexecute() {
-            foreach (var note in Notes) {
-                note.duration -= DeltaDur;
-            }
-            Part.Duration = OldPartDuration;
+            return next;
         }
     }
 
     public class ChangeNoteLyricCommand : NoteCommand {
         readonly string[] NewLyrics;
-        readonly string[] OldLyrics;
         public ChangeNoteLyricCommand(UVoicePart part, UNote note, string newLyric) : base(part, note) {
             NewLyrics = new string[] { newLyric };
-            OldLyrics = new string[] { note.lyric };
         }
         public ChangeNoteLyricCommand(UVoicePart part, UNote[] notes, string[] newLyrics) : base(part, notes) {
             if (notes.Length != newLyrics.Length) {
                 throw new ArgumentException($"notes count {notes.Length} and lyrics count {newLyrics.Length} does not match.");
             }
             NewLyrics = newLyrics;
-            OldLyrics = notes.Select(note => note.lyric).ToArray();
         }
-        public override string ToString() {
-            return "Change notes lyric";
-        }
-        public override void Execute() {
-            for (var i = 0; i < Notes.Length; i++) {
-                var note = Notes[i];
-                note.lyric = NewLyrics[i];
+        public override string ToString() => "Change notes lyric";
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            var next = doc;
+            for (int i = 0; i < Notes.Length; i++) {
+                string lyric = NewLyrics[i];
+                next = ProjectDocReducers.UpdateNote(next, Part.Id, Notes[i].Id,
+                    n => n.Lyric == lyric ? n : n with { Lyric = lyric });
             }
-        }
-        public override void Unexecute() {
-            for (var i = 0; i < Notes.Length; i++) {
-                var note = Notes[i];
-                note.lyric = OldLyrics[i];
-            }
+            return next;
         }
     }
 
     public class ChangeNoteTuningCommand : NoteCommand {
         readonly int[] NewTuning;
-        readonly int[] OldTuning;
         public ChangeNoteTuningCommand(UVoicePart part, UNote note, int newTuning) : base(part, note) {
             NewTuning = new int[] { newTuning };
-            OldTuning = new int[] { note.tuning };
         }
         public ChangeNoteTuningCommand(UVoicePart part, UNote[] notes, int[] newTuning) : base(part, notes) {
             if (notes.Length != newTuning.Length) {
                 throw new ArgumentException($"notes count {notes.Length} and Tunings count {newTuning.Length} does not match.");
             }
             NewTuning = newTuning;
-            OldTuning = notes.Select(note => note.tuning).ToArray();
         }
-        public override string ToString() {
-            return "Change notes Tuning";
-        }
-        public override void Execute() {
-            for (var i = 0; i < Notes.Length; i++) {
-                var note = Notes[i];
-                note.tuning = NewTuning[i];
+        public override string ToString() => "Change notes Tuning";
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            var next = doc;
+            for (int i = 0; i < Notes.Length; i++) {
+                int tuning = NewTuning[i];
+                next = ProjectDocReducers.UpdateNote(next, Part.Id, Notes[i].Id,
+                    n => n.Tuning == tuning ? n : n with { Tuning = tuning });
             }
-        }
-        public override void Unexecute() {
-            for (var i = 0; i < Notes.Length; i++) {
-                var note = Notes[i];
-                note.tuning = OldTuning[i];
-            }
+            return next;
         }
     }
 
     public abstract class VibratoCommand : NoteCommand {
-        public VibratoCommand(UVoicePart part, UNote note) : base(part, note) { }
+        protected readonly UNote note;
+        public VibratoCommand(UVoicePart part, UNote note) : base(part, note) {
+            this.note = note;
+        }
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
             Part = Part,
@@ -271,155 +204,115 @@ namespace OpenUtau.Core {
     }
 
     public class SetVibratoCommand : VibratoCommand {
-        readonly UNote note;
-        readonly UVibrato newVibrato;
-        readonly UVibrato oldVibrato;
+        readonly VibratoDoc newVibrato;
         public SetVibratoCommand(UVoicePart part, UNote note, UVibrato vibrato) : base(part, note) {
-            this.note = note;
-            newVibrato = vibrato.Clone();
-            oldVibrato = note.vibrato;
+            newVibrato = new VibratoDoc(
+                vibrato.length, vibrato.period, vibrato.depth,
+                vibrato.@in, vibrato.@out, vibrato.shift, vibrato.drift, vibrato.volLink);
         }
-        public override string ToString() {
-            return "Change vibrato";
-        }
-        public override void Execute() => note.vibrato = newVibrato;
-        public override void Unexecute() => note.vibrato = oldVibrato;
+        public override string ToString() => "Change vibrato";
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.UpdateNote(doc, Part.Id, note.Id,
+                n => n.Vibrato == newVibrato ? n : n with { Vibrato = newVibrato });
     }
 
     public class VibratoLengthCommand : VibratoCommand {
-        readonly UNote note;
         readonly float newLength;
-        readonly float oldLength;
         public VibratoLengthCommand(UVoicePart part, UNote note, float length) : base(part, note) {
-            this.note = note;
-            newLength = length;
-            oldLength = note.vibrato.length;
+            newLength = Math.Clamp(length, 0, 100);
         }
-        public override string ToString() {
-            return "Change vibrato length";
-        }
-        public override void Execute() => note.vibrato.length = newLength;
-        public override void Unexecute() => note.vibrato.length = oldLength;
+        public override string ToString() => "Change vibrato length";
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.UpdateNote(doc, Part.Id, note.Id,
+                n => n.Vibrato.Length == newLength ? n : n with { Vibrato = n.Vibrato with { Length = newLength } });
     }
 
     public class VibratoFadeInCommand : VibratoCommand {
-        readonly UNote note;
         readonly float newFadeIn;
-        readonly float oldFadeIn;
         public VibratoFadeInCommand(UVoicePart part, UNote note, float fadeIn) : base(part, note) {
-            this.note = note;
-            newFadeIn = fadeIn;
-            oldFadeIn = note.vibrato.@in;
-
+            newFadeIn = Math.Clamp(fadeIn, 0, 100);
         }
-        public override string ToString() {
-            return "Change vibrato fade in";
-        }
-        public override void Execute() => note.vibrato.@in = newFadeIn;
-        public override void Unexecute() => note.vibrato.@in = oldFadeIn;
+        public override string ToString() => "Change vibrato fade in";
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.UpdateNote(doc, Part.Id, note.Id, n => {
+                float outVal = Math.Min(n.Vibrato.Out, 100 - newFadeIn);
+                var nextVib = n.Vibrato with { In = newFadeIn, Out = outVal };
+                return nextVib == n.Vibrato ? n : n with { Vibrato = nextVib };
+            });
     }
 
     public class VibratoFadeOutCommand : VibratoCommand {
-        readonly UNote note;
         readonly float newFadeOut;
-        readonly float oldFadeOut;
         public VibratoFadeOutCommand(UVoicePart part, UNote note, float fadeOut) : base(part, note) {
-            this.note = note;
-            newFadeOut = fadeOut;
-            oldFadeOut = note.vibrato.@out;
+            newFadeOut = Math.Clamp(fadeOut, 0, 100);
         }
-        public override string ToString() {
-            return "Change vibrato fade out";
-        }
-        public override void Execute() => note.vibrato.@out = newFadeOut;
-        public override void Unexecute() => note.vibrato.@out = oldFadeOut;
+        public override string ToString() => "Change vibrato fade out";
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.UpdateNote(doc, Part.Id, note.Id, n => {
+                float inVal = Math.Min(n.Vibrato.In, 100 - newFadeOut);
+                var nextVib = n.Vibrato with { Out = newFadeOut, In = inVal };
+                return nextVib == n.Vibrato ? n : n with { Vibrato = nextVib };
+            });
     }
 
     public class VibratoDepthCommand : VibratoCommand {
-        readonly UNote note;
         readonly float newDepth;
-        readonly float oldDepth;
         public VibratoDepthCommand(UVoicePart part, UNote note, float depth) : base(part, note) {
-            this.note = note;
-            newDepth = depth;
-            oldDepth = note.vibrato.depth;
+            newDepth = Math.Clamp(depth, 5, 200);
         }
-        public override string ToString() {
-            return "Change vibrato depth";
-        }
-        public override void Execute() => note.vibrato.depth = newDepth;
-        public override void Unexecute() => note.vibrato.depth = oldDepth;
+        public override string ToString() => "Change vibrato depth";
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.UpdateNote(doc, Part.Id, note.Id,
+                n => n.Vibrato.Depth == newDepth ? n : n with { Vibrato = n.Vibrato with { Depth = newDepth } });
     }
 
     public class VibratoPeriodCommand : VibratoCommand {
-        readonly UNote note;
         readonly float newPeriod;
-        readonly float oldPeriod;
         public VibratoPeriodCommand(UVoicePart part, UNote note, float period) : base(part, note) {
-            this.note = note;
-            newPeriod = period;
-            oldPeriod = note.vibrato.period;
+            newPeriod = Math.Clamp(period, 5, 500);
         }
-        public override string ToString() {
-            return "Change vibrato period";
-        }
-        public override void Execute() => note.vibrato.period = newPeriod;
-        public override void Unexecute() => note.vibrato.period = oldPeriod;
+        public override string ToString() => "Change vibrato period";
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.UpdateNote(doc, Part.Id, note.Id,
+                n => n.Vibrato.Period == newPeriod ? n : n with { Vibrato = n.Vibrato with { Period = newPeriod } });
     }
 
     public class VibratoShiftCommand : VibratoCommand {
-        readonly UNote note;
         readonly float newShift;
-        readonly float oldShift;
         public VibratoShiftCommand(UVoicePart part, UNote note, float shift) : base(part, note) {
-            this.note = note;
-            newShift = shift;
-            oldShift = note.vibrato.shift;
+            newShift = Math.Clamp(shift, 0, 100);
         }
-        public override string ToString() {
-            return "Change vibrato shift";
-        }
-        public override void Execute() => note.vibrato.shift = newShift;
-        public override void Unexecute() => note.vibrato.shift = oldShift;
+        public override string ToString() => "Change vibrato shift";
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.UpdateNote(doc, Part.Id, note.Id,
+                n => n.Vibrato.Shift == newShift ? n : n with { Vibrato = n.Vibrato with { Shift = newShift } });
     }
 
     public class VibratoDriftCommand : VibratoCommand {
-        readonly UNote note;
         readonly float newDrift;
-        readonly float oldDrift;
         public VibratoDriftCommand(UVoicePart part, UNote note, float drift) : base(part, note) {
-            this.note = note;
-            newDrift = drift;
-            oldDrift = note.vibrato.drift;
+            newDrift = Math.Clamp(drift, -100, 100);
         }
-        public override string ToString() {
-            return "Change vibrato drift";
-        }
-        public override void Execute() => note.vibrato.drift = newDrift;
-        public override void Unexecute() => note.vibrato.drift = oldDrift;
+        public override string ToString() => "Change vibrato drift";
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.UpdateNote(doc, Part.Id, note.Id,
+                n => n.Vibrato.Drift == newDrift ? n : n with { Vibrato = n.Vibrato with { Drift = newDrift } });
     }
 
     public class VibratoVolumeLinkCommand : VibratoCommand {
-        readonly UNote note;
         readonly float newVolLink;
-        readonly float oldVolLink;
         public VibratoVolumeLinkCommand(UVoicePart part, UNote note, float volLink) : base(part, note) {
-            this.note = note;
-            newVolLink = volLink;
-            oldVolLink = note.vibrato.volLink;
+            newVolLink = Math.Clamp(volLink, -100, 100);
         }
-        public override string ToString() {
-            return "Change vibrato volume link";
-        }
-        public override void Execute() => note.vibrato.volLink = newVolLink;
-        public override void Unexecute() => note.vibrato.volLink = oldVolLink;
+        public override string ToString() => "Change vibrato volume link";
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.UpdateNote(doc, Part.Id, note.Id,
+                n => n.Vibrato.VolLink == newVolLink ? n : n with { Vibrato = n.Vibrato with { VolLink = newVolLink } });
     }
-
 
     public class PhonemeOffsetCommand : NoteCommand {
         readonly UNote note;
         readonly int index;
-        readonly int oldOffset;
         readonly int newOffset;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
@@ -429,25 +322,12 @@ namespace OpenUtau.Core {
         public PhonemeOffsetCommand(UVoicePart part, UNote note, int index, int offset) : base(part, note) {
             this.note = note;
             this.index = index;
-            var o = this.note.GetPhonemeOverride(index);
-            oldOffset = o.offset ?? 0;
             newOffset = offset;
         }
-        public override void Execute() {
-            var o = note.GetPhonemeOverride(index);
-            if (newOffset == 0) {
-                o.offset = null;
-            } else {
-                o.offset = newOffset;
-            }
-        }
-        public override void Unexecute() {
-            var o = note.GetPhonemeOverride(index);
-            if (oldOffset == 0) {
-                o.offset = null;
-            } else {
-                o.offset = oldOffset;
-            }
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            int? offsetVal = newOffset == 0 ? null : newOffset;
+            return ProjectDocReducers.UpdateNotePhonemeOverride(doc, Part.Id, note.Id, index,
+                o => o with { Offset = offsetVal });
         }
         public override string ToString() => "Set phoneme offset";
     }
@@ -455,7 +335,6 @@ namespace OpenUtau.Core {
     public class PhonemePreutterCommand : NoteCommand {
         readonly UNote note;
         readonly int index;
-        readonly float oldDelta;
         readonly float newDelta;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
@@ -465,9 +344,6 @@ namespace OpenUtau.Core {
         public PhonemePreutterCommand(UVoicePart part, UNote note, int index, UPhoneme phoneme, float delta) : base(part, note) {
             this.note = note;
             this.index = index;
-            var o = this.note.GetPhonemeOverride(index);
-            oldDelta = o.preutterDelta ?? 0;
-
             double max = phoneme.maxFilePreutter - phoneme.autoPreutter;
             if (phoneme.Prev != null) {
                 if (phoneme.adjacent) {
@@ -484,13 +360,10 @@ namespace OpenUtau.Core {
             double min = -phoneme.autoPreutter;
             newDelta = (float)Math.Max(Math.Min(delta, max), min);
         }
-        public override void Execute() {
-            var o = note.GetPhonemeOverride(index);
-            o.preutterDelta = newDelta == 0 ? null : (float?)newDelta;
-        }
-        public override void Unexecute() {
-            var o = note.GetPhonemeOverride(index);
-            o.preutterDelta = oldDelta == 0 ? null : (float?)oldDelta;
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            float? deltaVal = newDelta == 0 ? null : newDelta;
+            return ProjectDocReducers.UpdateNotePhonemeOverride(doc, Part.Id, note.Id, index,
+                o => o with { PreutterDelta = deltaVal });
         }
         public override string ToString() => "Set phoneme preutter";
     }
@@ -498,7 +371,6 @@ namespace OpenUtau.Core {
     public class PhonemeOverlapCommand : NoteCommand {
         readonly UNote note;
         readonly int index;
-        readonly float oldDelta;
         readonly float newDelta;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
@@ -508,21 +380,15 @@ namespace OpenUtau.Core {
         public PhonemeOverlapCommand(UVoicePart part, UNote note, int index, UPhoneme phoneme, float delta) : base(part, note) {
             this.note = note;
             this.index = index;
-            var o = this.note.GetPhonemeOverride(index);
-            oldDelta = o.overlapDelta ?? 0;
-
             double overlap = phoneme.preutter - phoneme.autoOverlap;
             double max = phoneme.envelope.data[3].X + overlap;
             double min = -phoneme.Prev?.DurationMs + 5 + overlap ?? 0;
             newDelta = (float)Math.Max(Math.Min(delta, max), min);
         }
-        public override void Execute() {
-            var o = note.GetPhonemeOverride(index);
-            o.overlapDelta = newDelta == 0 ? null : (float?)newDelta;
-        }
-        public override void Unexecute() {
-            var o = note.GetPhonemeOverride(index);
-            o.overlapDelta = oldDelta == 0 ? null : (float?)oldDelta;
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            float? deltaVal = newDelta == 0 ? null : newDelta;
+            return ProjectDocReducers.UpdateNotePhonemeOverride(doc, Part.Id, note.Id, index,
+                o => o with { OverlapDelta = deltaVal });
         }
         public override string ToString() => "Set phoneme overlap";
     }
@@ -530,7 +396,6 @@ namespace OpenUtau.Core {
     public class PhonemeAttackTimeCommand : NoteCommand {
         readonly UNote note;
         readonly int index;
-        readonly float oldDelta;
         readonly float newDelta;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
@@ -540,20 +405,14 @@ namespace OpenUtau.Core {
         public PhonemeAttackTimeCommand(UVoicePart part, UNote note, int index, UPhoneme phoneme, float delta) : base(part, note) {
             this.note = note;
             this.index = index;
-            var o = this.note.GetPhonemeOverride(index);
-            oldDelta = o.attackTimeDelta ?? 0;
-
             double max = phoneme.autoPreutter - phoneme.GetFadeIn() + phoneme.envelope.data[3].X;
             double min = -phoneme.GetFadeIn() + 5;
             newDelta = (float)Math.Max(Math.Min(delta, max), min);
         }
-        public override void Execute() {
-            var o = note.GetPhonemeOverride(index);
-            o.attackTimeDelta = newDelta == 0 ? null : (float?)newDelta;
-        }
-        public override void Unexecute() {
-            var o = note.GetPhonemeOverride(index);
-            o.attackTimeDelta = oldDelta == 0 ? null : (float?)oldDelta;
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            float? deltaVal = newDelta == 0 ? null : newDelta;
+            return ProjectDocReducers.UpdateNotePhonemeOverride(doc, Part.Id, note.Id, index,
+                o => o with { AttackTimeDelta = deltaVal });
         }
         public override string ToString() => "Set phoneme attack time";
     }
@@ -561,7 +420,6 @@ namespace OpenUtau.Core {
     public class PhonemeReleaseTimeCommand : NoteCommand {
         readonly UNote note;
         readonly int index;
-        readonly float oldDelta;
         readonly float newDelta;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
@@ -571,28 +429,21 @@ namespace OpenUtau.Core {
         public PhonemeReleaseTimeCommand(UVoicePart part, UNote note, int index, UPhoneme phoneme, float delta) : base(part, note) {
             this.note = note;
             this.index = index;
-            var o = this.note.GetPhonemeOverride(index);
-            oldDelta = o.releaseTimeDelta ?? 0;
-
             var p3x = phoneme.envelope.data[4].X - phoneme.GetFadeOut();
             double max = p3x - phoneme.envelope.data[2].X;
             double min = -phoneme.GetFadeOut() + 5;
             newDelta = (float)Math.Max(Math.Min(delta, max), min);
         }
-        public override void Execute() {
-            var o = note.GetPhonemeOverride(index);
-            o.releaseTimeDelta = newDelta == 0 ? null : (float?)newDelta;
-        }
-        public override void Unexecute() {
-            var o = note.GetPhonemeOverride(index);
-            o.releaseTimeDelta = oldDelta == 0 ? null : (float?)oldDelta;
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            float? deltaVal = newDelta == 0 ? null : newDelta;
+            return ProjectDocReducers.UpdateNotePhonemeOverride(doc, Part.Id, note.Id, index,
+                o => o with { ReleaseTimeDelta = deltaVal });
         }
         public override string ToString() => "Set phoneme release time";
     }
 
     public class ClearPhonemeTimingCommand : NoteCommand {
         readonly UNote note;
-        readonly Tuple<int, int?, float?, float?, float?, float?>[] oldValues;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
             Part = Part,
@@ -600,37 +451,36 @@ namespace OpenUtau.Core {
         };
         public ClearPhonemeTimingCommand(UVoicePart part, UNote note) : base(part, note) {
             this.note = note;
-            oldValues = note.phonemeOverrides
-                .Select(o => Tuple.Create(o.index, o.offset, o.preutterDelta, o.overlapDelta, o.attackTimeDelta, o.releaseTimeDelta))
-                .ToArray();
         }
-
-        public override void Execute() {
-            foreach (var o in note.phonemeOverrides) {
-                o.offset = null;
-                o.preutterDelta = null;
-                o.overlapDelta = null;
-                o.attackTimeDelta = null;
-                o.releaseTimeDelta = null;
-            }
-        }
-        public override void Unexecute() {
-            foreach (var t in oldValues) {
-                var o = note.GetPhonemeOverride(t.Item1);
-                o.offset = t.Item2;
-                o.preutterDelta = t.Item3;
-                o.overlapDelta = t.Item4;
-                o.attackTimeDelta = t.Item5;
-                o.releaseTimeDelta = t.Item6;
-            }
-        }
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.UpdateNote(doc, Part.Id, note.Id, n => {
+                if (n.PhonemeOverrides.IsDefaultOrEmpty) {
+                    return n;
+                }
+                var builder = ImmutableArray.CreateBuilder<PhonemeOverrideDoc>(n.PhonemeOverrides.Length);
+                bool changed = false;
+                for (int i = 0; i < n.PhonemeOverrides.Length; i++) {
+                    var o = n.PhonemeOverrides[i];
+                    var cleared = o with {
+                        Offset = null,
+                        PreutterDelta = null,
+                        OverlapDelta = null,
+                        AttackTimeDelta = null,
+                        ReleaseTimeDelta = null,
+                    };
+                    if (cleared != o) {
+                        changed = true;
+                    }
+                    builder.Add(cleared);
+                }
+                return changed ? n with { PhonemeOverrides = builder.MoveToImmutable() } : n;
+            });
         public override string ToString() => "Clear phoneme timing";
     }
 
     public class ChangePhonemeAliasCommand : NoteCommand {
         readonly UNote note;
         readonly int index;
-        readonly string oldAlias;
         readonly string? newAlias;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
@@ -639,18 +489,12 @@ namespace OpenUtau.Core {
         public ChangePhonemeAliasCommand(UVoicePart part, UNote note, int index, string? alias) : base(part, note) {
             this.note = note;
             this.index = index;
-            var o = this.note.GetPhonemeOverride(index);
-            oldAlias = o.phoneme;
             newAlias = alias;
         }
-
-        public override void Execute() {
-            var o = note.GetPhonemeOverride(index);
-            o.phoneme = string.IsNullOrWhiteSpace(newAlias) ? null : newAlias;
-        }
-        public override void Unexecute() {
-            var o = note.GetPhonemeOverride(index);
-            o.phoneme = string.IsNullOrWhiteSpace(oldAlias) ? null : oldAlias;
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            string? aliasVal = string.IsNullOrWhiteSpace(newAlias) ? null : newAlias;
+            return ProjectDocReducers.UpdateNotePhonemeOverride(doc, Part.Id, note.Id, index,
+                o => o with { Phoneme = aliasVal });
         }
         public override string ToString() => "Change phoneme alias";
     }

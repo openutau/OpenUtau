@@ -61,7 +61,7 @@ namespace OpenUtau.App.ViewModels {
     public partial class MainWindowViewModel : ViewModelBase, ICmdSubscriber {
         public string Title => !ProjectSaved
             ? $"{AppVersion}"
-            : $"{(DocManager.Inst.ChangesSaved ? "" : "*")}{AppVersion} [{DocManager.Inst.Project.FilePath}]";
+            : $"{(DocManager.Inst.ChangesSaved ? "" : "*")}{AppVersion} [{DocManager.Inst.ProjectDoc.FilePath}]";
         public double Width => Preferences.Default.MainWindowSize.Width;
         public double Height => Preferences.Default.MainWindowSize.Height;
 
@@ -88,7 +88,7 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial bool HasWarnings { get; set; }
 
         [Reactive] public partial string ClearCacheHeader { get; set; }
-        public bool ProjectSaved => !string.IsNullOrEmpty(DocManager.Inst.Project.FilePath) && DocManager.Inst.Project.Saved;
+        public bool ProjectSaved => !string.IsNullOrEmpty(DocManager.Inst.ProjectDoc.FilePath) && DocManager.Inst.ProjectDoc.Saved;
         public string AppVersion {
             get {
                 Version? version = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version;

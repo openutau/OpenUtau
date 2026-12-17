@@ -62,7 +62,7 @@ namespace OpenUtau.Core.DiffSinger {
                     .RunAsync(() => LoadPartUpdates(project, part, ct), ct)
                     .ConfigureAwait(false);
                 if (updates.Count > 0 && !ct.IsCancellationRequested) {
-                    DocManager.Inst.ExecuteCmd(new RealCurvesUpdatedNotification(part, updates));
+                    DocManager.Inst.Post(new RealCurvesUpdatedNotification(part, updates));
                 }
             } catch (OperationCanceledException) {
             } catch (Exception e) {
@@ -82,14 +82,25 @@ namespace OpenUtau.Core.DiffSinger {
             UVoicePart part,
             CancellationToken cancellationToken) {
             RenderPhrase[] phrases;
-            lock (project) {
-                if (!project.parts.Contains(part) ||
-                    part.trackNo < 0 ||
-                    part.trackNo >= project.tracks.Count ||
-                    project.tracks[part.trackNo].RendererSettings.Renderer is not DiffSingerRenderer) {
+            if (AppSession.Current.DocStore.TryGetForProject(project, out var doc)) {
+                if (!doc.TryGetPart(part.Id, out var partDoc) ||
+                    doc.GetTrackByNo(partDoc.TrackNo) == null) {
                     return Array.Empty<RealCurveUpdate>();
                 }
                 phrases = AppSession.Current.WorkGraph.GetRenderPhrases(part).ToArray();
+                if (!phrases.Any(p => p.renderer is DiffSingerRenderer)) {
+                    return Array.Empty<RealCurveUpdate>();
+                }
+            } else {
+                lock (project) {
+                    if (!project.parts.Contains(part) ||
+                        part.trackNo < 0 ||
+                        part.trackNo >= project.tracks.Count ||
+                        project.tracks[part.trackNo].RendererSettings.Renderer is not DiffSingerRenderer) {
+                        return Array.Empty<RealCurveUpdate>();
+                    }
+                    phrases = AppSession.Current.WorkGraph.GetRenderPhrases(part).ToArray();
+                }
             }
             if (phrases.Length == 0) {
                 return Array.Empty<RealCurveUpdate>();

@@ -90,6 +90,7 @@ namespace OpenUtau.App.Controls {
                             header.ViewModel.ManuallyRaise();
                         }
                     }
+                    Core.DocManager.Inst.SyncProjectDoc();
                 });
             MessageBus.Current.Listen<TracksMuteEvent>()
                 .Subscribe(e => {
@@ -103,6 +104,7 @@ namespace OpenUtau.App.Controls {
                             }
                         }
                     }
+                    Core.DocManager.Inst.SyncProjectDoc();
                 });
             MessageBus.Current.Listen<MixFxChangedNotification>()
                 .Subscribe(e => {

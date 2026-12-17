@@ -87,8 +87,17 @@ namespace OpenUtau.Core.DawIntegration {
             if (!MixPlanner.TryGetPartPlacements(planner, part, placements, out var pcmList)) {
                 return false;
             }
-            int start = MsToInterleavedIndex(project.timeAxis.TickPosToMsPos(part.position));
-            int end = MsToInterleavedIndex(project.timeAxis.TickPosToMsPos(part.End));
+            double startMs, endMs;
+            if (Execution.AppSession.Current.DocStore.TryGetForProject(project, out var doc) &&
+                doc.TryGetPart(part.Id, out var partDoc)) {
+                startMs = doc.TimeAxis.TickPosToMsPos(partDoc.Position);
+                endMs = doc.TimeAxis.TickPosToMsPos(partDoc.End);
+            } else {
+                startMs = project.timeAxis.TickPosToMsPos(part.position);
+                endMs = project.timeAxis.TickPosToMsPos(part.End);
+            }
+            int start = MsToInterleavedIndex(startMs);
+            int end = MsToInterleavedIndex(endMs);
             int count = end - start;
             if (count <= 0) {
                 return false;

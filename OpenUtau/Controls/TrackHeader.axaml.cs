@@ -265,7 +265,7 @@ namespace OpenUtau.App.Controls {
             if (e.InitialPressMouseButton == MouseButton.Left && canvas != null) {
                 Cursor = null;
                 Point point = e.GetPosition(canvas);
-                int tracksMaxIdx = DocManager.Inst.Project.tracks.Count - 1;
+                int tracksMaxIdx = DocManager.Inst.ProjectDoc.Tracks.Length - 1;
                 double sizeHidden = Math.Abs(Offset.Y);
                 if (track != null) {
                     bool isAboveCenter = Canvas.GetTop(this) + TrackHeight / 2 > point.Y;
@@ -292,7 +292,7 @@ namespace OpenUtau.App.Controls {
             if (pointer.Properties.IsLeftButtonPressed && e.Pointer.Captured == control && canvas?.TrackMover != null) {
                 canvas.TrackMover.IsVisible = true;
                 Cursor = ViewConstants.cursorSizeNS;
-                double maxHeight = DocManager.Inst.Project.tracks.Count * TrackHeight;
+                double maxHeight = DocManager.Inst.ProjectDoc.Tracks.Length * TrackHeight;
                 Point point = e.GetPosition(canvas);
                 double offset = Math.Abs(Offset.Y);
                 double leftOver = offset % TrackHeight;

@@ -378,7 +378,7 @@ namespace OpenUtau.App.ViewModels {
                     result.hitDepth = true;
                 }
 
-                vibrato.GetPeriodStartEnd(DocManager.Inst.Project, note, out var periodStartPos, out var periodEndPos);
+                vibrato.GetPeriodStartEnd(DocManager.Inst.ProjectDoc.TimeAxis, note, out var periodStartPos, out var periodEndPos);
                 Point periodStart = viewModel.TickToneToPoint(periodStartPos);
                 Point periodEnd = viewModel.TickToneToPoint(periodEndPos);
                 if (Math.Abs(mousePos.Y - periodEnd.Y) < viewModel.TrackHeight / 6) {

@@ -396,8 +396,7 @@ namespace OpenUtau.Core.Pipeline {
     /// <summary>
     /// Everything the phrase build reads, copied off the live document on the
     /// UI thread. The builder consumes it on a background thread and never
-    /// touches the document; the document keeps its back-reference slot
-    /// (<see cref="UVoicePart.renderPhrases"/>) filled from the result.
+    /// touches the document; results are published to <see cref="WorkGraph.WorkGraphEngine"/>.
     /// </summary>
     public sealed class PhraseSource {
         public readonly Guid PartId;

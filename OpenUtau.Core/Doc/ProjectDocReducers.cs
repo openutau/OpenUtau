@@ -82,9 +82,43 @@ namespace OpenUtau.Core.Doc {
             return doc with { TimeAxis = timeAxis };
         }
 
+        public static ProjectDoc RemoveTimeSignature(ProjectDoc doc, int barPosition) {
+            ArgumentNullException.ThrowIfNull(doc);
+            if (barPosition == 0) {
+                return doc;
+            }
+            int idx = -1;
+            for (int i = 0; i < doc.TimeAxis.TimeSignatures.Length; i++) {
+                if (doc.TimeAxis.TimeSignatures[i].BarPosition == barPosition) {
+                    idx = i;
+                    break;
+                }
+            }
+            if (idx < 0) {
+                return doc;
+            }
+            var timeSigs = doc.TimeAxis.TimeSignatures.RemoveAt(idx);
+            var timeAxis = TimeAxisDoc.Create(doc.TimeAxis.Resolution, timeSigs, doc.TimeAxis.Tempos);
+            return doc with { TimeAxis = timeAxis };
+        }
+
         public static ProjectDoc SetKey(ProjectDoc doc, int key) {
             ArgumentNullException.ThrowIfNull(doc);
             return doc.Key == key ? doc : doc with { Key = key };
+        }
+
+        public static ProjectDoc ConfigureExpressions(
+            ProjectDoc doc,
+            ImmutableArray<KeyValuePair<string, ExpressionDescriptorDoc>> projectExpressions,
+            Guid? trackId = null,
+            ImmutableArray<ExpressionDescriptorDoc>? trackExpressions = null) {
+            ArgumentNullException.ThrowIfNull(doc);
+            var next = doc with { Expressions = projectExpressions };
+            if (trackId.HasValue && trackExpressions.HasValue) {
+                var trackExps = trackExpressions.Value;
+                next = UpdateTrack(next, trackId.Value, t => t with { TrackExpressions = trackExps });
+            }
+            return next;
         }
 
         // --- Tracks ---
@@ -94,6 +128,106 @@ namespace OpenUtau.Core.Doc {
             ArgumentNullException.ThrowIfNull(track);
             var normalized = track with { TrackNo = doc.Tracks.Length };
             return doc with { Tracks = doc.Tracks.Add(normalized) };
+        }
+
+        public static ProjectDoc InsertTrack(ProjectDoc doc, TrackDoc track, int index) {
+            ArgumentNullException.ThrowIfNull(doc);
+            ArgumentNullException.ThrowIfNull(track);
+            int insertAt = index >= 0 && index < doc.Tracks.Length ? index : doc.Tracks.Length;
+            var nextTracks = ImmutableArray.CreateBuilder<TrackDoc>(doc.Tracks.Length + 1);
+            for (int i = 0; i < insertAt; i++) {
+                var t = doc.Tracks[i];
+                nextTracks.Add(t.TrackNo == i ? t : t with { TrackNo = i });
+            }
+            nextTracks.Add(track.TrackNo == insertAt ? track : track with { TrackNo = insertAt });
+            for (int i = insertAt; i < doc.Tracks.Length; i++) {
+                var t = doc.Tracks[i];
+                int newNo = i + 1;
+                nextTracks.Add(t.TrackNo == newNo ? t : t with { TrackNo = newNo });
+            }
+            var nextParts = ImmutableArray.CreateBuilder<PartDoc>(doc.Parts.Length);
+            bool partsChanged = false;
+            for (int i = 0; i < doc.Parts.Length; i++) {
+                var p = doc.Parts[i];
+                if (p.TrackNo >= insertAt) {
+                    nextParts.Add(p with { TrackNo = p.TrackNo + 1 });
+                    partsChanged = true;
+                } else {
+                    nextParts.Add(p);
+                }
+            }
+            return doc with {
+                Tracks = nextTracks.MoveToImmutable(),
+                Parts = partsChanged ? nextParts.MoveToImmutable() : doc.Parts,
+            };
+        }
+
+        public static ProjectDoc SwapTracks(ProjectDoc doc, int indexA, int indexB) {
+            ArgumentNullException.ThrowIfNull(doc);
+            if (indexA == indexB || indexA < 0 || indexB < 0 ||
+                indexA >= doc.Tracks.Length || indexB >= doc.Tracks.Length) {
+                return doc;
+            }
+            var trackA = doc.Tracks[indexA];
+            var trackB = doc.Tracks[indexB];
+            var nextTracks = doc.Tracks
+                .SetItem(indexA, trackB with { TrackNo = indexA })
+                .SetItem(indexB, trackA with { TrackNo = indexB });
+            var nextParts = ImmutableArray.CreateBuilder<PartDoc>(doc.Parts.Length);
+            bool partsChanged = false;
+            for (int i = 0; i < doc.Parts.Length; i++) {
+                var p = doc.Parts[i];
+                if (p.TrackNo == indexA) {
+                    nextParts.Add(p with { TrackNo = indexB });
+                    partsChanged = true;
+                } else if (p.TrackNo == indexB) {
+                    nextParts.Add(p with { TrackNo = indexA });
+                    partsChanged = true;
+                } else {
+                    nextParts.Add(p);
+                }
+            }
+            return doc with {
+                Tracks = nextTracks,
+                Parts = partsChanged ? nextParts.MoveToImmutable() : doc.Parts,
+            };
+        }
+
+        public static ProjectDoc MoveTrack(ProjectDoc doc, int oldIndex, int newIndex) {
+            ArgumentNullException.ThrowIfNull(doc);
+            if (oldIndex == newIndex || oldIndex < 0 || newIndex < 0 ||
+                oldIndex >= doc.Tracks.Length || newIndex >= doc.Tracks.Length) {
+                return doc;
+            }
+            var list = new List<TrackDoc>(doc.Tracks);
+            var item = list[oldIndex];
+            list.RemoveAt(oldIndex);
+            list.Insert(newIndex, item);
+
+            var remap = new int[doc.Tracks.Length];
+            var nextTracks = ImmutableArray.CreateBuilder<TrackDoc>(list.Count);
+            for (int i = 0; i < list.Count; i++) {
+                var t = list[i];
+                if (t.TrackNo >= 0 && t.TrackNo < remap.Length) {
+                    remap[t.TrackNo] = i;
+                }
+                nextTracks.Add(t.TrackNo == i ? t : t with { TrackNo = i });
+            }
+            var nextParts = ImmutableArray.CreateBuilder<PartDoc>(doc.Parts.Length);
+            bool partsChanged = false;
+            for (int i = 0; i < doc.Parts.Length; i++) {
+                var p = doc.Parts[i];
+                if (p.TrackNo >= 0 && p.TrackNo < remap.Length && remap[p.TrackNo] != p.TrackNo) {
+                    nextParts.Add(p with { TrackNo = remap[p.TrackNo] });
+                    partsChanged = true;
+                } else {
+                    nextParts.Add(p);
+                }
+            }
+            return doc with {
+                Tracks = nextTracks.MoveToImmutable(),
+                Parts = partsChanged ? nextParts.MoveToImmutable() : doc.Parts,
+            };
         }
 
         public static ProjectDoc RemoveTrack(ProjectDoc doc, Guid trackId) {
@@ -166,10 +300,60 @@ namespace OpenUtau.Core.Doc {
                 p.Duration == duration ? p : p with { Duration = duration });
         }
 
+        public static ProjectDoc RenamePart(ProjectDoc doc, Guid partId, string name) {
+            return UpdatePart(doc, partId, p =>
+                p.Name == name ? p : p with { Name = name });
+        }
+
+        public static ProjectDoc ReplacePart(ProjectDoc doc, Guid oldPartId, PartDoc newPart) {
+            ArgumentNullException.ThrowIfNull(doc);
+            ArgumentNullException.ThrowIfNull(newPart);
+            int idx = IndexOfPart(doc.Parts, oldPartId);
+            return idx < 0 ? doc : doc with { Parts = doc.Parts.SetItem(idx, newPart) };
+        }
+
+        public static ProjectDoc ResizeVoicePart(ProjectDoc doc, Guid partId, int deltaDur, bool fromStart) {
+            ArgumentNullException.ThrowIfNull(doc);
+            if (deltaDur == 0) {
+                return doc;
+            }
+            return UpdateVoicePart(doc, partId, vp => {
+                if (!fromStart) {
+                    return vp with { Duration = vp.Duration + deltaDur };
+                }
+                var notes = ImmutableArray.CreateBuilder<NoteDoc>(vp.Notes.Length);
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    var n = vp.Notes[i];
+                    notes.Add(n with { Position = n.Position + deltaDur });
+                }
+                var curves = ImmutableArray.CreateBuilder<CurveDoc>(vp.Curves.Length);
+                for (int i = 0; i < vp.Curves.Length; i++) {
+                    var c = vp.Curves[i];
+                    var xs = ImmutableArray.CreateBuilder<int>(c.Xs.Length);
+                    for (int j = 0; j < c.Xs.Length; j++) {
+                        xs.Add(c.Xs[j] + deltaDur);
+                    }
+                    curves.Add(c with { Xs = xs.MoveToImmutable() });
+                }
+                return vp with {
+                    Position = vp.Position - deltaDur,
+                    Duration = vp.Duration + deltaDur,
+                    Notes = notes.MoveToImmutable(),
+                    Curves = curves.MoveToImmutable(),
+                };
+            });
+        }
+
         public static ProjectDoc UpdateVoicePart(ProjectDoc doc, Guid partId, Func<VoicePartDoc, VoicePartDoc> transform) {
             ArgumentNullException.ThrowIfNull(doc);
             ArgumentNullException.ThrowIfNull(transform);
             return UpdatePart(doc, partId, p => p is VoicePartDoc vp ? transform(vp) : p);
+        }
+
+        public static ProjectDoc UpdateWavePart(ProjectDoc doc, Guid partId, Func<WavePartDoc, WavePartDoc> transform) {
+            ArgumentNullException.ThrowIfNull(doc);
+            ArgumentNullException.ThrowIfNull(transform);
+            return UpdatePart(doc, partId, p => p is WavePartDoc wp ? transform(wp) : p);
         }
 
         // --- Notes ---
@@ -237,6 +421,32 @@ namespace OpenUtau.Core.Doc {
             });
         }
 
+        public static ProjectDoc ResizeNotes(ProjectDoc doc, Guid partId, IReadOnlySet<Guid> noteIds, int deltaDur) {
+            ArgumentNullException.ThrowIfNull(doc);
+            ArgumentNullException.ThrowIfNull(noteIds);
+            if (noteIds.Count == 0 || deltaDur == 0) {
+                return doc;
+            }
+            return UpdateVoicePart(doc, partId, vp => {
+                var list = new List<NoteDoc>(vp.Notes.Length);
+                bool changed = false;
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    var n = vp.Notes[i];
+                    if (noteIds.Contains(n.Id)) {
+                        list.Add(n with { Duration = n.Duration + deltaDur });
+                        changed = true;
+                    } else {
+                        list.Add(n);
+                    }
+                }
+                if (!changed) {
+                    return vp;
+                }
+                list.Sort(CompareNotes);
+                return vp with { Notes = list.ToImmutableArray() };
+            });
+        }
+
         public static ProjectDoc UpdateNote(ProjectDoc doc, Guid partId, Guid noteId, Func<NoteDoc, NoteDoc> transform) {
             ArgumentNullException.ThrowIfNull(transform);
             return UpdateVoicePart(doc, partId, vp => {
@@ -256,6 +466,36 @@ namespace OpenUtau.Core.Doc {
                 list[idx] = updated;
                 list.Sort(CompareNotes);
                 return vp with { Notes = list.ToImmutableArray() };
+            });
+        }
+
+        public static ProjectDoc UpdateNotePhonemeOverride(
+            ProjectDoc doc,
+            Guid partId,
+            Guid noteId,
+            int phonemeIndex,
+            Func<PhonemeOverrideDoc, PhonemeOverrideDoc> transform) {
+            ArgumentNullException.ThrowIfNull(transform);
+            return UpdateNote(doc, partId, noteId, note => {
+                int idx = -1;
+                for (int i = 0; i < note.PhonemeOverrides.Length; i++) {
+                    if (note.PhonemeOverrides[i].Index == phonemeIndex) {
+                        idx = i;
+                        break;
+                    }
+                }
+                var current = idx >= 0
+                    ? note.PhonemeOverrides[idx]
+                    : new PhonemeOverrideDoc(phonemeIndex, null, null, null, null, null, null);
+                var updated = transform(current);
+                if (idx >= 0) {
+                    return updated == current
+                        ? note
+                        : note with { PhonemeOverrides = note.PhonemeOverrides.SetItem(idx, updated) };
+                }
+                return updated == current
+                    ? note
+                    : note with { PhonemeOverrides = note.PhonemeOverrides.Add(updated) };
             });
         }
 

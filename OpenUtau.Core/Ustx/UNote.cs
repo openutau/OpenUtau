@@ -275,21 +275,16 @@ namespace OpenUtau.Core.Ustx {
     }
     public class ChangeNotePhonemizerCommand : NoteCommand {
         public readonly string? newOverride;
-        public readonly string? oldOverride;
         public readonly UNote _note;
 
         public ChangeNotePhonemizerCommand(UVoicePart part, UNote note, string? newOverride) : base(part, note) {
             this._note = note;
             this.newOverride = newOverride;
-            this.oldOverride = note.PhonemizerOverride;
         }
         public override string ToString() => "Change note phonemizer";
-        public override void Execute() {
-            _note.PhonemizerOverride = newOverride;
-        }
-        public override void Unexecute() {
-            _note.PhonemizerOverride = oldOverride;
-        }
+        public override Doc.ProjectDoc Reduce(Doc.ProjectDoc doc) =>
+            Doc.ProjectDocReducers.UpdateNote(doc, Part.Id, _note.Id,
+                n => n.PhonemizerOverride == newOverride ? n : n with { PhonemizerOverride = newOverride });
     }
     public class UVibrato {
         // Vibrato percentage of note length.
@@ -435,7 +430,14 @@ namespace OpenUtau.Core.Ustx {
         }
 
         public void GetPeriodStartEnd(UProject project, UNote note, out Vector2 start, out Vector2 end) {
-            float periodTick = project.timeAxis.TicksBetweenMsPos(note.PositionMs, note.PositionMs + period);
+            GetPeriodStartEnd(project.timeAxis.TicksBetweenMsPos(note.PositionMs, note.PositionMs + period), note, out start, out end);
+        }
+
+        public void GetPeriodStartEnd(Doc.TimeAxisDoc timeAxis, UNote note, out Vector2 start, out Vector2 end) {
+            GetPeriodStartEnd(timeAxis.TicksBetweenMsPos(note.PositionMs, note.PositionMs + period), note, out start, out end);
+        }
+
+        private void GetPeriodStartEnd(float periodTick, UNote note, out Vector2 start, out Vector2 end) {
             float shiftTick = periodTick * shift / 100f;
             start = new Vector2(
                 note.position + note.duration * NormalizedStart + shiftTick,

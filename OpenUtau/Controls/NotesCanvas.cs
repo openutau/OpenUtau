@@ -172,7 +172,6 @@ namespace OpenUtau.App.Controls {
         private Geometry pointGeometry;
 
         private bool showGhostNotes = true;
-        private List<UPart> partsOnOtherTracks = new List<UPart>();
 
         public NotesCanvas() {
             ClipToBounds = true;
@@ -212,13 +211,7 @@ namespace OpenUtau.App.Controls {
 
         void RefreshGhostNotes() {
             showGhostNotes = Convert.ToBoolean(Preferences.Default.ShowGhostNotes);
-            if (Part == null || !showGhostNotes) {
-                return;
-            }
-            // The piano roll scrolls over the whole track, so any part on another track can come into view.
-            partsOnOtherTracks = DocManager.Inst.Project.parts
-                .Where(other => other.trackNo != Part.trackNo)
-                .ToList();
+            InvalidateVisual();
         }
 
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change) {
@@ -381,22 +374,24 @@ namespace OpenUtau.App.Controls {
                 playbackSeekPending = false;
                 UpdatePlaybackHighlight(seek);
 
+                var session = Core.Execution.AppSession.Current;
+                var doc = session.DocStore.Doc;
                 if (showGhostNotes) {
-                foreach (UPart otherPart in partsOnOtherTracks) {
-                    if (otherPart is UVoicePart otherVoicePart) {
-                        var xOffset = otherVoicePart.position - Part.position;
-                        // Skip whole parts out of view rather than each of their notes.
-                        if (xOffset + otherVoicePart.Duration <= leftTick || rightTick <= xOffset) {
-                            continue;
-                        }
-                        var brush = ThemeManager.NeutralAccentBrushSemi;
-                        if (otherVoicePart.trackNo >= 0) {
-                            var track = DocManager.Inst.Project.tracks[otherVoicePart.trackNo];
-                            brush = ThemeManager.GetTrackColor(track.TrackColor).AccentColorLightSemi;
-                        }
+                    foreach (var otherPart in doc.Parts) {
+                        if (otherPart is Core.Doc.VoicePartDoc otherVoicePart && otherVoicePart.TrackNo != Part.trackNo) {
+                            var xOffset = otherVoicePart.Position - Part.position;
+                            // Skip whole parts out of view rather than each of their notes.
+                            if (xOffset + otherVoicePart.Duration <= leftTick || rightTick <= xOffset) {
+                                continue;
+                            }
+                            var brush = ThemeManager.NeutralAccentBrushSemi;
+                            var track = doc.GetTrackByNo(otherVoicePart.TrackNo);
+                            if (track != null) {
+                                brush = ThemeManager.GetTrackColor(track.TrackColor).AccentColorLightSemi;
+                            }
 
-                            foreach (var note in otherVoicePart.notes) {
-                                if (note.LeftBound + xOffset >= rightTick || note.RightBound + xOffset <= leftTick) {
+                            foreach (var note in otherVoicePart.Notes) {
+                                if (note.Position + xOffset >= rightTick || note.End + xOffset <= leftTick) {
                                     continue;
                                 }
                                 RenderGhostNote(note, viewModel, context, xOffset, brush);
@@ -407,13 +402,13 @@ namespace OpenUtau.App.Controls {
 
                 RenderOutsideOpenPart(viewModel, context);
                 RenderOtherPartsOnTrack(viewModel, context, leftTick, rightTick);
-                var session = Core.Execution.AppSession.Current;
-                var partLayout = session.WorkGraph.GetOrBuildNoteLayout(session.DocStore.Doc, Part.Id);
+                var partLayout = session.WorkGraph.GetOrBuildNoteLayout(doc, Part.Id);
+                var partPhonemes = session.WorkGraph.GetLivePhonemes(Part);
                 foreach (var note in Part.notes) {
                     if (note.LeftBound >= rightTick || note.RightBound <= leftTick) {
                         continue;
                     }
-                    RenderNoteBody(note, Part, viewModel, context, partLayout);
+                    RenderNoteBody(note, viewModel, context, partLayout, partPhonemes);
                 }
                 if (ShowFinalPitch && !hidePitch) {
                     RenderFinalPitch(leftTick, rightTick, viewModel, context);
@@ -573,12 +568,13 @@ namespace OpenUtau.App.Controls {
                 }
                 var session = Core.Execution.AppSession.Current;
                 var otherLayout = session.WorkGraph.GetOrBuildNoteLayout(session.DocStore.Doc, other.Id);
+                var otherPhonemes = session.WorkGraph.GetLivePhonemes(other);
                 using var moved = context.PushTransform(Matrix.CreateTranslation(offset * TickWidth, 0));
                 foreach (var note in other.notes) {
                     if (note.LeftBound + offset >= rightTick || note.RightBound + offset <= leftTick) {
                         continue;
                     }
-                    RenderNoteBody(note, other, viewModel, context, otherLayout);
+                    RenderNoteBody(note, viewModel, context, otherLayout, otherPhonemes);
                 }
             }
         }
@@ -591,10 +587,10 @@ namespace OpenUtau.App.Controls {
 
         private void RenderNoteBody(
                 UNote note,
-                UVoicePart part,
                 NotesViewModel viewModel,
                 DrawingContext context,
-                Core.WorkGraph.PartNoteLayout? layout = null) {
+                Core.WorkGraph.PartNoteLayout? layout,
+                Core.WorkGraph.LivePhonemeSnapshot phonemes) {
             Point leftTop = viewModel.TickToneToPoint(note.position, note.AdjustedTone);
             leftTop = leftTop.WithX(leftTop.X + 1).WithY(Math.Round(leftTop.Y + 1));
             Size size = viewModel.TickToneToSize(note.duration, 1);
@@ -603,22 +599,11 @@ namespace OpenUtau.App.Controls {
             Point rightBottom = new Point(leftTop.X + size.Width, leftTop.Y + size.Height);
             bool hasError = IsNoteError(note, layout);
 
-            // Check for Phoneme Errors (mimicking PhonemeCanvas behavior)
-            if (!hasError && part.phonemes != null) {
-                int phonemeCount = 0;
-                foreach (var p in part.phonemes) {
-                    if (p.Parent == note) {
-                        phonemeCount++;
-                        // If any attached phoneme has an error, the whole note is flagged
-                        if (p.Error) {
-                            hasError = true;
-                            break;
-                        }
-                    }
-                }
-                // Edge Case: If the note is not a continuation/rest but generated 0 phonemes, 
-                // it means the phonemizer completely failed to process the lyric.
-                if (!hasError && phonemeCount == 0 && !note.lyric.StartsWith("+") && !note.lyric.StartsWith("-")) {
+            // Check for Phoneme Errors (O(1) via WorkGraph LivePhonemeSnapshot)
+            if (!hasError) {
+                if (phonemes.TryGetNoteStatus(note.Id, out _, out bool phonemeError)) {
+                    hasError = phonemeError;
+                } else if (!note.lyric.StartsWith("+") && !note.lyric.StartsWith("-")) {
                     hasError = true;
                 }
             }
@@ -737,15 +722,15 @@ namespace OpenUtau.App.Controls {
             }
         }
 
-        private void RenderGhostNote(UNote note, NotesViewModel viewModel, DrawingContext context, int partOffset, IBrush brush) {
+        private void RenderGhostNote(Core.Doc.NoteDoc note, NotesViewModel viewModel, DrawingContext context, int partOffset, IBrush brush) {
             // REVIEW should ghost note be smaller?
             double relativeSize = 0.5d;
             double height = TrackHeight * relativeSize;
             double yOffset = Math.Floor(height * 0.5f);
-            Point leftTop = viewModel.TickToneToPoint(partOffset + note.position, note.AdjustedTone);
+            Point leftTop = viewModel.TickToneToPoint(partOffset + note.Position, note.AdjustedTone);
             leftTop = leftTop.WithX(leftTop.X + 1).WithY(Math.Round(leftTop.Y + 1 + yOffset));
 
-            Size size = viewModel.TickToneToSize(note.duration, relativeSize);
+            Size size = viewModel.TickToneToSize(note.Duration, relativeSize);
             size = size.WithWidth(size.Width - 1).WithHeight(Math.Floor(size.Height - 2));
 
             Point rightBottom = new Point(leftTop.X + size.Width, leftTop.Y + size.Height);
@@ -879,7 +864,7 @@ namespace OpenUtau.App.Controls {
             using (var state = context.PushTransform(Matrix.CreateTranslation(fadeOut))) {
                 context.DrawGeometry(pen.Brush, pen, pointGeometry);
             }
-            vibrato.GetPeriodStartEnd(DocManager.Inst.Project, note, out var periodStartPos, out var periodEndPos);
+            vibrato.GetPeriodStartEnd(DocManager.Inst.ProjectDoc.TimeAxis, note, out var periodStartPos, out var periodEndPos);
             Point periodStart = viewModel.TickToneToPoint(periodStartPos);
             Point periodEnd = viewModel.TickToneToPoint(periodEndPos);
             float height = (float)TrackHeight / 3;

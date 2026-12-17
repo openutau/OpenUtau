@@ -13,6 +13,7 @@ namespace OpenUtau.Core.DawIntegration {
     /// </summary>
     public static class DawTrackIds {
         public static string Of(UTrack track) => track.Id.ToString("D");
+        public static string Of(Doc.TrackDoc track) => track.Id.ToString("D");
     }
 
     /// <summary>

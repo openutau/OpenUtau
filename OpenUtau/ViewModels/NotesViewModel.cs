@@ -146,9 +146,9 @@ namespace OpenUtau.App.ViewModels {
 
             Keys = new List<MenuItemViewModel>();
             SetKeyCommand = ReactiveCommand.Create<int>(key => {
-                DocManager.Inst.StartUndoGroup("command.project.key");
-                DocManager.Inst.ExecuteCmd(new KeyCommand(Project, key));
-                DocManager.Inst.EndUndoGroup();
+                DocManager.Inst.ExecuteDocEdit(
+                    doc => Core.Doc.ProjectDocReducers.SetKey(doc, key),
+                    nameKey: "command.project.key");
                 UpdateKey();
             });
 
@@ -943,7 +943,7 @@ namespace OpenUtau.App.ViewModels {
 
         public void PasteNotes() {
             if (Part != null && DocManager.Inst.NotesClipboard != null && DocManager.Inst.NotesClipboard.Count > 0) {
-                int snapUnit = DocManager.Inst.Project.resolution * 4 / SnapDiv;
+                int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / SnapDiv;
                 int left = (DocManager.Inst.playPosTick / snapUnit) * snapUnit;
                 int minPosition = DocManager.Inst.NotesClipboard.Select(note => note.position).Min();
                 //If PlayPos is before the beginning of the part, don't paste.
@@ -984,7 +984,7 @@ namespace OpenUtau.App.ViewModels {
             }
 
             if (Part != null && DocManager.Inst.NotesClipboard != null && DocManager.Inst.NotesClipboard.Count > 0) {
-                int snapUnit = DocManager.Inst.Project.resolution * 4 / SnapDiv;
+                int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / SnapDiv;
                 int left = (DocManager.Inst.playPosTick / snapUnit) * snapUnit;
                 int minPosition = DocManager.Inst.NotesClipboard.Select(note => note.position).Min();
                 //If PlayPos is before the beginning of the part, don't paste.
@@ -1293,6 +1293,7 @@ namespace OpenUtau.App.ViewModels {
                     if (Part != null) {
                         LoadPortrait(Part, Project);
                     }
+                    UpdateKey();
                     OnPartModified();
                     RebuildPlaybackNoteIndex();
                     MessageBus.Current.SendMessage(new NotesRefreshEvent());

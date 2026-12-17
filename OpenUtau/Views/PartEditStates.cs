@@ -112,15 +112,16 @@ namespace OpenUtau.App.Views {
             var project = DocManager.Inst.Project;
             var tracksVm = vm.TracksViewModel;
 
+            int trackCount = DocManager.Inst.ProjectDoc.Tracks.Length;
             int deltaTrack = tracksVm.PointToTrackNo(point) - part.trackNo;
             int minDeltaTrack;
             int maxDeltaTrack;
             if (tracksVm.SelectedParts.Count > 0) {
                 minDeltaTrack = -tracksVm.SelectedParts.Select(p => p.trackNo).Min();
-                maxDeltaTrack = project.tracks.Count - 1 - tracksVm.SelectedParts.Select(p => p.trackNo).Max();
+                maxDeltaTrack = trackCount - 1 - tracksVm.SelectedParts.Select(p => p.trackNo).Max();
             } else {
                 minDeltaTrack = -part.trackNo;
-                maxDeltaTrack = project.tracks.Count - 1 - part.trackNo;
+                maxDeltaTrack = trackCount - 1 - part.trackNo;
             }
             deltaTrack = Math.Clamp(deltaTrack, minDeltaTrack, maxDeltaTrack);
 
