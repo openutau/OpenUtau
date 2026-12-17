@@ -507,9 +507,11 @@ namespace OpenUtau.Core.Ustx {
         /// Builds a part on the same timeline but backed by in-memory samples instead of the
         /// file on disk. Audio to notes uses it to run a stem separator first and hand the
         /// vocals-only audio to the recognizer without touching the project's audio.
+        /// The audio length comes from the samples, not from the source part: a separator may
+        /// return a different length or sample rate than the file it was given.
         /// </summary>
-        public static UWavePart FromSamples(UWavePart source, float[] samples, int channels, int sampleRate) {
-            return new UWavePart() {
+        public static UWavePart FromSamples(UWavePart source, UProject project, float[] samples, int channels, int sampleRate) {
+            var part = new UWavePart() {
                 position = source.position,
                 _filePath = source._filePath,
                 relativePath = source.relativePath,
@@ -517,13 +519,16 @@ namespace OpenUtau.Core.Ustx {
                 trim = source.trim,
                 fadein = source.fadein,
                 fadeout = source.fadeout,
-                fileDurationMs = source.fileDurationMs,
-                duration = source.duration,
-                channels = channels,
-                sampleRate = sampleRate,
+                channels = Math.Max(1, channels),
+                sampleRate = sampleRate > 0 ? sampleRate : 44100,
                 Samples = samples,
                 Peaks = Task.FromResult<Format.WavePeaks>(null),
             };
+            if (part.sampleRate > 0) {
+                part.fileDurationMs = samples.Length / (double)part.channels / part.sampleRate * 1000;
+            }
+            part.UpdateDuration(project);
+            return part;
         }
 
         private readonly object loadLockObj = new object();

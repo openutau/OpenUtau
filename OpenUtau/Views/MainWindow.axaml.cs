@@ -1923,7 +1923,8 @@ namespace OpenUtau.App.Views {
                         () => StemSeparator.SeparateVocalsAsync(separator, wavePart.FilePath, cts.Token));
                     try {
                         var audio = Wave.LoadStereoSamples(vocalsPath);
-                        detectPart = UWavePart.FromSamples(wavePart, audio.Samples, audio.Channels, audio.SampleRate);
+                        detectPart = UWavePart.FromSamples(wavePart, DocManager.Inst.Project,
+                            audio.Samples, audio.Channels, audio.SampleRate);
                         separated = vocalsPath;
                     } catch (Exception) {
                         StemSeparator.Cleanup(vocalsPath);
@@ -1935,7 +1936,9 @@ namespace OpenUtau.App.Views {
                 } catch (Exception e) {
                     // A broken separator must not block transcription; fall back to the mix.
                     Log.Error(e, "Stem separation failed, transcribing the original audio");
-                    _ = MessageBox.ShowError(this, e);
+                    // Wait for the dialog: the transcription continues below and would
+                    // otherwise update the progress box behind an open error window.
+                    await MessageBox.ShowError(this, e);
                     detectPart = wavePart;
                 }
             }

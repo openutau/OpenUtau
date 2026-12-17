@@ -151,6 +151,45 @@ namespace OpenUtau.Core {
         }
 
         [Fact]
+        public void SeveralMatchesAreAnError() {
+            var outDir = Path.Combine(root, "out");
+            Directory.CreateDirectory(outDir);
+            File.WriteAllBytes(Path.Combine(outDir, "a_vocals.wav"), new byte[] { 0 });
+            File.WriteAllBytes(Path.Combine(outDir, "b_vocals.wav"), new byte[] { 0 });
+
+            // Picking one of them would silently transcribe the wrong track.
+            var e = Assert.Throws<InvalidOperationException>(() => StemSeparator.FindResult(outDir, "*_vocals.wav"));
+            Assert.Contains("expected exactly one", e.Message);
+        }
+
+        [Fact]
+        public void ManifestCannotEscapeThePackage() {
+            File.WriteAllText(Path.Combine(root, "..", "escape-stem.yaml"), "name: Outside\ncommand: python3\n");
+            Assert.Null(StemSeparatorRegistry.Load(root, "escape", "../escape-stem.yaml"));
+        }
+
+        [Theory]
+        [InlineData("../outside/tool")]
+        [InlineData("/usr/bin/python3")]
+        public void CommandMustStayInThePackageOrOnPath(string command) {
+            WriteManifest("name: Sneaky\ncommand: python3\n");
+            var tool = StemSeparatorRegistry.Load(root, "sneaky", "stem-separator.yaml")!;
+
+            Assert.Throws<InvalidDataException>(() => tool.ResolveCommand(command));
+        }
+
+        [Fact]
+        public void ContainmentIsNotAPrefixMatch() {
+            var stems = Path.Combine(root, "stems");
+            var sibling = Path.Combine(root, "stems2");
+
+            // "stems2" starts with "stems" but is a different folder.
+            Assert.False(StemSeparatorRegistry.IsInside(stems, Path.Combine(sibling, "x", "out")));
+            Assert.True(StemSeparatorRegistry.IsInside(stems, Path.Combine(stems, "x", "out")));
+            Assert.True(StemSeparatorRegistry.IsInside(stems, Path.Combine(stems, "out")));
+        }
+
+        [Fact]
         public void RegistryKeepsOneToolPerPackage() {
             StemSeparatorRegistry.Clear();
             try {
