@@ -261,10 +261,10 @@ namespace OpenUtau.UiTest {
             var (first, second) = (parts[0], parts[1]);
             DocManager.Inst.ExecuteCmd(new SetPlayPosTickNotification(second.position + 240));
             HeadlessUi.Flush();
-            Assert.Same(first, notesVm.Part);
+            Assert.Equal(first.Id, notesVm.PartId);
             // The note under the playhead, for its highlight, is found in the other part too.
-            Assert.Same(second.notes.First(), notesVm.FindVoiceNoteAtTick(second.position + 240 - first.position));
-            Assert.Same(first.notes.First(), notesVm.FindVoiceNoteAtTick(240));
+            Assert.Equal(second.notes.First().Id, notesVm.FindVoiceNoteAtTick(second.position + 240 - first.position));
+            Assert.Equal(first.notes.First().Id, notesVm.FindVoiceNoteAtTick(240));
             Assert.Null(notesVm.FindVoiceNoteAtTick(second.position - 240 - first.position));
         });
 
