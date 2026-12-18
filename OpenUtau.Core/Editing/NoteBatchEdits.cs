@@ -715,18 +715,9 @@ namespace OpenUtau.Core.Editing {
             Func<ProjectDoc, ProjectDoc> reducer = current => ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
                 var updated = vp;
                 if (points.Count > 0 && pitdDescriptorDoc != null) {
-                    var mutableDesc = MutableProjectBridge.ToMutable(pitdDescriptorDoc);
-                    var existing = vp.FindCurve(Format.Ustx.PITD);
-                    var edited = existing != null
-                        ? MutableProjectBridge.ToMutable(existing, mutableDesc)
-                        : new UCurve(mutableDesc);
-                    foreach (var (x, y, lastX, lastY) in points) {
-                        edited.Set(x,
-                            (int)Math.Clamp(y, pitdDescriptorDoc.Min, pitdDescriptorDoc.Max),
-                            lastX,
-                            (int)Math.Clamp(lastY, pitdDescriptorDoc.Min, pitdDescriptorDoc.Max));
-                    }
-                    var nextCurve = MutableProjectBridge.FromMutable(edited);
+                    var nextCurve = CurveDoc.WithSegments(
+                        Format.Ustx.PITD, vp.FindCurve(Format.Ustx.PITD), points,
+                        pitdDescriptorDoc.DefaultValue, pitdDescriptorDoc.Min, pitdDescriptorDoc.Max);
                     int idx = -1;
                     for (int i = 0; i < updated.Curves.Length; i++) {
                         if (updated.Curves[i].Abbr == Format.Ustx.PITD) {
@@ -740,14 +731,22 @@ namespace OpenUtau.Core.Editing {
                 }
                 if (cleared.Count > 0 && current.TryGetExpression(Format.Ustx.RPIT, out _)) {
                     var existingMasked = vp.FindMaskedCurve(Format.Ustx.RPIT);
-                    var curve = existingMasked != null
-                        ? MutableProjectBridge.ToMutable(existingMasked)
-                        : new UMaskedCurve(Format.Ustx.RPIT);
+                    var curve = new UMaskedCurve(Format.Ustx.RPIT);
+                    if (existingMasked != null) {
+                        for (int i = 0; i < existingMasked.Runs.Length; i++) {
+                            curve.runs.Add(new UMaskedRun {
+                                x = existingMasked.Runs[i].X,
+                                ys = existingMasked.Runs[i].Ys.ToArray(),
+                            });
+                        }
+                    }
                     foreach (var (from, to) in cleared) {
                         curve.Clear(from, to);
                     }
                     curve.SetValues(rendered);
-                    var nextMasked = MutableProjectBridge.FromMutable(curve);
+                    var nextMasked = new MaskedCurveDoc(
+                        curve.abbr,
+                        curve.runs.Select(r => new MaskedRunDoc(r.x, r.ys.ToImmutableArray())).ToImmutableArray());
                     int idx = -1;
                     for (int i = 0; i < updated.MaskedCurves.Length; i++) {
                         if (updated.MaskedCurves[i].Abbr == Format.Ustx.RPIT) {

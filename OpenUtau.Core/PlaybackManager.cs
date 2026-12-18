@@ -384,7 +384,7 @@ namespace OpenUtau.Core {
                     playbackRangeEndTick = rangeEnd;
                     loopProjectOnPlaybackEnd = false;
                     Play(
-                        DocManager.Inst.Project,
+                        DocManager.Inst.ProjectDoc,
                         tick: tick == -1
                             ? ((playPos >= rangeStart && playPos < rangeEnd) ? playPos : rangeStart)
                             : tick,
@@ -396,7 +396,7 @@ namespace OpenUtau.Core {
                     // on selected notes; they must not fall through to project looping.
                     loopProjectOnPlaybackEnd = endTick == -1;
                     Play(
-                        DocManager.Inst.Project,
+                        DocManager.Inst.ProjectDoc,
                         tick: tick == -1 ? DocManager.Inst.playPosTick : tick,
                         endTick: endTick,
                         trackNo: trackNo);
@@ -405,10 +405,14 @@ namespace OpenUtau.Core {
         }
 
         public void Play(UProject project, int tick, int endTick = -1, int trackNo = -1) {
-            playbackEndTick = endTick == -1 ? project.EndTick : endTick;
+            Play(ResolveProjectDoc(project), tick, endTick, trackNo);
+        }
+
+        public void Play(Doc.ProjectDoc doc, int tick, int endTick = -1, int trackNo = -1) {
+            playbackEndTick = endTick == -1 ? doc.EndTick : endTick;
             if (AudioOutput.PlaybackState == PlaybackState.Paused) {
                 PlayingMaster = true;
-                metronomeEngine.StartPlayback(project.timeAxis, DocManager.Inst.playPosTick);
+                metronomeEngine.StartPlayback(doc.TimeAxis.CloneTimeAxis(), DocManager.Inst.playPosTick);
                 AudioOutput.Play();
                 // No pre-render here: the pass deferred during the pause must not replace the
                 // session this resume is reading from. It runs when playback stops.
@@ -417,7 +421,7 @@ namespace OpenUtau.Core {
             AudioOutput.Stop();
             StartingToPlay = true;
             PlayingMaster = true;
-            Render(project, tick, endTick, trackNo);
+            _ = RenderAsync(doc, tick, endTick, trackNo);
         }
 
         public void StopPlayback() {
@@ -473,22 +477,17 @@ namespace OpenUtau.Core {
             try { exportCancellation?.Cancel(); } catch (ObjectDisposedException) { }
         }
 
-        private void Render(UProject project, int tick, int endTick, int trackNo) {
-            _ = RenderAsync(project, tick, endTick, trackNo);
-        }
-
         private static Doc.ProjectDoc ResolveProjectDoc(UProject project) {
             return Execution.AppSession.Current.DocStore.TryGetForProject(project, out var doc)
                 ? doc
                 : Doc.MutableProjectBridge.FromMutable(project);
         }
 
-        private async Task RenderAsync(UProject project, int tick, int endTick, int trackNo) {
+        private async Task RenderAsync(Doc.ProjectDoc doc, int tick, int endTick, int trackNo) {
             CancellationToken passCt = default;
             try {
                 DocManager.Inst.Post(new WaveformReadyNotification());
 
-                var doc = ResolveProjectDoc(project);
                 var cts = Execution.WorkLanes.SwapCancellation(ref renderCancellation);
                 passCt = cts.Token;
                 RenderEngine engine = new RenderEngine(doc, startTick: tick, endTick: endTick, trackNo: trackNo);
@@ -551,13 +550,13 @@ namespace OpenUtau.Core {
             if (LoopPlayback) {
                 if (hasPlaybackRange) {
                     Play(
-                        DocManager.Inst.Project,
+                        DocManager.Inst.ProjectDoc,
                         tick: playbackRangeStartTick,
                         endTick: playbackRangeEndTick);
                     return;
                 }
                 if (loopProjectOnPlaybackEnd && DocManager.Inst.ProjectDoc.EndTick > 0) {
-                    Play(DocManager.Inst.Project, tick: 0);
+                    Play(DocManager.Inst.ProjectDoc, tick: 0);
                     return;
                 }
             }

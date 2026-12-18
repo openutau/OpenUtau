@@ -637,6 +637,172 @@ namespace OpenUtau.Core.Doc {
             }
             return (int)defaultValue;
         }
+
+        public static CurveDoc WithSegment(
+                string abbr, CurveDoc? existing, int x, int y, int lastX, int lastY,
+                float defaultValue, float min, float max, bool clamp = true) {
+            var xs = existing != null && !existing.Xs.IsDefault ? existing.Xs.ToList() : new List<int>();
+            var ys = existing != null && !existing.Ys.IsDefault ? existing.Ys.ToList() : new List<int>();
+            if (clamp) {
+                y = (int)Math.Clamp(y, min, max);
+                lastY = (int)Math.Clamp(lastY, min, max);
+            }
+            ApplySegment(xs, ys, x, y, lastX, lastY, (int)defaultValue);
+            return new CurveDoc(
+                abbr,
+                xs.ToImmutableArray(),
+                ys.ToImmutableArray(),
+                existing?.RealXs ?? default,
+                existing?.RealYs ?? default);
+        }
+
+        public static CurveDoc WithSegments(
+                string abbr, CurveDoc? existing, IEnumerable<(int x, int y, int lastX, int lastY)> segments,
+                float defaultValue, float min, float max, bool clamp = true) {
+            var xs = existing != null && !existing.Xs.IsDefault ? existing.Xs.ToList() : new List<int>();
+            var ys = existing != null && !existing.Ys.IsDefault ? existing.Ys.ToList() : new List<int>();
+            int def = (int)defaultValue;
+            foreach (var (x, y, lastX, lastY) in segments) {
+                int y1 = clamp ? (int)Math.Clamp(y, min, max) : y;
+                int lastY1 = clamp ? (int)Math.Clamp(lastY, min, max) : lastY;
+                ApplySegment(xs, ys, x, y1, lastX, lastY1, def);
+            }
+            return new CurveDoc(
+                abbr,
+                xs.ToImmutableArray(),
+                ys.ToImmutableArray(),
+                existing?.RealXs ?? default,
+                existing?.RealYs ?? default);
+        }
+
+        public static CurveDoc WithPaste(
+                string abbr, CurveDoc? existing, IReadOnlyList<int> pasteXsIn, IReadOnlyList<int> pasteYsIn,
+                float defaultValue, float min, float max) {
+            var xs = existing != null && !existing.Xs.IsDefault ? existing.Xs.ToList() : new List<int>();
+            var ys = existing != null && !existing.Ys.IsDefault ? existing.Ys.ToList() : new List<int>();
+            int def = (int)defaultValue;
+            var pasteXs = new List<int>(pasteXsIn.Count + 2);
+            var pasteYs = new List<int>(pasteYsIn.Count + 2);
+            int firstX = pasteXsIn[0] - Interval;
+            pasteXs.Add(firstX);
+            pasteYs.Add((int)Math.Clamp(SampleList(xs, ys, firstX, def), min, max));
+            for (int i = 0; i < pasteXsIn.Count; i++) {
+                pasteXs.Add(pasteXsIn[i]);
+                pasteYs.Add((int)Math.Clamp(pasteYsIn[i], min, max));
+            }
+            int lastX = pasteXsIn[pasteXsIn.Count - 1] + Interval;
+            pasteXs.Add(lastX);
+            pasteYs.Add((int)Math.Clamp(SampleList(xs, ys, lastX, def), min, max));
+
+            ApplySegment(xs, ys, pasteXs[0], pasteYs[0], pasteXs[0], pasteYs[0], def);
+            ApplySegment(xs, ys, pasteXs[^1], pasteYs[^1], pasteXs[^1], pasteYs[^1], def);
+            for (int i = 0; i < pasteXs.Count - 1; i++) {
+                ApplySegment(xs, ys, pasteXs[i + 1], pasteYs[i + 1], pasteXs[i], pasteYs[i], def);
+            }
+            return new CurveDoc(
+                abbr,
+                xs.ToImmutableArray(),
+                ys.ToImmutableArray(),
+                existing?.RealXs ?? default,
+                existing?.RealYs ?? default);
+        }
+
+        public (int[] Xs, int[] Ys) SimplifyToArrays(float min, float max) {
+            if (Xs.IsDefaultOrEmpty || Xs.Length < 3) {
+                return (Xs.IsDefault ? Array.Empty<int>() : Xs.ToArray(),
+                        Ys.IsDefault ? Array.Empty<int>() : Ys.ToArray());
+            }
+            int first = 0;
+            int last = Xs.Length - 1;
+            var toKeep = new List<int> { first, last };
+            double tolerance = Math.Min(5, (max - min) * 0.005);
+            SimplifyRange(Xs, Ys, first, last, tolerance, toKeep);
+            toKeep.Sort();
+            var newXs = new int[toKeep.Count];
+            var newYs = new int[toKeep.Count];
+            for (int i = 0; i < toKeep.Count; i++) {
+                int idx = toKeep[i];
+                newXs[i] = Xs[idx];
+                newYs[i] = Ys[idx];
+            }
+            return (newXs, newYs);
+        }
+
+        private static int SampleList(List<int> xs, List<int> ys, int x, int defaultValue) {
+            int idx = xs.BinarySearch(x);
+            if (idx >= 0) {
+                return ys[idx];
+            }
+            idx = ~idx;
+            if (idx > 0 && idx < xs.Count) {
+                return (int)Math.Round(MusicMath.Linear(xs[idx - 1], xs[idx], ys[idx - 1], ys[idx], x));
+            }
+            return defaultValue;
+        }
+
+        private static void InsertList(List<int> xs, List<int> ys, int x, int y) {
+            int idx = xs.BinarySearch(x);
+            if (idx >= 0) {
+                ys[idx] = y;
+                return;
+            }
+            idx = ~idx;
+            xs.Insert(idx, x);
+            ys.Insert(idx, y);
+        }
+
+        private static void DeleteBetweenExclusive(List<int> xs, List<int> ys, int x1, int x2) {
+            int li = xs.BinarySearch(x1);
+            li = li >= 0 ? li + 1 : ~li;
+            int ri = xs.BinarySearch(x2);
+            ri = ri >= 0 ? ri - 1 : ~ri - 1;
+            if (ri >= li) {
+                xs.RemoveRange(li, ri - li + 1);
+                ys.RemoveRange(li, ri - li + 1);
+            }
+        }
+
+        private static void ApplySegment(List<int> xs, List<int> ys, int x, int y, int lastX, int lastY, int defaultValue) {
+            x = (int)Math.Round((float)x / Interval) * Interval;
+            lastX = (int)Math.Round((float)lastX / Interval) * Interval;
+            if (x == lastX) {
+                int leftY = SampleList(xs, ys, x - Interval, defaultValue);
+                int rightY = SampleList(xs, ys, x + Interval, defaultValue);
+                InsertList(xs, ys, x - Interval, leftY);
+                InsertList(xs, ys, x, y);
+                InsertList(xs, ys, x + Interval, rightY);
+            } else if (x < lastX) {
+                int leftY = SampleList(xs, ys, x - Interval, defaultValue);
+                DeleteBetweenExclusive(xs, ys, x, lastX);
+                InsertList(xs, ys, x - Interval, leftY);
+                InsertList(xs, ys, x, y);
+            } else {
+                int rightY = SampleList(xs, ys, x + Interval, defaultValue);
+                DeleteBetweenExclusive(xs, ys, lastX, x);
+                InsertList(xs, ys, x, y);
+                InsertList(xs, ys, x + Interval, rightY);
+            }
+        }
+
+        private static void SimplifyRange(
+                ImmutableArray<int> xs, ImmutableArray<int> ys, int first, int last, double tolerance, List<int> toKeep) {
+            double maxHeight = 0;
+            int maxHeightIdx = 0;
+            for (int index = first; index < last; index++) {
+                double area = 0.5 * Math.Abs(xs[last] * (ys[index] - ys[first]) + xs[index] * (ys[first] - ys[last]) + xs[first] * (ys[last] - ys[index]));
+                double bottom = Math.Sqrt(Math.Pow(xs[last] - xs[index], 2) + Math.Pow(ys[last] - ys[index], 2));
+                double height = area / bottom * 2;
+                if (height > maxHeight) {
+                    maxHeight = height;
+                    maxHeightIdx = index;
+                }
+            }
+            if (maxHeight > tolerance && maxHeightIdx != 0) {
+                toKeep.Add(maxHeightIdx);
+                SimplifyRange(xs, ys, first, maxHeightIdx, tolerance, toKeep);
+                SimplifyRange(xs, ys, maxHeightIdx, last, tolerance, toKeep);
+            }
+        }
     }
 
     public sealed record MaskedRunDoc(int X, ImmutableArray<float> Ys) {

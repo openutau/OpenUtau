@@ -112,15 +112,13 @@ namespace OpenUtau.Core.Editing {
                 string abbr,
                 int x1, int y1,
                 int x2, int y2) {
-            var existing = part.FindCurve(abbr);
-            var descriptor = TryGetExpression(doc, part, abbr, out var exp)
-                ? MutableProjectBridge.ToMutable(exp)
-                : new UExpressionDescriptor(abbr, abbr, 0, 0, 0);
-            var curve = existing != null
-                ? MutableProjectBridge.ToMutable(existing, descriptor)
-                : new UCurve(descriptor);
-            curve.Set(x1, y1, x2, y2);
-            return MutableProjectBridge.FromMutable(curve);
+            float defaultValue = 0, min = 0, max = 0;
+            if (TryGetExpression(doc, part, abbr, out var exp)) {
+                defaultValue = exp.DefaultValue;
+                min = exp.Min;
+                max = exp.Max;
+            }
+            return CurveDoc.WithSegment(abbr, part.FindCurve(abbr), x1, y1, x2, y2, defaultValue, min, max, clamp: false);
         }
 
         public static ImmutableArray<NoteExpressionDoc> SetNoteExpressionIndex0(

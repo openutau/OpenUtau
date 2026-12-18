@@ -550,13 +550,16 @@ namespace OpenUtau.Core {
             if (!doc.TryGetVoicePart(PartId, out var partDoc)) {
                 return doc;
             }
-            UExpressionDescriptor? descriptor = null;
+            float defaultValue, min, max;
             if (project != null && project.expressions.TryGetValue(abbr, out var projDesc)) {
-                descriptor = projDesc;
+                defaultValue = projDesc.defaultValue;
+                min = projDesc.min;
+                max = projDesc.max;
             } else if (doc.TryGetTrackExpression(partDoc.TrackNo, abbr, out var docDesc)) {
-                descriptor = MutableProjectBridge.ToMutable(docDesc);
-            }
-            if (descriptor == null) {
+                defaultValue = docDesc.DefaultValue;
+                min = docDesc.Min;
+                max = docDesc.Max;
+            } else {
                 return doc;
             }
             int cx = x;
@@ -571,20 +574,7 @@ namespace OpenUtau.Core {
             int rlastX = clastX;
             int rlastY = (int)Math.Round(clastY);
             return ProjectDocReducers.UpdateVoicePart(doc, PartId, vp => {
-                var existing = vp.FindCurve(abbr);
-                var working = new UCurve(descriptor) {
-                    xs = existing != null ? existing.Xs.ToList() : new List<int>(),
-                    ys = existing != null ? existing.Ys.ToList() : new List<int>(),
-                };
-                int y1 = (int)Math.Clamp(ry, descriptor.min, descriptor.max);
-                int lastY1 = (int)Math.Clamp(rlastY, descriptor.min, descriptor.max);
-                working.Set(rx, y1, rlastX, lastY1);
-                var nextCurve = new CurveDoc(
-                    abbr,
-                    working.xs.ToImmutableArray(),
-                    working.ys.ToImmutableArray(),
-                    existing?.RealXs ?? default,
-                    existing?.RealYs ?? default);
+                var nextCurve = CurveDoc.WithSegment(abbr, vp.FindCurve(abbr), rx, ry, rlastX, rlastY, defaultValue, min, max);
                 for (int i = 0; i < vp.Curves.Length; i++) {
                     if (vp.Curves[i].Abbr == abbr) {
                         return vp with { Curves = vp.Curves.SetItem(i, nextCurve) };
@@ -634,13 +624,7 @@ namespace OpenUtau.Core {
             int[]? newYs = null;
             if (doc.TryGetVoicePart(last.PartId, out var vp) && vp.FindCurve(last.abbr) is { } curveDoc) {
                 if (doc.TryGetTrackExpression(vp.TrackNo, last.abbr, out var descDoc)) {
-                    var working = new UCurve(MutableProjectBridge.ToMutable(descDoc)) {
-                        xs = curveDoc.Xs.ToList(),
-                        ys = curveDoc.Ys.ToList(),
-                    };
-                    working.Simplify();
-                    newXs = working.xs.ToArray();
-                    newYs = working.ys.ToArray();
+                    (newXs, newYs) = curveDoc.SimplifyToArrays(descDoc.Min, descDoc.Max);
                 } else {
                     newXs = curveDoc.Xs.ToArray();
                     newYs = curveDoc.Ys.ToArray();
@@ -740,32 +724,8 @@ namespace OpenUtau.Core {
                 !doc.TryGetTrackExpression(partDoc.TrackNo, abbr, out var descDoc)) {
                 return doc;
             }
-            var descriptor = MutableProjectBridge.ToMutable(descDoc);
             return ProjectDocReducers.UpdateVoicePart(doc, PartId, vp => {
-                var existing = vp.FindCurve(abbr);
-                var working = new UCurve(descriptor) {
-                    xs = existing != null ? existing.Xs.ToList() : new List<int>(),
-                    ys = existing != null ? existing.Ys.ToList() : new List<int>(),
-                };
-                var pasteXs = this.xs.ToList();
-                var pasteYs = this.ys.ToList();
-                pasteXs.Insert(0, pasteXs[0] - UCurve.interval);
-                pasteYs.Insert(0, working.Sample(pasteXs[0]));
-                pasteXs.Add(pasteXs.Last() + UCurve.interval);
-                pasteYs.Add(working.Sample(pasteXs.Last()));
-                pasteYs = pasteYs.Select(y => (int)Math.Clamp(y, descriptor.min, descriptor.max)).ToList();
-
-                working.Set(pasteXs.First(), pasteYs.First(), pasteXs.First(), pasteYs.First());
-                working.Set(pasteXs.Last(), pasteYs.Last(), pasteXs.Last(), pasteYs.Last());
-                for (int i = 0; i < pasteXs.Count - 1; i++) {
-                    working.Set(pasteXs[i + 1], pasteYs[i + 1], pasteXs[i], pasteYs[i]);
-                }
-                var nextCurve = new CurveDoc(
-                    abbr,
-                    working.xs.ToImmutableArray(),
-                    working.ys.ToImmutableArray(),
-                    existing?.RealXs ?? default,
-                    existing?.RealYs ?? default);
+                var nextCurve = CurveDoc.WithPaste(abbr, vp.FindCurve(abbr), this.xs, this.ys, descDoc.DefaultValue, descDoc.Min, descDoc.Max);
                 for (int i = 0; i < vp.Curves.Length; i++) {
                     if (vp.Curves[i].Abbr == abbr) {
                         return vp with { Curves = vp.Curves.SetItem(i, nextCurve) };
