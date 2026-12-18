@@ -142,6 +142,7 @@ namespace OpenUtau.App.Views {
             WindowState = (WindowState)Preferences.Default.MainWindowSize.State;
 
             DocManager.Inst.AddSubscriber(this);
+            Closed += (_, _) => DocManager.Inst.RemoveSubscriber(this);
 
             Log.Information("Main window checking Update.");
             UpdaterDialog.CheckForUpdate(

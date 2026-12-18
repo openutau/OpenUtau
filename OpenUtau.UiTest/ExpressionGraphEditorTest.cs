@@ -45,7 +45,7 @@ namespace OpenUtau.UiTest {
         public void EditsGraphsWithThePointerAndUndoes() => HeadlessUi.Run(() => {
             MainWindowTest.InitCore();
             HeadlessUi.Errors.Clear();
-            var original = DocManager.Inst.Project;
+            var original = DocManager.Inst.ExportMutableProject();
             var project = Core.Format.Ustx.Create();
             DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
             var window = new ExpressionsDialog { Width = 1000, Height = 640 };
@@ -62,7 +62,7 @@ namespace OpenUtau.UiTest {
                 Assert.Empty(Nodes(canvas));
 
                 // A "power" graph for the track's renderer: dyn mapped to gender, not linked yet.
-                ExpressionGraphEdits.Apply(project, draft => {
+                ExpressionGraphEdits.Apply(DocManager.Inst.ProjectDoc, draft => {
                     draft.Graphs.Add(new UExpressionGraph { id = "power", name = "Power", renderer = Renderers.WORLDLINE_R2 });
                     draft.Defaults[Renderers.WORLDLINE_R] = "power";  // the Worldline-R slot
                     var graph = draft.Find("power")!;
@@ -90,26 +90,27 @@ namespace OpenUtau.UiTest {
                 // Drag from the curve's output to the map's input, then from the map to the output node.
                 Drag(window, Center(Dots(canvas, "Curve").Single(), window), Center(Dots(canvas, "Map Range").First(), window));
                 Drag(window, Center(Dots(canvas, "Map Range").Last(), window), Center(Dots(canvas, "Curve Output").Single(), window));
-                var stored = project.expressionGraphs!.Single();
-                Assert.Equal(new[] { (1, 2), (2, 3) }, stored.links.Select(l => (l.from, l.to)).OrderBy(l => l));
+                var stored = DocManager.Inst.ProjectDoc.ExpressionGraphs.Single();
+                Assert.Equal(new[] { (1, 2), (2, 3) }, stored.Links.Select(l => (l.From, l.To)).OrderBy(l => l));
                 Assert.NotNull(ExpressionGraphProgram.Compile(stored, out _));
 
                 // A node linked into itself would close a loop: refused.
                 Drag(window, Center(Dots(canvas, "Map Range").Last(), window), Center(Dots(canvas, "Map Range").First(), window));
-                Assert.Equal(2, project.expressionGraphs!.Single().links.Count);
+                Assert.Equal(2, DocManager.Inst.ProjectDoc.ExpressionGraphs.Single().Links.Length);
 
                 // A masked curve has a fallback input and two outputs; a link leaves the one it's dragged from.
                 var masked = Dots(canvas, "Masked Curve");
                 Assert.Equal(3, masked.Length);
                 Drag(window, Center(masked.Last(), window), Center(Dots(canvas, "Subtract")[2], window));
-                Assert.Contains(project.expressionGraphs!.Single().links,
-                    l => l.from == 9 && l.fromPort == "mask" && l.to == 4 && l.toPort == "b");
+                Assert.Contains(DocManager.Inst.ProjectDoc.ExpressionGraphs.Single().Links,
+                    l => l.From == 9 && l.FromPort == "mask" && l.To == 4 && l.ToPort == "b");
 
                 // Move the map node by its header.
                 var header = Node(canvas, "Map Range").GetVisualDescendants().OfType<TextBlock>().First();
                 var start = Center(header, window);
                 Drag(window, start, start + new Point(30, 120));
-                Assert.Equal((290f, 160f), (project.expressionGraphs!.Single().nodes[1].x, project.expressionGraphs!.Single().nodes[1].y));
+                var movedNode = DocManager.Inst.ProjectDoc.ExpressionGraphs.Single().Nodes[1];
+                Assert.Equal((290f, 160f), (movedNode.X, movedNode.Y));
                 HeadlessUi.SaveScreenshot(window, nameof(EditsGraphsWithThePointerAndUndoes));
 
                 // Undo the move and the three links; redo one.
@@ -118,11 +119,11 @@ namespace OpenUtau.UiTest {
                 DocManager.Inst.Undo();
                 DocManager.Inst.Undo();
                 HeadlessUi.Flush();
-                Assert.Empty(project.expressionGraphs!.Single().links);
-                Assert.Equal(260f, project.expressionGraphs!.Single().nodes[1].x);
+                Assert.Empty(DocManager.Inst.ProjectDoc.ExpressionGraphs.Single().Links);
+                Assert.Equal(260f, DocManager.Inst.ProjectDoc.ExpressionGraphs.Single().Nodes[1].X);
                 DocManager.Inst.Redo();
                 HeadlessUi.Flush();
-                Assert.Single(project.expressionGraphs!.Single().links);
+                Assert.Single(DocManager.Inst.ProjectDoc.ExpressionGraphs.Single().Links);
                 Assert.Empty(HeadlessUi.Errors.Snapshot());
             } finally {
                 window.Close();
@@ -134,7 +135,7 @@ namespace OpenUtau.UiTest {
         public void NewGraphsComeWithTheirPitch() => HeadlessUi.Run(() => {
             MainWindowTest.InitCore();
             HeadlessUi.Errors.Clear();
-            var original = DocManager.Inst.Project;
+            var original = DocManager.Inst.ExportMutableProject();
             var project = Core.Format.Ustx.Create();
             DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
             var window = new ExpressionsDialog { Width = 1100, Height = 640 };
@@ -147,7 +148,7 @@ namespace OpenUtau.UiTest {
                 var status = editor.FindControl<TextBlock>("Status")!;
                 // Without pitch rendering, then with it.
                 foreach (var (renderer, nodes) in new[] { (Renderers.WORLDLINE_R2, 9), (Renderers.DIFFSINGER, 6) }) {
-                    ExpressionGraphEdits.Apply(project, draft => {
+                    ExpressionGraphEdits.Apply(DocManager.Inst.ProjectDoc, draft => {
                         draft.Graphs.Clear();
                         draft.Graphs.Add(ExpressionGraphEdits.CreateDefault("g", renderer, renderer));
                     });
@@ -168,14 +169,14 @@ namespace OpenUtau.UiTest {
         public void RateSliderCommitsAndUndoes() => HeadlessUi.Run(() => {
             MainWindowTest.InitCore();
             HeadlessUi.Errors.Clear();
-            var original = DocManager.Inst.Project;
+            var original = DocManager.Inst.ExportMutableProject();
             var project = Core.Format.Ustx.Create();
             DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
             var window = new ExpressionsDialog { Width = 1100, Height = 640 };
             try {
                 window.Show();
                 window.FindControl<TabStrip>("Tabs")!.SelectedIndex = 2;
-                ExpressionGraphEdits.Apply(project, draft => {
+                ExpressionGraphEdits.Apply(DocManager.Inst.ProjectDoc, draft => {
                     var graph = new UExpressionGraph { id = "g", name = "Rate", renderer = Renderers.WORLDLINE_R2 };
                     var node = new UGraphNode { id = 1, type = GraphNodeTypes.Slew };
                     node.Set("speed", "100");
@@ -189,15 +190,17 @@ namespace OpenUtau.UiTest {
                 Assert.Equal(100, slider.Value);
                 slider.Value = 125;
                 // While dragging, keep the control alive until the gesture commits.
-                Assert.Equal("100", project.expressionGraphs.Single().nodes.Single().GetString("speed"));
+                string? SpeedParam() => DocManager.Inst.ProjectDoc.ExpressionGraphs.Single().Nodes.Single().Parameters
+                    .TryGetValue("speed", out var v) ? v : null;
+                Assert.Equal("100", SpeedParam());
                 slider.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Right });
                 HeadlessUi.Flush();
-                Assert.Equal("125", project.expressionGraphs.Single().nodes.Single().GetString("speed"));
+                Assert.Equal("125", SpeedParam());
                 DocManager.Inst.Undo();
                 HeadlessUi.Flush();
-                Assert.Equal("100", project.expressionGraphs.Single().nodes.Single().GetString("speed"));
+                Assert.Equal("100", SpeedParam());
                 Assert.Equal(100, Assert.Single(canvas.GetVisualDescendants().OfType<Slider>()).Value);
-                ExpressionGraphEdits.Apply(project, draft => {
+                ExpressionGraphEdits.Apply(DocManager.Inst.ProjectDoc, draft => {
                     var graph = draft.Graphs.Single();
                     graph.nodes.Add(new UGraphNode { id = 2, type = GraphNodeTypes.Constant });
                     graph.links.Add(new UGraphLink { from = 2, to = 1, toPort = "speed" });
@@ -218,19 +221,20 @@ namespace OpenUtau.UiTest {
         public void TrackSettingsPickTheTracksGraph() => HeadlessUi.Run(() => {
             MainWindowTest.InitCore();
             HeadlessUi.Errors.Clear();
-            var original = DocManager.Inst.Project;
+            var original = DocManager.Inst.ExportMutableProject();
             var project = Core.Format.Ustx.Create();
             DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
-            ExpressionGraphEdits.Apply(project, draft => {
+            ExpressionGraphEdits.Apply(DocManager.Inst.ProjectDoc, draft => {
                 draft.Graphs.Add(new UExpressionGraph { id = "a", name = "Graph A", renderer = Renderers.WORLDLINE_R2 });
                 draft.Graphs.Add(new UExpressionGraph { id = "b", name = "Graph B", renderer = Renderers.WORLDLINE_R2 });
                 draft.Graphs.Add(new UExpressionGraph { id = "c", name = "Graph C", renderer = Renderers.DIFFSINGER });
                 // Defaults are per slot: the Worldline-R variants share Worldline-R's.
                 draft.Defaults[Renderers.WORLDLINE_R] = "a";
             });
-            var track = project.tracks[0];
-            track.RendererSettings.renderer = Renderers.WORLDLINE_R2;
-            var dialog = new TrackSettingsDialog(track);
+            var trackId = DocManager.Inst.ProjectDoc.Tracks[0].Id;
+            DocManager.Inst.ExecuteDocEdit(d => Core.Doc.ProjectDocReducers.UpdateTrack(d, trackId,
+                t => t with { RendererSettings = t.RendererSettings with { Renderer = Renderers.WORLDLINE_R2 } }));
+            var dialog = new TrackSettingsDialog(trackId);
             try {
                 dialog.Show();
                 HeadlessUi.Flush();
@@ -243,9 +247,9 @@ namespace OpenUtau.UiTest {
                 box.SelectedIndex = 2;
                 dialog.GetVisualDescendants().OfType<Button>().Last().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 HeadlessUi.Flush();
-                Assert.Equal("b", track.ExpressionGraph);
+                Assert.Equal("b", DocManager.Inst.ProjectDoc.Tracks[0].ExpressionGraph);
                 DocManager.Inst.Undo();
-                Assert.Null(track.ExpressionGraph);
+                Assert.Null(DocManager.Inst.ProjectDoc.Tracks[0].ExpressionGraph);
                 Assert.Empty(HeadlessUi.Errors.Snapshot());
             } finally {
                 dialog.Close();

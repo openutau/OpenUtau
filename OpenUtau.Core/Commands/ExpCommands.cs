@@ -499,11 +499,17 @@ namespace OpenUtau.Core {
             pitch.snapFirst);
         public override string ToString() => "Set pitch points";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            var next = doc;
-            for (int i = 0; i < Notes.Length; i++) {
-                next = ProjectDocReducers.UpdateNote(next, Part.Id, Notes[i].Id, n => n with { Pitch = newPitch });
+            if (Notes.Length == 0) {
+                return doc;
             }
-            return next;
+            if (Notes.Length == 1) {
+                return ProjectDocReducers.UpdateNote(doc, PartId, Notes[0].Id, n => n with { Pitch = newPitch });
+            }
+            var ids = new HashSet<Guid>(Notes.Length);
+            for (int i = 0; i < Notes.Length; i++) {
+                ids.Add(Notes[i].Id);
+            }
+            return ProjectDocReducers.UpdateNotes(doc, PartId, ids, n => n with { Pitch = newPitch });
         }
     }
 
