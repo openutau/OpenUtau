@@ -357,7 +357,7 @@ namespace OpenUtau.App.Controls {
             if (string.IsNullOrEmpty(abbr)) {
                 return Text("expressiongraph.noexpression", "Choose an expression.");
             }
-            if (!GraphNodeTypes.ExpressionChoices(projectDoc, node.type, graph.renderer).Any(d => d.abbr == abbr)) {
+            if (!GraphNodeTypes.ExpressionChoices(projectDoc, node.type, graph.renderer).Any(d => d.Abbr == abbr)) {
                 return Text("expressiongraph.unavailable", "Not available for this graph's renderer.");
             }
             return null;
@@ -471,7 +471,7 @@ namespace OpenUtau.App.Controls {
                     }
                 case GraphParameterKind.Expression: {
                         var choices = GraphNodeTypes.ExpressionChoices(projectDoc!, node.type, graph!.renderer)
-                            .Select(d => new ExpressionChoice(d.abbr, $"{d.abbr.ToUpperInvariant()}  {d.name}"))
+                            .Select(d => new ExpressionChoice(d.Abbr, $"{d.Abbr.ToUpperInvariant()}  {d.Name}"))
                             .ToList();
                         if (!string.IsNullOrEmpty(value) && choices.All(c => c.Abbr != value)) {
                             choices.Insert(0, new ExpressionChoice(value, $"{value.ToUpperInvariant()}  ({Text("expressiongraph.missing", "unavailable")})"));
