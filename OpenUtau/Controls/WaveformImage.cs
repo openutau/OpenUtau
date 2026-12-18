@@ -84,7 +84,7 @@ namespace OpenUtau.App.Controls {
             // Everything below is in device pixels.
             int width = (int)Math.Ceiling(Bounds.Width * scale);
             double height = Math.Round(Bounds.Height * scale);
-            if (viewModel.Project == null || part == null || width <= 0 || height <= 0) {
+            if (part == null || width <= 0 || height <= 0) {
                 return;
             }
             var timeAxis = AppSession.Current.DocStore.Doc.TimeAxis;

@@ -547,19 +547,18 @@ namespace OpenUtau.App.ViewModels {
             if (Part == null) {
                 return null;
             }
-            var project = DocManager.Inst.Project;
             int tone = PointToTone(point);
             if (tone >= ViewConstants.MaxTone || tone < 0) {
                 return null;
             }
-            int snapUnit = project.resolution * 4 / SnapDiv;
+            int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / SnapDiv;
             int tick = PointToTick(point);
             // The piano roll also shows the track before the open part, where its notes can't go.
             if (tick < 0) {
                 return null;
             }
             int snappedTick = (int)Math.Floor((double)tick / snapUnit) * snapUnit;
-            UNote note = project.CreateNote(tone, snappedTick,
+            UNote note = UProject.CreateDefaultNote(tone, snappedTick,
                 useLastLength ? _lastNoteLength : IsSnapOn ? snapUnit : 15);
             DocManager.Inst.ExecuteCmd(new AddNoteCommand(Part, note));
             return note;
@@ -1034,7 +1033,7 @@ namespace OpenUtau.App.ViewModels {
         /// </summary>
         public void PastePlainNotes() {
             UNote toPlainNote(UNote note) {
-                var plainNote = DocManager.Inst.Project.CreateNote(
+                var plainNote = UProject.CreateDefaultNote(
                     note.tone,
                     note.position,
                     note.duration);

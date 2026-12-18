@@ -22,6 +22,7 @@ namespace OpenUtau.Api {
         public string?[] notePhonemizerOverrides;
         public Func<string, Phonemizer?>? resolveOverridePhonemizer;
         public TimeAxis timeAxis;
+        public OpenUtau.Core.Doc.ProjectDoc? doc;
     }
 
     internal class PhonemizerResponse {
@@ -75,6 +76,19 @@ namespace OpenUtau.Api {
             // here invalidate it anyway.
             using var preRenderHold = PlaybackManager.Inst.HoldPreRender();
             var result = new List<Phonemizer.Phoneme[]>();
+            UProject? setupProject = null;
+            UTrack? setupTrack = null;
+            if (request.doc != null) {
+                (setupProject, setupTrack) = OpenUtau.Core.Doc.MutableProjectBridge.ToPhonemizerShell(
+                    request.doc, request.partId, request.trackNo);
+            } else {
+                var proj = DocManager.Inst.Project;
+                var tracks = proj?.tracks;
+                if (tracks != null && request.trackNo >= 0 && request.trackNo < tracks.Count) {
+                    setupProject = proj;
+                    setupTrack = tracks[request.trackNo];
+                }
+            }
             try {
                 foreach (var p in phonemizers) {
                     p.SetUpException = null;
@@ -85,13 +99,9 @@ namespace OpenUtau.Api {
                         p.SetUpException = e;
                     }
                     p.SetTiming(request.timeAxis);
-                    if (p.SetUpException == null) {
+                    if (p.SetUpException == null && setupProject != null && setupTrack != null) {
                         try {
-                            var proj = DocManager.Inst.Project;
-                            var tracks = proj?.tracks;
-                            if (tracks != null && request.trackNo >= 0 && request.trackNo < tracks.Count) {
-                                p.SetUp(notes, proj!, tracks[request.trackNo]);
-                            }
+                            p.SetUp(notes, setupProject, setupTrack);
                         } catch (Exception e) {
                             Log.Error(e, $"phonemizer failed to setup.");
                             p.SetUpException = e;

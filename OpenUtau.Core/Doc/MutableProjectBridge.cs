@@ -839,6 +839,68 @@ namespace OpenUtau.Core.Doc {
             return project;
         }
 
+        /// <summary>
+        /// Builds a minimal <see cref="UProject"/> + <see cref="UTrack"/> shell for <see cref="Api.Phonemizer.SetUp"/>:
+        /// includes project timing/expressions, the target track at its index, and only the single target voice part's notes
+        /// (no other tracks, no other parts, no curves).
+        /// </summary>
+        internal static (UProject Project, UTrack? Track) ToPhonemizerShell(
+                ProjectDoc doc, Guid partId, int trackNo) {
+            ArgumentNullException.ThrowIfNull(doc);
+            var project = new UProject {
+                Id = doc.Id,
+                FilePath = doc.FilePath,
+                key = doc.Key,
+                expressions = new Dictionary<string, UExpressionDescriptor>(doc.Expressions.Length),
+                timeSignatures = doc.TimeAxis.TimeSignatures
+                    .Select(ts => new UTimeSignature(ts.BarPosition, ts.BeatPerBar, ts.BeatUnit))
+                    .ToList(),
+                tempos = doc.TimeAxis.Tempos
+                    .Select(t => new UTempo(t.Position, t.Bpm))
+                    .ToList(),
+                tracks = new List<UTrack>(Math.Max(0, trackNo + 1)),
+                parts = new List<UPart>(1),
+                voiceParts = new List<UVoicePart>(),
+                waveParts = new List<UWavePart>(),
+            };
+            foreach (var kv in doc.Expressions) {
+                project.expressions[kv.Key] = ToMutable(kv.Value);
+            }
+            UTrack? targetTrack = null;
+            var trackDoc = doc.GetTrackByNo(trackNo);
+            if (trackDoc != null && trackNo >= 0) {
+                for (int i = 0; i < trackNo; i++) {
+                    project.tracks.Add(new UTrack { TrackNo = i });
+                }
+                targetTrack = CreateTrackFromDoc(trackDoc);
+                if (project.expressions.TryGetValue(Format.Ustx.CLR, out var clrDesc)) {
+                    var voiceColorExp = clrDesc.Clone();
+                    voiceColorExp.options = targetTrack.VoiceColorNames;
+                    voiceColorExp.max = Math.Max(0, voiceColorExp.options.Length - 1);
+                    voiceColorExp.CustomDefaultValue = Math.Clamp(voiceColorExp.CustomDefaultValue, voiceColorExp.min, voiceColorExp.max);
+                    targetTrack.VoiceColorExp = voiceColorExp;
+                }
+                project.tracks.Add(targetTrack);
+            }
+            if (doc.TryGetVoicePart(partId, out var vp)) {
+                var voicePart = new UVoicePart {
+                    Id = vp.Id,
+                    name = vp.Name,
+                    comment = vp.Comment,
+                    trackNo = vp.TrackNo,
+                    position = vp.Position,
+                    Duration = vp.Duration,
+                };
+                foreach (var n in vp.Notes) {
+                    voicePart.notes.Add(CreateNoteFromDoc(n, project, vp.TrackNo));
+                }
+                project.parts.Add(voicePart);
+                project.voiceParts = new List<UVoicePart> { voicePart };
+            }
+            project.timeAxis.BuildSegments(project);
+            return (project, targetTrack);
+        }
+
 
         private static UTrack CreateTrackFromDoc(TrackDoc trackDoc) {
             var singer = !string.IsNullOrEmpty(trackDoc.SingerId)

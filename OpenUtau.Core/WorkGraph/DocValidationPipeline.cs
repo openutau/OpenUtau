@@ -219,6 +219,7 @@ namespace OpenUtau.Core.WorkGraph {
                 trackPhonemizerId = track.PhonemizerName,
                 notePhonemizerOverrides = notePhonemizerOverrides.ToArray(),
                 timeAxis = doc.TimeAxis.CloneTimeAxis(),
+                doc = doc,
             };
         }
 

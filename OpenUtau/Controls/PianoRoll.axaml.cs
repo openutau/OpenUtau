@@ -1268,10 +1268,12 @@ namespace OpenUtau.App.Controls {
             if (editState != null) {
                 return;
             }
-            var track = notesVm.Project.tracks[notesVm.Part.trackNo];
-            if (!track.TryGetExpDescriptor(notesVm.Project, notesVm.PrimaryKey, out var descriptor)) {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVm.PartId is not Guid partId || !doc.TryGetVoicePart(partId, out var partDoc) ||
+                !doc.TryGetTrackExpression(partDoc.TrackNo, notesVm.PrimaryKey, out var descDoc)) {
                 return;
             }
+            var descriptor = Core.Doc.MutableProjectBridge.ToMutable(descDoc);
             if (point.Properties.IsLeftButtonPressed) {
                 if (descriptor.type == UExpressionType.Curve) {
                     switch (ViewModel.CurveViewModel.CurveTool) {

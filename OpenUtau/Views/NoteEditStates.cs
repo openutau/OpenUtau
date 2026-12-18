@@ -920,7 +920,7 @@ namespace OpenUtau.App.Views {
         private Point firstPoint;
         private Point lastPoint;
         private UExpressionDescriptor? descriptor;
-        private UTrack track;
+        private readonly USinger? singer;
         private double startValue = 0;
         private bool shiftWasHeld = false;
         private CurveStrokeBuffer? strokeBuffer;
@@ -932,9 +932,12 @@ namespace OpenUtau.App.Views {
             IValueTip valueTip,
             UExpressionDescriptor descriptor) : base(control, vm, valueTip) {
             var notesVm = vm.NotesViewModel;
-            var project = notesVm.Project;
-            var part = notesVm.Part;
-            track = project.tracks[part!.trackNo];
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVm.PartId is Guid partId && doc.TryGetVoicePart(partId, out var partDoc) &&
+                doc.GetTrackByNo(partDoc.TrackNo) is { } trackDoc &&
+                !string.IsNullOrEmpty(trackDoc.SingerId)) {
+                singer = SingerManager.Inst.GetSinger(trackDoc.SingerId);
+            }
             this.descriptor = descriptor;
         }
         public override void Begin(IPointer pointer, Point point) {
@@ -977,8 +980,8 @@ namespace OpenUtau.App.Views {
                 int index = (int)displayValue;
                 if (index >= 0 && index < descriptor.options.Length) {
                     var value = string.IsNullOrWhiteSpace(descriptor.options[index]) ? "(Default)" : descriptor.options[index];
-                    if (descriptor.abbr == Ustx.CLR && track.Singer is ClassicSinger singer) {
-                        var subbanks = singer.Subbanks
+                    if (descriptor.abbr == Ustx.CLR && singer is ClassicSinger classicSinger) {
+                        var subbanks = classicSinger.Subbanks
                             .Where(bank => bank.Color == descriptor.options[index])
                             .OrderBy(bank => bank.toneSet.FirstOrDefault());
                         if (subbanks.Count() > 1) {
@@ -1087,8 +1090,8 @@ namespace OpenUtau.App.Views {
                 DocManager.Inst.ExecuteCmd(new SetMaskedCurveCommand(notesVm.Part, notesVm.PrimaryKey, lastX, (float)lastY, x, (float)y, withinPart: true));
             } else if (strokeBuffer != null) {
                 strokeBuffer.AddSegment(x, y, lastX, lastY);
-            } else {
-                DocManager.Inst.ExecuteCmd(new SetCurveCommand(notesVm.Project, notesVm.Part, notesVm.PrimaryKey, x, (int)y, lastX, (int)lastY, withinPart: true));
+            } else if (notesVm.PartId is Guid partId) {
+                DocManager.Inst.ExecuteCmd(new SetCurveCommand(partId, notesVm.PrimaryKey, x, (int)y, lastX, (int)lastY, withinPart: true));
             }
         }
     }
@@ -1097,7 +1100,6 @@ namespace OpenUtau.App.Views {
         public override bool UsesIntermediatePoints => true;
         private Point lastPoint;
         private UExpressionDescriptor? descriptor;
-        private UTrack track;
         private CurveStrokeBuffer? strokeBuffer;
         public override MouseButton MouseButton => mouseButton;
         private MouseButton mouseButton;
@@ -1109,10 +1111,6 @@ namespace OpenUtau.App.Views {
             IValueTip valueTip,
             UExpressionDescriptor descriptor,
             MouseButton mouseButton = MouseButton.Right) : base(control, vm, valueTip) {
-            var notesVm = vm.NotesViewModel;
-            var project = notesVm.Project;
-            var part = notesVm.Part;
-            track = project.tracks[part!.trackNo];
             this.descriptor = descriptor;
             this.mouseButton = mouseButton;
         }
@@ -1185,12 +1183,12 @@ namespace OpenUtau.App.Views {
             var notesVm = vm.NotesViewModel;
             int lastX = notesVm.PointToTick(lastPoint);
             int x = notesVm.PointToTick(point);
-            if (descriptor != null && notesVm.Part != null) {
+            if (descriptor != null && notesVm.PartId is Guid partId) {
                 if (strokeBuffer != null) {
                     strokeBuffer.AddSegment(x, descriptor.defaultValue, lastX, descriptor.defaultValue);
                 } else {
                     DocManager.Inst.ExecuteCmd(new SetCurveCommand(
-                        notesVm.Project, notesVm.Part, notesVm.PrimaryKey,
+                        partId, notesVm.PrimaryKey,
                         x, (int)descriptor.defaultValue, lastX, (int)descriptor.defaultValue, withinPart: true));
                 }
             }
@@ -1214,7 +1212,7 @@ namespace OpenUtau.App.Views {
             pointer.Capture(control);
             startPoint = point;
             var notesVm = vm.NotesViewModel;
-            int snapUnit = notesVm.Project.resolution * 4 / notesVm.SnapDiv;
+            int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / notesVm.SnapDiv;
             int tick = notesVm.PointToTick(point);
             if (Preferences.Default.DefaultSnapCurve) {
             if (notesVm.IsSnapOn) {
@@ -1231,7 +1229,7 @@ namespace OpenUtau.App.Views {
             if (descriptor == null || notesVm.Part == null) {
                 return;
             }
-            int snapUnit = notesVm.Project.resolution * 4 / notesVm.SnapDiv;
+            int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / notesVm.SnapDiv;
             int tick = notesVm.PointToTick(point);
             if (notesVm.IsSnapOn) {
                 tick = (int)Math.Floor((double)tick / snapUnit) * snapUnit;
@@ -1412,7 +1410,7 @@ namespace OpenUtau.App.Views {
 
             int tick = notesVm.PointToTick(point);
             if (notesVm.IsSnapOn) {
-                int snapUnit = notesVm.Project.resolution * 4 / notesVm.SnapDiv;
+                int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / notesVm.SnapDiv;
                 tick = (int)Math.Floor((double)tick / snapUnit) * snapUnit;
             }
 
@@ -2008,10 +2006,13 @@ namespace OpenUtau.App.Views {
 
     /// <summary>Where the pitch tools draw: PITD, or the pitch override (PITO) when the track's graph prefers it.</summary>
     static class PitchTarget {
-        public static bool DrawsOverride(NotesViewModel notesVm) =>
-            notesVm.Part != null && notesVm.Project.tracks.Count > notesVm.Part.trackNo
-            && Core.ExpressionGraph.ExpressionGraphProgram.PrefersPitchOverride(
-                notesVm.Project, notesVm.Project.tracks[notesVm.Part.trackNo]);
+        public static bool DrawsOverride(NotesViewModel notesVm) {
+            var doc = DocManager.Inst.ProjectDoc;
+            return notesVm.PartId is Guid partId
+                && doc.TryGetVoicePart(partId, out var partDoc)
+                && doc.GetTrackByNo(partDoc.TrackNo) is { } trackDoc
+                && Core.ExpressionGraph.ExpressionGraphProgram.PrefersPitchOverride(doc, trackDoc);
+        }
     }
 
     class DrawPitchState : NoteEditState {
@@ -2057,14 +2058,13 @@ namespace OpenUtau.App.Views {
             double? pitch = overwrite
                 ? vm.NotesViewModel.HitTest.SampleOverwritePitch(samplePoint)
                 : vm.NotesViewModel.HitTest.SamplePitch(samplePoint);
-            if (pitch == null || vm.NotesViewModel.Part == null) {
+            if (pitch == null || vm.NotesViewModel.PartId is not Guid partId) {
                 lastPitch = null;
                 return;
             }
             double tone = vm.NotesViewModel.PointToToneDouble(point);
             DocManager.Inst.ExecuteCmd(new SetCurveCommand(
-                vm.NotesViewModel.Project,
-                vm.NotesViewModel.Part,
+                partId,
                 Core.Format.Ustx.PITD,
                 vm.NotesViewModel.PointToTick(point),
                 (int)Math.Round(tone * 100 - pitch.Value),
@@ -2623,22 +2623,23 @@ namespace OpenUtau.App.Views {
             lastPoint = point;
         }
         public override void Update(IPointer pointer, Point point) {
-            if (vm.NotesViewModel.Part == null) {
+            if (vm.NotesViewModel.PartId is not Guid partId) {
                 return;
             }
             if (drawsOverride) {
                 // The override has no value where it's erased: the graph's fallback shows through.
-                DocManager.Inst.ExecuteCmd(new ClearMaskedCurveCommand(
-                    vm.NotesViewModel.Part,
-                    Core.Format.Ustx.PITO,
-                    vm.NotesViewModel.PointToTick(lastPoint),
-                    vm.NotesViewModel.PointToTick(point)));
+                if (vm.NotesViewModel.Part != null) {
+                    DocManager.Inst.ExecuteCmd(new ClearMaskedCurveCommand(
+                        vm.NotesViewModel.Part,
+                        Core.Format.Ustx.PITO,
+                        vm.NotesViewModel.PointToTick(lastPoint),
+                        vm.NotesViewModel.PointToTick(point)));
+                }
                 lastPoint = point;
                 return;
             }
             DocManager.Inst.ExecuteCmd(new SetCurveCommand(
-                vm.NotesViewModel.Project,
-                vm.NotesViewModel.Part,
+                partId,
                 Core.Format.Ustx.PITD,
                 vm.NotesViewModel.PointToTick(point),
                 0,

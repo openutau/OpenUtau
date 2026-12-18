@@ -126,6 +126,10 @@ namespace OpenUtau.Core.WorkGraph {
             overridePhonemizers.Clear();
         }
 
+        public bool TryGetTrackPhonemizer(Guid trackId, string? phonemizerId, out Phonemizer? phonemizer) {
+            return trackPhonemizers.TryGetValue((trackId, phonemizerId ?? string.Empty), out phonemizer);
+        }
+
         private Phonemizer? GetOrCreateTrackPhonemizer(Guid trackId, string? phonemizerId) {
             ThreadGuard.AssertDocWorker();
             string keyId = phonemizerId ?? string.Empty;
