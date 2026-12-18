@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using OpenUtau.Core;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Format;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
@@ -193,8 +194,9 @@ namespace OpenUtau.Test.Core.USTx {
         public void AddCommandsDeduplicateAndUndoPreservesOriginalIds() {
             var project = SampleProject();
             var dupTrack = new UTrack("Copy") { Id = project.tracks[0].Id, TrackNo = 2 };
-            TestCommandRunner.Apply(project, new AddTrackCommand(project, dupTrack));
-            Assert.NotEqual(project.tracks[0].Id, dupTrack.Id);
+            var addTrack = new AddTrackCommand(MutableProjectBridge.FromMutable(dupTrack, 2), 2);
+            TestCommandRunner.Apply(project, addTrack);
+            Assert.NotEqual(project.tracks[0].Id, addTrack.TrackId);
 
             var dupPart = new UVoicePart { Id = project.parts[0].Id, trackNo = 0, position = 1920, Duration = 480 };
             var part0 = (UVoicePart)project.parts[0];
@@ -202,21 +204,22 @@ namespace OpenUtau.Test.Core.USTx {
             var dupNoteInPart = project.CreateNote(65, 0, 240);
             dupNoteInPart.Id = existingNote.Id;
             dupPart.notes.Add(dupNoteInPart);
-            TestCommandRunner.Apply(project, new AddPartCommand(project, dupPart));
-            Assert.NotEqual(project.parts[0].Id, dupPart.Id);
-            Assert.NotEqual(existingNote.Id, dupNoteInPart.Id);
+            var addPart = new AddPartCommand(MutableProjectBridge.FromMutable(dupPart));
+            TestCommandRunner.Apply(project, addPart);
+            Assert.NotEqual(project.parts[0].Id, addPart.PartId);
+            var addedPart = Assert.IsType<UVoicePart>(project.parts.First(p => p.Id == addPart.PartId));
+            Assert.NotEqual(existingNote.Id, addedPart.notes.First().Id);
 
             // Cross-part note deduplication in AddNoteCommand (plus undo/redo preserving ID).
             var part1 = (UVoicePart)project.parts[1];
-            var dupNoteCrossPart = project.CreateNote(67, 480, 240);
-            dupNoteCrossPart.Id = existingNote.Id;
-            var addNote = new AddNoteCommand(part1, dupNoteCrossPart, project);
+            var dupNoteCrossPart = NoteDoc.CreateDefault(67, 480, 240) with { Id = existingNote.Id };
+            var addNote = new AddNoteCommand(part1.Id, dupNoteCrossPart);
             var addStep = TestCommandRunner.Apply(project, addNote);
-            Assert.NotEqual(existingNote.Id, dupNoteCrossPart.Id);
-            var assignedId = dupNoteCrossPart.Id;
+            Assert.NotEqual(existingNote.Id, addNote.TargetNoteIds[0]);
+            var assignedId = addNote.TargetNoteIds[0];
             TestCommandRunner.Revert(project, addStep);
             TestCommandRunner.Apply(project, addNote);
-            Assert.Equal(assignedId, dupNoteCrossPart.Id);
+            Assert.Equal(assignedId, addNote.TargetNoteIds[0]);
 
             // Undo of removals keeps original ids intact.
             var trackToRemove = project.tracks[1];

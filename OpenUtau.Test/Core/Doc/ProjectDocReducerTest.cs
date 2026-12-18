@@ -324,7 +324,16 @@ namespace OpenUtau.Core.Doc.Tests {
             Assert.True(diffCfg.InvalidatesRender);
 
             // 4. ReplacePartCommand targets NewPartId in ValidateOptions
-            var replacement = new UVoicePart { trackNo = 0, position = 0, Duration = 480 };
+            var replacement = new VoicePartDoc(
+                Id: Guid.NewGuid(),
+                Name: "Replacement",
+                Comment: string.Empty,
+                TrackNo: 0,
+                Position: 0,
+                Duration: 480,
+                Notes: System.Collections.Immutable.ImmutableArray<NoteDoc>.Empty,
+                Curves: System.Collections.Immutable.ImmutableArray<CurveDoc>.Empty,
+                MaskedCurves: System.Collections.Immutable.ImmutableArray<MaskedCurveDoc>.Empty);
             var replaceCmd = new ReplacePartCommand(part.Id, replacement);
             _ = replaceCmd.Reduce(doc);
             Assert.Equal(replaceCmd.NewPartId, replaceCmd.ValidateOptions.PartId);

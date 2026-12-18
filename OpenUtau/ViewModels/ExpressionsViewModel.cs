@@ -112,21 +112,66 @@ namespace OpenUtau.App.ViewModels {
             return null;
         }
 
-        public UExpressionDescriptor Build() {
+        public Core.Doc.ExpressionDescriptorDoc BuildDoc() {
+            string name = Name.Trim();
+            string abbr = Abbr.Trim().ToLower();
             switch ((UExpressionType)ExpressionType) {
                 case UExpressionType.Numerical:
-                    return new UExpressionDescriptor(Name.Trim(), Abbr.Trim().ToLower(), Min, Max, DefaultValue, Flag, CustomeDefaultValue, SkipOutputIfDefault);
-                case UExpressionType.Options:
-                    return new UExpressionDescriptor(Name.Trim(), Abbr.Trim().ToLower(), IsFlag, OptionValues.Split(','));
+                    return new Core.Doc.ExpressionDescriptorDoc(
+                        Name: name,
+                        Abbr: abbr,
+                        Type: UExpressionType.Numerical,
+                        Min: Min,
+                        Max: Max,
+                        DefaultValue: DefaultValue,
+                        CustomDefaultValue: Math.Clamp(CustomeDefaultValue, Min, Max),
+                        IsFlag: !string.IsNullOrEmpty(Flag),
+                        Flag: Flag ?? string.Empty,
+                        Options: System.Collections.Immutable.ImmutableArray<string>.Empty,
+                        SkipOutputIfDefault: SkipOutputIfDefault);
+                case UExpressionType.Options: {
+                    var options = System.Collections.Immutable.ImmutableArray.Create(OptionValues.Split(','));
+                    float max = Math.Max(0, options.Length - 1);
+                    return new Core.Doc.ExpressionDescriptorDoc(
+                        Name: name,
+                        Abbr: abbr,
+                        Type: UExpressionType.Options,
+                        Min: 0,
+                        Max: max,
+                        DefaultValue: 0,
+                        CustomDefaultValue: 0,
+                        IsFlag: IsFlag,
+                        Flag: string.Empty,
+                        Options: options,
+                        SkipOutputIfDefault: false);
+                }
                 case UExpressionType.Curve:
-                    return new UExpressionDescriptor(Name.Trim(), Abbr.Trim().ToLower(), Min, Max, DefaultValue) {
-                        type = UExpressionType.Curve,
-                    };
+                    return new Core.Doc.ExpressionDescriptorDoc(
+                        Name: name,
+                        Abbr: abbr,
+                        Type: UExpressionType.Curve,
+                        Min: Min,
+                        Max: Max,
+                        DefaultValue: DefaultValue,
+                        CustomDefaultValue: DefaultValue,
+                        IsFlag: false,
+                        Flag: string.Empty,
+                        Options: System.Collections.Immutable.ImmutableArray<string>.Empty,
+                        SkipOutputIfDefault: false);
                 case UExpressionType.MaskedCurve:
                     // No default: a masked curve has no value where none is set. Min and max scale its lane.
-                    return new UExpressionDescriptor(Name.Trim(), Abbr.Trim().ToLower(), Min, Max, Min) {
-                        type = UExpressionType.MaskedCurve,
-                    };
+                    return new Core.Doc.ExpressionDescriptorDoc(
+                        Name: name,
+                        Abbr: abbr,
+                        Type: UExpressionType.MaskedCurve,
+                        Min: Min,
+                        Max: Max,
+                        DefaultValue: Min,
+                        CustomDefaultValue: Min,
+                        IsFlag: false,
+                        Flag: string.Empty,
+                        Options: System.Collections.Immutable.ImmutableArray<string>.Empty,
+                        SkipOutputIfDefault: false);
             }
             throw new Exception("Unexpected expression type");
         }
@@ -193,7 +238,7 @@ namespace OpenUtau.App.ViewModels {
                 }
             });
             AddItemCommand = ReactiveCommand.Create<ExpressionBuilder>(exp => {
-                var newExpression = new ExpressionBuilder(exp.Build());
+                var newExpression = new ExpressionBuilder(exp.BuildDoc());
                 expressionsSourceTrack.Add(newExpression);
                 Expression = newExpression;
             });
@@ -260,14 +305,14 @@ namespace OpenUtau.App.ViewModels {
                 }
                 DocManager.Inst.StartUndoGroup("command.track.exp");
                 DocManager.Inst.ExecuteCmd(new ConfigureExpressionsCommand(
-                    expressionsSourceProject.Select(builder => builder.Build()).ToArray(),
+                    expressionsSourceProject.Select(builder => builder.BuildDoc()).ToArray(),
                     tid,
-                    expressionsSourceTrack.Select(builder => builder.Build()).ToArray()));
+                    expressionsSourceTrack.Select(builder => builder.BuildDoc()).ToArray()));
                 DocManager.Inst.EndUndoGroup();
                 return;
             }
             DocManager.Inst.StartUndoGroup("command.project.exp");
-            DocManager.Inst.ExecuteCmd(new ConfigureExpressionsCommand(expressionsSourceProject.Select(builder => builder.Build()).ToArray()));
+            DocManager.Inst.ExecuteCmd(new ConfigureExpressionsCommand(expressionsSourceProject.Select(builder => builder.BuildDoc()).ToArray()));
             DocManager.Inst.EndUndoGroup();
         }
 

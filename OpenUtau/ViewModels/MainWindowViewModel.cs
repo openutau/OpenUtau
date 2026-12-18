@@ -371,16 +371,18 @@ namespace OpenUtau.App.ViewModels {
             var project = DocManager.Inst.ExportMutableProject();
             var parts = Core.Format.MidiWriter.Load(file, project);
             DocManager.Inst.StartUndoGroup("command.import.track");
+            int trackNo = DocManager.Inst.ProjectDoc.Tracks.Length;
             foreach (var part in parts) {
                 var track = new UTrack(project);
-                track.TrackNo = project.tracks.Count;
-                part.trackNo = track.TrackNo;
-                if(part.name != "New Part"){
+                track.TrackNo = trackNo;
+                part.trackNo = trackNo;
+                if (part.name != "New Part") {
                     track.TrackName = part.name;
                 }
                 part.AfterLoad(project, track);
-                DocManager.Inst.ExecuteCmd(new AddTrackCommand(project, track));
-                DocManager.Inst.ExecuteCmd(new AddPartCommand(project, part));
+                DocManager.Inst.ExecuteCmd(new AddTrackCommand(Core.Doc.MutableProjectBridge.FromMutable(track, trackNo), trackNo));
+                DocManager.Inst.ExecuteCmd(new AddPartCommand(Core.Doc.MutableProjectBridge.FromMutable(part)));
+                trackNo++;
             }
             DocManager.Inst.EndUndoGroup();
         }

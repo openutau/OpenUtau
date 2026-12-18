@@ -24,35 +24,25 @@ namespace OpenUtau.Core {
     }
 
     public class AddPartCommand : PartCommand {
-        private readonly PartDoc? partDocInput;
-        public AddPartCommand(UProject project, UPart part) : base(project, part) { }
+        private PartDoc partDocInput;
         public AddPartCommand(PartDoc partDoc) : base(partDoc.Id) {
             partDocInput = partDoc;
         }
         public override string ToString() => "Add part";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            if (partDocInput != null) {
-                var pd = partDocInput;
-                if (pd.Id == Guid.Empty || doc.Parts.Any(other => other.Id == pd.Id)) {
-                    pd = pd with { Id = Guid.NewGuid() };
-                }
-                PartId = pd.Id;
-                if (pd is VoicePartDoc vp) {
-                    pd = DeduplicateNoteIds(doc, vp);
-                }
-                return ProjectDocReducers.AddPart(doc, pd);
+            var pd = partDocInput;
+            if (pd.Id == Guid.Empty || doc.Parts.Any(other => other.Id == pd.Id)) {
+                pd = pd with { Id = Guid.NewGuid() };
             }
-            if (doc.Parts.Any(other => other.Id == part!.Id)) {
-                part!.Id = Guid.NewGuid();
+            if (pd is VoicePartDoc vp) {
+                pd = DeduplicateNoteIds(doc, vp);
             }
-            PartId = part!.Id;
-            if (part is UVoicePart voicePart) {
-                DeduplicateNoteIds(doc, voicePart.notes);
-            }
-            return ProjectDocReducers.AddPart(doc, MutableProjectBridge.FromMutable(part));
+            partDocInput = pd;
+            PartId = pd.Id;
+            return ProjectDocReducers.AddPart(doc, pd);
         }
 
-        private static VoicePartDoc DeduplicateNoteIds(ProjectDoc doc, VoicePartDoc vp) {
+        internal static VoicePartDoc DeduplicateNoteIds(ProjectDoc doc, VoicePartDoc vp) {
             if (vp.Notes.IsDefaultOrEmpty) {
                 return vp;
             }
@@ -80,26 +70,6 @@ namespace OpenUtau.Core {
                 }
             }
             return changed ? vp with { Notes = builder.MoveToImmutable() } : vp;
-        }
-
-        internal static void DeduplicateNoteIds(ProjectDoc doc, IEnumerable<UNote> notes) {
-            var existingIds = new HashSet<Guid>();
-            for (int p = 0; p < doc.Parts.Length; p++) {
-                if (doc.Parts[p] is VoicePartDoc vp) {
-                    for (int i = 0; i < vp.Notes.Length; i++) {
-                        existingIds.Add(vp.Notes[i].Id);
-                    }
-                }
-            }
-            foreach (var note in notes) {
-                if (note.Id == Guid.Empty || !existingIds.Add(note.Id)) {
-                    Guid next;
-                    do {
-                        next = Guid.NewGuid();
-                    } while (!existingIds.Add(next));
-                    note.Id = next;
-                }
-            }
         }
     }
 
@@ -274,30 +244,28 @@ namespace OpenUtau.Core {
     }
 
     public class ReplacePartCommand : PartCommand {
-        public readonly UPart newPart;
+        private PartDoc newPartDoc;
         public Guid NewPartId { get; private set; }
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
             PartId = NewPartId,
         };
-        public ReplacePartCommand(UProject project, UPart part, UPart newPart) : base(project, part) {
-            this.newPart = newPart;
-            NewPartId = newPart.Id;
-        }
-        public ReplacePartCommand(Guid partId, UPart newPart) : base(partId) {
-            this.newPart = newPart;
+        public ReplacePartCommand(Guid partId, PartDoc newPart) : base(partId) {
+            newPartDoc = newPart;
             NewPartId = newPart.Id;
         }
         public override string ToString() => "Replace part";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            if (newPart != part && doc.Parts.Any(other => other.Id == newPart.Id)) {
-                newPart.Id = Guid.NewGuid();
+            var pd = newPartDoc;
+            if (pd.Id == Guid.Empty || (pd.Id != PartId && doc.Parts.Any(other => other.Id == pd.Id))) {
+                pd = pd with { Id = Guid.NewGuid() };
             }
-            NewPartId = newPart.Id;
-            if (newPart is UVoicePart newVoice) {
-                AddPartCommand.DeduplicateNoteIds(doc, newVoice.notes);
+            if (pd is VoicePartDoc newVoice) {
+                pd = AddPartCommand.DeduplicateNoteIds(doc, newVoice);
             }
-            return ProjectDocReducers.ReplacePart(doc, PartId, MutableProjectBridge.FromMutable(newPart));
+            newPartDoc = pd;
+            NewPartId = pd.Id;
+            return ProjectDocReducers.ReplacePart(doc, PartId, pd);
         }
     }
 }

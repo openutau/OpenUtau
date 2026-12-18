@@ -191,7 +191,7 @@ namespace OpenUtau.Core.Doc {
             return true;
         }
 
-        internal static TrackDoc FromMutable(UTrack track, int trackNo, TrackDoc? previous = null) {
+        public static TrackDoc FromMutable(UTrack track, int trackNo, TrackDoc? previous = null) {
             string? singerId = track.Singer?.Id ?? track.singer;
             string? phonemizerName = track.Phonemizer?.Id ?? track.phonemizer;
             var renderSettings = track.RendererSettings == null
@@ -263,7 +263,7 @@ namespace OpenUtau.Core.Doc {
                 fx.ReverbSize, fx.ReverbDamp, fx.ReverbWet, fx.ReverbPreDelayMs);
         }
 
-        internal static PartDoc FromMutable(UPart part, PartDoc? previous = null) {
+        public static PartDoc FromMutable(UPart part, PartDoc? previous = null) {
             return part switch {
                 UVoicePart vp => FromMutable(vp, previous as VoicePartDoc),
                 UWavePart wp => FromMutable(wp, previous as WavePartDoc),

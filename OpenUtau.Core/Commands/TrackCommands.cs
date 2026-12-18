@@ -16,14 +16,9 @@ namespace OpenUtau.Core {
     }
 
     public class AddTrackCommand : TrackCommand {
-        private readonly TrackDoc? trackDocInput;
+        private TrackDoc trackDocInput;
         private readonly int insertAtOverride = -1;
 
-        public AddTrackCommand(UProject project, UTrack track) {
-            this.project = project;
-            this.track = track;
-            TrackId = track.Id;
-        }
         public AddTrackCommand(TrackDoc trackDoc, int insertAt = -1) {
             trackDocInput = trackDoc;
             insertAtOverride = insertAt;
@@ -31,27 +26,17 @@ namespace OpenUtau.Core {
         }
         public override string ToString() => "Add track";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            if (trackDocInput != null) {
-                var td = trackDocInput;
-                if (td.Id == Guid.Empty || doc.Tracks.Any(t => t.Id == td.Id)) {
-                    td = td with { Id = Guid.NewGuid() };
-                }
-                TrackId = td.Id;
-                int targetIndex = insertAtOverride >= 0 ? insertAtOverride : td.TrackNo;
-                int insertAt = targetIndex >= 0 && targetIndex < doc.Tracks.Length
-                    ? targetIndex
-                    : doc.Tracks.Length;
-                return ProjectDocReducers.InsertTrack(doc, td with { TrackNo = insertAt }, insertAt);
+            var td = trackDocInput;
+            if (td.Id == Guid.Empty || doc.Tracks.Any(t => t.Id == td.Id)) {
+                td = td with { Id = Guid.NewGuid() };
             }
-            if (doc.Tracks.Any(t => t.Id == track!.Id)) {
-                track!.Id = Guid.NewGuid();
-            }
-            TrackId = track!.Id;
-            int mutInsertAt = track.TrackNo >= 0 && track.TrackNo < doc.Tracks.Length
-                ? track.TrackNo
+            trackDocInput = td;
+            TrackId = td.Id;
+            int targetIndex = insertAtOverride >= 0 ? insertAtOverride : td.TrackNo;
+            int insertAt = targetIndex >= 0 && targetIndex < doc.Tracks.Length
+                ? targetIndex
                 : doc.Tracks.Length;
-            var trackDoc = MutableProjectBridge.FromMutable(track, mutInsertAt);
-            return ProjectDocReducers.InsertTrack(doc, trackDoc, mutInsertAt);
+            return ProjectDocReducers.InsertTrack(doc, td with { TrackNo = insertAt }, insertAt);
         }
     }
 

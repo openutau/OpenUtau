@@ -536,8 +536,8 @@ namespace OpenUtau.App.ViewModels {
             return new Size(ticks * TickWidth, tone * TrackHeight);
         }
 
-        public UNote? MaybeAddNote(Point point, bool useLastLength) {
-            if (Part == null) {
+        public Core.Doc.NoteDoc? MaybeAddNote(Point point, bool useLastLength) {
+            if (PartId is not Guid partId) {
                 return null;
             }
             int tone = PointToTone(point);
@@ -551,9 +551,9 @@ namespace OpenUtau.App.ViewModels {
                 return null;
             }
             int snappedTick = (int)Math.Floor((double)tick / snapUnit) * snapUnit;
-            UNote note = UProject.CreateDefaultNote(tone, snappedTick,
+            var note = Core.Doc.NoteDoc.CreateDefault(tone, snappedTick,
                 useLastLength ? _lastNoteLength : IsSnapOn ? snapUnit : 15);
-            DocManager.Inst.ExecuteCmd(new AddNoteCommand(Part, note));
+            DocManager.Inst.ExecuteCmd(new AddNoteCommand(partId, note));
             return note;
         }
 
@@ -1427,9 +1427,9 @@ namespace OpenUtau.App.ViewModels {
             } else if (cmd is PartCommand partCommand) {
                 if (cmd is ReplacePartCommand replacePart) {
                     if (!isUndo) {
-                        LoadPart(replacePart.newPart.Id, replacePart.newPart);
+                        LoadPart(replacePart.NewPartId);
                     } else {
-                        LoadPart(replacePart.PartId, replacePart.part);
+                        LoadPart(replacePart.PartId);
                     }
                 }
                 if (Part == null || partCommand.PartId != Part.Id) {

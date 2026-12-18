@@ -64,14 +64,7 @@ namespace OpenUtau.Core {
     }
 
     public class AddNoteCommand : NoteCommand {
-        readonly UProject? project;
-        readonly NoteDoc[]? docNotes;
-        public AddNoteCommand(UVoicePart part, UNote note, UProject? project = null) : base(part, note) {
-            this.project = project;
-        }
-        public AddNoteCommand(UVoicePart part, List<UNote> notes, UProject? project = null) : base(part, notes) {
-            this.project = project;
-        }
+        readonly NoteDoc[] docNotes;
         public AddNoteCommand(Guid partId, NoteDoc note) : base(partId, note.Id) {
             docNotes = new[] { note };
         }
@@ -88,36 +81,19 @@ namespace OpenUtau.Core {
                     }
                 }
             }
-            NoteDoc[] noteDocs;
-            if (docNotes != null) {
-                noteDocs = new NoteDoc[docNotes.Length];
-                for (int i = 0; i < docNotes.Length; i++) {
-                    var n = docNotes[i];
-                    if (n.Id == Guid.Empty || !existingIds.Add(n.Id)) {
-                        Guid next;
-                        do {
-                            next = Guid.NewGuid();
-                        } while (!existingIds.Add(next));
-                        n = n with { Id = next };
-                        TargetNoteIds[i] = next;
-                    }
-                    noteDocs[i] = n;
+            var noteDocs = new NoteDoc[docNotes.Length];
+            for (int i = 0; i < docNotes.Length; i++) {
+                var n = docNotes[i];
+                if (n.Id == Guid.Empty || !existingIds.Add(n.Id)) {
+                    Guid next;
+                    do {
+                        next = Guid.NewGuid();
+                    } while (!existingIds.Add(next));
+                    n = n with { Id = next };
+                    docNotes[i] = n;
+                    TargetNoteIds[i] = next;
                 }
-            } else {
-                foreach (var note in Notes) {
-                    if (note.Id == Guid.Empty || !existingIds.Add(note.Id)) {
-                        Guid next;
-                        do {
-                            next = Guid.NewGuid();
-                        } while (!existingIds.Add(next));
-                        note.Id = next;
-                    }
-                }
-                noteDocs = new NoteDoc[Notes.Length];
-                for (int i = 0; i < Notes.Length; i++) {
-                    noteDocs[i] = MutableProjectBridge.FromMutable(Notes[i]);
-                    TargetNoteIds[i] = Notes[i].Id;
-                }
+                noteDocs[i] = n;
             }
             var nextDoc = ProjectDocReducers.AddNotes(doc, PartId, noteDocs);
             if (noteDocs.Length > 0) {

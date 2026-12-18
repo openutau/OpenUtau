@@ -104,53 +104,29 @@ namespace OpenUtau.Core {
     }
 
     public class ConfigureExpressionsCommand : ProjectCommand {
-        readonly UExpressionDescriptor[] newProjectDescriptors;
-        readonly UExpressionDescriptor[]? newTrackDescriptors;
-        readonly UTrack? track;
+        readonly ExpressionDescriptorDoc[] newProjectDescriptors;
+        readonly ExpressionDescriptorDoc[]? newTrackDescriptors;
         readonly Guid? trackId;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
         };
         public ConfigureExpressionsCommand(
-            UProject? project,
-            UExpressionDescriptor[] descriptors) : base(project) {
-            newProjectDescriptors = descriptors;
-        }
-        public ConfigureExpressionsCommand(
-            UProject? project,
-            UExpressionDescriptor[] projectDescriptors,
-            UTrack track,
-            UExpressionDescriptor[] trackDescriptors) : base(project) {
-            newProjectDescriptors = projectDescriptors;
-            newTrackDescriptors = trackDescriptors;
-            this.track = track;
-            trackId = track.Id;
-        }
-        public ConfigureExpressionsCommand(
-            UExpressionDescriptor[] projectDescriptors,
+            ExpressionDescriptorDoc[] projectDescriptors,
             Guid? trackId = null,
-            UExpressionDescriptor[]? trackDescriptors = null) : base(null) {
+            ExpressionDescriptorDoc[]? trackDescriptors = null) : base(null) {
             newProjectDescriptors = projectDescriptors;
             newTrackDescriptors = trackDescriptors;
             this.trackId = trackId;
         }
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            var tempProject = new UProject {
-                expressions = newProjectDescriptors.ToDictionary(d => d.abbr),
-            };
-            Format.Ustx.AddDefaultExpressions(tempProject);
-            var exprBuilder = ImmutableArray.CreateBuilder<System.Collections.Generic.KeyValuePair<string, ExpressionDescriptorDoc>>(tempProject.expressions.Count);
-            foreach (var kv in tempProject.expressions) {
-                exprBuilder.Add(new System.Collections.Generic.KeyValuePair<string, ExpressionDescriptorDoc>(
-                    kv.Key, MutableProjectBridge.FromMutable(kv.Value)));
-            }
+            var exprs = Format.Ustx.MergeDefaultExpressions(newProjectDescriptors);
             ImmutableArray<ExpressionDescriptorDoc>? trackExprs = newTrackDescriptors == null
                 ? null
-                : newTrackDescriptors.Select(d => MutableProjectBridge.FromMutable(d)).ToImmutableArray();
+                : ImmutableArray.Create(newTrackDescriptors);
             return ProjectDocReducers.ConfigureExpressions(
                 doc,
-                exprBuilder.MoveToImmutable(),
-                trackId ?? track?.Id,
+                exprs,
+                trackId,
                 trackExprs);
         }
         public override string ToString() => "Configure expressions";

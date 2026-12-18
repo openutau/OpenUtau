@@ -112,8 +112,10 @@ namespace OpenUtau.Core.ExpressionGraph {
             docManager.StartUndoGroup("command.expressiongraph.import");
             try {
                 if (added.Count > 0) {
-                    docManager.ExecuteCmd(new ConfigureExpressionsCommand(
-                        project, project.expressions.Values.Concat(added).ToArray()));
+                    var exprDocs = project.expressions.Values.Concat(added)
+                        .Select(d => Doc.MutableProjectBridge.FromMutable(d))
+                        .ToArray();
+                    docManager.ExecuteCmd(new ConfigureExpressionsCommand(exprDocs));
                 }
                 docManager.ExecuteCmd(new SetExpressionGraphsCommand(draft.ToState()));
             } finally {

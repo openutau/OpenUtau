@@ -1851,8 +1851,22 @@ namespace OpenUtau.App.Views {
                 position = part.Position
             };
             newPart.Load(DocManager.Inst.ProjectDoc);
+            var wavePartDoc = new Core.Doc.WavePartDoc(
+                Id: newPart.Id,
+                Name: newPart.name,
+                Comment: newPart.comment ?? string.Empty,
+                TrackNo: newPart.trackNo,
+                Position: newPart.position,
+                Duration: newPart.Duration,
+                FilePath: newPart.FilePath,
+                RelativePath: newPart.relativePath,
+                FileDurationMs: newPart.fileDurationMs,
+                Skip: newPart.skip,
+                Trim: newPart.trim,
+                FadeIn: newPart.fadein,
+                FadeOut: newPart.fadeout);
             DocManager.Inst.StartUndoGroup("command.import.audio");
-            DocManager.Inst.ExecuteCmd(new ReplacePartCommand(part.Id, newPart));
+            DocManager.Inst.ExecuteCmd(new ReplacePartCommand(part.Id, wavePartDoc));
             DocManager.Inst.EndUndoGroup();
         }
 
@@ -1994,8 +2008,8 @@ namespace OpenUtau.App.Views {
                 track.TrackNo = project.tracks.Count;
                 voicePart.trackNo = track.TrackNo;
                 DocManager.Inst.StartUndoGroup("command.part.transcribe");
-                DocManager.Inst.ExecuteCmd(new AddTrackCommand(project, track));
-                DocManager.Inst.ExecuteCmd(new AddPartCommand(project, voicePart));
+                DocManager.Inst.ExecuteCmd(new AddTrackCommand(Core.Doc.MutableProjectBridge.FromMutable(track, track.TrackNo), track.TrackNo));
+                DocManager.Inst.ExecuteCmd(new AddPartCommand(Core.Doc.MutableProjectBridge.FromMutable(voicePart)));
                 if (rmvpeResult != null) {
                     var wavePosMs = project.timeAxis.TickPosToMsPos(wavePart.position);
                     var voicePosMs = project.timeAxis.TickPosToMsPos(voicePart.position);
