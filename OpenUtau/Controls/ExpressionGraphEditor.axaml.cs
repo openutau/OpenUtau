@@ -146,7 +146,11 @@ namespace OpenUtau.App.Controls {
             }
             string? id = null;
             ExpressionGraphEdits.Apply(Doc, draft => {
-                var copy = Core.Doc.MutableProjectBridge.ToMutable(graph);
+                var source = draft.Find(graph.Id);
+                if (source == null) {
+                    return;
+                }
+                var copy = source.Clone();
                 copy.name = $"{graph.Name ?? graph.Id} ({ThemeManager.GetString("expressiongraph.copy")})";
                 copy.id = id = draft.NewId(copy.name);
                 draft.Graphs.Add(copy);
@@ -173,7 +177,7 @@ namespace OpenUtau.App.Controls {
                 return;
             }
             try {
-                ExpressionGraphFile.Create(DocManager.Inst.ExportMutableProject(), Core.Doc.MutableProjectBridge.ToMutable(graph)).Save(path);
+                ExpressionGraphFile.Create(Doc, graph).Save(path);
             } catch (Exception ex) {
                 _ = MessageBox.ShowError(window, ex);
             }
@@ -193,7 +197,7 @@ namespace OpenUtau.App.Controls {
             }
             ExpressionGraphFile.ImportResult result;
             try {
-                result = ExpressionGraphFile.Load(path).ImportInto(DocManager.Inst.ExportMutableProject());
+                result = ExpressionGraphFile.Load(path).ImportInto(Doc);
             } catch (Exception ex) {
                 _ = MessageBox.ShowError(window, ex);
                 return;

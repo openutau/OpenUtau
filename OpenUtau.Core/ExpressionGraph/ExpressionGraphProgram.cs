@@ -381,6 +381,32 @@ namespace OpenUtau.Core.ExpressionGraph {
             return false;
         }
 
+        /// <summary>Whether linking <paramref name="from"/> into <paramref name="to"/> would close a cycle.</summary>
+        public static bool WouldCreateCycle(Doc.ExpressionGraphDoc graph, int from, int to, Doc.GraphLinkDoc? ignoring = null) {
+            if (from == to) {
+                return true;
+            }
+            var stack = new Stack<int>();
+            var seen = new HashSet<int>();
+            stack.Push(from);
+            while (stack.Count > 0) {
+                int id = stack.Pop();
+                if (id == to) {
+                    return true;
+                }
+                if (!seen.Add(id)) {
+                    continue;
+                }
+                for (int i = 0; i < graph.Links.Length; i++) {
+                    var link = graph.Links[i];
+                    if (link.To == id && (ignoring == null || !link.Equals(ignoring.Value))) {
+                        stack.Push(link.From);
+                    }
+                }
+            }
+            return false;
+        }
+
         /// <summary>
         /// The graph a track renders with: its override, else the project's default for its renderer.
         /// A graph made for another renderer is not used.

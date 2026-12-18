@@ -42,6 +42,20 @@ namespace OpenUtau.Core.ExpressionGraph {
             };
         }
 
+        /// <summary>A graph of the document with the document's definitions of the expressions it uses.</summary>
+        public static ExpressionGraphFile Create(Doc.ProjectDoc doc, Doc.ExpressionGraphDoc graph) {
+            var mutableGraph = Doc.MutableProjectBridge.ToMutable(graph);
+            return new ExpressionGraphFile {
+                format = FormatName,
+                version = CurrentVersion,
+                graph = mutableGraph,
+                expressions = ReferencedExpressions(mutableGraph)
+                    .Select(abbr => doc.TryGetExpression(abbr, out var descriptor) ? Doc.MutableProjectBridge.ToMutable(descriptor) : null)
+                    .OfType<UExpressionDescriptor>()
+                    .ToList(),
+            };
+        }
+
         public void Save(string path) {
             File.WriteAllText(path, Yaml.DefaultSerializer.Serialize(this));
         }
@@ -115,6 +129,51 @@ namespace OpenUtau.Core.ExpressionGraph {
                     var exprDocs = project.expressions.Values.Concat(added)
                         .Select(d => Doc.MutableProjectBridge.FromMutable(d))
                         .ToArray();
+                    docManager.ExecuteCmd(new ConfigureExpressionsCommand(exprDocs));
+                }
+                docManager.ExecuteCmd(new SetExpressionGraphsCommand(draft.ToState()));
+            } finally {
+                docManager.EndUndoGroup();
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// Adds the graph to the document, under a new id if its id is taken, plus the expressions the document
+        /// doesn't define yet, as one undoable step. An expression the document defines differently keeps the
+        /// document's definition. The graph becomes its renderer's default if that renderer has none.
+        /// </summary>
+        public ImportResult ImportInto(Doc.ProjectDoc doc, DocManager? docManager = null) {
+            docManager ??= DocManager.Inst;
+            var result = new ImportResult();
+            var added = new List<Doc.ExpressionDescriptorDoc>();
+            foreach (var descriptor in expressions) {
+                if (string.IsNullOrEmpty(descriptor?.abbr)) {
+                    continue;
+                }
+                if (!doc.TryGetExpression(descriptor.abbr, out var existing)) {
+                    added.Add(Doc.MutableProjectBridge.FromMutable(descriptor));
+                    result.AddedExpressions.Add(descriptor.abbr);
+                } else if (!SameDefinition(Doc.MutableProjectBridge.ToMutable(existing), descriptor)) {
+                    result.ConflictingExpressions.Add(descriptor.abbr);
+                }
+            }
+
+            var draft = new ExpressionGraphEdits.Draft(doc);
+            var imported = graph!.Clone();
+            if (string.IsNullOrEmpty(imported.id) || draft.Find(imported.id) != null) {
+                imported.id = draft.NewId(string.IsNullOrEmpty(imported.id) ? imported.name ?? "graph" : imported.id);
+            }
+            draft.Graphs.Add(imported);
+            if (imported.renderer != null) {
+                draft.Defaults.TryAdd(Render.Renderers.GetExpressionGraphSlot(imported.renderer), imported.id);
+            }
+            result.GraphId = imported.id;
+
+            docManager.StartUndoGroup("command.expressiongraph.import");
+            try {
+                if (added.Count > 0) {
+                    var exprDocs = doc.Expressions.Select(kv => kv.Value).Concat(added).ToArray();
                     docManager.ExecuteCmd(new ConfigureExpressionsCommand(exprDocs));
                 }
                 docManager.ExecuteCmd(new SetExpressionGraphsCommand(draft.ToState()));

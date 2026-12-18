@@ -568,7 +568,17 @@ namespace OpenUtau.Core.Doc {
         string? Type,
         ImmutableDictionary<string, string> Parameters,
         float X,
-        float Y);
+        float Y) {
+        public string? GetString(string key) =>
+            Parameters != null && Parameters.TryGetValue(key, out var value) ? value : null;
+
+        public bool TryGetFloat(string key, out float value) {
+            value = 0;
+            return Parameters != null
+                && Parameters.TryGetValue(key, out var text)
+                && float.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value);
+        }
+    }
 
     public readonly record struct GraphLinkDoc(
         int From,

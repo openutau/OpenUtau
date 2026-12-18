@@ -189,6 +189,33 @@ namespace OpenUtau.Core.ExpressionGraph {
             };
         }
 
+        /// <summary>A copy of some nodes and the links among them from an immutable graph, to paste with <see cref="PasteNodes"/>.</summary>
+        public static UExpressionGraph CopyNodes(ExpressionGraphDoc graph, IEnumerable<int> ids) {
+            var copied = new HashSet<int>(ids);
+            return new UExpressionGraph {
+                renderer = graph.Renderer,
+                nodes = graph.Nodes
+                    .Where(n => copied.Contains(n.Id))
+                    .Select(n => new UGraphNode {
+                        id = n.Id,
+                        type = n.Type,
+                        parameters = new Dictionary<string, string>(n.Parameters),
+                        x = n.X,
+                        y = n.Y,
+                    })
+                    .ToList(),
+                links = graph.Links
+                    .Where(l => copied.Contains(l.From) && copied.Contains(l.To))
+                    .Select(l => new UGraphLink {
+                        from = l.From,
+                        fromPort = l.FromPort,
+                        to = l.To,
+                        toPort = l.ToPort,
+                    })
+                    .ToList(),
+            };
+        }
+
         /// <summary>
         /// Adds copied nodes under new ids, moved by (dx, dy), with the links among them. Returns the new ids.
         /// </summary>
