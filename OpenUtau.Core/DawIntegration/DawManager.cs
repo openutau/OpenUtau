@@ -355,7 +355,7 @@ namespace OpenUtau.Core.DawIntegration {
         /// The project being synced. Defaults to the open document; injectable so tests can drive
         /// a hand-built project without standing up <see cref="DocManager"/>'s UI thread.
         /// </summary>
-        public Func<UProject> ProjectSource { get; set; } = () => DocManager.Inst.Project;
+        public Func<UProject> ProjectSource { get; set; } = () => DocManager.Inst.ExportMutableProject();
 
         public DawTransportOptions TransportOptions { get; set; } = DawTransportOptions.Default;
 

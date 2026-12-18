@@ -78,7 +78,6 @@ namespace OpenUtau.App.ViewModels {
     }
 
     public partial class TracksViewModel : ViewModelBase, ICmdSubscriber {
-        public UProject Project => DocManager.Inst.Project;
         [Reactive] public partial Rect Bounds { get; set; }
         public int TickCount => Math.Max(DocManager.Inst.ProjectDoc.TimeAxis.BarBeatToTickPos(32, 0), DocManager.Inst.ProjectDoc.EndTick + 23040);
         public int TrackCount => Math.Max(20, DocManager.Inst.ProjectDoc.Tracks.Length + 1);
@@ -134,8 +133,8 @@ namespace OpenUtau.App.ViewModels {
 
         public IReadOnlySet<Guid> SelectedPartIds => selectedPartIds;
         public IReadOnlySet<Guid> SelectedTrackIds => selectedTrackIds;
-        public List<UPart> SelectedParts => Project.parts.Where(p => selectedPartIds.Contains(p.Id)).ToList();
-        public List<UTrack> SelectedTracks => Project.tracks.Where(t => selectedTrackIds.Contains(t.Id)).ToList();
+        public List<UPart> SelectedParts => DocManager.Inst.ExportMutableProject().parts.Where(p => selectedPartIds.Contains(p.Id)).ToList();
+        public List<UTrack> SelectedTracks => DocManager.Inst.ExportMutableProject().tracks.Where(t => selectedTrackIds.Contains(t.Id)).ToList();
 
         public TracksViewModel() {
             viewportTicks = this.WhenAnyValue(x => x.Bounds, x => x.TickWidth)
@@ -185,14 +184,15 @@ namespace OpenUtau.App.ViewModels {
         }
 
         private void UpdateSnapDiv() {
+            int resolution = DocManager.Inst.ProjectDoc.Resolution;
             MusicMath.GetSnapUnit(
-                Project.resolution,
+                resolution,
                 ViewConstants.PianoRollMinTicklineWidth / TickWidth,
                 false,
                 out int ticks,
                 out int div);
             SnapDiv = div;
-            int snapUnit = Project.resolution * 4 / SnapDiv;
+            int snapUnit = resolution * 4 / SnapDiv;
             while (snapUnit * TickWidth < ViewConstants.MinTicklineWidth) {
                 snapUnit *= 2; // Avoid drawing too dense.
             }
@@ -461,7 +461,7 @@ namespace OpenUtau.App.ViewModels {
                 DocManager.Inst.StartUndoGroup("command.part.delete");
                 selectedPartIds.Clear();
                 foreach (var part in toRemove) {
-                    DocManager.Inst.ExecuteCmd(new RemovePartCommand(Project, part));
+                    DocManager.Inst.ExecuteCmd(new RemovePartCommand(part.Id));
                 }
                 DocManager.Inst.EndUndoGroup();
             }
@@ -474,7 +474,8 @@ namespace OpenUtau.App.ViewModels {
             var parts = DocManager.Inst.PartsClipboard
                 .Select(part => part.Clone())
                 .OrderBy(part => part.trackNo).ToList();
-            int newTrackNo = Project.parts.Count > 0 ? Project.parts.Max(part => part.trackNo) : -1;
+            var doc = DocManager.Inst.ProjectDoc;
+            int newTrackNo = doc.Parts.Length > 0 ? doc.Parts.Max(part => part.TrackNo) : -1;
             int oldTrackNo = -1;
             foreach (var part in parts) {
                 if (part.trackNo > oldTrackNo) {
@@ -484,13 +485,30 @@ namespace OpenUtau.App.ViewModels {
                 part.trackNo = newTrackNo;
             }
             DocManager.Inst.StartUndoGroup("command.part.paste");
-            while (Project.tracks.Count <= newTrackNo) {
-                DocManager.Inst.ExecuteCmd(new AddTrackCommand(Project, new UTrack(Project) {
-                    TrackNo = Project.tracks.Count,
-                }));
+            int trackCount = doc.Tracks.Length;
+            while (trackCount <= newTrackNo) {
+                var newTrack = new Core.Doc.TrackDoc(
+                    Id: Guid.NewGuid(),
+                    TrackNo: trackCount,
+                    TrackName: $"Track{trackCount + 1}",
+                    TrackColor: "Blue",
+                    SingerId: null,
+                    PhonemizerName: typeof(Core.DefaultPhonemizer).FullName,
+                    RendererSettings: Core.Doc.RenderSettingsDoc.Empty,
+                    Mute: false,
+                    Solo: false,
+                    Muted: false,
+                    Volume: 0,
+                    Pan: 0,
+                    MixFx: null,
+                    TrackExpressions: System.Collections.Immutable.ImmutableArray<Core.Doc.ExpressionDescriptorDoc>.Empty,
+                    ExpressionGraph: null,
+                    VoiceColorNames: System.Collections.Immutable.ImmutableArray.Create(""));
+                DocManager.Inst.ExecuteCmd(new AddTrackCommand(newTrack, trackCount));
+                trackCount++;
             }
             foreach (var part in parts) {
-                DocManager.Inst.ExecuteCmd(new AddPartCommand(Project, part));
+                DocManager.Inst.ExecuteCmd(new AddPartCommand(null!, part));
             }
             DocManager.Inst.EndUndoGroup();
             DeselectParts();

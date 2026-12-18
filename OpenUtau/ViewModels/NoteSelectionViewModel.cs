@@ -21,7 +21,7 @@ namespace OpenUtau.App.ViewModels {
 
         private UVoicePart? CurrentMutablePart =>
             partIdProvider() is Guid id
-                ? DocManager.Inst.Project.parts.FirstOrDefault(p => p.Id == id) as UVoicePart
+                ? DocManager.Inst.ExportMutableProject().parts.FirstOrDefault(p => p.Id == id) as UVoicePart
                 : null;
 
         /// <summary>

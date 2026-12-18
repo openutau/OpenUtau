@@ -12,13 +12,15 @@ namespace OpenUtau.Core.ExpressionGraph {
     public class ExpressionGraphFileTest : IDisposable {
         const string Custom = "brx";
         readonly UProject previousProject;
+        readonly UProject targetProject;
         readonly List<UCommand> executed = new List<UCommand>();
 
         public ExpressionGraphFileTest() {
-            previousProject = DocManager.Inst.TakeProjectForTest(NewProject());
+            targetProject = NewProject();
+            previousProject = DocManager.Inst.TakeProjectForTest(targetProject);
             DocManager.Inst.CommandSink = cmd => {
                 if (cmd is DocEditCommand docCmd) {
-                    OpenUtau.Test.Core.TestCommandRunner.Apply(DocManager.Inst.Project, docCmd);
+                    OpenUtau.Test.Core.TestCommandRunner.Apply(targetProject, docCmd);
                 }
                 executed.Add(cmd);
             };
@@ -96,7 +98,7 @@ namespace OpenUtau.Core.ExpressionGraph {
         [Fact]
         public void ImportAddsMissingExpressionsAndKeepsTheProjectsOwn() {
             var file = ExpressionGraphFile.Create(SourceProject(), Graph());
-            var target = DocManager.Inst.Project;
+            var target = targetProject;
             // The target defines DYN differently and already has a graph with the same id as its Classic default.
             target.expressions[Format.Ustx.DYN].max = 50;
             target.expressionGraphs = new List<UExpressionGraph> { Graph() };
@@ -119,7 +121,7 @@ namespace OpenUtau.Core.ExpressionGraph {
         [Fact]
         public void ImportBecomesTheDefaultWhenTheRendererHasNone() {
             var file = ExpressionGraphFile.Create(SourceProject(), Graph());
-            var target = DocManager.Inst.Project;
+            var target = targetProject;
             target.RegisterExpression(Breath());
 
             var result = file.ImportInto(target);

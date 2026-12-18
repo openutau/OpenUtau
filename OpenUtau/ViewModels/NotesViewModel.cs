@@ -137,7 +137,6 @@ namespace OpenUtau.App.ViewModels {
         /// <summary>Limits a tick offset to where the piano roll can scroll.</summary>
         public double ClampTickOffset(double tickOffset) => Math.Clamp(tickOffset, HScrollBarMin, HScrollBarMax);
         public double VScrollBarMax => Math.Max(0, TrackCount - ViewportTracks);
-        public UProject Project => DocManager.Inst.Project;
         [Reactive] public partial List<MenuItemViewModel> SnapDivs { get; set; }
         [Reactive] public partial List<MenuItemViewModel> Keys { get; set; }
 
@@ -1014,9 +1013,12 @@ namespace OpenUtau.App.ViewModels {
                 notes.ForEach(note => note.position += offset);
                 DocManager.Inst.StartUndoGroup("command.note.paste");
                 DocManager.Inst.ExecuteCmd(new AddNoteCommand(Part, notes));
-                int minDurTick = Part.GetMinDurTick(Project);
-                if (Part.Duration < minDurTick) {
-                    DocManager.Inst.ExecuteCmd(new ResizeVoicePartCommand(Project, Part, minDurTick - Part.Duration, false));
+                var afterPasteDoc = DocManager.Inst.ProjectDoc;
+                if (afterPasteDoc.TryGetVoicePart(Part.Id, out var afterPasteVp)) {
+                    int minDurTick = afterPasteVp.GetMinDurTick(afterPasteDoc);
+                    if (afterPasteVp.Duration < minDurTick) {
+                        DocManager.Inst.ExecuteCmd(new ResizeVoicePartCommand(afterPasteVp.Id, minDurTick - afterPasteVp.Duration, false));
+                    }
                 }
                 DocManager.Inst.EndUndoGroup();
                 Selection.Select(notes);
@@ -1055,9 +1057,12 @@ namespace OpenUtau.App.ViewModels {
                 notes.ForEach(note => note.position += offset);
                 DocManager.Inst.StartUndoGroup("command.note.paste");
                 DocManager.Inst.ExecuteCmd(new AddNoteCommand(Part, notes));
-                int minDurTick = Part.GetMinDurTick(Project);
-                if (Part.Duration < minDurTick) {
-                    DocManager.Inst.ExecuteCmd(new ResizeVoicePartCommand(Project, Part, minDurTick - Part.Duration, false));
+                var afterPasteDoc = DocManager.Inst.ProjectDoc;
+                if (afterPasteDoc.TryGetVoicePart(Part.Id, out var afterPasteVp)) {
+                    int minDurTick = afterPasteVp.GetMinDurTick(afterPasteDoc);
+                    if (afterPasteVp.Duration < minDurTick) {
+                        DocManager.Inst.ExecuteCmd(new ResizeVoicePartCommand(afterPasteVp.Id, minDurTick - afterPasteVp.Duration, false));
+                    }
                 }
                 DocManager.Inst.EndUndoGroup();
                 Selection.Select(notes);
@@ -1086,7 +1091,8 @@ namespace OpenUtau.App.ViewModels {
                     DocManager.Inst.StartUndoGroup("command.parameter.paste");
 
                     int c = 0;
-                    var track = Project.tracks[Part.trackNo];
+                    var exportProject = DocManager.Inst.ExportMutableProject();
+                    var track = exportProject.tracks[Part.trackNo];
                     foreach (var note in selectedNotes) {
                         var copyNote = DocManager.Inst.NotesClipboard[c];
 
@@ -1104,8 +1110,8 @@ namespace OpenUtau.App.ViewModels {
                                     break;
                                 default:
                                     if (vm.Params[i].IsSelected) {
-                                        float?[] values = copyNote.GetExpressionNoteHas(Project, track, vm.Params[i].Abbr);
-                                        DocManager.Inst.ExecuteCmd(new SetNoteExpressionCommand(Project, track, Part, note, vm.Params[i].Abbr, values));
+                                        float?[] values = copyNote.GetExpressionNoteHas(exportProject, track, vm.Params[i].Abbr);
+                                        DocManager.Inst.ExecuteCmd(new SetNoteExpressionCommand(exportProject, track, Part, note, vm.Params[i].Abbr, values));
                                     }
                                     break;
                             }

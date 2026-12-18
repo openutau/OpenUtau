@@ -220,11 +220,11 @@ namespace OpenUtau.App.Views {
         }
         
         private void AddTempoChange(int tick) {
-            var project = DocManager.Inst.Project;
+            var doc = DocManager.Inst.ProjectDoc;
             var dialog = new TypeInDialog {
                 Title = "BPM"
             };
-            dialog.SetText(project.tempos[0].bpm.ToString());
+            dialog.SetText(doc.TimeAxis.Tempos[0].Bpm.ToString());
             dialog.TextBox.AddHandler(PointerWheelChangedEvent, (s, e) => {
                 if (double.TryParse(dialog.TextBox.Text, out double bpm)) {
                     dialog.SetText(HandleBpmScroll(bpm, e).ToString());
@@ -233,8 +233,7 @@ namespace OpenUtau.App.Views {
             dialog.onFinish = s => {
                 if (double.TryParse(s, out double bpm)) {
                     DocManager.Inst.StartUndoGroup("command.project.tempo");
-                    DocManager.Inst.ExecuteCmd(new AddTempoChangeCommand(
-                        project, tick, bpm));
+                    DocManager.Inst.ExecuteCmd(new AddTempoChangeCommand(tick, bpm));
                     DocManager.Inst.EndUndoGroup();
                 }
             };
@@ -242,32 +241,30 @@ namespace OpenUtau.App.Views {
         }
 
         private void DelTempoChange(int tick) {
-            var project = DocManager.Inst.Project;
             DocManager.Inst.StartUndoGroup("command.project.tempo");
-            DocManager.Inst.ExecuteCmd(new DelTempoChangeCommand(project, tick));
+            DocManager.Inst.ExecuteCmd(new DelTempoChangeCommand(tick));
             DocManager.Inst.EndUndoGroup();
         }
 
         void OnMenuRemapTimeaxis(object sender, RoutedEventArgs e) {
-            var project = DocManager.Inst.Project;
+            var doc = DocManager.Inst.ProjectDoc;
             var dialog = new TypeInDialog {
                 Title = ThemeManager.GetString("menu.project.remaptimeaxis")
             };
             dialog.Height = 200;
             dialog.SetPrompt(ThemeManager.GetString("dialogs.remaptimeaxis.message"));
-            dialog.SetText(project.tempos[0].bpm.ToString());
+            dialog.SetText(doc.TimeAxis.Tempos[0].Bpm.ToString());
             dialog.onFinish = s => {
                 try {
                     if (double.TryParse(s, out double bpm)) {
                         DocManager.Inst.StartUndoGroup("command.project.tempo");
-                        var oldTimeAxis = project.timeAxis.Clone();
-                        DocManager.Inst.ExecuteCmd(new BpmCommand(
-                            project, bpm));
-                        foreach (var tempo in project.tempos.Skip(1)) {
-                            DocManager.Inst.ExecuteCmd(new DelTempoChangeCommand(
-                                project, tempo.position));
+                        var currentDoc = DocManager.Inst.ProjectDoc;
+                        var oldTimeAxis = currentDoc.TimeAxis.CloneTimeAxis();
+                        DocManager.Inst.ExecuteCmd(new BpmCommand(bpm));
+                        for (int i = 1; i < currentDoc.TimeAxis.Tempos.Length; i++) {
+                            DocManager.Inst.ExecuteCmd(new DelTempoChangeCommand(currentDoc.TimeAxis.Tempos[i].Position));
                         }
-                        viewModel.RemapTimeAxis(oldTimeAxis, project.timeAxis.Clone());
+                        viewModel.RemapTimeAxis(oldTimeAxis, DocManager.Inst.ProjectDoc.TimeAxis.CloneTimeAxis());
                         DocManager.Inst.EndUndoGroup();
                     }
                 } catch (Exception e) {
@@ -279,22 +276,19 @@ namespace OpenUtau.App.Views {
         }
 
         private void AddTimeSigChange(int bar) {
-            var project = DocManager.Inst.Project;
             var timeSig = DocManager.Inst.ProjectDoc.TimeAxis.TimeSignatureAtBar(bar);
             var dialog = new TimeSignatureDialog(timeSig.BeatPerBar, timeSig.BeatUnit);
             dialog.OnOk = (beatPerBar, beatUnit) => {
                 DocManager.Inst.StartUndoGroup("command.project.timesignature");
-                DocManager.Inst.ExecuteCmd(new AddTimeSigCommand(
-                    project, bar, dialog.BeatPerBar, dialog.BeatUnit));
+                DocManager.Inst.ExecuteCmd(new AddTimeSigCommand(bar, dialog.BeatPerBar, dialog.BeatUnit));
                 DocManager.Inst.EndUndoGroup();
             };
             dialog.ShowDialog(this);
         }
 
         private void DelTimeSigChange(int bar) {
-            var project = DocManager.Inst.Project;
             DocManager.Inst.StartUndoGroup("command.project.timesignature");
-            DocManager.Inst.ExecuteCmd(new DelTimeSigCommand(project, bar));
+            DocManager.Inst.ExecuteCmd(new DelTimeSigCommand(bar));
             DocManager.Inst.EndUndoGroup();
         }
 
@@ -363,8 +357,8 @@ namespace OpenUtau.App.Views {
         }
 
         void OnMenuOpenProjectLocation(object sender, RoutedEventArgs args) {
-            var project = DocManager.Inst.Project;
-            if (string.IsNullOrEmpty(project.FilePath) || !project.Saved || !System.IO.File.Exists(project.FilePath) || !Path.IsPathRooted(project.FilePath)) {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (string.IsNullOrEmpty(doc.FilePath) || !doc.Saved || !System.IO.File.Exists(doc.FilePath) || !Path.IsPathRooted(doc.FilePath)) {
                 MessageBox.Show(
                     this,
                     ThemeManager.GetString("dialogs.export.savefirst"),
@@ -373,7 +367,7 @@ namespace OpenUtau.App.Views {
                 return;
             }
             try {
-                var fullPath = Path.GetFullPath(project.FilePath);
+                var fullPath = Path.GetFullPath(doc.FilePath);
                 var dir = Path.GetDirectoryName(fullPath);
                 if (!string.IsNullOrWhiteSpace(dir) && System.IO.Directory.Exists(dir)) {
                     // Cross-platform folder opening
@@ -397,7 +391,7 @@ namespace OpenUtau.App.Views {
                         });
                     }
                 } else {
-                    Log.Error($"Failed to get project location from {project.FilePath}.");
+                    Log.Error($"Failed to get project location from {doc.FilePath}.");
                 }
             } catch (Exception e) {
                 Log.Error(e, "Failed to open project location.");
@@ -431,7 +425,7 @@ namespace OpenUtau.App.Views {
         }
 
         void OnMenuSaveTemplate(object sender, RoutedEventArgs args) {
-            var project = DocManager.Inst.Project;
+            var project = DocManager.Inst.ExportMutableProject();
             var dialog = new TypeInDialog();
             dialog.Title = ThemeManager.GetString("menu.file.savetemplate");
             dialog.SetText("default");
@@ -511,16 +505,16 @@ namespace OpenUtau.App.Views {
         }
 
         async void OnMenuExportMixdown(object sender, RoutedEventArgs args) {
-            var project = DocManager.Inst.Project;
+            var doc = DocManager.Inst.ProjectDoc;
             var file = await FilePicker.SaveFileAboutProject(
                 this, "menu.file.exportmixdown", FilePicker.WAV);
             if (!string.IsNullOrEmpty(file)) {
-                await PlaybackManager.Inst.RenderMixdown(project, file);
+                await PlaybackManager.Inst.RenderMixdown(doc, file);
             }
         }
 
         async void OnMenuExportMixdownRange(object sender, RoutedEventArgs args) {
-            var project = DocManager.Inst.Project;
+            var doc = DocManager.Inst.ProjectDoc;
             int startTick = DocManager.Inst.rangeStartTick;
             int endTick = DocManager.Inst.rangeEndTick;
             if (endTick <= startTick) {
@@ -529,12 +523,12 @@ namespace OpenUtau.App.Views {
             var file = await FilePicker.SaveFileAboutProject(
                 this, "menu.file.exportmixdownrange", FilePicker.WAV);
             if (!string.IsNullOrEmpty(file)) {
-                await PlaybackManager.Inst.RenderMixdown(project, file, startTick, endTick);
+                await PlaybackManager.Inst.RenderMixdown(doc, file, startTick, endTick);
             }
         }
 
         async void OnMenuExportWavRangeTo(object sender, RoutedEventArgs args) {
-            var project = DocManager.Inst.Project;
+            var doc = DocManager.Inst.ProjectDoc;
             int startTick = DocManager.Inst.rangeStartTick;
             int endTick = DocManager.Inst.rangeEndTick;
             if (endTick <= startTick) {
@@ -543,31 +537,31 @@ namespace OpenUtau.App.Views {
             var file = await FilePicker.SaveFileAboutProject(
                 this, "menu.file.exportwavrangeto", FilePicker.WAV);
             if (!string.IsNullOrEmpty(file)) {
-                await PlaybackManager.Inst.RenderToFiles(project, file, startTick, endTick);
+                await PlaybackManager.Inst.RenderToFiles(doc, file, startTick, endTick);
             }
         }
 
         async void OnMenuExportWav(object sender, RoutedEventArgs args) {
-            var project = DocManager.Inst.Project;
-            if (await WarnToSave(project)) {
-                var name = Path.GetFileNameWithoutExtension(project.FilePath);
-                var path = Path.GetDirectoryName(project.FilePath);
+            var doc = DocManager.Inst.ProjectDoc;
+            if (await WarnToSave(doc.FilePath)) {
+                var name = Path.GetFileNameWithoutExtension(doc.FilePath);
+                var path = Path.GetDirectoryName(doc.FilePath);
                 path = Path.Combine(path!, "Export", $"{name}.wav");
-                await PlaybackManager.Inst.RenderToFiles(project, path);
+                await PlaybackManager.Inst.RenderToFiles(doc, path);
             }
         }
 
         async void OnMenuExportWavTo(object sender, RoutedEventArgs args) {
-            var project = DocManager.Inst.Project;
+            var doc = DocManager.Inst.ProjectDoc;
             var file = await FilePicker.SaveFileAboutProject(
                 this, "menu.file.exportwavto", FilePicker.WAV);
             if (!string.IsNullOrEmpty(file)) {
-                await PlaybackManager.Inst.RenderToFiles(project, file);
+                await PlaybackManager.Inst.RenderToFiles(doc, file);
             }
         }
 
         async void OnMenuExportDsTo(object sender, RoutedEventArgs e) {
-            var project = DocManager.Inst.Project;
+            var project = DocManager.Inst.ExportMutableProject();
             var workGraph = Core.Execution.AppSession.Current.WorkGraph;
             bool allRendered = project.parts
                 .OfType<UVoicePart>()
@@ -610,8 +604,8 @@ namespace OpenUtau.App.Views {
         }
 
         async void OnMenuExportUst(object sender, RoutedEventArgs e) {
-            var project = DocManager.Inst.Project;
-            if (await WarnToSave(project)) {
+            var project = DocManager.Inst.ExportMutableProject();
+            if (await WarnToSave(project.FilePath)) {
                 var name = Path.GetFileNameWithoutExtension(project.FilePath);
                 var path = Path.GetDirectoryName(project.FilePath);
                 path = Path.Combine(path!, "Export", $"{name}.ust");
@@ -627,7 +621,7 @@ namespace OpenUtau.App.Views {
         }
 
         async void OnMenuExportUstTo(object sender, RoutedEventArgs e) {
-            var project = DocManager.Inst.Project;
+            var project = DocManager.Inst.ExportMutableProject();
             var file = await FilePicker.SaveFileAboutProject(
                 this, "menu.file.exportustto", FilePicker.UST);
             if (!string.IsNullOrEmpty(file)) {
@@ -643,7 +637,7 @@ namespace OpenUtau.App.Views {
         }
 
         async void OnMenuExportMidi(object sender, RoutedEventArgs e) {
-            var project = DocManager.Inst.Project;
+            var project = DocManager.Inst.ExportMutableProject();
             var file = await FilePicker.SaveFileAboutProject(
                 this, "menu.file.exportmidi", FilePicker.MIDI);
             if (!string.IsNullOrEmpty(file)) {
@@ -652,7 +646,7 @@ namespace OpenUtau.App.Views {
         }
 
         async void OnMenuExportSvp(object sender, RoutedEventArgs e) {
-            var project = DocManager.Inst.Project;
+            var project = DocManager.Inst.ExportMutableProject();
             var file = await FilePicker.SaveFileAboutProject(
                 this, "menu.file.exportsvp", FilePicker.SVP);
             if (!string.IsNullOrEmpty(file)) {
@@ -665,7 +659,7 @@ namespace OpenUtau.App.Views {
         }
 
         async void OnMenuExportSvpSv1(object sender, RoutedEventArgs e) {
-            var project = DocManager.Inst.Project;
+            var project = DocManager.Inst.ExportMutableProject();
             var file = await FilePicker.SaveFileAboutProject(
                 this, "menu.file.exportsvpsv1", FilePicker.SVP);
             if (!string.IsNullOrEmpty(file)) {
@@ -680,7 +674,7 @@ namespace OpenUtau.App.Views {
         }
 
         async void OnMenuExportVvproj(object sender, RoutedEventArgs e) {
-            var project = DocManager.Inst.Project;
+            var project = DocManager.Inst.ExportMutableProject();
             var file = await FilePicker.SaveFileAboutProject(
                 this, "menu.file.exportvvproj", FilePicker.VVPROJ);
             if (!string.IsNullOrEmpty(file)) {
@@ -693,8 +687,8 @@ namespace OpenUtau.App.Views {
             }
         }
 
-        private async Task<bool> WarnToSave(UProject project) {
-            if (string.IsNullOrEmpty(project.FilePath)) {
+        private async Task<bool> WarnToSave(string? filePath) {
+            if (string.IsNullOrEmpty(filePath)) {
                 await MessageBox.Show(
                     this,
                     ThemeManager.GetString("dialogs.export.savefirst"),
@@ -1479,7 +1473,8 @@ namespace OpenUtau.App.Views {
                 }
             } else if (point.Properties.IsRightButtonPressed) {
                 if (hitPartControl != null) {
-                    var hitPart = DocManager.Inst.Project.parts.FirstOrDefault(p => p.Id == hitPartControl.PartId);
+                    var mutableProject = DocManager.Inst.ExportMutableProject();
+                    var hitPart = mutableProject.parts.FirstOrDefault(p => p.Id == hitPartControl.PartId);
                     if (hitPart == null) {
                         return;
                     }
@@ -1499,12 +1494,12 @@ namespace OpenUtau.App.Views {
                             PartSplitCommand = PartSplitCommand
                         };
                         if (hitPart is UVoicePart voicePart) {
-                            menuArgs.PartApplyPitchMenuItems = DocManager.Inst.Project.parts
+                            menuArgs.PartApplyPitchMenuItems = mutableProject.parts
                                 .OfType<UWavePart>()
                                 .OrderBy(p => p.trackNo)
                                 .ThenBy(p => p.position)
                                 .Select(p => new MenuItemViewModel {
-                                    Header = $"{DocManager.Inst.Project.tracks[p.trackNo].TrackName} - {p.DisplayName}",
+                                    Header = $"{mutableProject.tracks[p.trackNo].TrackName} - {p.DisplayName}",
                                     Command = ReactiveCommand.CreateFromTask(async () => await ApplyPitchFrom(voicePart, p))
                                 })
                                 .DefaultIfEmpty(new MenuItemViewModel {
@@ -1596,8 +1591,7 @@ namespace OpenUtau.App.Views {
                 .Select(v => v.FindAncestorOfType<PartControl>(includeSelf: true))
                 .FirstOrDefault(pc => pc != null);    
             if (hitPartControl?.IsVoicePart == true) {
-                var hitVoicePart = DocManager.Inst.Project.parts.FirstOrDefault(p => p.Id == hitPartControl.PartId);
-                if (hitVoicePart == null) {
+                if (!DocManager.Inst.ProjectDoc.TryGetVoicePart(hitPartControl.PartId, out _)) {
                     return;
                 }
                 if (pianoRoll == null) {
@@ -1632,7 +1626,7 @@ namespace OpenUtau.App.Views {
                     pianoRoll.Focus();
                 }
                 int tick = viewModel.TracksViewModel.PointToTick(args.GetPosition(canvas));
-                DocManager.Inst.ExecuteCmd(new LoadPartNotification(hitVoicePart, DocManager.Inst.Project, tick));
+                DocManager.Inst.ExecuteCmd(new LoadPartNotification(hitPartControl.PartId, tick));
                 pianoRoll.AttachExpressions();
             }
         }
@@ -1696,7 +1690,7 @@ namespace OpenUtau.App.Views {
                     MessageBox.MessageBoxButtons.Ok);
                 return;
             }
-            var project = DocManager.Inst.Project;
+            var project = DocManager.Inst.ExportMutableProject();
             if (!project.expressions.ContainsKey(Ustx.PITD)) {
                 await MessageBox.Show(
                     this,
@@ -1817,7 +1811,7 @@ namespace OpenUtau.App.Views {
                 if (!string.IsNullOrWhiteSpace(name) && name != part.name) {
                     if (!string.IsNullOrWhiteSpace(name) && name != part.name) {
                         DocManager.Inst.StartUndoGroup("command.part.edit");
-                        DocManager.Inst.ExecuteCmd(new RenamePartCommand(DocManager.Inst.Project, part, name));
+                        DocManager.Inst.ExecuteCmd(new RenamePartCommand(part.Id, name));
                         DocManager.Inst.EndUndoGroup();
                     }
                 }
@@ -1847,9 +1841,9 @@ namespace OpenUtau.App.Views {
                 trackNo = part.trackNo,
                 position = part.position
             };
-            newPart.Load(DocManager.Inst.Project);
+            newPart.Load(DocManager.Inst.ProjectDoc);
             DocManager.Inst.StartUndoGroup("command.import.audio");
-            DocManager.Inst.ExecuteCmd(new ReplacePartCommand(DocManager.Inst.Project, part, newPart));
+            DocManager.Inst.ExecuteCmd(new ReplacePartCommand(part.Id, newPart));
             DocManager.Inst.EndUndoGroup();
         }
 
@@ -1940,7 +1934,7 @@ namespace OpenUtau.App.Views {
                             if (cts.Token.IsCancellationRequested) {
                                 return null;
                             }
-                            return some.Transcribe(DocManager.Inst.Project, wavePart,
+                            return some.Transcribe(DocManager.Inst.ExportMutableProject(), wavePart,
                                 null, null,
                                 confirmLongChunk,
                                 (processedS, totalS) => {
@@ -1958,7 +1952,7 @@ namespace OpenUtau.App.Views {
                             if (cts.Token.IsCancellationRequested) {
                                 return null;
                             }
-                            return game.Transcribe(DocManager.Inst.Project, wavePart,
+                            return game.Transcribe(DocManager.Inst.ExportMutableProject(), wavePart,
                                 gameOptions, batchingStrategy,
                                 confirmLongChunk,
                                 (processedS, totalS) => {
@@ -1982,7 +1976,7 @@ namespace OpenUtau.App.Views {
                 });
             }
             if (voicePart != null) {
-                var project = DocManager.Inst.Project;
+                var project = DocManager.Inst.ExportMutableProject();
                 var track = new UTrack(project);
                 track.TrackNo = project.tracks.Count;
                 voicePart.trackNo = track.TrackNo;
@@ -2054,20 +2048,13 @@ namespace OpenUtau.App.Views {
                     Duration = newDuration,
                 };
             });
-            ValidateOptions options = new ValidateOptions() {
-                SkipTiming = true,
-                Part = mergedPart,
-                SkipPhoneme = false,
-                SkipPhonemizer = false
-            };
-            mergedPart.Validate(options, DocManager.Inst.Project, DocManager.Inst.Project.tracks[part.trackNo]);
             DocManager.Inst.StartUndoGroup("command.part.edit");
             for (int i = selectedParts.Count - 1; i >= 0; i--) {
                 // The index will shift by removing a part on each loop
                 // Workaround by removing backwards from the largest index and going down
-                DocManager.Inst.ExecuteCmd(new RemovePartCommand(DocManager.Inst.Project, selectedParts[i]));
+                DocManager.Inst.ExecuteCmd(new RemovePartCommand(selectedParts[i].Id));
             }
-            DocManager.Inst.ExecuteCmd(new AddPartCommand(DocManager.Inst.Project, mergedPart));
+            DocManager.Inst.ExecuteCmd(new AddPartCommand(null!, mergedPart));
             DocManager.Inst.EndUndoGroup();
         }
         async Task SplitPart(UPart part) {
@@ -2128,9 +2115,9 @@ namespace OpenUtau.App.Views {
             };
 
             DocManager.Inst.StartUndoGroup();
-            DocManager.Inst.ExecuteCmd(new RemovePartCommand(DocManager.Inst.Project, vp));
-            DocManager.Inst.ExecuteCmd(new AddPartCommand(DocManager.Inst.Project, firstPart));
-            DocManager.Inst.ExecuteCmd(new AddPartCommand(DocManager.Inst.Project, secondPart));
+            DocManager.Inst.ExecuteCmd(new RemovePartCommand(vp.Id));
+            DocManager.Inst.ExecuteCmd(new AddPartCommand(null!, firstPart));
+            DocManager.Inst.ExecuteCmd(new AddPartCommand(null!, secondPart));
             DocManager.Inst.EndUndoGroup();
         }
         public async void OnWelcomeRecent(object sender, PointerPressedEventArgs args) {
@@ -2153,6 +2140,33 @@ namespace OpenUtau.App.Views {
             }
         }
 
+        private static bool TryValidateTrackVoiceColor(Core.Doc.TrackDoc trackDoc, out string[] oldColors, out string[] newColors) {
+            oldColors = trackDoc.VoiceColorNames.Length > 0 ? trackDoc.VoiceColorNames.ToArray() : new[] { "" };
+            newColors = oldColors;
+            var singer = !string.IsNullOrEmpty(trackDoc.SingerId) ? SingerManager.Inst.GetSinger(trackDoc.SingerId) : null;
+            if (singer == null || !singer.Found) {
+                return false;
+            }
+            singer.EnsureLoaded();
+            if (!singer.Loaded) {
+                return false;
+            }
+            var colors = singer.Subbanks.Select(s => s.Color).Distinct().OrderBy(c => c).ToArray();
+            if (colors.Length == 0) {
+                return false;
+            }
+            newColors = colors;
+            bool changed = oldColors.Length != newColors.Length ||
+                !oldColors.SequenceEqual(newColors);
+            if (changed) {
+                var nextNames = System.Collections.Immutable.ImmutableArray.Create(newColors);
+                DocManager.Inst.ApplyTransientDocEdit(
+                    d => Core.Doc.ProjectDocReducers.UpdateTrack(d, trackDoc.Id, t => t with { VoiceColorNames = nextNames }),
+                    notify: false);
+            }
+            return changed && oldColors.Length > 1;
+        }
+
         /// <summary>
         /// Remaps voice colors, and imported DiffSinger vocal modes, of every track after an import
         /// or after a singer change.
@@ -2160,8 +2174,10 @@ namespace OpenUtau.App.Views {
         async void ValidateTracksVoiceColor() {
             DocManager.Inst.StartUndoGroup("command.track.remapvc");
             try {
-                foreach (var track in DocManager.Inst.Project.tracks) {
-                    if (track.ValidateVoiceColor(out var oldColors, out var newColors)) {
+                var tracks = DocManager.Inst.ProjectDoc.Tracks;
+                for (int i = 0; i < tracks.Length; i++) {
+                    var track = tracks[i];
+                    if (TryValidateTrackVoiceColor(track, out var oldColors, out var newColors)) {
                         await VoiceColorRemappingAsync(track, oldColors, newColors);
                     }
                     await RemapImportedVocalModesAsync(track);
@@ -2177,21 +2193,43 @@ namespace OpenUtau.App.Views {
         /// Offers to copy the curves of vocal modes that came in with an imported project onto
         /// DiffSinger voice color curves, so the modes keep working on the current singer.
         /// </summary>
-        async Task RemapImportedVocalModesAsync(UTrack track) {
-            if (track.Singer?.SingerType != USingerType.DiffSinger) return;
-            track.Singer.EnsureLoaded();
-            if (!track.Singer.Loaded) return;
+        async Task RemapImportedVocalModesAsync(Core.Doc.TrackDoc track) {
+            var singer = !string.IsNullOrEmpty(track.SingerId) ? SingerManager.Inst.GetSinger(track.SingerId) : null;
+            if (singer?.SingerType != USingerType.DiffSinger) return;
+            singer.EnsureLoaded();
+            if (!singer.Loaded) return;
             // A DiffSinger voicebank that declares no subbanks has no voice color to remap onto,
             // so there is nothing to ask the user about.
-            var colors = track.Singer.Subbanks.Select(s => s.Color).ToArray();
+            var colors = singer.Subbanks.Select(s => s.Color).ToArray();
             if (colors.Length == 0) return;
-            var parts = DocManager.Inst.Project.parts.Where(p => p.trackNo == track.TrackNo && p is UVoicePart).Cast<UVoicePart>().ToArray();
-            var modes = parts.SelectMany(p => p.curves)
-                .Where(track.IsImportedVocalModeCurve)
-                .Select(c => c.descriptor.name)
-                .Where(n => !string.IsNullOrWhiteSpace(n))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToArray();
+            var doc = DocManager.Inst.ProjectDoc;
+            var parts = doc.Parts.OfType<Core.Doc.VoicePartDoc>().Where(p => p.TrackNo == track.TrackNo).ToArray();
+            var renderer = Core.Render.Renderers.ResolveRenderer(track);
+            var modeAbbrs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var part in parts) {
+                foreach (var curve in part.Curves) {
+                    if (curve.IsEmpty || !doc.TryGetTrackExpression(track.TrackNo, curve.Abbr, out var desc)) {
+                        continue;
+                    }
+                    if (curve.Abbr.Length > 2 && curve.Abbr.StartsWith("cl", StringComparison.OrdinalIgnoreCase) &&
+                        curve.Abbr.Substring(2).All(char.IsDigit)) {
+                        continue;
+                    }
+                    if (renderer?.SupportsExpression(Core.Doc.MutableProjectBridge.ToMutable(desc)) == true) {
+                        continue;
+                    }
+                    if (curve.Abbr == Ustx.DYN || curve.Abbr == Ustx.PITD || curve.Abbr == Ustx.TENC ||
+                        curve.Abbr == Ustx.BREC || curve.Abbr == Ustx.GENC || curve.Abbr == Ustx.VOIC ||
+                        curve.Abbr == Ustx.SHFC || curve.Abbr == Ustx.CLR || curve.Abbr == Ustx.CLRY ||
+                        curve.Abbr == Ustx.XSY || curve.Abbr == Ustx.GRWC || curve.Abbr == "opec") {
+                        continue;
+                    }
+                    if (desc.Type == UExpressionType.Curve && !string.IsNullOrWhiteSpace(desc.Name)) {
+                        modeAbbrs.TryAdd(desc.Name, curve.Abbr);
+                    }
+                }
+            }
+            var modes = modeAbbrs.Keys.ToArray();
             if (modes.Length == 0) return;
 
             var oldModes = new[] { "" }.Concat(modes).ToArray();
@@ -2199,55 +2237,82 @@ namespace OpenUtau.App.Views {
             await dialog.ShowDialog(this);
             if (!dialog.Apply) return;
 
-            // SelectedIndex 0 is "(Default)", which leaves the imported curve untouched, so only rows
-            // mapped to an actual voice color are copied.
-            foreach (var mapping in ((VoiceColorMappingViewModel)dialog.DataContext).ColorMappings.Where(m => m.OldIndex > 0 && m.SelectedIndex > 0)) {
-                var sourceName = modes[mapping.OldIndex - 1];
-                var sourceDescriptor = DocManager.Inst.Project.expressions.Values.FirstOrDefault(d => d.name.Equals(sourceName, StringComparison.OrdinalIgnoreCase));
-                if (sourceDescriptor == null) continue;
-                // SelectedIndex is the subbank index chosen in the dialog, while DiffSinger exposes
-                // subbank k as curve cl(k+1) (see DiffSingerRenderer.GetExpressions).
-                string targetAbbr = $"cl{mapping.SelectedIndex + 1:D2}";
-                if (!DocManager.Inst.Project.expressions.TryGetValue(targetAbbr, out var targetDescriptor)) {
-                    targetDescriptor = new UExpressionDescriptor($"voice color {colors[mapping.SelectedIndex]}", targetAbbr, 0, 100, 0) { type = UExpressionType.Curve };
-                    DocManager.Inst.Project.RegisterExpression(targetDescriptor);
+            var mappings = ((VoiceColorMappingViewModel)dialog.DataContext).ColorMappings
+                .Where(m => m.OldIndex > 0 && m.SelectedIndex > 0)
+                .ToList();
+            if (mappings.Count == 0) return;
+
+            DocManager.Inst.ExecuteDocEdit(current => {
+                var next = current;
+                foreach (var mapping in mappings) {
+                    var sourceName = modes[mapping.OldIndex - 1];
+                    if (!modeAbbrs.TryGetValue(sourceName, out var sourceAbbr)) continue;
+                    string targetAbbr = $"cl{mapping.SelectedIndex + 1:D2}";
+                    if (!next.TryGetExpression(targetAbbr, out _)) {
+                        var targetDesc = new Core.Doc.ExpressionDescriptorDoc(
+                            Name: $"voice color {colors[mapping.SelectedIndex]}",
+                            Abbr: targetAbbr,
+                            Type: UExpressionType.Curve,
+                            Min: 0,
+                            Max: 100,
+                            DefaultValue: 0,
+                            CustomDefaultValue: 0,
+                            IsFlag: false,
+                            Flag: string.Empty,
+                            Options: System.Collections.Immutable.ImmutableArray<string>.Empty,
+                            SkipOutputIfDefault: false);
+                        next = next with {
+                            Expressions = next.Expressions.Add(new KeyValuePair<string, Core.Doc.ExpressionDescriptorDoc>(targetAbbr, targetDesc)),
+                        };
+                    }
+                    foreach (var p in parts) {
+                        next = Core.Doc.ProjectDocReducers.UpdateVoicePart(next, p.Id, vp => {
+                            var source = vp.FindCurve(sourceAbbr);
+                            if (source == null || vp.FindCurve(targetAbbr) != null) return vp;
+                            var remappedYs = System.Collections.Immutable.ImmutableArray.CreateBuilder<int>(source.Ys.Length);
+                            for (int i = 0; i < source.Ys.Length; i++) {
+                                int y = source.Ys[i];
+                                remappedYs.Add(Math.Clamp(y <= 1 ? y * 100 : y, 0, 100));
+                            }
+                            var newCurve = new Core.Doc.CurveDoc(targetAbbr, source.Xs, remappedYs.MoveToImmutable());
+                            return vp with { Curves = vp.Curves.Add(newCurve) };
+                        });
+                    }
                 }
-                foreach (var part in parts) {
-                    var source = part.curves.FirstOrDefault(c => c.abbr == sourceDescriptor.abbr);
-                    if (source == null || part.curves.Any(c => c.abbr == targetAbbr)) continue;
-                    part.curves.Add(new UCurve(targetDescriptor) { xs = source.xs.ToList(), ys = source.ys.Select(y => Math.Clamp(y <= 1 ? y * 100 : y, 0, 100)).ToList() });
-                }
-            }
+                return next;
+            }, nameKey: "command.track.remapvc");
         }
 
-        async Task VoiceColorRemappingAsync(UTrack track, string[] oldColors, string[] newColors) {
-            var parts = DocManager.Inst.Project.parts
-                .Where(part => part.trackNo == track.TrackNo && part is UVoicePart)
-                .Cast<UVoicePart>()
-                .Where(vpart => vpart.notes.Count > 0);
-            if (parts.Any()) {
+        async Task VoiceColorRemappingAsync(Core.Doc.TrackDoc track, string[] oldColors, string[] newColors) {
+            var partIds = DocManager.Inst.ProjectDoc.Parts
+                .OfType<Core.Doc.VoicePartDoc>()
+                .Where(part => part.TrackNo == track.TrackNo && part.Notes.Length > 0)
+                .Select(part => part.Id)
+                .ToArray();
+            if (partIds.Length > 0) {
                 var dialog = new VoiceColorMappingDialog();
                 VoiceColorMappingViewModel vm = new VoiceColorMappingViewModel(oldColors, newColors, track.TrackName);
                 dialog.DataContext = vm;
                 await dialog.ShowDialog(this);
 
                 if (dialog.Apply) {
-                    SetVoiceColorRemapping(track, parts, vm);
+                    SetVoiceColorRemapping(track.TrackNo, partIds, vm);
                 }
             }
         }
-        void VoiceColorRemapping(UTrack track, string[] oldColors, string[] newColors, bool manually = false) {
-            var parts = DocManager.Inst.Project.parts
-                .Where(part => part.trackNo == track.TrackNo && part is UVoicePart)
-                .Cast<UVoicePart>()
-                .Where(vpart => vpart.notes.Count > 0);
-            if (parts.Any()) {
+        void VoiceColorRemapping(Core.Doc.TrackDoc track, string[] oldColors, string[] newColors, bool manually = false) {
+            var partIds = DocManager.Inst.ProjectDoc.Parts
+                .OfType<Core.Doc.VoicePartDoc>()
+                .Where(part => part.TrackNo == track.TrackNo && part.Notes.Length > 0)
+                .Select(part => part.Id)
+                .ToArray();
+            if (partIds.Length > 0) {
                 var dialog = new VoiceColorMappingDialog();
                 VoiceColorMappingViewModel vm = new VoiceColorMappingViewModel(oldColors, newColors, track.TrackName);
                 dialog.DataContext = vm;
                 dialog.onFinish = () => {
                     DocManager.Inst.StartUndoGroup("command.track.remapvc");
-                    SetVoiceColorRemapping(track, parts, vm);
+                    SetVoiceColorRemapping(track.TrackNo, partIds, vm);
                     DocManager.Inst.EndUndoGroup();
                 };
                 dialog.ShowDialog(this);
@@ -2255,19 +2320,19 @@ namespace OpenUtau.App.Views {
                 MessageBox.Show(this, ThemeManager.GetString("lyrics.nonote"), ThemeManager.GetString("errors.caption"), MessageBox.MessageBoxButtons.Ok);
             }
         }
-        void SetVoiceColorRemapping(UTrack track, IEnumerable<UVoicePart> parts, VoiceColorMappingViewModel vm) {
+        void SetVoiceColorRemapping(int trackNo, IEnumerable<Guid> partIds, VoiceColorMappingViewModel vm) {
             var doc = DocManager.Inst.ProjectDoc;
-            if (track.TrackNo < 0 || track.TrackNo >= doc.Tracks.Length) {
+            if (trackNo < 0 || trackNo >= doc.Tracks.Length) {
                 return;
             }
-            var trackDoc = doc.Tracks[track.TrackNo];
+            var trackDoc = doc.Tracks[trackNo];
             var workGraph = Core.Execution.AppSession.Current.WorkGraph;
-            foreach (var part in parts) {
-                if (!doc.TryGetVoicePart(part.Id, out var partDoc) ||
-                    !workGraph.TryGetLivePhonemes(part.Id, out var live) || live == null) {
+            foreach (var partId in partIds) {
+                if (!doc.TryGetVoicePart(partId, out var partDoc) ||
+                    !workGraph.TryGetLivePhonemes(partId, out var live) || live == null) {
                     continue;
                 }
-                var layout = workGraph.GetOrBuildNoteLayout(doc, part.Id);
+                var layout = workGraph.GetOrBuildNoteLayout(doc, partId);
                 for (int i = 0; i < live.Phonemes.Length; i++) {
                     var phoneme = live.Phonemes[i];
                     var leadingNote = layout?.ResolveLeadingNote(partDoc, phoneme.NoteId);
@@ -2364,15 +2429,21 @@ namespace OpenUtau.App.Views {
                     // Verify whether remapping is required when the voice color lineup changes
                     ValidateTracksVoiceColor();
                 } else {
-                    UTrack track = DocManager.Inst.Project.tracks[voicecolorNotif.TrackNo];
+                    var track = DocManager.Inst.ProjectDoc.Tracks[voicecolorNotif.TrackNo];
                     if (!voicecolorNotif.Validate) {
                         // When the user intentionally invokes remapping
-                        if (track.VoiceColorExp == null || track.VoiceColorExp.options.Length == 0) {
+                        var singer = !string.IsNullOrEmpty(track.SingerId) ? SingerManager.Inst.GetSinger(track.SingerId) : null;
+                        singer?.EnsureLoaded();
+                        var singerColors = singer != null && singer.Loaded
+                            ? singer.Subbanks.Select(s => s.Color).Distinct().OrderBy(c => c).ToArray()
+                            : Array.Empty<string>();
+                        if (singerColors.Length == 0) {
                             MessageBox.Show(this, ThemeManager.GetString("dialogs.voicecolorremapping.error"), ThemeManager.GetString("errors.caption"), MessageBox.MessageBoxButtons.Ok);
                         } else {
-                            VoiceColorRemapping(track, track.VoiceColorNames, track.VoiceColorExp.options, true);
+                            var oldColors = track.VoiceColorNames.Length > 0 ? track.VoiceColorNames.ToArray() : new[] { "" };
+                            VoiceColorRemapping(track, oldColors, singerColors, true);
                         }
-                    } else if (track.ValidateVoiceColor(out var oldColors, out var newColors)) { // Verify whether remapping is required when the singer is changed
+                    } else if (TryValidateTrackVoiceColor(track, out var oldColors, out var newColors)) { // Verify whether remapping is required when the singer is changed
                         VoiceColorRemapping(track, oldColors, newColors);
                     }
                     _ = RemapImportedVocalModesAsync(track);

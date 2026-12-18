@@ -574,9 +574,11 @@ namespace OpenUtau.Core {
         }
 
         // Exporting mixdown
-        public async Task RenderMixdown(UProject project, string exportPath, int startTick = 0, int endTick = -1) {
+        public Task RenderMixdown(UProject project, string exportPath, int startTick = 0, int endTick = -1) =>
+            RenderMixdown(ResolveProjectDoc(project), exportPath, startTick, endTick);
+
+        public async Task RenderMixdown(Doc.ProjectDoc doc, string exportPath, int startTick = 0, int endTick = -1) {
             try {
-                var doc = ResolveProjectDoc(project);
                 var cts = Execution.WorkLanes.SwapCancellation(ref exportCancellation);
                 RenderEngine engine = new RenderEngine(doc, startTick, endTick);
                 var (startMs, endMs) = ExportRangeMs(doc, startTick, endTick);
@@ -604,10 +606,12 @@ namespace OpenUtau.Core {
         }
 
         // Exporting each tracks
-        public async Task RenderToFiles(UProject project, string exportPath, int startTick = 0, int endTick = -1) {
+        public Task RenderToFiles(UProject project, string exportPath, int startTick = 0, int endTick = -1) =>
+            RenderToFiles(ResolveProjectDoc(project), exportPath, startTick, endTick);
+
+        public async Task RenderToFiles(Doc.ProjectDoc doc, string exportPath, int startTick = 0, int endTick = -1) {
             string file = "";
             try {
-                var doc = ResolveProjectDoc(project);
                 var cts = Execution.WorkLanes.SwapCancellation(ref exportCancellation);
                 RenderEngine engine = new RenderEngine(doc, startTick, endTick);
                 var (startMs, endMs) = ExportRangeMs(doc, startTick, endTick);

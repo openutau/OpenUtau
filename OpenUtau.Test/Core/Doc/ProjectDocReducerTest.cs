@@ -191,7 +191,7 @@ namespace OpenUtau.Core.Doc.Tests {
             Assert.True(DocManager.Inst.ExecuteDocEdit(
                 doc => ProjectDocReducers.SetKey(doc, 5),
                 nameKey: "command.key.change"));
-            Assert.Equal(5, DocManager.Inst.Project.key);
+            Assert.Equal(5, DocManager.Inst.ExportMutableProject().key);
             Assert.Equal(5, AppSession.Current.DocStore.Doc.Key);
             Assert.False(DocManager.Inst.ChangesSaved);
             Assert.True(DocManager.Inst.GetUndoState(out var undoName));
@@ -199,12 +199,12 @@ namespace OpenUtau.Core.Doc.Tests {
 
             // Undo & redo restore both DocStore and mutable Project.
             DocManager.Inst.Undo();
-            Assert.Equal(0, DocManager.Inst.Project.key);
+            Assert.Equal(0, DocManager.Inst.ExportMutableProject().key);
             Assert.Equal(0, AppSession.Current.DocStore.Doc.Key);
             Assert.True(DocManager.Inst.ChangesSaved);
 
             DocManager.Inst.Redo();
-            Assert.Equal(5, DocManager.Inst.Project.key);
+            Assert.Equal(5, DocManager.Inst.ExportMutableProject().key);
             Assert.Equal(5, AppSession.Current.DocStore.Doc.Key);
 
             // Grouped reducer edits coalesce and support RollBackUndoGroup.
@@ -227,7 +227,7 @@ namespace OpenUtau.Core.Doc.Tests {
 
             DocManager.Inst.Undo();
             Assert.Equal("a", Assert.IsType<VoicePartDoc>(DocManager.Inst.ProjectDoc.Parts[0]).FindNote(note.Id)!.Lyric);
-            Assert.Equal(5, DocManager.Inst.Project.key);
+            Assert.Equal(5, DocManager.Inst.ExportMutableProject().key);
         }
 
         [Fact]
@@ -258,7 +258,7 @@ namespace OpenUtau.Core.Doc.Tests {
             Assert.Equal("u", vp.Notes[0].Lyric);
 
             // Lazy mutable Project projection matches DocStore identically.
-            var projected = DocManager.Inst.Project;
+            var projected = DocManager.Inst.ExportMutableProject();
             Assert.Equal(2, projected.key);
             Assert.Equal(135, projected.tempos[0].bpm);
             var projectedPart = Assert.IsType<UVoicePart>(projected.parts[0]);
@@ -282,7 +282,7 @@ namespace OpenUtau.Core.Doc.Tests {
             Assert.Equal(480, undoneVp.Notes[0].Duration);
             Assert.Equal(60, undoneVp.Notes[0].Tone);
             Assert.Equal("a", undoneVp.Notes[0].Lyric);
-            var undoneProjected = DocManager.Inst.Project;
+            var undoneProjected = DocManager.Inst.ExportMutableProject();
             Assert.Equal(0, undoneProjected.key);
             Assert.Equal(120, undoneProjected.tempos[0].bpm);
             var undoneNote = Assert.Single(Assert.IsType<UVoicePart>(undoneProjected.parts[0]).notes);

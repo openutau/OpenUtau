@@ -306,14 +306,14 @@ namespace OpenUtau.App.ViewModels {
             if (loadedProjects == null || loadedProjects.Length < 1) {
                 return;
             }
-            Core.Format.Formats.ImportTracks(DocManager.Inst.Project, loadedProjects, importTempo);
+            Core.Format.Formats.ImportTracks(DocManager.Inst.ExportMutableProject(), loadedProjects, importTempo);
         }
 
         public void ImportTracks(string[] files, bool importTempo) {
             if (files == null) {
                 return;
             }
-            Core.Format.Formats.ImportTracks(DocManager.Inst.Project, files, importTempo);
+            Core.Format.Formats.ImportTracks(DocManager.Inst.ExportMutableProject(), files, importTempo);
         }
 
         public void ImportAudio(string file) {
@@ -368,7 +368,7 @@ namespace OpenUtau.App.ViewModels {
             if (file == null) {
                 return;
             }
-            var project = DocManager.Inst.Project;
+            var project = DocManager.Inst.ExportMutableProject();
             var parts = Core.Format.MidiWriter.Load(file, project);
             DocManager.Inst.StartUndoGroup("command.import.track");
             foreach (var part in parts) {

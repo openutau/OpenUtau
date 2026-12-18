@@ -82,7 +82,7 @@ namespace OpenUtau.Api {
                 (setupProject, setupTrack) = OpenUtau.Core.Doc.MutableProjectBridge.ToPhonemizerShell(
                     request.doc, request.partId, request.trackNo);
             } else {
-                var proj = DocManager.Inst.Project;
+                var proj = DocManager.Inst.ExportMutableProject();
                 var tracks = proj?.tracks;
                 if (tracks != null && request.trackNo >= 0 && request.trackNo < tracks.Count) {
                     setupProject = proj;

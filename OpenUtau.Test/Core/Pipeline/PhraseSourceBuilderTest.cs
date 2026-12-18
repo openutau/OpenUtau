@@ -119,7 +119,7 @@ namespace OpenUtau.Core.Pipeline {
 
         static bool PushPhraseBuild(PhraseSource source, UVoicePart part) {
             return Execution.AppSession.Current.WorkGraph.SchedulePhraseBuild(source, (s, phrases) => {
-                if (DocManager.Inst.Project?.parts.Contains(part) != true) {
+                if (!DocManager.Inst.ProjectDoc.TryGetPart(part.Id, out _)) {
                     return;
                 }
                 part.ApplyPhraseSourceResult(s, phrases);
@@ -140,9 +140,8 @@ namespace OpenUtau.Core.Pipeline {
         [Fact]
         public void BuildsOffThreadAndAppliesToBackReferenceSlot() {
             var (project, track, part) = BuildFixture();
-            // Re-register the part with the installed project.
-            DocManager.Inst.Project.parts.Clear();
-            DocManager.Inst.Project.parts.Add(part);
+            // Register the fixture project so the part exists in DocManager.Inst.ProjectDoc.
+            DocManager.Inst.TakeProjectForTest(project);
             part.trackNo = 0;
 
             long generation = Execution.AppSession.Current.NextPhraseGeneration();
@@ -163,8 +162,7 @@ namespace OpenUtau.Core.Pipeline {
         [Fact]
         public void CoalescesToLatestSnapshotPerPart() {
             var (project, track, part) = BuildFixture();
-            DocManager.Inst.Project.parts.Clear();
-            DocManager.Inst.Project.parts.Add(part);
+            DocManager.Inst.TakeProjectForTest(project);
             part.trackNo = 0;
 
             long generation1 = Execution.AppSession.Current.NextPhraseGeneration();
@@ -197,7 +195,7 @@ namespace OpenUtau.Core.Pipeline {
             var source = PhraseSource.FromPart(project, track, part, generation);
             Assert.NotNull(source);
             // The part is not in the installed project, so the result is dropped.
-            Assert.DoesNotContain(part, DocManager.Inst.Project.parts);
+            Assert.False(DocManager.Inst.ProjectDoc.TryGetPart(part.Id, out _));
             var workGraph = Execution.AppSession.Current.WorkGraph;
             workGraph.MarkPhraseBuildPending(part.Id, generation);
             PushPhraseBuild(source, part);

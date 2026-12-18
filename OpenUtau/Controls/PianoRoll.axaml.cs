@@ -1451,7 +1451,7 @@ namespace OpenUtau.App.Controls {
                             && singer != null && hitOto != null) {
                             try {
                                 await Integrations.SetParamClient.OpenAsync(
-                                    ViewModel.NotesViewModel.Project, singer, hitOto);
+                                    DocManager.Inst.ExportMutableProject(), singer, hitOto);
                             } catch (Exception e) {
                                 _ = MessageBox.ShowError(RootWindow, e);
                             }

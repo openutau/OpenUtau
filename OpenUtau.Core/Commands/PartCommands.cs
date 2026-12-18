@@ -216,6 +216,10 @@ namespace OpenUtau.Core {
             this.newPart = newPart;
             NewPartId = newPart.Id;
         }
+        public ReplacePartCommand(Guid partId, UPart newPart) : base(partId) {
+            this.newPart = newPart;
+            NewPartId = newPart.Id;
+        }
         public override string ToString() => "Replace part";
         public override ProjectDoc Reduce(ProjectDoc doc) {
             if (newPart != part && doc.Parts.Any(other => other.Id == newPart.Id)) {

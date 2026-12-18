@@ -40,7 +40,7 @@ namespace OpenUtau.App.Controls {
             DocManager.Inst.RemoveSubscriber(this);
         }
 
-        static UProject Project => DocManager.Inst.Project;
+        static UProject Project => DocManager.Inst.ExportMutableProject();
 
         sealed class GraphItem {
             public readonly string Id;

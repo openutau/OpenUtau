@@ -31,8 +31,6 @@ namespace OpenUtau.Core {
             InstallMutableProject(new UProject());
         }
 
-        private sealed record CachedMutableProject(Doc.ProjectDoc Doc, UProject Project);
-        private CachedMutableProject? cachedMutable;
 
         private Thread mainThread;
         private bool hasUiPoster;
@@ -53,8 +51,7 @@ namespace OpenUtau.Core {
 
         private void InstallMutableProject(UProject project) {
             var session = Execution.AppSession.Current;
-            var published = session.DocStore.PublishFromMutable(project);
-            Volatile.Write(ref cachedMutable, new CachedMutableProject(published.Doc, project));
+            session.DocStore.PublishFromMutable(project);
             RefreshSingerSnapshots();
         }
 
@@ -101,29 +98,18 @@ namespace OpenUtau.Core {
         /// previous one for restoration.
         /// </summary>
         internal UProject TakeProjectForTest(UProject project) {
-            var previous = Project;
+            var previous = ExportMutableProject();
             InstallMutableProject(project);
             return previous;
         }
         public Plugin[] Plugins { get; private set; }
         public PhonemizerFactory[] PhonemizerFactories { get; private set; }
-        /// <summary>
-        /// Lazy mutable projection of <see cref="ProjectDoc"/> for legacy callers, dialogs,
-        /// and format import/export. Runtime state lives solely in <see cref="ProjectDoc"/>.
-        /// </summary>
-        public UProject Project {
-            get {
-                var doc = ProjectDoc;
-                var cached = Volatile.Read(ref cachedMutable);
-                if (cached != null && ReferenceEquals(cached.Doc, doc)) {
-                    return cached.Project;
-                }
-                var built = Doc.MutableProjectBridge.ToMutable(doc);
-                Volatile.Write(ref cachedMutable, new CachedMutableProject(doc, built));
-                return built;
-            }
-        }
         public Doc.ProjectDoc ProjectDoc => Execution.AppSession.Current.DocStore.Doc;
+        /// <summary>
+        /// Explicitly converts the current <see cref="ProjectDoc"/> into a fresh mutable <see cref="UProject"/>
+        /// for file export/import, legacy plugin APIs, and external tool integrations.
+        /// </summary>
+        public UProject ExportMutableProject() => Doc.MutableProjectBridge.ToMutable(ProjectDoc);
         public bool HasOpenUndoGroup => undoGroup != null;
         public List<UPart>? PartsClipboard { get; set; }
         public List<UNote>? NotesClipboard { get; set; }

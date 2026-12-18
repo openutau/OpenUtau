@@ -627,6 +627,9 @@ namespace OpenUtau.Core.Doc {
         }
 
         public int Sample(int x, float defaultValue) {
+            if (Xs.IsDefaultOrEmpty) {
+                return (int)defaultValue;
+            }
             int idx = Xs.BinarySearch(x);
             if (idx >= 0) {
                 return Ys[idx];
@@ -678,6 +681,9 @@ namespace OpenUtau.Core.Doc {
         public static CurveDoc WithPaste(
                 string abbr, CurveDoc? existing, IReadOnlyList<int> pasteXsIn, IReadOnlyList<int> pasteYsIn,
                 float defaultValue, float min, float max) {
+            if (pasteXsIn.Count == 0) {
+                return existing ?? new CurveDoc(abbr, ImmutableArray<int>.Empty, ImmutableArray<int>.Empty);
+            }
             var xs = existing != null && !existing.Xs.IsDefault ? existing.Xs.ToList() : new List<int>();
             var ys = existing != null && !existing.Ys.IsDefault ? existing.Ys.ToList() : new List<int>();
             int def = (int)defaultValue;

@@ -212,7 +212,7 @@ namespace OpenUtau.App.ViewModels {
                         last = NotesViewModel.Selection.LastOrDefault();
                     }
                     var runner = PluginRunner.from(PathManager.Inst, DocManager.Inst);
-                    await runner.Execute(NotesViewModel.Project, part, first, last, plugin);
+                    await runner.Execute(DocManager.Inst.ExportMutableProject(), part, first, last, plugin);
 
                 } catch (Exception e) {
                     DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));
