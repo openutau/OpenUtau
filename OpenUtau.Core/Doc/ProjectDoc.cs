@@ -320,7 +320,42 @@ namespace OpenUtau.Core.Doc {
         MixFxDoc? MixFx,
         ImmutableArray<ExpressionDescriptorDoc> TrackExpressions,
         string? ExpressionGraph,
-        ImmutableArray<string> VoiceColorNames);
+        ImmutableArray<string> VoiceColorNames) {
+        public static TrackDoc CreateDefault(ProjectDoc doc, int trackNo, string? trackName = null) {
+            string name = trackName ?? NextDefaultTrackName(doc, trackNo);
+            return new TrackDoc(
+                Id: Guid.NewGuid(),
+                TrackNo: trackNo,
+                TrackName: name,
+                TrackColor: "Blue",
+                SingerId: null,
+                PhonemizerName: typeof(DefaultPhonemizer).FullName,
+                RendererSettings: RenderSettingsDoc.Empty,
+                Mute: false,
+                Solo: false,
+                Muted: false,
+                Volume: 0,
+                Pan: 0,
+                MixFx: null,
+                TrackExpressions: ImmutableArray<ExpressionDescriptorDoc>.Empty,
+                ExpressionGraph: null,
+                VoiceColorNames: ImmutableArray.Create(""));
+        }
+
+        private static string NextDefaultTrackName(ProjectDoc doc, int trackNo) {
+            int maxNum = 0;
+            for (int i = 0; i < doc.Tracks.Length; i++) {
+                var n = doc.Tracks[i].TrackName;
+                if (n != null && int.TryParse(n.Replace("Track", ""), out int parsed) && parsed > maxNum) {
+                    maxNum = parsed;
+                }
+            }
+            if (trackNo > maxNum) {
+                maxNum = trackNo;
+            }
+            return $"Track{maxNum + 1}";
+        }
+    }
 
     // --- Parts ---
 
@@ -382,6 +417,19 @@ namespace OpenUtau.Core.Doc {
             return null;
         }
 
+        public VoicePartDoc WithCurve(CurveDoc curve) {
+            int idx = -1;
+            for (int i = 0; i < Curves.Length; i++) {
+                if (Curves[i].Abbr == curve.Abbr) {
+                    idx = i;
+                    break;
+                }
+            }
+            return idx >= 0
+                ? this with { Curves = Curves.SetItem(idx, curve) }
+                : this with { Curves = Curves.Add(curve) };
+        }
+
         public MaskedCurveDoc? FindMaskedCurve(string abbr) {
             for (int i = 0; i < MaskedCurves.Length; i++) {
                 if (MaskedCurves[i].Abbr == abbr) {
@@ -425,6 +473,7 @@ namespace OpenUtau.Core.Doc {
             int FadeOut)
         : PartDoc(Id, Name, Comment, TrackNo, Position, Duration) {
         public override int GetMinDurTick(ProjectDoc doc) => doc.Resolution;
+        public double GetSkipMs(ProjectDoc doc) => doc.TimeAxis.MsBetweenTickPos(Position - Skip, Position);
         public override int GetMaxPosiTick(ProjectDoc doc) => End - doc.Resolution;
     }
 

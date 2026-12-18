@@ -287,23 +287,7 @@ namespace OpenUtau.App.ViewModels {
         public void AddTrack() {
             var doc = DocManager.Inst.ProjectDoc;
             int trackNo = doc.Tracks.Length;
-            var newTrack = new Core.Doc.TrackDoc(
-                Id: Guid.NewGuid(),
-                TrackNo: trackNo,
-                TrackName: $"Track{trackNo + 1}",
-                TrackColor: "Blue",
-                SingerId: null,
-                PhonemizerName: typeof(Core.DefaultPhonemizer).FullName,
-                RendererSettings: Core.Doc.RenderSettingsDoc.Empty,
-                Mute: false,
-                Solo: false,
-                Muted: false,
-                Volume: 0,
-                Pan: 0,
-                MixFx: null,
-                TrackExpressions: System.Collections.Immutable.ImmutableArray<Core.Doc.ExpressionDescriptorDoc>.Empty,
-                ExpressionGraph: null,
-                VoiceColorNames: System.Collections.Immutable.ImmutableArray.Create(""));
+            var newTrack = Core.Doc.TrackDoc.CreateDefault(doc, trackNo);
             DocManager.Inst.StartUndoGroup("command.track.add");
             DocManager.Inst.ExecuteCmd(new AddTrackCommand(newTrack, trackNo));
             DocManager.Inst.EndUndoGroup();
@@ -497,23 +481,7 @@ namespace OpenUtau.App.ViewModels {
             DocManager.Inst.StartUndoGroup("command.part.paste");
             int trackCount = doc.Tracks.Length;
             while (trackCount <= newTrackNo) {
-                var newTrack = new Core.Doc.TrackDoc(
-                    Id: Guid.NewGuid(),
-                    TrackNo: trackCount,
-                    TrackName: $"Track{trackCount + 1}",
-                    TrackColor: "Blue",
-                    SingerId: null,
-                    PhonemizerName: typeof(Core.DefaultPhonemizer).FullName,
-                    RendererSettings: Core.Doc.RenderSettingsDoc.Empty,
-                    Mute: false,
-                    Solo: false,
-                    Muted: false,
-                    Volume: 0,
-                    Pan: 0,
-                    MixFx: null,
-                    TrackExpressions: System.Collections.Immutable.ImmutableArray<Core.Doc.ExpressionDescriptorDoc>.Empty,
-                    ExpressionGraph: null,
-                    VoiceColorNames: System.Collections.Immutable.ImmutableArray.Create(""));
+                var newTrack = Core.Doc.TrackDoc.CreateDefault(DocManager.Inst.ProjectDoc, trackCount);
                 DocManager.Inst.ExecuteCmd(new AddTrackCommand(newTrack, trackCount));
                 trackCount++;
             }

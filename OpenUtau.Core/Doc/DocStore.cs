@@ -64,16 +64,5 @@ namespace OpenUtau.Core.Doc {
             session.EmitStateChanged(version);
             return published;
         }
-
-        /// <summary>
-        /// Incrementally projects a mutable <see cref="UProject"/> against the previous
-        /// snapshot (reusing unchanged subtrees) and publishes it.
-        /// </summary>
-        public PublishedDoc PublishFromMutable(UProject project) {
-            ArgumentNullException.ThrowIfNull(project);
-            var prev = Volatile.Read(ref current);
-            var nextDoc = MutableProjectBridge.FromMutable(project, prev.Doc);
-            return Publish(nextDoc);
-        }
     }
 }

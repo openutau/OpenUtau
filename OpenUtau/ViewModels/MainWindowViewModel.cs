@@ -327,23 +327,7 @@ namespace OpenUtau.App.ViewModels {
             part.Load(doc);
             int trackNo = doc.Tracks.Length;
             part.trackNo = trackNo;
-            var newTrack = new Core.Doc.TrackDoc(
-                Id: Guid.NewGuid(),
-                TrackNo: trackNo,
-                TrackName: $"Track{trackNo + 1}",
-                TrackColor: "Blue",
-                SingerId: null,
-                PhonemizerName: typeof(Core.DefaultPhonemizer).FullName,
-                RendererSettings: Core.Doc.RenderSettingsDoc.Empty,
-                Mute: false,
-                Solo: false,
-                Muted: false,
-                Volume: 0,
-                Pan: 0,
-                MixFx: null,
-                TrackExpressions: System.Collections.Immutable.ImmutableArray<Core.Doc.ExpressionDescriptorDoc>.Empty,
-                ExpressionGraph: null,
-                VoiceColorNames: System.Collections.Immutable.ImmutableArray.Create(""));
+            var newTrack = Core.Doc.TrackDoc.CreateDefault(doc, trackNo);
             var wavePartDoc = new Core.Doc.WavePartDoc(
                 Id: part.Id,
                 Name: part.name,
@@ -368,20 +352,18 @@ namespace OpenUtau.App.ViewModels {
             if (file == null) {
                 return;
             }
-            var project = DocManager.Inst.ExportMutableProject();
-            var parts = Core.Format.MidiWriter.Load(file, project);
+            var doc = DocManager.Inst.ProjectDoc;
+            var parts = Core.Format.MidiWriter.LoadDoc(file, doc);
             DocManager.Inst.StartUndoGroup("command.import.track");
-            int trackNo = DocManager.Inst.ProjectDoc.Tracks.Length;
+            int trackNo = doc.Tracks.Length;
             foreach (var part in parts) {
-                var track = new UTrack(project);
-                track.TrackNo = trackNo;
-                part.trackNo = trackNo;
-                if (part.name != "New Part") {
-                    track.TrackName = part.name;
-                }
-                part.AfterLoad(project, track);
-                DocManager.Inst.ExecuteCmd(new AddTrackCommand(Core.Doc.MutableProjectBridge.FromMutable(track, trackNo), trackNo));
-                DocManager.Inst.ExecuteCmd(new AddPartCommand(Core.Doc.MutableProjectBridge.FromMutable(part)));
+                var currentDoc = DocManager.Inst.ProjectDoc;
+                var track = Core.Doc.TrackDoc.CreateDefault(
+                    currentDoc,
+                    trackNo,
+                    part.Name != "New Part" ? part.Name : null);
+                DocManager.Inst.ExecuteCmd(new AddTrackCommand(track, trackNo));
+                DocManager.Inst.ExecuteCmd(new AddPartCommand(part with { TrackNo = trackNo }));
                 trackNo++;
             }
             DocManager.Inst.EndUndoGroup();
