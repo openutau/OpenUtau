@@ -287,9 +287,27 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void AddTrack() {
-            var project = DocManager.Inst.Project;
+            var doc = DocManager.Inst.ProjectDoc;
+            int trackNo = doc.Tracks.Length;
+            var newTrack = new Core.Doc.TrackDoc(
+                Id: Guid.NewGuid(),
+                TrackNo: trackNo,
+                TrackName: $"Track{trackNo + 1}",
+                TrackColor: "Blue",
+                SingerId: null,
+                PhonemizerName: typeof(Core.DefaultPhonemizer).FullName,
+                RendererSettings: Core.Doc.RenderSettingsDoc.Empty,
+                Mute: false,
+                Solo: false,
+                Muted: false,
+                Volume: 0,
+                Pan: 0,
+                MixFx: null,
+                TrackExpressions: System.Collections.Immutable.ImmutableArray<Core.Doc.ExpressionDescriptorDoc>.Empty,
+                ExpressionGraph: null,
+                VoiceColorNames: System.Collections.Immutable.ImmutableArray.Create(""));
             DocManager.Inst.StartUndoGroup("command.track.add");
-            DocManager.Inst.ExecuteCmd(new AddTrackCommand(project, new UTrack(project) { TrackNo = project.tracks.Count() }));
+            DocManager.Inst.ExecuteCmd(new AddTrackCommand(newTrack, trackNo));
             DocManager.Inst.EndUndoGroup();
         }
 
@@ -302,15 +320,20 @@ namespace OpenUtau.App.ViewModels {
             PointToLineTick(point, out int left, out int right);
             doc.TimeAxis.TickPosToBarBeat(left, out int bar, out int beat, out int remainingTicks);
             var durTick = doc.TimeAxis.BarBeatToTickPos(bar + 4, beat) + remainingTicks - left;
-            UVoicePart part = new UVoicePart() {
-                position = left,
-                trackNo = trackNo,
-                Duration = durTick,
-            };
+            var partDoc = new Core.Doc.VoicePartDoc(
+                Id: Guid.NewGuid(),
+                Name: "New Part",
+                Comment: string.Empty,
+                TrackNo: trackNo,
+                Position: left,
+                Duration: durTick,
+                Notes: System.Collections.Immutable.ImmutableArray<Core.Doc.NoteDoc>.Empty,
+                Curves: System.Collections.Immutable.ImmutableArray<Core.Doc.CurveDoc>.Empty,
+                MaskedCurves: System.Collections.Immutable.ImmutableArray<Core.Doc.MaskedCurveDoc>.Empty);
             DocManager.Inst.StartUndoGroup("command.part.add");
-            DocManager.Inst.ExecuteCmd(new AddPartCommand(DocManager.Inst.Project, part));
+            DocManager.Inst.ExecuteCmd(new AddPartCommand(partDoc));
             DocManager.Inst.EndUndoGroup();
-            return part.Id;
+            return partDoc.Id;
         }
 
         public void DeselectParts() {
@@ -579,12 +602,14 @@ namespace OpenUtau.App.ViewModels {
                 } else if (cmd is SetRangeSelectionNotification) {
                     UpdateHighlight();
                 } else if (cmd is LoadPartNotification loadPartNotif) {
-                    if (selectedPartIds.Count != 1 || !selectedPartIds.Contains(loadPartNotif.part.Id)) {
+                    var partId = loadPartNotif.PartId;
+                    if (selectedPartIds.Count != 1 || !selectedPartIds.Contains(partId)) {
                         DeselectParts();
-                        SelectPart(loadPartNotif.part);
+                        SelectPart(partId);
                     }
-                    if (0 <= loadPartNotif.part.trackNo && loadPartNotif.part.trackNo < Project.tracks.Count) {
-                        SelectTrack(Project.tracks[loadPartNotif.part.trackNo]);
+                    var doc = DocManager.Inst.ProjectDoc;
+                    if (doc.TryGetPart(partId, out var loadedPart) && doc.GetTrackByNo(loadedPart.TrackNo) is { } loadedTrack) {
+                        SelectTrack(loadedTrack.Id);
                     }
                 }
                 Notify();

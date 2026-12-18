@@ -646,7 +646,10 @@ namespace OpenUtau.App.Controls {
             if (notesVM.Part == null) {
                 return;
             }
-            ExpressionsDialog.Open(RootWindow, notesVM.Project.tracks[notesVM.Part.trackNo]);
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVM.PartId is Guid pid && doc.TryGetVoicePart(pid, out var vp) && doc.GetTrackByNo(vp.TrackNo) is { } td) {
+                ExpressionsDialog.Open(RootWindow, td.Id);
+            }
         }
 
         public void KeyboardPointerWheelChanged(object sender, PointerWheelEventArgs args) {
@@ -799,9 +802,9 @@ namespace OpenUtau.App.Controls {
             // Gestures with modifiers work on the open part, as selecting more of its notes.
             bool pitchPointTool = ViewModel.EditTool.CurrentTool == EditTools.PitchPointTool;
             if ((point.Properties.IsLeftButtonPressed || point.Properties.IsRightButtonPressed) && args.KeyModifiers == KeyModifiers.None
-                && ViewModel.NotesViewModel.HitTest.HitTestOtherPartNote(point.Position, pitchPointTool) is UVoicePart otherPart) {
+                && ViewModel.NotesViewModel.HitTest.HitTestOtherPartNote(point.Position, pitchPointTool) is Guid otherPartId) {
                 // The click goes on as on the open part's notes, now in the other part.
-                OpenOtherPart(otherPart);
+                OpenOtherPart(otherPartId);
             }
             if (point.Properties.IsLeftButtonPressed) {
                 NotesCanvasLeftPointerPressed(control, point, args);
@@ -1394,11 +1397,16 @@ namespace OpenUtau.App.Controls {
         /// Opens another part of the open part's track, keeping the view where it is, so a click on
         /// that part's notes or phonemes in the piano roll goes on to edit them.
         /// </summary>
-        void OpenOtherPart(UVoicePart part) {
+        void OpenOtherPart(Guid partId) {
             var notesVm = ViewModel.NotesViewModel;
-            double viewStart = notesVm.Part!.position + notesVm.TickOffset;
-            DocManager.Inst.ExecuteCmd(new LoadPartNotification(part, notesVm.Project, (int)viewStart));
-            notesVm.TickOffset = notesVm.ClampTickOffset(viewStart - part.position);
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVm.PartId is not Guid currentId || !doc.TryGetVoicePart(currentId, out var currentPart) ||
+                !doc.TryGetVoicePart(partId, out var targetPart)) {
+                return;
+            }
+            double viewStart = currentPart.Position + notesVm.TickOffset;
+            DocManager.Inst.ExecuteCmd(new LoadPartNotification(partId, (int)viewStart));
+            notesVm.TickOffset = notesVm.ClampTickOffset(viewStart - targetPart.Position);
             AttachExpressions();
         }
 
@@ -1413,9 +1421,9 @@ namespace OpenUtau.App.Controls {
                 return;
             }
             if ((point.Properties.IsLeftButtonPressed || point.Properties.IsRightButtonPressed) && args.KeyModifiers == KeyModifiers.None
-                && ViewModel.NotesViewModel.HitTest.HitTestOtherPartPhoneme(point.Position) is UVoicePart otherPart) {
+                && ViewModel.NotesViewModel.HitTest.HitTestOtherPartPhoneme(point.Position) is Guid otherPartId) {
                 // The click goes on as on the open part's phonemes, now in the other part.
-                OpenOtherPart(otherPart);
+                OpenOtherPart(otherPartId);
             }
             if (point.Properties.IsLeftButtonPressed) {
                 var doc = DocManager.Inst.ProjectDoc;
@@ -1598,28 +1606,29 @@ namespace OpenUtau.App.Controls {
         bool MoveToNextPart(bool next) {
             var notesVm = ViewModel.NotesViewModel;
             var playVm = ViewModel.PlaybackViewModel;
-            if (notesVm?.Part == null || playVm == null) {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVm?.PartId is not Guid currentPartId || !doc.TryGetVoicePart(currentPartId, out var currentPart) || playVm == null) {
                 return false;
             }
             // tick is the center of NotesCanvas
-            var tick = (int)(notesVm.TickOffset + notesVm.Bounds.Width / notesVm.TickWidth / 2 + notesVm.Part.position);
-            var parts = notesVm.Project.parts
-                .Where(part => part is UVoicePart && part.position <= tick && tick <= part.End)
-                .OfType<UVoicePart>()
-                .OrderBy(part => part.trackNo)
-                .ThenBy(part => part.position)
+            var tick = (int)(notesVm.TickOffset + notesVm.Bounds.Width / notesVm.TickWidth / 2 + currentPart.Position);
+            var parts = doc.Parts
+                .OfType<Core.Doc.VoicePartDoc>()
+                .Where(part => part.Position <= tick && tick <= part.End)
+                .OrderBy(part => part.TrackNo)
+                .ThenBy(part => part.Position)
                 .ToArray();
             if (parts.Length == 0) {
                 return false;
             }
-            var index = Array.IndexOf(parts, notesVm.Part);
+            var index = Array.FindIndex(parts, p => p.Id == currentPartId);
             index = next ? index + 1 : index - 1;
             if (parts.Length <= index) {
                 index = 0;
             } else if (index < 0) {
                 index = parts.Length - 1;
             }
-            DocManager.Inst.ExecuteCmd(new LoadPartNotification(parts[index], notesVm.Project, tick));
+            DocManager.Inst.ExecuteCmd(new LoadPartNotification(parts[index].Id, tick));
             AttachExpressions();
             return true;
         }

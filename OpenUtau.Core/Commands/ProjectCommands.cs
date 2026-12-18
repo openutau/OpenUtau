@@ -102,22 +102,32 @@ namespace OpenUtau.Core {
         readonly UExpressionDescriptor[] newProjectDescriptors;
         readonly UExpressionDescriptor[]? newTrackDescriptors;
         readonly UTrack? track;
+        readonly Guid? trackId;
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
         };
         public ConfigureExpressionsCommand(
-            UProject project,
+            UProject? project,
             UExpressionDescriptor[] descriptors) : base(project) {
             newProjectDescriptors = descriptors;
         }
         public ConfigureExpressionsCommand(
-            UProject project,
+            UProject? project,
             UExpressionDescriptor[] projectDescriptors,
             UTrack track,
             UExpressionDescriptor[] trackDescriptors) : base(project) {
             newProjectDescriptors = projectDescriptors;
             newTrackDescriptors = trackDescriptors;
             this.track = track;
+            trackId = track.Id;
+        }
+        public ConfigureExpressionsCommand(
+            UExpressionDescriptor[] projectDescriptors,
+            Guid? trackId = null,
+            UExpressionDescriptor[]? trackDescriptors = null) : base(null) {
+            newProjectDescriptors = projectDescriptors;
+            newTrackDescriptors = trackDescriptors;
+            this.trackId = trackId;
         }
         public override ProjectDoc Reduce(ProjectDoc doc) {
             var tempProject = new UProject {
@@ -135,7 +145,7 @@ namespace OpenUtau.Core {
             return ProjectDocReducers.ConfigureExpressions(
                 doc,
                 exprBuilder.MoveToImmutable(),
-                track?.Id,
+                trackId ?? track?.Id,
                 trackExprs);
         }
         public override string ToString() => "Configure expressions";

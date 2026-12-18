@@ -234,36 +234,30 @@ namespace OpenUtau.App.ViewModels {
                         ShowCurveToolbar = false;
                     }
                 });
-            this.WhenAnyValue(x => x.Project)
-                .Subscribe(project => {
-                    if (project == null) {
-                        return;
-                    }
-                    SnapDivs.Clear();
-                    SnapDivs.Add(new MenuItemViewModel {
-                        Header = ThemeManager.GetString("pianoroll.toggle.snap.auto"),
-                        Command = SetSnapUnitCommand,
-                        CommandParameter = -2,
-                    });
-                    SnapDivs.Add(new MenuItemViewModel {
-                        Header = ThemeManager.GetString("pianoroll.toggle.snap.autotriplet"),
-                        Command = SetSnapUnitCommand,
-                        CommandParameter = -3,
-                    });
-                    SnapDivs.AddRange(MusicMath.GetSnapDivs(project.resolution)
-                        .Select(div => new MenuItemViewModel {
-                            Header = $"1/{div}",
-                            Command = SetSnapUnitCommand,
-                            CommandParameter = div,
-                        }));
-                    Keys.Clear();
-                    Keys.AddRange(MusicMath.KeysInOctave
-                        .Select((key, index) => new MenuItemViewModel {
-                            Header = $"1={key.Item1}",
-                            Command = SetKeyCommand,
-                            CommandParameter = index,
-                        }));
-                });
+            SnapDivs.Clear();
+            SnapDivs.Add(new MenuItemViewModel {
+                Header = ThemeManager.GetString("pianoroll.toggle.snap.auto"),
+                Command = SetSnapUnitCommand,
+                CommandParameter = -2,
+            });
+            SnapDivs.Add(new MenuItemViewModel {
+                Header = ThemeManager.GetString("pianoroll.toggle.snap.autotriplet"),
+                Command = SetSnapUnitCommand,
+                CommandParameter = -3,
+            });
+            SnapDivs.AddRange(MusicMath.GetSnapDivs(DocManager.Inst.ProjectDoc.Resolution)
+                .Select(div => new MenuItemViewModel {
+                    Header = $"1/{div}",
+                    Command = SetSnapUnitCommand,
+                    CommandParameter = div,
+                }));
+            Keys.Clear();
+            Keys.AddRange(MusicMath.KeysInOctave
+                .Select((key, index) => new MenuItemViewModel {
+                    Header = $"1={key.Item1}",
+                    Command = SetKeyCommand,
+                    CommandParameter = index,
+                }));
 
             ShowTips = Preferences.Default.ShowTips;
             IsSnapOn = true;
@@ -393,10 +387,10 @@ namespace OpenUtau.App.ViewModels {
                 .Subscribe(e => {
                     switch (e.refreshItem) {
                         case "Part":
-                            if (Part == null) {
+                            if (PartId is not Guid pid) {
                                 UnloadPart();
                             } else {
-                                LoadPart(Part, Project);
+                                LoadPart(pid);
                             }
                             break;
                         case "Portrait":
@@ -564,16 +558,23 @@ namespace OpenUtau.App.ViewModels {
             return note;
         }
 
-        private void LoadPart(UPart part, UProject project) {
-            if (!(part is UVoicePart)) {
+        private void LoadPart(Guid partId, UPart? legacyPart = null) {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (!doc.TryGetVoicePart(partId, out var vp)) {
                 return;
             }
             UnloadPart();
-            Part = part as UVoicePart;
+            Part = legacyPart as UVoicePart ?? new UVoicePart {
+                Id = vp.Id,
+                name = vp.Name,
+                trackNo = vp.TrackNo,
+                position = vp.Position,
+                Duration = vp.Duration,
+            };
             OnPartModified();
-            LoadPortrait(part.Id);
-            LoadWindowTitle(part.Id);
-            LoadTrackColor(part.Id);
+            LoadPortrait(partId);
+            LoadWindowTitle(partId);
+            LoadTrackColor(partId);
             UpdateKey();
         }
 
@@ -1347,13 +1348,16 @@ namespace OpenUtau.App.ViewModels {
             if (cmd is UNotification notif) {
                 if (cmd is LoadPartNotification loadPart) {
                     ClearActiveCurvePreview();
-                    LoadPart(loadPart.part, loadPart.project);
-                    double tickOffset = loadPart.tick - loadPart.part.position - Bounds.Width / TickWidth / 2;
-                    // Centred on the tick, but within the part where it can be, so that opening a part
-                    // near its start or end puts that edge at the side of the view, as before the view
-                    // could scroll past the part.
-                    tickOffset = Math.Clamp(tickOffset, 0, Math.Max(0, loadPart.part.Duration - ViewportTicks));
-                    TickOffset = ClampTickOffset(tickOffset);
+                    var partId = loadPart.PartId;
+                    if (DocManager.Inst.ProjectDoc.TryGetVoicePart(partId, out var partDoc)) {
+                        LoadPart(partId, loadPart.part);
+                        double tickOffset = loadPart.tick - partDoc.Position - Bounds.Width / TickWidth / 2;
+                        // Centred on the tick, but within the part where it can be, so that opening a part
+                        // near its start or end puts that edge at the side of the view, as before the view
+                        // could scroll past the part.
+                        tickOffset = Math.Clamp(tickOffset, 0, Math.Max(0, partDoc.Duration - ViewportTicks));
+                        TickOffset = ClampTickOffset(tickOffset);
+                    }
                     PrimaryKeyNotSupported = !IsExpSupported(PrimaryKey);
                 } else if (cmd is LoadProjectNotification) {
                     ClearActiveCurvePreview();
@@ -1404,9 +1408,9 @@ namespace OpenUtau.App.ViewModels {
             } else if (cmd is PartCommand partCommand) {
                 if (cmd is ReplacePartCommand replacePart) {
                     if (!isUndo) {
-                        LoadPart(replacePart.newPart, replacePart.project!);
+                        LoadPart(replacePart.newPart.Id, replacePart.newPart);
                     } else {
-                        LoadPart(replacePart.part!, replacePart.project!);
+                        LoadPart(replacePart.PartId, replacePart.part);
                     }
                 }
                 if (Part == null || partCommand.PartId != Part.Id) {

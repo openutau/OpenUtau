@@ -26,6 +26,11 @@ namespace OpenUtau.Core.ExpressionGraph {
             project.expressionGraphs ?? new List<UExpressionGraph>(),
             project.defaultExpressionGraphs ?? new Dictionary<string, string>(),
             project.tracks.Select(t => t.ExpressionGraph));
+
+        public static ExpressionGraphState Capture(ProjectDoc doc) => new ExpressionGraphState(
+            doc.ExpressionGraphs.Select(MutableProjectBridge.ToMutable),
+            doc.DefaultExpressionGraphs,
+            doc.Tracks.Select(t => t.ExpressionGraph));
     }
 
     /// <summary>
@@ -87,6 +92,13 @@ namespace OpenUtau.Core.ExpressionGraph {
                 TrackOverrides = state.TrackOverrides.ToList();
             }
 
+            public Draft(ProjectDoc doc) {
+                var state = ExpressionGraphState.Capture(doc);
+                Graphs = state.Graphs.Select(g => g.Clone()).ToList();
+                Defaults = new Dictionary<string, string>(state.Defaults);
+                TrackOverrides = state.TrackOverrides.ToList();
+            }
+
             public UExpressionGraph? Find(string id) => Graphs.FirstOrDefault(g => g.id == id);
 
             public ExpressionGraphState ToState() => new ExpressionGraphState(Graphs, Defaults, TrackOverrides);
@@ -122,6 +134,15 @@ namespace OpenUtau.Core.ExpressionGraph {
         public static void Apply(UProject project, Action<Draft> edit, DocManager? docManager = null) {
             docManager ??= DocManager.Inst;
             var draft = new Draft(project);
+            edit(draft);
+            docManager.StartUndoGroup("command.expressiongraph.edit");
+            docManager.ExecuteCmd(new SetExpressionGraphsCommand(draft.ToState()));
+            docManager.EndUndoGroup();
+        }
+
+        public static void Apply(ProjectDoc doc, Action<Draft> edit, DocManager? docManager = null) {
+            docManager ??= DocManager.Inst;
+            var draft = new Draft(doc);
             edit(draft);
             docManager.StartUndoGroup("command.expressiongraph.edit");
             docManager.ExecuteCmd(new SetExpressionGraphsCommand(draft.ToState()));

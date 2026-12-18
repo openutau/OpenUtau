@@ -529,23 +529,43 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void Duplicate() {
+            var doc = DocManager.Inst.ProjectDoc;
             var td = CurrentTrack;
             if (td == null) {
                 return;
             }
-            var uTrack = DocManager.Inst.Project.tracks.FirstOrDefault(t => t.Id == trackId);
-            if (uTrack == null) {
-                return;
-            }
             DocManager.Inst.StartUndoGroup("command.track.duplicate");
-            var newTrack = CloneTrackForDuplicate(uTrack, td.TrackNo + 1);
-            DocManager.Inst.ExecuteCmd(new AddTrackCommand(DocManager.Inst.Project, newTrack));
-            var parts = DocManager.Inst.Project.parts
-                .Where(part => part.trackNo == td.TrackNo)
-                .Select(part => part.Clone()).ToList();
-            foreach (var part in parts) {
-                part.trackNo = newTrack.TrackNo;
-                DocManager.Inst.ExecuteCmd(new AddPartCommand(DocManager.Inst.Project, part));
+            int targetTrackNo = td.TrackNo + 1;
+            var newTrack = CloneTrackDocForDuplicate(td, targetTrackNo);
+            DocManager.Inst.ExecuteCmd(new AddTrackCommand(newTrack, targetTrackNo));
+            foreach (var part in doc.Parts) {
+                if (part.TrackNo != td.TrackNo) {
+                    continue;
+                }
+                if (part is Core.Doc.VoicePartDoc vp) {
+                    var clonedNotes = System.Collections.Immutable.ImmutableArray.CreateBuilder<Core.Doc.NoteDoc>(vp.Notes.Length);
+                    for (int i = 0; i < vp.Notes.Length; i++) {
+                        clonedNotes.Add(vp.Notes[i] with { Id = Guid.NewGuid() });
+                    }
+                    var clonedPart = vp with {
+                        Id = Guid.NewGuid(),
+                        TrackNo = targetTrackNo,
+                        Notes = clonedNotes.MoveToImmutable(),
+                    };
+                    DocManager.Inst.ExecuteCmd(new AddPartCommand(clonedPart));
+                } else if (part is Core.Doc.WavePartDoc wp) {
+                    var clonedPart = wp with {
+                        Id = Guid.NewGuid(),
+                        TrackNo = targetTrackNo,
+                    };
+                    DocManager.Inst.ExecuteCmd(new AddPartCommand(clonedPart));
+                    // Reuse or trigger wave data loading for the cloned wave part.
+                    if (Core.Execution.AppSession.Current.WorkGraph.TryGetWaveData(wp.Id, out var existingWave) && existingWave != null) {
+                        Core.Execution.AppSession.Current.WorkGraph.PublishWaveData(new Core.WorkGraph.WavePartData(
+                            clonedPart.Id, existingWave.Key, existingWave.SampleRate, existingWave.Channels,
+                            existingWave.Samples, existingWave.Peaks, existingWave.Missing));
+                    }
+                }
             }
             DocManager.Inst.EndUndoGroup();
         }
@@ -555,28 +575,18 @@ namespace OpenUtau.App.ViewModels {
             if (td == null) {
                 return;
             }
-            var uTrack = DocManager.Inst.Project.tracks.FirstOrDefault(t => t.Id == trackId);
-            if (uTrack == null) {
-                return;
-            }
             DocManager.Inst.StartUndoGroup("command.track.duplicate");
-            DocManager.Inst.ExecuteCmd(new AddTrackCommand(DocManager.Inst.Project, CloneTrackForDuplicate(uTrack, td.TrackNo + 1)));
+            int targetTrackNo = td.TrackNo + 1;
+            DocManager.Inst.ExecuteCmd(new AddTrackCommand(CloneTrackDocForDuplicate(td, targetTrackNo), targetTrackNo));
             DocManager.Inst.EndUndoGroup();
         }
 
-        private static UTrack CloneTrackForDuplicate(UTrack source, int targetTrackNo) {
-            return new UTrack(source.TrackName + "_copy") {
+        private static Core.Doc.TrackDoc CloneTrackDocForDuplicate(Core.Doc.TrackDoc source, int targetTrackNo) {
+            return source with {
+                Id = Guid.NewGuid(),
                 TrackNo = targetTrackNo,
-                Singer = source.Singer,
-                Phonemizer = source.Phonemizer,
-                RendererSettings = source.RendererSettings,
-                Mute = source.Mute,
-                Muted = source.Muted,
+                TrackName = source.TrackName + "_copy",
                 Solo = false,
-                Volume = source.Volume,
-                Pan = source.Pan,
-                TrackColor = source.TrackColor,
-                TrackExpressions = source.TrackExpressions.Select(exp => exp.Clone()).ToList()
             };
         }
 
@@ -590,9 +600,8 @@ namespace OpenUtau.App.ViewModels {
 
         public void OpenMixFxDialog() {
             if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop && desktop.MainWindow != null) {
-                var uTrack = DocManager.Inst.Project.tracks.FirstOrDefault(t => t.Id == trackId);
-                if (uTrack != null) {
-                    MixFxDialog.Open(desktop.MainWindow, uTrack);
+                if (DocManager.Inst.ProjectDoc.TryGetTrack(trackId, out _)) {
+                    MixFxDialog.Open(desktop.MainWindow, trackId);
                 }
             }
         }

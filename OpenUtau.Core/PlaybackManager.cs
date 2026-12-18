@@ -787,7 +787,7 @@ namespace OpenUtau.Core {
                 preRenderFocusTick = -1;
                 DocManager.Inst.ExecuteCmd(new SetPlayPosTickNotification(0));
             } else if (cmd is LoadPartNotification loadPart) {
-                preRenderFocusPartId = (loadPart.part as UVoicePart)?.Id;
+                preRenderFocusPartId = loadPart.PartId != Guid.Empty ? loadPart.PartId : (loadPart.part as UVoicePart)?.Id;
                 preRenderFocusTick = loadPart.tick;
             } else if (cmd is FocusNoteNotification focusNote) {
                 if (DocManager.Inst.ProjectDoc.TryGetVoicePart(focusNote.PartId, out var focusPart)) {

@@ -23,9 +23,24 @@ namespace OpenUtau.Core {
     }
 
     public class AddPartCommand : PartCommand {
+        private readonly PartDoc? partDocInput;
         public AddPartCommand(UProject project, UPart part) : base(project, part) { }
+        public AddPartCommand(PartDoc partDoc) : base(partDoc.Id) {
+            partDocInput = partDoc;
+        }
         public override string ToString() => "Add part";
         public override ProjectDoc Reduce(ProjectDoc doc) {
+            if (partDocInput != null) {
+                var pd = partDocInput;
+                if (pd.Id == Guid.Empty || doc.Parts.Any(other => other.Id == pd.Id)) {
+                    pd = pd with { Id = Guid.NewGuid() };
+                }
+                PartId = pd.Id;
+                if (pd is VoicePartDoc vp) {
+                    pd = DeduplicateNoteIds(doc, vp);
+                }
+                return ProjectDocReducers.AddPart(doc, pd);
+            }
             if (doc.Parts.Any(other => other.Id == part!.Id)) {
                 part!.Id = Guid.NewGuid();
             }
@@ -34,6 +49,36 @@ namespace OpenUtau.Core {
                 DeduplicateNoteIds(doc, voicePart.notes);
             }
             return ProjectDocReducers.AddPart(doc, MutableProjectBridge.FromMutable(part));
+        }
+
+        private static VoicePartDoc DeduplicateNoteIds(ProjectDoc doc, VoicePartDoc vp) {
+            if (vp.Notes.IsDefaultOrEmpty) {
+                return vp;
+            }
+            var existingIds = new HashSet<Guid>();
+            for (int p = 0; p < doc.Parts.Length; p++) {
+                if (doc.Parts[p] is VoicePartDoc existingVp) {
+                    for (int i = 0; i < existingVp.Notes.Length; i++) {
+                        existingIds.Add(existingVp.Notes[i].Id);
+                    }
+                }
+            }
+            bool changed = false;
+            var builder = System.Collections.Immutable.ImmutableArray.CreateBuilder<NoteDoc>(vp.Notes.Length);
+            for (int i = 0; i < vp.Notes.Length; i++) {
+                var n = vp.Notes[i];
+                if (n.Id == Guid.Empty || !existingIds.Add(n.Id)) {
+                    Guid next;
+                    do {
+                        next = Guid.NewGuid();
+                    } while (!existingIds.Add(next));
+                    builder.Add(n with { Id = next });
+                    changed = true;
+                } else {
+                    builder.Add(n);
+                }
+            }
+            return changed ? vp with { Notes = builder.MoveToImmutable() } : vp;
         }
 
         internal static void DeduplicateNoteIds(ProjectDoc doc, IEnumerable<UNote> notes) {

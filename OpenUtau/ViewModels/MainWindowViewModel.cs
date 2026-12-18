@@ -320,19 +320,47 @@ namespace OpenUtau.App.ViewModels {
             if (file == null) {
                 return;
             }
-            var project = DocManager.Inst.Project;
+            var doc = DocManager.Inst.ProjectDoc;
             UWavePart part = new UWavePart() {
                 FilePath = file,
             };
-            part.Load(project);
-            if (part == null) {
-                return;
-            }
-            int trackNo = project.tracks.Count;
+            part.Load(doc);
+            int trackNo = doc.Tracks.Length;
             part.trackNo = trackNo;
+            var newTrack = new Core.Doc.TrackDoc(
+                Id: Guid.NewGuid(),
+                TrackNo: trackNo,
+                TrackName: $"Track{trackNo + 1}",
+                TrackColor: "Blue",
+                SingerId: null,
+                PhonemizerName: typeof(Core.DefaultPhonemizer).FullName,
+                RendererSettings: Core.Doc.RenderSettingsDoc.Empty,
+                Mute: false,
+                Solo: false,
+                Muted: false,
+                Volume: 0,
+                Pan: 0,
+                MixFx: null,
+                TrackExpressions: System.Collections.Immutable.ImmutableArray<Core.Doc.ExpressionDescriptorDoc>.Empty,
+                ExpressionGraph: null,
+                VoiceColorNames: System.Collections.Immutable.ImmutableArray.Create(""));
+            var wavePartDoc = new Core.Doc.WavePartDoc(
+                Id: part.Id,
+                Name: part.name,
+                Comment: part.comment ?? string.Empty,
+                TrackNo: trackNo,
+                Position: part.position,
+                Duration: part.Duration,
+                FilePath: part.FilePath,
+                RelativePath: part.relativePath,
+                FileDurationMs: part.fileDurationMs,
+                Skip: part.skip,
+                Trim: part.trim,
+                FadeIn: part.fadein,
+                FadeOut: part.fadeout);
             DocManager.Inst.StartUndoGroup("command.import.audio");
-            DocManager.Inst.ExecuteCmd(new AddTrackCommand(project, new UTrack(project) { TrackNo = trackNo }));
-            DocManager.Inst.ExecuteCmd(new AddPartCommand(project, part));
+            DocManager.Inst.ExecuteCmd(new AddTrackCommand(newTrack, trackNo));
+            DocManager.Inst.ExecuteCmd(new AddPartCommand(wavePartDoc));
             DocManager.Inst.EndUndoGroup();
         }
 
@@ -400,13 +428,13 @@ namespace OpenUtau.App.ViewModels {
 
         public void RefreshTimelineContextMenu(int tick) {
             TimelineContextMenuItems.Clear();
-            var project = TracksViewModel.Project;
-            var timeAxis = project.timeAxis;
+            var doc = DocManager.Inst.ProjectDoc;
+            var timeAxis = doc.TimeAxis;
             timeAxis.TickPosToBarBeat(tick, out int bar, out int beat, out int _);
             var timeSig = timeAxis.TimeSignatureAtBar(bar);
             if (bar == 0) {
                 // Do nothing
-            } else if (timeSig.barPosition != bar) {
+            } else if (timeSig.BarPosition != bar) {
                 TimelineContextMenuItems.Add(new MenuItemViewModel {
                     Header = ThemeManager.GetString("context.timeline.addtimesig"),
                     Command = AddTimeSigChangeCmd,
@@ -419,17 +447,23 @@ namespace OpenUtau.App.ViewModels {
                     CommandParameter = bar,
                 });
             }
-            var tempo = project.tempos.LastOrDefault(t => t.position < tick);
-            if (tempo != null && tempo.position > 0 && (tick - tempo.position) * TracksViewModel.TickWidth < 40) {
+            int? tempoPos = null;
+            for (int i = timeAxis.Tempos.Length - 1; i >= 0; i--) {
+                if (timeAxis.Tempos[i].Position < tick) {
+                    tempoPos = timeAxis.Tempos[i].Position;
+                    break;
+                }
+            }
+            if (tempoPos is int tp && tp > 0 && (tick - tp) * TracksViewModel.TickWidth < 40) {
                 string template = ThemeManager.GetString("context.timeline.deltempo");
                 TimelineContextMenuItems.Add(new MenuItemViewModel {
-                    Header = string.Format(template, tempo.position),
+                    Header = string.Format(template, tp),
                     Command = DelTempoChangeCmd,
-                    CommandParameter = tempo.position,
+                    CommandParameter = tp,
                 });
             }
             TracksViewModel.TickToLineTick(tick, out int left, out int right);
-            if (tempo == null || tempo.position != left) {
+            if (tempoPos == null || tempoPos.Value != left) {
                 string template = ThemeManager.GetString("context.timeline.addtempo");
                 TimelineContextMenuItems.Add(new MenuItemViewModel {
                     Header = string.Format(template, left),
@@ -452,41 +486,40 @@ namespace OpenUtau.App.ViewModels {
         /// Remap the starting and ending positions of all the notes and parts in the whole project 
         /// from the old time axis to the new time axis, without changing their absolute positions in ms.
         /// </summary>
-        public void RemapTimeAxis(TimeAxis oldTimeAxis, TimeAxis newTimeAxis){
-            var project = DocManager.Inst.Project;
-            foreach(var part in project.parts){
-                var partOldStartTick = part.position;
-                var partNewStartTick = RemapTickPos(part.position, oldTimeAxis, newTimeAxis);
-                if(partNewStartTick != partOldStartTick){
-                    DocManager.Inst.ExecuteCmd(new MovePartCommand(
-                        project, part, partNewStartTick, part.trackNo));
+        public void RemapTimeAxis(TimeAxis oldTimeAxis, TimeAxis newTimeAxis) {
+            var doc = DocManager.Inst.ProjectDoc;
+            foreach (var part in doc.Parts) {
+                var partOldStartTick = part.Position;
+                var partNewStartTick = RemapTickPos(part.Position, oldTimeAxis, newTimeAxis);
+                if (partNewStartTick != partOldStartTick) {
+                    DocManager.Inst.ExecuteCmd(new MovePartCommand(part.Id, partNewStartTick, part.TrackNo));
                 }
-                if(part is UVoicePart voicePart){
+                if (part is Core.Doc.VoicePartDoc voicePart) {
                     var partOldDuration = voicePart.Duration;
-                    var partNewDuration = RemapTickPos(partOldStartTick + voicePart.duration, oldTimeAxis, newTimeAxis) - partNewStartTick;
-                    if(partNewDuration != partOldDuration) {
+                    var partNewDuration = RemapTickPos(partOldStartTick + voicePart.Duration, oldTimeAxis, newTimeAxis) - partNewStartTick;
+                    if (partNewDuration != partOldDuration) {
                         DocManager.Inst.ExecuteCmd(new ResizeVoicePartCommand(
-                            project, voicePart, partNewDuration - partOldDuration, false));
+                            voicePart.Id, partNewDuration - partOldDuration, false));
                     }
                     var noteCommands = new List<UCommand>();
-                    foreach(var note in voicePart.notes){
-                        var noteOldStartTick = note.position + partOldStartTick;
+                    foreach (var note in voicePart.Notes) {
+                        var noteOldStartTick = note.Position + partOldStartTick;
                         var noteOldEndTick = note.End + partOldStartTick;
-                        var noteOldDuration = note.duration;
+                        var noteOldDuration = note.Duration;
                         var noteNewStartTick = RemapTickPos(noteOldStartTick, oldTimeAxis, newTimeAxis);
                         var noteNewEndTick = RemapTickPos(noteOldEndTick, oldTimeAxis, newTimeAxis);
                         var deltaPosTickInPart = (noteNewStartTick - partNewStartTick) - (noteOldStartTick - partOldStartTick);
-                        if(deltaPosTickInPart != 0){
-                            noteCommands.Add(new MoveNoteCommand(voicePart, note, deltaPosTickInPart, 0));
+                        if (deltaPosTickInPart != 0) {
+                            noteCommands.Add(new MoveNoteCommand(voicePart.Id, note.Id, deltaPosTickInPart, 0));
                         }
                         var noteNewDuration = noteNewEndTick - noteNewStartTick;
                         var deltaDur = noteNewDuration - noteOldDuration;
-                        if(deltaDur != 0){
-                            noteCommands.Add(new ResizeNoteCommand(voicePart, note, deltaDur));
+                        if (deltaDur != 0) {
+                            noteCommands.Add(new ResizeNoteCommand(voicePart.Id, note.Id, deltaDur));
                         }
                         //TODO: expression curve remapping, phoneme timing remapping
                     }
-                    foreach(var command in noteCommands){
+                    foreach (var command in noteCommands) {
                         DocManager.Inst.ExecuteCmd(command);
                     }
                 }

@@ -139,7 +139,7 @@ namespace OpenUtau.App.ViewModels {
         /// takes the click, as when one of its notes, pitch points or vibrato handles is there; pitch
         /// points can lie before the open part's start.
         /// </summary>
-        public UVoicePart? HitTestOtherPartNote(Point point, bool pitchPointTool) {
+        public Guid? HitTestOtherPartNote(Point point, bool pitchPointTool) {
             if (!TryGetOpenPart(out var doc, out var partDoc)
                 || HitTestNote(point).hitBody
                 || HitTestPitchPoint(point, pitchPointTool).NoteId != Guid.Empty
@@ -148,7 +148,7 @@ namespace OpenUtau.App.ViewModels {
             }
             int tick = viewModel.PointToTick(point) + partDoc.Position;
             double tone = viewModel.PointToToneDouble(point);
-            var hitId = OtherPartAt(doc, partDoc, tick, other => {
+            return OtherPartAt(doc, partDoc, tick, other => {
                 for (int i = 0; i < other.Notes.Length; i++) {
                     var note = other.Notes[i];
                     if (other.Position + note.Position <= tick && tick <= other.Position + note.End &&
@@ -158,20 +158,17 @@ namespace OpenUtau.App.ViewModels {
                 }
                 return false;
             });
-            return hitId is Guid id
-                ? DocManager.Inst.Project.parts.FirstOrDefault(p => p.Id == id) as UVoicePart
-                : null;
         }
 
         /// <summary>As <see cref="HitTestOtherPartNote"/>, for a click on the phonemes at the point.</summary>
-        public UVoicePart? HitTestOtherPartPhoneme(Point point) {
+        public Guid? HitTestOtherPartPhoneme(Point point) {
             if (!TryGetOpenPart(out var doc, out var partDoc)
                 || !viewModel.ShowPhoneme
                 || HitTestPhoneme(point).hit) {
                 return null;
             }
             int tick = viewModel.PointToTick(point) + partDoc.Position;
-            var hitId = OtherPartAt(doc, partDoc, tick, other => {
+            return OtherPartAt(doc, partDoc, tick, other => {
                 if (!AppSession.Current.WorkGraph.TryGetLivePhonemes(other.Id, out var live) || live == null) {
                     return false;
                 }
@@ -183,9 +180,6 @@ namespace OpenUtau.App.ViewModels {
                 }
                 return false;
             });
-            return hitId is Guid id
-                ? DocManager.Inst.Project.parts.FirstOrDefault(p => p.Id == id) as UVoicePart
-                : null;
         }
 
         private static Guid? OtherPartAt(ProjectDoc doc, VoicePartDoc openPart, int tick, Func<VoicePartDoc, bool> hits) {
