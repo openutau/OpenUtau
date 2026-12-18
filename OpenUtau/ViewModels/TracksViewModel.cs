@@ -572,9 +572,22 @@ namespace OpenUtau.App.ViewModels {
                     if (!isUndo) {
                         TrackIds.Remove(removeTrack.TrackId);
                         selectedTrackIds.Remove(removeTrack.TrackId);
+                        foreach (var partId in removeTrack.RemovedPartIds) {
+                            PartIds.Remove(partId);
+                            selectedPartIds.Remove(partId);
+                            if (PianoRollOpenPartId == partId) {
+                                PianoRollOpenPartId = null;
+                            }
+                        }
                     } else {
                         TrackIds.Add(removeTrack.TrackId);
+                        foreach (var partId in removeTrack.RemovedPartIds) {
+                            if (!PartIds.Contains(partId)) {
+                                PartIds.Add(partId);
+                            }
+                        }
                     }
+                    MessageBus.Current.SendMessage(new PartsSelectionEvent(selectedPartIds, tempSelectedPartIds));
                 }
                 Notify();
                 MessageBus.Current.SendMessage(new TracksRefreshEvent());

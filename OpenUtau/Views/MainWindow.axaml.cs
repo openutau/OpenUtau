@@ -1254,6 +1254,9 @@ namespace OpenUtau.App.Views {
                     }
                 }
                 var audioFiles = supportedFiles.Where(file => AudioExts.Contains(Path.GetExtension(file).ToLower())).ToArray();
+                if (audioFiles.Length > 0 && projectFiles.Length == 0 && viewModel.Page == 0) {
+                    viewModel.NewProject();
+                }
                 foreach (var audioFile in audioFiles) {
                     try {
                         viewModel.ImportAudio(audioFile);
