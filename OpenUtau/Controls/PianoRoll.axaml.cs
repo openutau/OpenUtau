@@ -99,7 +99,7 @@ namespace OpenUtau.App.Controls {
                 try {
                     var doc = DocManager.Inst.ProjectDoc;
                     var partId = NotesVm.Part.Id;
-                    var selectedNoteIds = NotesVm.Selection.Select(n => n.Id).ToList();
+                    var selectedNoteIds = NotesVm.Selection.ToDocList().Select(n => n.Id).ToList();
                     if (edit.IsAsync) {
                         var mainWindow =
                             (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)
@@ -526,7 +526,7 @@ namespace OpenUtau.App.Controls {
                     if (!string.IsNullOrWhiteSpace(value)) {
                         var edit = new Core.Editing.AddBreathNote(value);
                         try {
-                            edit.Run(DocManager.Inst.ProjectDoc, notesVM.Part.Id, notesVM.Selection.Select(n => n.Id).ToList(), DocManager.Inst);
+                            edit.Run(DocManager.Inst.ProjectDoc, notesVM.Part.Id, notesVM.Selection.ToDocList().Select(n => n.Id).ToList(), DocManager.Inst);
                         } catch (Exception e) {
                             var customEx = new MessageCustomizableException("Failed to run editing macro", "<translate:errors.failed.runeditingmacro>", e);
                             DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
@@ -545,7 +545,7 @@ namespace OpenUtau.App.Controls {
             }
             var doc = DocManager.Inst.ProjectDoc;
             var edit = new QuantizeNotes(doc.Resolution * 4 / notesVM.SnapDiv);
-            edit.Run(doc, notesVM.Part.Id, notesVM.Selection.Select(n => n.Id).ToList(), DocManager.Inst);
+            edit.Run(doc, notesVM.Part.Id, notesVM.Selection.ToDocList().Select(n => n.Id).ToList(), DocManager.Inst);
         }
 
         void RandomizeTuning() {
@@ -557,7 +557,7 @@ namespace OpenUtau.App.Controls {
             dialog.onFinish = value => {
                 try {
                     var edit = new RandomizeTuning((int)value);
-                    edit.Run(DocManager.Inst.ProjectDoc, notesVM.Part.Id, notesVM.Selection.Select(n => n.Id).ToList(), DocManager.Inst);
+                    edit.Run(DocManager.Inst.ProjectDoc, notesVM.Part.Id, notesVM.Selection.ToDocList().Select(n => n.Id).ToList(), DocManager.Inst);
                 } catch (Exception e) {
                     var customEx = new MessageCustomizableException("Failed to run editing macro", "<translate:errors.failed.runeditingmacro>", e);
                     DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
@@ -575,7 +575,7 @@ namespace OpenUtau.App.Controls {
             dialog.onFinish = value => {
                 var edit = new Core.Editing.LengthenCrossfade(value);
                 try {
-                    edit.Run(DocManager.Inst.ProjectDoc, notesVM.Part.Id, notesVM.Selection.Select(n => n.Id).ToList(), DocManager.Inst);
+                    edit.Run(DocManager.Inst.ProjectDoc, notesVM.Part.Id, notesVM.Selection.ToDocList().Select(n => n.Id).ToList(), DocManager.Inst);
                 } catch (Exception e) {
                     var customEx = new MessageCustomizableException("Failed to run editing macro", "<translate:errors.failed.runeditingmacro>", e);
                     DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
@@ -940,7 +940,6 @@ namespace OpenUtau.App.Controls {
             if (ViewModel.NotesContextMenuItems.Count > 0) {
                 ViewModel.NotesContextMenuItems.Clear();
             }
-            var selectedNotes = ViewModel.NotesViewModel.Selection.ToList();
             // Pitch Tools (PITD)
             if (ViewModel.EditTool.IsPitchTool) {
                 editState = new ResetPitchState(control, ViewModel, this);
@@ -1697,10 +1696,7 @@ namespace OpenUtau.App.Controls {
             }
 
             if (args.Key == Key.R && args.KeyModifiers == KeyModifiers.Control) {
-                var part = notesVm.Part;
-                var selectedNotes = notesVm.Selection.ToList();
-
-                if (part != null && selectedNotes.Count > 0) {
+                if (notesVm.PartId != null && !notesVm.Selection.IsEmpty) {
                     noteBatchEditCommand?.Execute(new LoadRenderedPitch()).Subscribe();
                 }
 
@@ -1787,10 +1783,13 @@ namespace OpenUtau.App.Controls {
                         return true;
                     }
                     if (isAlt) {
-                        if (!notesVm.Selection.IsEmpty) {
+                        if (notesVm.PartId is Guid altPlayPartId &&
+                            DocManager.Inst.ProjectDoc.TryGetVoicePart(altPlayPartId, out var altPlayPart) &&
+                            notesVm.Selection.FirstDocOrDefault() is { } firstDoc &&
+                            notesVm.Selection.LastDocOrDefault() is { } lastDoc) {
                             playVm.PlayOrPause(
-                                tick: notesVm.Part.position + notesVm.Selection.FirstOrDefault()!.position,
-                                endTick: notesVm.Part.position + notesVm.Selection.LastOrDefault()!.RightBound
+                                tick: altPlayPart.Position + firstDoc.Position,
+                                endTick: altPlayPart.Position + lastDoc.End
                             );
                         }
                         return true;
@@ -1800,12 +1799,15 @@ namespace OpenUtau.App.Controls {
                     if (isNone) {
                         // collapse/empty selection
                         var numSelected = notesVm.Selection.Count;
+                        int totalNotes = notesVm.PartId is Guid escPartId && DocManager.Inst.ProjectDoc.TryGetVoicePart(escPartId, out var escPart)
+                            ? escPart.Notes.Length
+                            : 0;
                         // if single or all notes then clear
-                        if (numSelected == 1 || numSelected == notesVm.Part.notes.Count) {
+                        if (numSelected == 1 || numSelected == totalNotes) {
                             notesVm.DeselectNotes();
-                        } else if (numSelected > 1) {
+                        } else if (numSelected > 1 && notesVm.Selection.HeadDoc is { } headDoc) {
                             // collapse selection
-                            notesVm.SelectNote(notesVm.Selection.Head!);
+                            notesVm.SelectNote(headDoc.Id);
                         }
                         return true;
                     }
@@ -2068,8 +2070,10 @@ namespace OpenUtau.App.Controls {
                     }
                     // to selection start
                     if (isCtrl) {
-                        if (!notesVm.Selection.IsEmpty) {
-                            playVm.MovePlayPos(notesVm.Part.position + notesVm.Selection.FirstOrDefault()!.position);
+                        if (notesVm.PartId is Guid startSelPartId &&
+                            DocManager.Inst.ProjectDoc.TryGetVoicePart(startSelPartId, out var startSelPart) &&
+                            notesVm.Selection.FirstDocOrDefault() is { } firstSel) {
+                            playVm.MovePlayPos(startSelPart.Position + firstSel.Position);
                         }
                         return true;
                     }
@@ -2087,8 +2091,10 @@ namespace OpenUtau.App.Controls {
                     }
                     // to selection end
                     if (isCtrl) {
-                        if (!notesVm.Selection.IsEmpty) {
-                            playVm.MovePlayPos(notesVm.Part.position + notesVm.Selection.LastOrDefault()!.RightBound);
+                        if (notesVm.PartId is Guid endSelPartId &&
+                            DocManager.Inst.ProjectDoc.TryGetVoicePart(endSelPartId, out var endSelPart) &&
+                            notesVm.Selection.LastDocOrDefault() is { } lastSel) {
+                            playVm.MovePlayPos(endSelPart.Position + lastSel.End);
                         }
                         return true;
                     }
@@ -2171,9 +2177,8 @@ namespace OpenUtau.App.Controls {
                 case Key.F:
                     // scroll selection into focus
                     if (isNone) {
-                        var note = notesVm.Selection.FirstOrDefault();
-                        if (note != null) {
-                            DocManager.Inst.ExecuteCmd(new FocusNoteNotification(notesVm.Part, note));
+                        if (notesVm.PartId is Guid focusPartId && notesVm.Selection.FirstDocOrDefault() is { } focusNoteDoc) {
+                            DocManager.Inst.ExecuteCmd(new FocusNoteNotification(focusPartId, focusNoteDoc.Id));
                         }
                         return true;
                     }
@@ -2182,8 +2187,10 @@ namespace OpenUtau.App.Controls {
                         return true;
                     }
                     if (isAlt) {
-                        if (!notesVm.Selection.IsEmpty) {
-                            playVm.MovePlayPos(notesVm.Part.position + notesVm.Selection.FirstOrDefault()!.position);
+                        if (notesVm.PartId is Guid altSelPartId &&
+                            DocManager.Inst.ProjectDoc.TryGetVoicePart(altSelPartId, out var altSelPart) &&
+                            notesVm.Selection.FirstDocOrDefault() is { } altFirst) {
+                            playVm.MovePlayPos(altSelPart.Position + altFirst.Position);
                         }
                         return true;
                     }
@@ -2193,9 +2200,9 @@ namespace OpenUtau.App.Controls {
                     if (isNone) {
                         double x = 0;
                         double y = 0;
-                        if (!notesVm.Selection.IsEmpty) {
-                            x = (notesVm.Selection.Head!.position - notesVm.TickOffset) / notesVm.ViewportTicks;
-                            y = (ViewConstants.MaxTone - 1 - notesVm.Selection.Head.tone - notesVm.TrackOffset) / notesVm.ViewportTracks;
+                        if (notesVm.Selection.HeadDoc is { } zoomInHead) {
+                            x = (zoomInHead.Position - notesVm.TickOffset) / notesVm.ViewportTicks;
+                            y = (ViewConstants.MaxTone - 1 - zoomInHead.Tone - notesVm.TrackOffset) / notesVm.ViewportTracks;
                         } else if (notesVm.TickOffset != notesVm.HScrollBarMin) {
                             x = 0.5;
                             y = 0.5;
@@ -2209,9 +2216,9 @@ namespace OpenUtau.App.Controls {
                     if (isNone) {
                         double x = 0;
                         double y = 0;
-                        if (!notesVm.Selection.IsEmpty) {
-                            x = (notesVm.Selection.Head!.position - notesVm.TickOffset) / notesVm.ViewportTicks;
-                            y = (ViewConstants.MaxTone - 1 - notesVm.Selection.Head.tone - notesVm.TrackOffset) / notesVm.ViewportTracks;
+                        if (notesVm.Selection.HeadDoc is { } zoomOutHead) {
+                            x = (zoomOutHead.Position - notesVm.TickOffset) / notesVm.ViewportTicks;
+                            y = (ViewConstants.MaxTone - 1 - zoomOutHead.Tone - notesVm.TrackOffset) / notesVm.ViewportTracks;
                         } else if (notesVm.TickOffset != notesVm.HScrollBarMin) {
                             x = 0.5;
                             y = 0.5;

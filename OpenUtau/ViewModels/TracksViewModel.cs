@@ -133,8 +133,6 @@ namespace OpenUtau.App.ViewModels {
 
         public IReadOnlySet<Guid> SelectedPartIds => selectedPartIds;
         public IReadOnlySet<Guid> SelectedTrackIds => selectedTrackIds;
-        public List<UPart> SelectedParts => DocManager.Inst.ExportMutableProject().parts.Where(p => selectedPartIds.Contains(p.Id)).ToList();
-        public List<UTrack> SelectedTracks => DocManager.Inst.ExportMutableProject().tracks.Where(t => selectedTrackIds.Contains(t.Id)).ToList();
 
         public TracksViewModel() {
             viewportTicks = this.WhenAnyValue(x => x.Bounds, x => x.TickWidth)
@@ -448,16 +446,18 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void CopyParts() {
-            var selectedParts = SelectedParts;
+            var doc = DocManager.Inst.ProjectDoc;
+            var selectedParts = doc.Parts.Where(p => selectedPartIds.Contains(p.Id)).ToList();
             if (selectedParts.Count > 0) {
-                DocManager.Inst.PartsClipboard = selectedParts.Select(part => part.Clone()).ToList();
+                DocManager.Inst.PartsClipboard = selectedParts;
             }
         }
 
         public void CutParts() {
-            var toRemove = SelectedParts;
+            var doc = DocManager.Inst.ProjectDoc;
+            var toRemove = doc.Parts.Where(p => selectedPartIds.Contains(p.Id)).ToList();
             if (toRemove.Count > 0) {
-                DocManager.Inst.PartsClipboard = toRemove.Select(part => part.Clone()).ToList();
+                DocManager.Inst.PartsClipboard = toRemove;
                 DocManager.Inst.StartUndoGroup("command.part.delete");
                 selectedPartIds.Clear();
                 foreach (var part in toRemove) {
@@ -471,18 +471,28 @@ namespace OpenUtau.App.ViewModels {
             if (DocManager.Inst.PartsClipboard == null || DocManager.Inst.PartsClipboard.Count == 0) {
                 return;
             }
-            var parts = DocManager.Inst.PartsClipboard
-                .Select(part => part.Clone())
-                .OrderBy(part => part.trackNo).ToList();
             var doc = DocManager.Inst.ProjectDoc;
+            var sourceParts = DocManager.Inst.PartsClipboard
+                .OrderBy(part => part.TrackNo).ToList();
             int newTrackNo = doc.Parts.Length > 0 ? doc.Parts.Max(part => part.TrackNo) : -1;
             int oldTrackNo = -1;
-            foreach (var part in parts) {
-                if (part.trackNo > oldTrackNo) {
-                    oldTrackNo = part.trackNo;
+            var pastedParts = new List<(Core.Doc.PartDoc NewPart, Guid SourceId)>(sourceParts.Count);
+            foreach (var part in sourceParts) {
+                if (part.TrackNo > oldTrackNo) {
+                    oldTrackNo = part.TrackNo;
                     newTrackNo++;
                 }
-                part.trackNo = newTrackNo;
+                Core.Doc.PartDoc cloned;
+                if (part is Core.Doc.VoicePartDoc vp) {
+                    var notes = System.Collections.Immutable.ImmutableArray.CreateBuilder<Core.Doc.NoteDoc>(vp.Notes.Length);
+                    for (int i = 0; i < vp.Notes.Length; i++) {
+                        notes.Add(vp.Notes[i] with { Id = Guid.NewGuid() });
+                    }
+                    cloned = vp with { Id = Guid.NewGuid(), TrackNo = newTrackNo, Notes = notes.MoveToImmutable() };
+                } else {
+                    cloned = part with { Id = Guid.NewGuid(), TrackNo = newTrackNo };
+                }
+                pastedParts.Add((cloned, part.Id));
             }
             DocManager.Inst.StartUndoGroup("command.part.paste");
             int trackCount = doc.Tracks.Length;
@@ -507,13 +517,19 @@ namespace OpenUtau.App.ViewModels {
                 DocManager.Inst.ExecuteCmd(new AddTrackCommand(newTrack, trackCount));
                 trackCount++;
             }
-            foreach (var part in parts) {
-                DocManager.Inst.ExecuteCmd(new AddPartCommand(null!, part));
+            foreach (var (cloned, sourceId) in pastedParts) {
+                DocManager.Inst.ExecuteCmd(new AddPartCommand(cloned));
+                if (cloned is Core.Doc.WavePartDoc &&
+                    Core.Execution.AppSession.Current.WorkGraph.TryGetWaveData(sourceId, out var existingWave) && existingWave != null) {
+                    Core.Execution.AppSession.Current.WorkGraph.PublishWaveData(new Core.WorkGraph.WavePartData(
+                        cloned.Id, existingWave.Key, existingWave.SampleRate, existingWave.Channels,
+                        existingWave.Samples, existingWave.Peaks, existingWave.Missing));
+                }
             }
             DocManager.Inst.EndUndoGroup();
             DeselectParts();
-            foreach (var part in parts) {
-                selectedPartIds.Add(part.Id);
+            foreach (var (cloned, _) in pastedParts) {
+                selectedPartIds.Add(cloned.Id);
             }
             MessageBus.Current.SendMessage(
                 new PartsSelectionEvent(selectedPartIds, Array.Empty<Guid>()));

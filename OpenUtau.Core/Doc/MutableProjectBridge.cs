@@ -754,7 +754,7 @@ namespace OpenUtau.Core.Doc {
             return true;
         }
 
-        internal static UExpressionGraph ToMutable(ExpressionGraphDoc doc) {
+        public static UExpressionGraph ToMutable(ExpressionGraphDoc doc) {
             return new UExpressionGraph {
                 id = doc.Id,
                 name = doc.Name,

@@ -432,7 +432,14 @@ namespace OpenUtau.Core.ExpressionGraph {
                 && (renderer == null || renderer.SupportsExpression(descriptor));
 
         /// <summary>The expressions a node's "abbr" parameter can name, for a graph targeting a renderer.</summary>
-        public static IEnumerable<Ustx.UExpressionDescriptor> ExpressionChoices(Ustx.UProject project, string? type, string? renderer) {
+        public static IEnumerable<Ustx.UExpressionDescriptor> ExpressionChoices(Ustx.UProject project, string? type, string? renderer) =>
+            ExpressionChoices(project.expressions.Values, type, renderer);
+
+        public static IEnumerable<Ustx.UExpressionDescriptor> ExpressionChoices(Doc.ProjectDoc doc, string? type, string? renderer) =>
+            ExpressionChoices(doc.Expressions.Select(kv => Doc.MutableProjectBridge.ToMutable(kv.Value)), type, renderer);
+
+        private static IEnumerable<Ustx.UExpressionDescriptor> ExpressionChoices(
+                IEnumerable<Ustx.UExpressionDescriptor> all, string? type, string? renderer) {
             Render.IRenderer? instance = null;
             if (!string.IsNullOrEmpty(renderer)) {
                 try {
@@ -441,7 +448,6 @@ namespace OpenUtau.Core.ExpressionGraph {
                     instance = null;
                 }
             }
-            var all = project.expressions.Values;
             return type switch {
                 CurveInput => all.Where(d => d.type == Ustx.UExpressionType.Curve),
                 MaskedCurveInput => all.Where(d => d.type == Ustx.UExpressionType.MaskedCurve),

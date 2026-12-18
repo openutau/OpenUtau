@@ -15,16 +15,16 @@ using ReactiveUI.SourceGenerators;
 
 namespace OpenUtau.App.ViewModels {
     public class PartsContextMenuArgs {
-        public UPart? Part { get; set; }
-        public bool IsVoicePart => Part is UVoicePart;
-        public bool IsWavePart => Part is UWavePart;
-        public ReactiveCommand<UPart, RxVoid>? PartDeleteCommand { get; set; }
-        public ReactiveCommand<UPart, RxVoid>? PartRenameCommand { get; set; }
-        public ReactiveCommand<UPart, RxVoid>? PartGotoFileCommand { get; set; }
-        public ReactiveCommand<UPart, RxVoid>? PartReplaceAudioCommand { get; set; }
-        public ReactiveCommand<UPart, RxVoid>? PartTranscribeCommand { get; set; }
-        public ReactiveCommand<UPart, RxVoid>? PartMergeCommand { get; set; }
-        public ReactiveCommand<UPart, RxVoid>? PartSplitCommand { get; set; }
+        public Core.Doc.PartDoc? Part { get; set; }
+        public bool IsVoicePart => Part is Core.Doc.VoicePartDoc;
+        public bool IsWavePart => Part is Core.Doc.WavePartDoc;
+        public ReactiveCommand<Core.Doc.PartDoc, RxVoid>? PartDeleteCommand { get; set; }
+        public ReactiveCommand<Core.Doc.PartDoc, RxVoid>? PartRenameCommand { get; set; }
+        public ReactiveCommand<Core.Doc.PartDoc, RxVoid>? PartGotoFileCommand { get; set; }
+        public ReactiveCommand<Core.Doc.PartDoc, RxVoid>? PartReplaceAudioCommand { get; set; }
+        public ReactiveCommand<Core.Doc.PartDoc, RxVoid>? PartTranscribeCommand { get; set; }
+        public ReactiveCommand<Core.Doc.PartDoc, RxVoid>? PartMergeCommand { get; set; }
+        public ReactiveCommand<Core.Doc.PartDoc, RxVoid>? PartSplitCommand { get; set; }
         public IEnumerable<MenuItemViewModel> PartApplyPitchMenuItems { get; set; } = new List<MenuItemViewModel>();
     }
 
@@ -102,7 +102,7 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial bool ShowPianoRoll { get; set; }
         [Reactive] public partial double PianoRollMaxHeight { get; set; }
         [Reactive] public partial double PianoRollMinHeight { get; set; }
-        public ReactiveCommand<UPart, RxVoid> PartDeleteCommand { get; set; }
+        public ReactiveCommand<Core.Doc.PartDoc, RxVoid> PartDeleteCommand { get; set; }
         public ReactiveCommand<int, RxVoid>? AddTempoChangeCmd { get; set; }
         public ReactiveCommand<int, RxVoid>? DelTempoChangeCmd { get; set; }
         public ReactiveCommand<int, RxVoid>? AddTimeSigChangeCmd { get; set; }
@@ -150,7 +150,7 @@ namespace OpenUtau.App.ViewModels {
                 OpenTemplate(file);
             });
 
-            PartDeleteCommand = ReactiveCommand.Create<UPart>(part => {
+            PartDeleteCommand = ReactiveCommand.Create<Core.Doc.PartDoc>(part => {
                 TracksViewModel.DeleteSelectedParts();
             });
             // Warnings raised before the window existed, e.g. by the startup singer search.

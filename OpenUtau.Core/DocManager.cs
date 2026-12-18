@@ -111,8 +111,8 @@ namespace OpenUtau.Core {
         /// </summary>
         public UProject ExportMutableProject() => Doc.MutableProjectBridge.ToMutable(ProjectDoc);
         public bool HasOpenUndoGroup => undoGroup != null;
-        public List<UPart>? PartsClipboard { get; set; }
-        public List<UNote>? NotesClipboard { get; set; }
+        public List<Doc.PartDoc>? PartsClipboard { get; set; }
+        public List<Doc.NoteDoc>? NotesClipboard { get; set; }
         public CurveSelection? CurvesClipboard { get; set; }
         public List<Type> ExternalBatchEditTypes { get; private set; } = new List<Type>();
 

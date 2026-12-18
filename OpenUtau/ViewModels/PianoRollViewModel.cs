@@ -195,24 +195,32 @@ namespace OpenUtau.App.ViewModels {
             });
 
             legacyPluginCommand = ReactiveCommand.Create<Classic.Plugin>(async plugin => {
-                if (NotesViewModel.Part == null || NotesViewModel.Part.notes.Count == 0) {
+                if (NotesViewModel.PartId is not Guid partId ||
+                    !DocManager.Inst.ProjectDoc.TryGetVoicePart(partId, out var partDoc) ||
+                    partDoc.Notes.Length == 0) {
                     return;
                 }
                 DocManager.Inst.ExecuteCmd(new LoadingNotification(typeof(PianoRoll), true, "legacy plugin"));
-                
+
                 try {
-                    var part = NotesViewModel.Part;
+                    var exportedProject = DocManager.Inst.ExportMutableProject();
+                    var part = exportedProject.parts.FirstOrDefault(p => p.Id == partId) as UVoicePart;
+                    if (part == null || part.notes.Count == 0) {
+                        return;
+                    }
                     UNote? first;
                     UNote? last;
                     if (NotesViewModel.Selection.IsEmpty) {
                         first = part.notes.First();
                         last = part.notes.Last();
                     } else {
-                        first = NotesViewModel.Selection.FirstOrDefault();
-                        last = NotesViewModel.Selection.LastOrDefault();
+                        var firstId = NotesViewModel.Selection.FirstDocOrDefault()?.Id;
+                        var lastId = NotesViewModel.Selection.LastDocOrDefault()?.Id;
+                        first = part.notes.FirstOrDefault(n => n.Id == firstId) ?? part.notes.First();
+                        last = part.notes.FirstOrDefault(n => n.Id == lastId) ?? part.notes.Last();
                     }
                     var runner = PluginRunner.from(PathManager.Inst, DocManager.Inst);
-                    await runner.Execute(DocManager.Inst.ExportMutableProject(), part, first, last, plugin);
+                    await runner.Execute(exportedProject, part, first, last, plugin);
 
                 } catch (Exception e) {
                     DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));

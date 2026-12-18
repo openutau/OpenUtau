@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
@@ -61,12 +62,12 @@ namespace OpenUtau.App.Views {
 
         private bool shouldOpenPartsContextMenu;
 
-        private readonly ReactiveCommand<UPart, RxVoid> PartRenameCommand;
-        private readonly ReactiveCommand<UPart, RxVoid> PartGotoFileCommand;
-        private readonly ReactiveCommand<UPart, RxVoid> PartReplaceAudioCommand;
-        private readonly ReactiveCommand<UPart, RxVoid> PartTranscribeCommand;
-        private readonly ReactiveCommand<UPart, RxVoid> PartMergeCommand;
-        private readonly ReactiveCommand<UPart, RxVoid> PartSplitCommand;
+        private readonly ReactiveCommand<Core.Doc.PartDoc, RxVoid> PartRenameCommand;
+        private readonly ReactiveCommand<Core.Doc.PartDoc, RxVoid> PartGotoFileCommand;
+        private readonly ReactiveCommand<Core.Doc.PartDoc, RxVoid> PartReplaceAudioCommand;
+        private readonly ReactiveCommand<Core.Doc.PartDoc, RxVoid> PartTranscribeCommand;
+        private readonly ReactiveCommand<Core.Doc.PartDoc, RxVoid> PartMergeCommand;
+        private readonly ReactiveCommand<Core.Doc.PartDoc, RxVoid> PartSplitCommand;
 
         public MainWindow() {
             Log.Information("Creating main window.");
@@ -126,12 +127,12 @@ namespace OpenUtau.App.Views {
                 MaxItems = 3
             };
 
-            PartRenameCommand = ReactiveCommand.Create<UPart>(part => RenamePart(part));
-            PartGotoFileCommand = ReactiveCommand.Create<UPart>(part => GotoFile(part));
-            PartReplaceAudioCommand = ReactiveCommand.Create<UPart>(part => ReplaceAudio(part));
-            PartTranscribeCommand = ReactiveCommand.Create<UPart>(part => Transcribe(part));
-            PartMergeCommand = ReactiveCommand.Create<UPart>(part => MergePart(part));
-            PartSplitCommand = ReactiveCommand.Create<UPart>(async part =>  await SplitPart(part));
+            PartRenameCommand = ReactiveCommand.Create<Core.Doc.PartDoc>(part => RenamePart(part));
+            PartGotoFileCommand = ReactiveCommand.Create<Core.Doc.PartDoc>(part => GotoFile(part));
+            PartReplaceAudioCommand = ReactiveCommand.Create<Core.Doc.PartDoc>(part => ReplaceAudio(part));
+            PartTranscribeCommand = ReactiveCommand.Create<Core.Doc.PartDoc>(part => Transcribe(part));
+            PartMergeCommand = ReactiveCommand.Create<Core.Doc.PartDoc>(part => MergePart(part));
+            PartSplitCommand = ReactiveCommand.Create<Core.Doc.PartDoc>(async part => await SplitPart(part));
 
             AddHandler(DragDrop.DropEvent, OnDrop);
 
@@ -1473,16 +1474,15 @@ namespace OpenUtau.App.Views {
                 }
             } else if (point.Properties.IsRightButtonPressed) {
                 if (hitPartControl != null) {
-                    var mutableProject = DocManager.Inst.ExportMutableProject();
-                    var hitPart = mutableProject.parts.FirstOrDefault(p => p.Id == hitPartControl.PartId);
-                    if (hitPart == null) {
+                    var doc = DocManager.Inst.ProjectDoc;
+                    if (!doc.TryGetPart(hitPartControl.PartId, out var hitPart)) {
                         return;
                     }
-                    if (!viewModel.TracksViewModel.SelectedParts.Contains(hitPart)) {
+                    if (!viewModel.TracksViewModel.SelectedPartIds.Contains(hitPart.Id)) {
                         viewModel.TracksViewModel.DeselectParts();
-                        viewModel.TracksViewModel.SelectPart(hitPart);
+                        viewModel.TracksViewModel.SelectPart(hitPart.Id);
                     }
-                    if (PartsContextMenu != null && viewModel.TracksViewModel.SelectedParts.Count > 0) {
+                    if (PartsContextMenu != null && viewModel.TracksViewModel.SelectedPartIds.Count > 0) {
                         var menuArgs = new PartsContextMenuArgs {
                             Part = hitPart,
                             PartDeleteCommand = viewModel.PartDeleteCommand,
@@ -1493,14 +1493,20 @@ namespace OpenUtau.App.Views {
                             PartMergeCommand = PartMergeCommand,
                             PartSplitCommand = PartSplitCommand
                         };
-                        if (hitPart is UVoicePart voicePart) {
-                            menuArgs.PartApplyPitchMenuItems = mutableProject.parts
-                                .OfType<UWavePart>()
-                                .OrderBy(p => p.trackNo)
-                                .ThenBy(p => p.position)
-                                .Select(p => new MenuItemViewModel {
-                                    Header = $"{mutableProject.tracks[p.trackNo].TrackName} - {p.DisplayName}",
-                                    Command = ReactiveCommand.CreateFromTask(async () => await ApplyPitchFrom(voicePart, p))
+                        if (hitPart is Core.Doc.VoicePartDoc voicePart) {
+                            menuArgs.PartApplyPitchMenuItems = doc.Parts
+                                .OfType<Core.Doc.WavePartDoc>()
+                                .OrderBy(p => p.TrackNo)
+                                .ThenBy(p => p.Position)
+                                .Select(p => {
+                                    var trackName = doc.GetTrackByNo(p.TrackNo)?.TrackName ?? string.Empty;
+                                    var displayName = Core.Execution.AppSession.Current.WorkGraph.TryGetWaveData(p.Id, out var wd) && wd?.Missing == true
+                                        ? $"[Missing] {p.Name}"
+                                        : p.Name;
+                                    return new MenuItemViewModel {
+                                        Header = $"{trackName} - {displayName}",
+                                        Command = ReactiveCommand.CreateFromTask(async () => await ApplyPitchFrom(voicePart.Id, p.Id))
+                                    };
                                 })
                                 .DefaultIfEmpty(new MenuItemViewModel {
                                     Header = ThemeManager.GetString("context.part.nopitchsource"),
@@ -1681,7 +1687,7 @@ namespace OpenUtau.App.Views {
             }
         }
 
-        async Task ApplyPitchFrom(UVoicePart target, UWavePart source) {
+        async Task ApplyPitchFrom(Guid targetId, Guid sourceId) {
             if (!RmvpeTranscriber.IsInstalled()) {
                 await MessageBox.Show(
                     this,
@@ -1691,6 +1697,11 @@ namespace OpenUtau.App.Views {
                 return;
             }
             var project = DocManager.Inst.ExportMutableProject();
+            var target = project.parts.FirstOrDefault(p => p.Id == targetId) as UVoicePart;
+            var source = project.parts.FirstOrDefault(p => p.Id == sourceId) as UWavePart;
+            if (target == null || source == null) {
+                return;
+            }
             if (!project.expressions.ContainsKey(Ustx.PITD)) {
                 await MessageBox.Show(
                     this,
@@ -1803,25 +1814,23 @@ namespace OpenUtau.App.Views {
             }
         }
 
-        void RenamePart(UPart part) {
+        void RenamePart(Core.Doc.PartDoc part) {
             var dialog = new TypeInDialog();
             dialog.Title = ThemeManager.GetString("context.part.rename");
-            dialog.SetText(part.name);
+            dialog.SetText(part.Name);
             dialog.onFinish = name => {
-                if (!string.IsNullOrWhiteSpace(name) && name != part.name) {
-                    if (!string.IsNullOrWhiteSpace(name) && name != part.name) {
-                        DocManager.Inst.StartUndoGroup("command.part.edit");
-                        DocManager.Inst.ExecuteCmd(new RenamePartCommand(part.Id, name));
-                        DocManager.Inst.EndUndoGroup();
-                    }
+                if (!string.IsNullOrWhiteSpace(name) && name != part.Name) {
+                    DocManager.Inst.StartUndoGroup("command.part.edit");
+                    DocManager.Inst.ExecuteCmd(new RenamePartCommand(part.Id, name));
+                    DocManager.Inst.EndUndoGroup();
                 }
             };
             dialog.ShowDialog(this);
         }
 
-        void GotoFile(UPart part) {
+        void GotoFile(Core.Doc.PartDoc part) {
             //View the location of the audio file in explorer if the part is a wave part
-            if (part is UWavePart wavePart) {
+            if (part is Core.Doc.WavePartDoc wavePart && !string.IsNullOrEmpty(wavePart.FilePath)) {
                 try {
                     OS.GotoFile(wavePart.FilePath);
                 } catch (Exception e) {
@@ -1830,7 +1839,7 @@ namespace OpenUtau.App.Views {
             }
         }
 
-        async void ReplaceAudio(UPart part) {
+        async void ReplaceAudio(Core.Doc.PartDoc part) {
             var file = await FilePicker.OpenFileAboutProject(
                 this, "context.part.replaceaudio", FilePicker.AudioFiles);
             if (file == null) {
@@ -1838,8 +1847,8 @@ namespace OpenUtau.App.Views {
             }
             UWavePart newPart = new UWavePart() {
                 FilePath = file,
-                trackNo = part.trackNo,
-                position = part.position
+                trackNo = part.TrackNo,
+                position = part.Position
             };
             newPart.Load(DocManager.Inst.ProjectDoc);
             DocManager.Inst.StartUndoGroup("command.import.audio");
@@ -1847,9 +1856,13 @@ namespace OpenUtau.App.Views {
             DocManager.Inst.EndUndoGroup();
         }
 
-        async void Transcribe(UPart part) {
+        async void Transcribe(Core.Doc.PartDoc part) {
             //Convert audio to notes
-            if (part is UWavePart wavePart) {
+            if (part is Core.Doc.WavePartDoc wpDoc) {
+                var wavePart = DocManager.Inst.ExportMutableProject().parts.FirstOrDefault(p => p.Id == wpDoc.Id) as UWavePart;
+                if (wavePart == null) {
+                    return;
+                }
                 // Show algorithm selection dialog first
                 var transcribeVm = new TranscribeViewModel();
                 if (transcribeVm.NoneAvailable) {
@@ -1872,7 +1885,7 @@ namespace OpenUtau.App.Views {
                 try {
                     string midiText = ThemeManager.GetString("context.part.transcribing");
                     string pitchText =  ThemeManager.GetString("context.part.extractingpitch");
-                    msgbox = MessageBox.ShowModal(this, $"{midiText} {part.name}", midiText);
+                    msgbox = MessageBox.ShowModal(this, $"{midiText} {part.Name}", midiText);
                     closedHandler = (_, __) => {
                         cts.Cancel();
                     };
@@ -1892,7 +1905,7 @@ namespace OpenUtau.App.Views {
                     Exception? lastError = null;
                     for (int attempt = 0; attempt < 2; ++attempt) {
                         try {
-                            await RunTranscribe(wavePart, transcribeVm, cts, confirmLongChunk, midiText, pitchText, part.name, msgbox);
+                            await RunTranscribe(wavePart, transcribeVm, cts, confirmLongChunk, midiText, pitchText, part.Name, msgbox);
                             lastError = null;
                             break;
                         } catch (Exception e) {
@@ -1909,7 +1922,7 @@ namespace OpenUtau.App.Views {
                         }
                     }
                     if (lastError != null) {
-                        Log.Error(lastError, $"Failed to transcribe part {part.name}");
+                        Log.Error(lastError, $"Failed to transcribe part {part.Name}");
                         _ = MessageBox.ShowError(this, lastError);
                     }
                 } finally {
@@ -1998,9 +2011,11 @@ namespace OpenUtau.App.Views {
             viewModel.Page = 1;
         }
 
-        void MergePart(UPart part) {
-            List<UPart> selectedParts = viewModel.TracksViewModel.SelectedParts;
-            if (!selectedParts.All(p => p.trackNo.Equals(part.trackNo))) {
+        void MergePart(Core.Doc.PartDoc part) {
+            var doc = DocManager.Inst.ProjectDoc;
+            var selectedIds = viewModel.TracksViewModel.SelectedPartIds;
+            var selectedParts = doc.Parts.Where(p => selectedIds.Contains(p.Id)).ToList();
+            if (!selectedParts.All(p => p.TrackNo == part.TrackNo)) {
                 _ = MessageBox.Show(
                     this,
                     ThemeManager.GetString("dialogs.merge.multitracks"),
@@ -2008,61 +2023,81 @@ namespace OpenUtau.App.Views {
                     MessageBox.MessageBoxButtons.Ok);
                 return;
             }
-            if (selectedParts.Count() <= 1) { return; }
-            List<UVoicePart> voiceParts = [];
-            foreach (UPart p in selectedParts) {
-                if (p is UVoicePart vp) {
+            if (selectedParts.Count <= 1) { return; }
+            var voiceParts = new List<Core.Doc.VoicePartDoc>(selectedParts.Count);
+            foreach (var p in selectedParts) {
+                if (p is Core.Doc.VoicePartDoc vp) {
                     voiceParts.Add(vp);
                 } else {
                     return;
                 }
             }
-            UVoicePart mergedPart = voiceParts.Aggregate((merging, nextup) => {
-                string newComment = merging.comment + nextup.comment; // Not sure how comments are used
-                var (leftPart, rightPart) = (merging.position < nextup.position) ? (merging, nextup) : (nextup, merging);
-                int newPosition = leftPart.position;
-                int newDuration = Math.Max(leftPart.End, rightPart.End) - newPosition;
-                int deltaPos = rightPart.position - leftPart.position;
-                UVoicePart shiftPart = new UVoicePart();
-                foreach (var note in rightPart.notes) {
-                    UNote shiftNote = note.Clone();
-                    shiftNote.position += deltaPos;
-                    shiftPart.notes.Add(shiftNote);
+            static System.Collections.Immutable.ImmutableArray<Core.Doc.CurveDoc> MergeCurves(
+                System.Collections.Immutable.ImmutableArray<Core.Doc.CurveDoc> left,
+                System.Collections.Immutable.ImmutableArray<Core.Doc.CurveDoc> right,
+                int deltaPos) {
+                var byAbbr = new Dictionary<string, (List<int> Xs, List<int> Ys)>();
+                foreach (var c in left) {
+                    byAbbr[c.Abbr] = (c.Xs.ToList(), c.Ys.ToList());
                 }
-                foreach (var curve in rightPart.curves) {
-                    UCurve shiftCurve = curve.Clone();
-                    for (var i = 0; i < shiftCurve.xs.Count; i++) {
-                        shiftCurve.xs[i] += deltaPos;
+                foreach (var c in right) {
+                    if (!byAbbr.TryGetValue(c.Abbr, out var existing)) {
+                        byAbbr[c.Abbr] = (c.Xs.Select(x => x + deltaPos).ToList(), c.Ys.ToList());
+                    } else {
+                        for (int i = 0; i < c.Xs.Length; i++) {
+                            int x = c.Xs[i] + deltaPos;
+                            int idx = existing.Xs.BinarySearch(x);
+                            if (idx >= 0) {
+                                existing.Ys[idx] = c.Ys[i];
+                            } else {
+                                idx = ~idx;
+                                existing.Xs.Insert(idx, x);
+                                existing.Ys.Insert(idx, c.Ys[i]);
+                            }
+                        }
                     }
-                    shiftPart.curves.Add(shiftCurve);
                 }
-                SortedSet<UNote> newNotes = [.. leftPart.notes, .. shiftPart.notes];
-                List<UCurve> newCurves = UCurve.MergeCurves(leftPart.curves, shiftPart.curves);
-                return new UVoicePart() {
-                    name = part.name,
-                    comment = newComment,
-                    trackNo = part.trackNo,
-                    position = newPosition,
-                    notes = newNotes,
-                    curves = newCurves,
-                    Duration = newDuration,
-                };
+                return byAbbr.Select(kv => new Core.Doc.CurveDoc(
+                    kv.Key,
+                    System.Collections.Immutable.ImmutableArray.CreateRange(kv.Value.Xs),
+                    System.Collections.Immutable.ImmutableArray.CreateRange(kv.Value.Ys))).ToImmutableArray();
+            }
+            var mergedPart = voiceParts.Aggregate((merging, nextup) => {
+                string newComment = merging.Comment + nextup.Comment;
+                var (leftPart, rightPart) = (merging.Position < nextup.Position) ? (merging, nextup) : (nextup, merging);
+                int newPosition = leftPart.Position;
+                int newDuration = Math.Max(leftPart.End, rightPart.End) - newPosition;
+                int deltaPos = rightPart.Position - leftPart.Position;
+                var mergedNotes = leftPart.Notes
+                    .Concat(rightPart.Notes.Select(n => n with { Id = Guid.NewGuid(), Position = n.Position + deltaPos }))
+                    .OrderBy(n => n.Position)
+                    .ThenBy(n => n.Tone)
+                    .ToImmutableArray();
+                var mergedCurves = MergeCurves(leftPart.Curves, rightPart.Curves, deltaPos);
+                return new Core.Doc.VoicePartDoc(
+                    Id: Guid.NewGuid(),
+                    Name: part.Name,
+                    Comment: newComment,
+                    TrackNo: part.TrackNo,
+                    Position: newPosition,
+                    Duration: newDuration,
+                    Notes: mergedNotes,
+                    Curves: mergedCurves,
+                    MaskedCurves: leftPart.MaskedCurves);
             });
             DocManager.Inst.StartUndoGroup("command.part.edit");
             for (int i = selectedParts.Count - 1; i >= 0; i--) {
-                // The index will shift by removing a part on each loop
-                // Workaround by removing backwards from the largest index and going down
                 DocManager.Inst.ExecuteCmd(new RemovePartCommand(selectedParts[i].Id));
             }
-            DocManager.Inst.ExecuteCmd(new AddPartCommand(null!, mergedPart));
+            DocManager.Inst.ExecuteCmd(new AddPartCommand(mergedPart));
             DocManager.Inst.EndUndoGroup();
         }
-        async Task SplitPart(UPart part) {
+        async Task SplitPart(Core.Doc.PartDoc part) {
             int tick = DocManager.Inst.playPosTick;
-            if (part.position >= tick || part.End <= tick) return;
-            if (part is not UVoicePart vp) return;
-            var notesInTheWay = vp.notes.Where(n => (n.position < tick - vp.position) && (n.End > tick - vp.position));
-            if (notesInTheWay.Any()) {
+            if (part.Position >= tick || part.End <= tick) return;
+            if (part is not Core.Doc.VoicePartDoc vp) return;
+            var notesInTheWay = vp.Notes.Where(n => (n.Position < tick - vp.Position) && (n.End > tick - vp.Position)).ToList();
+            if (notesInTheWay.Count > 0) {
                 var res = await MessageBox.Show(
                     this,
                     ThemeManager.GetString("dialogs.splitpart.intheway"),
@@ -2070,54 +2105,56 @@ namespace OpenUtau.App.Views {
                     MessageBox.MessageBoxButtons.YesNo);
                 if (res == MessageBox.MessageBoxResult.No) { return; }
                 do {
-                    tick = vp.position + notesInTheWay.Max(n => n.End);
-                    notesInTheWay = vp.notes.Where(n => (n.position < tick - vp.position) && (n.End > tick - vp.position));
-                } while (notesInTheWay.Any());
+                    tick = vp.Position + notesInTheWay.Max(n => n.End);
+                    notesInTheWay = vp.Notes.Where(n => (n.Position < tick - vp.Position) && (n.End > tick - vp.Position)).ToList();
+                } while (notesInTheWay.Count > 0);
             }
 
-            static SortedSet<UNote> GetNotes(IEnumerable<UNote> notes, int relTick, bool after) => after
-                ? [.. notes.Where(n => n.position >= relTick).Select(n => { var m = n.Clone(); m.position -= relTick; return m; })]
-                : [.. notes.Where(n => n.position < relTick).Select(n => n.Clone())];
-            static List<UCurve> GetCurves(IEnumerable<UCurve> curves, int relTick, bool after) =>
+            static System.Collections.Immutable.ImmutableArray<Core.Doc.NoteDoc> GetNotes(
+                System.Collections.Immutable.ImmutableArray<Core.Doc.NoteDoc> notes, int relTick, bool after) => after
+                ? notes.Where(n => n.Position >= relTick).Select(n => n with { Id = Guid.NewGuid(), Position = n.Position - relTick }).ToImmutableArray()
+                : notes.Where(n => n.Position < relTick).Select(n => n with { Id = Guid.NewGuid() }).ToImmutableArray();
+
+            static System.Collections.Immutable.ImmutableArray<Core.Doc.CurveDoc> GetCurves(
+                System.Collections.Immutable.ImmutableArray<Core.Doc.CurveDoc> curves, int relTick, bool after) =>
                 curves.Select(c => {
-                    var cloned = c.Clone();
-                    var zipped = cloned.xs.Zip(cloned.ys, (x, y) => (x, y));
-                    var filtered = after
-                        ? zipped.Where(z => z.x >= relTick).Select(z => (x: z.x - relTick, z.y))
-                        : zipped.Where(z => z.x < relTick);
-                    cloned.xs = [.. filtered.Select(z => z.x)];
-                    cloned.ys = [.. filtered.Select(z => z.y)];
-                    return cloned;
-                }).ToList();
+                    var xs = System.Collections.Immutable.ImmutableArray.CreateBuilder<int>();
+                    var ys = System.Collections.Immutable.ImmutableArray.CreateBuilder<int>();
+                    for (int i = 0; i < c.Xs.Length; i++) {
+                        if (after ? c.Xs[i] >= relTick : c.Xs[i] < relTick) {
+                            xs.Add(after ? c.Xs[i] - relTick : c.Xs[i]);
+                            ys.Add(c.Ys[i]);
+                        }
+                    }
+                    return new Core.Doc.CurveDoc(c.Abbr, xs.ToImmutable(), ys.ToImmutable());
+                }).ToImmutableArray();
 
-            var notesAfter = GetNotes(vp.notes, tick - vp.position, after: true);
-            var notesBefore = GetNotes(vp.notes, tick - vp.position, after: false);
-            var curvesAfter = GetCurves(vp.curves, tick - vp.position, after: true);
-            var curvesBefore = GetCurves(vp.curves, tick - vp.position, after: false);
-
-            var firstPart = new UVoicePart {
-                name = vp.name + "-1",
-                comment = vp.comment,
-                trackNo = vp.trackNo,
-                position = vp.position,
-                notes = notesBefore,
-                curves = curvesBefore,
-                Duration = tick - vp.position
-            };
-            var secondPart = new UVoicePart {
-                name = vp.name + "-2",
-                comment = vp.comment,
-                trackNo = vp.trackNo,
-                position = tick,
-                notes = notesAfter,
-                curves = curvesAfter,
-                Duration = vp.End - tick
-            };
+            int splitRel = tick - vp.Position;
+            var firstPart = new Core.Doc.VoicePartDoc(
+                Id: Guid.NewGuid(),
+                Name: vp.Name + "-1",
+                Comment: vp.Comment,
+                TrackNo: vp.TrackNo,
+                Position: vp.Position,
+                Duration: tick - vp.Position,
+                Notes: GetNotes(vp.Notes, splitRel, after: false),
+                Curves: GetCurves(vp.Curves, splitRel, after: false),
+                MaskedCurves: System.Collections.Immutable.ImmutableArray<Core.Doc.MaskedCurveDoc>.Empty);
+            var secondPart = new Core.Doc.VoicePartDoc(
+                Id: Guid.NewGuid(),
+                Name: vp.Name + "-2",
+                Comment: vp.Comment,
+                TrackNo: vp.TrackNo,
+                Position: tick,
+                Duration: vp.End - tick,
+                Notes: GetNotes(vp.Notes, splitRel, after: true),
+                Curves: GetCurves(vp.Curves, splitRel, after: true),
+                MaskedCurves: System.Collections.Immutable.ImmutableArray<Core.Doc.MaskedCurveDoc>.Empty);
 
             DocManager.Inst.StartUndoGroup();
             DocManager.Inst.ExecuteCmd(new RemovePartCommand(vp.Id));
-            DocManager.Inst.ExecuteCmd(new AddPartCommand(null!, firstPart));
-            DocManager.Inst.ExecuteCmd(new AddPartCommand(null!, secondPart));
+            DocManager.Inst.ExecuteCmd(new AddPartCommand(firstPart));
+            DocManager.Inst.ExecuteCmd(new AddPartCommand(secondPart));
             DocManager.Inst.EndUndoGroup();
         }
         public async void OnWelcomeRecent(object sender, PointerPressedEventArgs args) {

@@ -53,7 +53,7 @@ namespace OpenUtau.App.Controls {
         double zoom = 1;
         Vector offset;
 
-        UProject? project;
+        Core.Doc.ProjectDoc? projectDoc;
         UExpressionGraph? graph;
         readonly Dictionary<(int node, string port), Ellipse> inputDots = new Dictionary<(int, string), Ellipse>();
         readonly Dictionary<(int node, int output), Ellipse> outputDots = new Dictionary<(int, int), Ellipse>();
@@ -89,9 +89,9 @@ namespace OpenUtau.App.Controls {
         }
 
         /// <summary>Shows a graph of the project, or nothing. Keeps the view's panning and zoom.</summary>
-        public void Show(UProject? project, UExpressionGraph? graph) {
-            this.project = project;
-            this.graph = graph?.Clone();
+        public void Show(Core.Doc.ProjectDoc? doc, Core.Doc.ExpressionGraphDoc? graphDoc) {
+            this.projectDoc = doc;
+            this.graph = graphDoc != null ? Core.Doc.MutableProjectBridge.ToMutable(graphDoc) : null;
             selection.RemoveWhere(id => this.graph?.nodes.Any(n => n.id == id) != true);
             Rebuild();
         }
@@ -133,7 +133,7 @@ namespace OpenUtau.App.Controls {
             inputDots.Clear();
             outputDots.Clear();
             nodeViews.Clear();
-            if (graph != null && project != null) {
+            if (graph != null && projectDoc != null) {
                 foreach (var node in graph.nodes) {
                     var view = BuildNode(node);
                     Canvas.SetLeft(view, node.x);
@@ -153,11 +153,11 @@ namespace OpenUtau.App.Controls {
         }
 
         void Edit(Action<UExpressionGraph> change) {
-            if (project == null || graph == null) {
+            if (projectDoc == null || graph == null) {
                 return;
             }
             string id = graph.id;
-            ExpressionGraphEdits.Apply(project, draft => {
+            ExpressionGraphEdits.Apply(projectDoc, draft => {
                 var target = draft.Find(id);
                 if (target != null) {
                     change(target);
@@ -350,14 +350,14 @@ namespace OpenUtau.App.Controls {
 
         /// <summary>Why a node won't do anything, if it won't.</summary>
         string? Problem(UGraphNode node, GraphNodeType? type) {
-            if (type == null || project == null || graph == null || !type.NeedsAbbr) {
+            if (type == null || projectDoc == null || graph == null || !type.NeedsAbbr) {
                 return null;
             }
             var abbr = node.GetString("abbr");
             if (string.IsNullOrEmpty(abbr)) {
                 return Text("expressiongraph.noexpression", "Choose an expression.");
             }
-            if (!GraphNodeTypes.ExpressionChoices(project, node.type, graph.renderer).Any(d => d.abbr == abbr)) {
+            if (!GraphNodeTypes.ExpressionChoices(projectDoc, node.type, graph.renderer).Any(d => d.abbr == abbr)) {
                 return Text("expressiongraph.unavailable", "Not available for this graph's renderer.");
             }
             return null;
@@ -470,7 +470,7 @@ namespace OpenUtau.App.Controls {
                         break;
                     }
                 case GraphParameterKind.Expression: {
-                        var choices = GraphNodeTypes.ExpressionChoices(project!, node.type, graph!.renderer)
+                        var choices = GraphNodeTypes.ExpressionChoices(projectDoc!, node.type, graph!.renderer)
                             .Select(d => new ExpressionChoice(d.abbr, $"{d.abbr.ToUpperInvariant()}  {d.name}"))
                             .ToList();
                         if (!string.IsNullOrEmpty(value) && choices.All(c => c.Abbr != value)) {
