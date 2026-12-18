@@ -150,10 +150,9 @@ namespace OpenUtau.App.Controls {
                 if (source == null) {
                     return;
                 }
-                var copy = source.Clone();
-                copy.name = $"{graph.Name ?? graph.Id} ({ThemeManager.GetString("expressiongraph.copy")})";
-                copy.id = id = draft.NewId(copy.name);
-                draft.Graphs.Add(copy);
+                string copyName = $"{graph.Name ?? graph.Id} ({ThemeManager.GetString("expressiongraph.copy")})";
+                id = draft.NewId(copyName);
+                draft.Graphs.Add(source with { Id = id, Name = copyName });
             });
             selectedId = id;
             Refresh();
@@ -225,12 +224,7 @@ namespace OpenUtau.App.Controls {
             if (refreshing || graph == null || string.IsNullOrEmpty(name) || name == graph.Name) {
                 return;
             }
-            ExpressionGraphEdits.Apply(Doc, draft => {
-                var target = draft.Find(graph.Id);
-                if (target != null) {
-                    target.name = name;
-                }
-            });
+            ExpressionGraphEdits.Apply(Doc, draft => draft.Update(graph.Id, g => g with { Name = name }));
         }
 
         void OnNameKeyDown(object? sender, KeyEventArgs e) {
@@ -250,12 +244,7 @@ namespace OpenUtau.App.Controls {
             if (preferred == graph.PreferredPitchCurve) {
                 return;
             }
-            ExpressionGraphEdits.Apply(Doc, draft => {
-                var target = draft.Find(graph.Id);
-                if (target != null) {
-                    target.preferredPitchCurve = preferred;
-                }
-            });
+            ExpressionGraphEdits.Apply(Doc, draft => draft.Update(graph.Id, g => g with { PreferredPitchCurve = preferred }));
         }
 
         void OnDefaultChanged(object? sender, RoutedEventArgs e) {

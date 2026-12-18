@@ -63,24 +63,31 @@ namespace OpenUtau.UiTest {
 
                 // A "power" graph for the track's renderer: dyn mapped to gender, not linked yet.
                 ExpressionGraphEdits.Apply(DocManager.Inst.ProjectDoc, draft => {
-                    draft.Graphs.Add(new UExpressionGraph { id = "power", name = "Power", renderer = Renderers.WORLDLINE_R2 });
-                    draft.Defaults[Renderers.WORLDLINE_R] = "power";  // the Worldline-R slot
-                    var graph = draft.Find("power")!;
-                    ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.CurveInput, 20, 40).Set("abbr", "dyn");
-                    var map = ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.MapRange, 260, 40);
-                    map.Set("in_min", "-24");
-                    map.Set("in_max", "12");
-                    map.Set("out_min", "-100");
-                    map.Set("out_max", "100");
-                    ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.CurveOutput, 520, 40).Set("abbr", "genc");
+                    var graph = new Core.Doc.ExpressionGraphDoc(
+                        "power", "Power", Renderers.WORLDLINE_R2, null,
+                        System.Collections.Immutable.ImmutableArray<Core.Doc.GraphNodeDoc>.Empty,
+                        System.Collections.Immutable.ImmutableArray<Core.Doc.GraphLinkDoc>.Empty);
+                    graph = ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.CurveInput, 20, 40, out int n1);
+                    graph = ExpressionGraphEdits.SetNodeParam(graph, n1, "abbr", "dyn");
+                    graph = ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.MapRange, 260, 40, out int n2);
+                    graph = ExpressionGraphEdits.SetNodeParam(graph, n2, "in_min", "-24");
+                    graph = ExpressionGraphEdits.SetNodeParam(graph, n2, "in_max", "12");
+                    graph = ExpressionGraphEdits.SetNodeParam(graph, n2, "out_min", "-100");
+                    graph = ExpressionGraphEdits.SetNodeParam(graph, n2, "out_max", "100");
+                    graph = ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.CurveOutput, 520, 40, out int n3);
+                    graph = ExpressionGraphEdits.SetNodeParam(graph, n3, "abbr", "genc");
                     // Unlinked, to show each kind of layout: inputs beside the output, labelled parameters,
                     // and nodes without inputs.
-                    ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.Subtract, 540, 140);
-                    ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.Clamp, 20, 380);
-                    ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.Lfo, 540, 240);
-                    ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.PitchInput, 200, 380);
-                    ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.PhonemeInput, 200, 460).Set("abbr", "vel");
-                    ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.MaskedCurveInput, 20, 230).Set("abbr", "pito");
+                    graph = ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.Subtract, 540, 140);
+                    graph = ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.Clamp, 20, 380);
+                    graph = ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.Lfo, 540, 240);
+                    graph = ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.PitchInput, 200, 380);
+                    graph = ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.PhonemeInput, 200, 460, out int n8);
+                    graph = ExpressionGraphEdits.SetNodeParam(graph, n8, "abbr", "vel");
+                    graph = ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.MaskedCurveInput, 20, 230, out int n9);
+                    graph = ExpressionGraphEdits.SetNodeParam(graph, n9, "abbr", "pito");
+                    draft.Graphs.Add(graph);
+                    draft.Defaults[Renderers.WORLDLINE_R] = "power";  // the Worldline-R slot
                 });
                 HeadlessUi.Flush();
                 Assert.Equal(9, Nodes(canvas).Length);
@@ -177,10 +184,12 @@ namespace OpenUtau.UiTest {
                 window.Show();
                 window.FindControl<TabStrip>("Tabs")!.SelectedIndex = 2;
                 ExpressionGraphEdits.Apply(DocManager.Inst.ProjectDoc, draft => {
-                    var graph = new UExpressionGraph { id = "g", name = "Rate", renderer = Renderers.WORLDLINE_R2 };
-                    var node = new UGraphNode { id = 1, type = GraphNodeTypes.Slew };
-                    node.Set("speed", "100");
-                    graph.nodes.Add(node);
+                    var graph = new Core.Doc.ExpressionGraphDoc(
+                        "g", "Rate", Renderers.WORLDLINE_R2, null,
+                        System.Collections.Immutable.ImmutableArray.Create(
+                            new Core.Doc.GraphNodeDoc(1, GraphNodeTypes.Slew,
+                                System.Collections.Immutable.ImmutableDictionary<string, string>.Empty.Add("speed", "100"), 0, 0)),
+                        System.Collections.Immutable.ImmutableArray<Core.Doc.GraphLinkDoc>.Empty);
                     draft.Graphs.Add(graph);
                 });
                 HeadlessUi.Flush();
@@ -202,8 +211,9 @@ namespace OpenUtau.UiTest {
                 Assert.Equal(100, Assert.Single(canvas.GetVisualDescendants().OfType<Slider>()).Value);
                 ExpressionGraphEdits.Apply(DocManager.Inst.ProjectDoc, draft => {
                     var graph = draft.Graphs.Single();
-                    graph.nodes.Add(new UGraphNode { id = 2, type = GraphNodeTypes.Constant });
-                    graph.links.Add(new UGraphLink { from = 2, to = 1, toPort = "speed" });
+                    graph = ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.Constant, 0, 0, out int constId);
+                    graph = ExpressionGraphEdits.TryLink(graph, constId, 1, "speed");
+                    draft.Graphs[0] = graph;
                 });
                 HeadlessUi.Flush();
                 Assert.Empty(canvas.GetVisualDescendants().OfType<Slider>());
@@ -225,9 +235,11 @@ namespace OpenUtau.UiTest {
             var project = Core.Format.Ustx.Create();
             DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
             ExpressionGraphEdits.Apply(DocManager.Inst.ProjectDoc, draft => {
-                draft.Graphs.Add(new UExpressionGraph { id = "a", name = "Graph A", renderer = Renderers.WORLDLINE_R2 });
-                draft.Graphs.Add(new UExpressionGraph { id = "b", name = "Graph B", renderer = Renderers.WORLDLINE_R2 });
-                draft.Graphs.Add(new UExpressionGraph { id = "c", name = "Graph C", renderer = Renderers.DIFFSINGER });
+                var emptyNodes = System.Collections.Immutable.ImmutableArray<Core.Doc.GraphNodeDoc>.Empty;
+                var emptyLinks = System.Collections.Immutable.ImmutableArray<Core.Doc.GraphLinkDoc>.Empty;
+                draft.Graphs.Add(new Core.Doc.ExpressionGraphDoc("a", "Graph A", Renderers.WORLDLINE_R2, null, emptyNodes, emptyLinks));
+                draft.Graphs.Add(new Core.Doc.ExpressionGraphDoc("b", "Graph B", Renderers.WORLDLINE_R2, null, emptyNodes, emptyLinks));
+                draft.Graphs.Add(new Core.Doc.ExpressionGraphDoc("c", "Graph C", Renderers.DIFFSINGER, null, emptyNodes, emptyLinks));
                 // Defaults are per slot: the Worldline-R variants share Worldline-R's.
                 draft.Defaults[Renderers.WORLDLINE_R] = "a";
             });

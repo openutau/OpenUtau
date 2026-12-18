@@ -96,47 +96,8 @@ namespace OpenUtau.Core.ExpressionGraph {
         /// doesn't define yet, as one undoable step. An expression the project defines differently keeps the
         /// project's definition. The graph becomes its renderer's default if that renderer has none.
         /// </summary>
-        public ImportResult ImportInto(UProject project, DocManager? docManager = null) {
-            docManager ??= DocManager.Inst;
-            var result = new ImportResult();
-            var added = new List<UExpressionDescriptor>();
-            foreach (var descriptor in expressions) {
-                if (string.IsNullOrEmpty(descriptor?.abbr)) {
-                    continue;
-                }
-                if (!project.expressions.TryGetValue(descriptor.abbr, out var existing)) {
-                    added.Add(descriptor.Clone());
-                    result.AddedExpressions.Add(descriptor.abbr);
-                } else if (!SameDefinition(existing, descriptor)) {
-                    result.ConflictingExpressions.Add(descriptor.abbr);
-                }
-            }
-
-            var draft = new ExpressionGraphEdits.Draft(project);
-            var imported = graph!.Clone();
-            if (string.IsNullOrEmpty(imported.id) || draft.Find(imported.id) != null) {
-                imported.id = draft.NewId(string.IsNullOrEmpty(imported.id) ? imported.name ?? "graph" : imported.id);
-            }
-            draft.Graphs.Add(imported);
-            if (imported.renderer != null) {
-                draft.Defaults.TryAdd(Render.Renderers.GetExpressionGraphSlot(imported.renderer), imported.id);
-            }
-            result.GraphId = imported.id;
-
-            docManager.StartUndoGroup("command.expressiongraph.import");
-            try {
-                if (added.Count > 0) {
-                    var exprDocs = project.expressions.Values.Concat(added)
-                        .Select(d => Doc.MutableProjectBridge.FromMutable(d))
-                        .ToArray();
-                    docManager.ExecuteCmd(new ConfigureExpressionsCommand(exprDocs));
-                }
-                docManager.ExecuteCmd(new SetExpressionGraphsCommand(draft.ToState()));
-            } finally {
-                docManager.EndUndoGroup();
-            }
-            return result;
-        }
+        public ImportResult ImportInto(UProject project, DocManager? docManager = null) =>
+            ImportInto(Doc.MutableProjectBridge.FromMutable(project), docManager);
 
         /// <summary>
         /// Adds the graph to the document, under a new id if its id is taken, plus the expressions the document
@@ -160,15 +121,17 @@ namespace OpenUtau.Core.ExpressionGraph {
             }
 
             var draft = new ExpressionGraphEdits.Draft(doc);
-            var imported = graph!.Clone();
-            if (string.IsNullOrEmpty(imported.id) || draft.Find(imported.id) != null) {
-                imported.id = draft.NewId(string.IsNullOrEmpty(imported.id) ? imported.name ?? "graph" : imported.id);
+            var imported = Doc.MutableProjectBridge.FromMutable(graph!);
+            if (string.IsNullOrEmpty(imported.Id) || draft.Find(imported.Id) != null) {
+                imported = imported with {
+                    Id = draft.NewId(string.IsNullOrEmpty(imported.Id) ? imported.Name ?? "graph" : imported.Id)
+                };
             }
             draft.Graphs.Add(imported);
-            if (imported.renderer != null) {
-                draft.Defaults.TryAdd(Render.Renderers.GetExpressionGraphSlot(imported.renderer), imported.id);
+            if (imported.Renderer != null) {
+                draft.Defaults.TryAdd(Render.Renderers.GetExpressionGraphSlot(imported.Renderer), imported.Id);
             }
-            result.GraphId = imported.id;
+            result.GraphId = imported.Id;
 
             docManager.StartUndoGroup("command.expressiongraph.import");
             try {

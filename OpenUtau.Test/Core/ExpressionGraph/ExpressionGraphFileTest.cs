@@ -44,11 +44,16 @@ namespace OpenUtau.Core.ExpressionGraph {
 
         // Reads the custom curve and drives DYN.
         static UExpressionGraph Graph(string id = "mine") {
-            var graph = new UExpressionGraph { id = id, name = "Mine", renderer = Renderers.CLASSIC };
-            ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.CurveInput, 0, 0).Set("abbr", Custom);
-            ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.CurveOutput, 200, 0).Set("abbr", Format.Ustx.DYN);
-            ExpressionGraphEdits.TryLink(graph, 1, 2, GraphNodeTypes.Value);
-            return graph;
+            var doc = new Doc.ExpressionGraphDoc(
+                id, "Mine", Renderers.CLASSIC, null,
+                System.Collections.Immutable.ImmutableArray<Doc.GraphNodeDoc>.Empty,
+                System.Collections.Immutable.ImmutableArray<Doc.GraphLinkDoc>.Empty);
+            doc = ExpressionGraphEdits.AddNode(doc, GraphNodeTypes.CurveInput, 0, 0, out int n1);
+            doc = ExpressionGraphEdits.SetNodeParam(doc, n1, "abbr", Custom);
+            doc = ExpressionGraphEdits.AddNode(doc, GraphNodeTypes.CurveOutput, 200, 0, out int n2);
+            doc = ExpressionGraphEdits.SetNodeParam(doc, n2, "abbr", Format.Ustx.DYN);
+            doc = ExpressionGraphEdits.TryLink(doc, n1, n2, GraphNodeTypes.Value);
+            return Doc.MutableProjectBridge.ToMutable(doc);
         }
 
         static UProject SourceProject() {
