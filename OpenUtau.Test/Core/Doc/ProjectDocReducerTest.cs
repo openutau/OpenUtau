@@ -289,5 +289,45 @@ namespace OpenUtau.Core.Doc.Tests {
             Assert.Equal(240, undoneNote.position);
             Assert.Equal("a", undoneNote.lyric);
         }
+
+        [Fact]
+        public void MovePartCommandSkipsPhonemizerAndRenderInvalidationWhenUnchanged() {
+            var project = MakeProject(out var part, out _);
+            var sameTrack = new UTrack(project) { TrackNo = 1, TrackName = "Track 2" };
+            var diffSingerTrack = new UTrack(project) { TrackNo = 2, TrackName = "Track 3", singer = "other-singer" };
+            project.tracks.Add(sameTrack);
+            project.tracks.Add(diffSingerTrack);
+            var doc = MutableProjectBridge.FromMutable(project);
+
+            // 1. Horizontal move on same track (constant tempo)
+            var horiz = new MovePartCommand(part.Id, 480, 0);
+            var doc1 = horiz.Reduce(doc);
+            Assert.Equal(part.Id, horiz.ValidateOptions.PartId);
+            Assert.True(horiz.ValidateOptions.SkipPhonemizer);
+            Assert.False(horiz.ValidateOptions.SkipPhoneme);
+            Assert.False(horiz.InvalidatesRender);
+
+            // 2. Move to another track with same singer/phonemizer/renderer
+            var sameCfg = new MovePartCommand(part.Id, 480, 1);
+            var doc2 = sameCfg.Reduce(doc1);
+            Assert.Equal(part.Id, sameCfg.ValidateOptions.PartId);
+            Assert.True(sameCfg.ValidateOptions.SkipPhonemizer);
+            Assert.False(sameCfg.ValidateOptions.SkipPhoneme);
+            Assert.False(sameCfg.InvalidatesRender);
+
+            // 3. Move to another track with a different singer
+            var diffCfg = new MovePartCommand(part.Id, 480, 2);
+            _ = diffCfg.Reduce(doc2);
+            Assert.Equal(part.Id, diffCfg.ValidateOptions.PartId);
+            Assert.False(diffCfg.ValidateOptions.SkipPhonemizer);
+            Assert.False(diffCfg.ValidateOptions.SkipPhoneme);
+            Assert.True(diffCfg.InvalidatesRender);
+
+            // 4. ReplacePartCommand targets NewPartId in ValidateOptions
+            var replacement = new UVoicePart { trackNo = 0, position = 0, Duration = 480 };
+            var replaceCmd = new ReplacePartCommand(part.Id, replacement);
+            _ = replaceCmd.Reduce(doc);
+            Assert.Equal(replaceCmd.NewPartId, replaceCmd.ValidateOptions.PartId);
+        }
     }
 }

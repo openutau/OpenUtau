@@ -2505,7 +2505,9 @@ namespace OpenUtau.App.Views {
                     partsCanvas.SetAllRenderPhrases(td.TrackNo, false);
                 }
             } else if (cmd is MovePartCommand movePartCommand) {
-                if (DocManager.Inst.ProjectDoc.TryGetPart(movePartCommand.PartId, out var movedPart) && movedPart is Core.Doc.VoicePartDoc) {
+                if (movePartCommand.InvalidatesRender &&
+                    DocManager.Inst.ProjectDoc.TryGetPart(movePartCommand.PartId, out var movedPart) &&
+                    movedPart is Core.Doc.VoicePartDoc) {
                     partsCanvas.SetAllRenderPhrases(movedPart.Id, false);
                 }
             }
