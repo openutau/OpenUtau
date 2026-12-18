@@ -14,7 +14,7 @@ namespace OpenUtau.Core.ExpressionGraph {
         [Fact]
         public void PhraseIndexIsLazyAndShared() {
             var (project, track, part) = Fixture(null);
-            var source = PhraseSource.FromPart(project, track, part, 0);
+            var source = Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, 0);
             var contexts = source.PhraseGroups.Select(g => new GraphContext(source, phraseStart: g.Start)).ToArray();
             Assert.False(source.PhraseNoteIndex.IsValueCreated);
             Parallel.ForEach(contexts, context => context.PhraseNoteAt(0));
@@ -24,7 +24,7 @@ namespace OpenUtau.Core.ExpressionGraph {
                 context.PhraseNoteAt(1200);
                 Assert.Same(index, source.PhraseNoteIndex.Value);
             }
-            var other = PhraseSource.FromPart(project, track, part, 0);
+            var other = Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, 0);
             Assert.False(other.PhraseNoteIndex.IsValueCreated);
             Assert.NotSame(index, other.PhraseNoteIndex.Value);
         }
@@ -41,7 +41,7 @@ namespace OpenUtau.Core.ExpressionGraph {
             }, Link(1, 2, "a"), Link(2, 3), Link(3, 4));
             var (project, track, part) = Fixture(graph);
             part.position = 0;
-            var context = new GraphContext(PhraseSource.FromPart(project, track, part, 0));
+            var context = new GraphContext(Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, 0));
             float[] Run(int step) {
                 var ticks = Enumerable.Range(0, 960 / step + 1).Select(i => i * step).ToArray();
                 var values = Evaluate(graph, project, track, part, ticks)["tenc"];
@@ -70,7 +70,7 @@ namespace OpenUtau.Core.ExpressionGraph {
                 Node(4, GraphNodeTypes.PhonemeOutput, ("abbr", "gen")),
             }, Link(1, 2), new UGraphLink { from = 1, fromPort = "count", to = 3, toPort = "value" }, Link(1, 4));
             var (project, track, part) = Fixture(graph);
-            var source = PhraseSource.FromPart(project, track, part, 0);
+            var source = Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, 0);
             Assert.Equal(2, source.PhraseGroups.Length);
             var program = ExpressionGraphProgram.Compile(graph, out var error);
             Assert.NotNull(program);
@@ -143,7 +143,7 @@ namespace OpenUtau.Core.ExpressionGraph {
             part.position = 0;
             var ticks = Enumerable.Range(0, 401).Select(i => i * 10).ToArray();
             var result = Evaluate(graph, project, track, part, ticks)["tenc"];
-            var context = new GraphContext(PhraseSource.FromPart(project, track, part, 0));
+            var context = new GraphContext(Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, 0));
             for (int i = 1; i < ticks.Length; i++) {
                 double dt = (context.Axis.TickPosToMsPos(ticks[i]) - context.Axis.TickPosToMsPos(ticks[i - 1])) / 1000;
                 Assert.InRange(Math.Abs(result[i] - result[i - 1]), 0, 4 * dt + 0.000001);
@@ -223,7 +223,7 @@ namespace OpenUtau.Core.ExpressionGraph {
             var ticks = new[] { 0, project.resolution / 2, project.resolution };
             var program = ExpressionGraphProgram.Compile(graph, out var error);
             Assert.NotNull(program);
-            var context = new GraphContext(PhraseSource.FromPart(project, track, part, 0));
+            var context = new GraphContext(Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, 0));
             var result = program.Evaluate(context, ticks)["tenc"];
             double dt = context.Axis.TickPosToMsPos(ticks[1]) - context.Axis.TickPosToMsPos(0);
             Assert.Equal(1, result[0]);
@@ -312,7 +312,7 @@ namespace OpenUtau.Core.ExpressionGraph {
         static Dictionary<string, float[]> Evaluate(UExpressionGraph graph, UProject project, UTrack track, UVoicePart part, int[] ticks) {
             var program = ExpressionGraphProgram.Compile(graph, out var error);
             Assert.True(program != null, error);
-            var source = PhraseSource.FromPart(project, track, part, 0);
+            var source = Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, 0);
             return program!.Evaluate(new GraphContext(source), ticks);
         }
 

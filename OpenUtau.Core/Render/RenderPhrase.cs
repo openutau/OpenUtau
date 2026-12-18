@@ -620,7 +620,7 @@ namespace OpenUtau.Core.Render {
         /// Synchronous snapshot + build, for script and test callers.
         /// </summary>
         public static List<RenderPhrase> FromPart(UProject project, UTrack track, UVoicePart part) {
-            var source = Pipeline.PhraseSource.FromPart(project, track, part, 0);
+            var source = Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, 0);
             if (source == null) {
                 return new List<RenderPhrase>();
             }

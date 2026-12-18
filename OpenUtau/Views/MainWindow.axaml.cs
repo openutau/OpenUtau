@@ -563,18 +563,19 @@ namespace OpenUtau.App.Views {
         }
 
         async void OnMenuExportDsTo(object sender, RoutedEventArgs e) {
-            var project = DocManager.Inst.ExportMutableProject();
+            var doc = DocManager.Inst.ProjectDoc;
             var workGraph = Core.Execution.AppSession.Current.WorkGraph;
-            bool allRendered = project.parts
-                .OfType<UVoicePart>()
+            bool allRendered = doc.Parts
+                .OfType<Core.Doc.VoicePartDoc>()
                 .All(part => {
-                    var phrases = workGraph.GetRenderPhrases(part);
-                    return phrases.Count > 0 &&
-                        phrases.All(phrase => {
-                            var hashStr = $"{phrase.hash:x16}";
-                            return Directory.EnumerateFiles(
-                                PathManager.Inst.CachePath, $"*{hashStr}*.wav").Any();
-                        });
+                    if (!workGraph.TryGetRenderPhrases(part.Id, out var phrases) || phrases.IsDefaultOrEmpty) {
+                        return false;
+                    }
+                    return phrases.All(phrase => {
+                        var hashStr = $"{phrase.hash:x16}";
+                        return Directory.EnumerateFiles(
+                            PathManager.Inst.CachePath, $"*{hashStr}*.wav").Any();
+                    });
                 });
             if (!allRendered) {
                 await MessageBox.Show(
@@ -594,11 +595,13 @@ namespace OpenUtau.App.Views {
             var file = await FilePicker.SaveFileAboutProject(
                 this, "menu.file.exportds", FilePicker.DS);
             if (!string.IsNullOrEmpty(file)) {
-                for (var i = 0; i < project.parts.Count; i++) {
-                    var part = project.parts[i];
-                    if (part is UVoicePart voicePart) {
-                        var savePath = PathManager.Inst.GetPartSavePath(file, voicePart.DisplayName, i)[..^4] + ".ds";
-                        DiffSingerScript.SavePart(project, voicePart, savePath, options);
+                for (var i = 0; i < doc.Parts.Length; i++) {
+                    if (doc.Parts[i] is Core.Doc.VoicePartDoc voicePart) {
+                        var phrases = workGraph.TryGetRenderPhrases(voicePart.Id, out var live)
+                            ? (IEnumerable<Core.Render.RenderPhrase>)live
+                            : Array.Empty<Core.Render.RenderPhrase>();
+                        var savePath = PathManager.Inst.GetPartSavePath(file, voicePart.Name, i)[..^4] + ".ds";
+                        DiffSingerScript.SavePart(phrases, savePath, options);
                         DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"{savePath}."));
                     }
                 }
@@ -2311,17 +2314,7 @@ namespace OpenUtau.App.Views {
                     if (curve.IsEmpty || !doc.TryGetTrackExpression(track.TrackNo, curve.Abbr, out var desc)) {
                         continue;
                     }
-                    if (curve.Abbr.Length > 2 && curve.Abbr.StartsWith("cl", StringComparison.OrdinalIgnoreCase) &&
-                        curve.Abbr.Substring(2).All(char.IsDigit)) {
-                        continue;
-                    }
-                    if (renderer?.SupportsExpression(desc) == true) {
-                        continue;
-                    }
-                    if (curve.Abbr == Ustx.DYN || curve.Abbr == Ustx.PITD || curve.Abbr == Ustx.TENC ||
-                        curve.Abbr == Ustx.BREC || curve.Abbr == Ustx.GENC || curve.Abbr == Ustx.VOIC ||
-                        curve.Abbr == Ustx.SHFC || curve.Abbr == Ustx.CLR || curve.Abbr == Ustx.CLRY ||
-                        curve.Abbr == Ustx.XSY || curve.Abbr == Ustx.GRWC || curve.Abbr == "opec") {
+                    if (!Core.Doc.TrackDoc.IsImportedVocalModeCurve(desc, renderer)) {
                         continue;
                     }
                     if (desc.Type == UExpressionType.Curve && !string.IsNullOrWhiteSpace(desc.Name)) {

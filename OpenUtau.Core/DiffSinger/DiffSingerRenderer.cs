@@ -93,11 +93,6 @@ namespace OpenUtau.Core.DiffSinger {
         /// Merging is opt-in (piano roll toggle): it changes how the model sees
         /// a passage, so it stays off unless the user enables it.
         /// </summary>
-        public bool ShouldMergePhrases(UProject project, UTrack track, UPhoneme prev, UPhoneme next) {
-            return Preferences.Default.DiffSingerMergeNearbyPhrases
-                && IRenderer.GapOverlapsPadding(this, track, prev, next);
-        }
-
         public bool ShouldMergePhrases(USinger singer, WorkGraph.PhonemeDoc prev, WorkGraph.PhonemeDoc next) {
             return Preferences.Default.DiffSingerMergeNearbyPhrases
                 && IRenderer.GapOverlapsPadding(this, singer, prev, next);

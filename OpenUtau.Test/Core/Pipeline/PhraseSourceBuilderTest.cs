@@ -145,7 +145,7 @@ namespace OpenUtau.Core.Pipeline {
             part.trackNo = 0;
 
             long generation = Execution.AppSession.Current.NextPhraseGeneration();
-            var source = PhraseSource.FromPart(project, track, part, generation);
+            var source = Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, generation);
             Assert.NotNull(source);
             var expected = source.BuildPhrases()[0].hash;
             var workGraph = Execution.AppSession.Current.WorkGraph;
@@ -166,11 +166,11 @@ namespace OpenUtau.Core.Pipeline {
             part.trackNo = 0;
 
             long generation1 = Execution.AppSession.Current.NextPhraseGeneration();
-            var source1 = PhraseSource.FromPart(project, track, part, generation1);
+            var source1 = Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, generation1);
             // Edit the part and take a newer snapshot.
             part.notes.First().tone = 70;
             long generation2 = Execution.AppSession.Current.NextPhraseGeneration();
-            var source2 = PhraseSource.FromPart(project, track, part, generation2);
+            var source2 = Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, generation2);
             Assert.NotNull(source1);
             Assert.NotNull(source2);
             Assert.NotEqual(source1.BuildPhrases()[0].hash, source2.BuildPhrases()[0].hash);
@@ -192,7 +192,7 @@ namespace OpenUtau.Core.Pipeline {
         public void DropsResultForDeletedPart() {
             var (project, track, part) = BuildFixture();
             long generation = Execution.AppSession.Current.NextPhraseGeneration();
-            var source = PhraseSource.FromPart(project, track, part, generation);
+            var source = Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, generation);
             Assert.NotNull(source);
             // The part is not in the installed project, so the result is dropped.
             Assert.False(DocManager.Inst.ProjectDoc.TryGetPart(part.Id, out _));

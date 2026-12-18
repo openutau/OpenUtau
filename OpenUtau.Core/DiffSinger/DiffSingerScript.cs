@@ -184,13 +184,17 @@ namespace OpenUtau.Core.DiffSinger {
             return new RawDiffSingerScript(this);
         }
 
-        static public void SavePart(UProject project, UVoicePart part, string filePath, DsScriptExportOptions options) {
-            var ScriptArray = RenderPhrase.FromPart(project, project.tracks[part.trackNo], part)
+        static public void SavePart(IEnumerable<RenderPhrase> phrases, string filePath, DsScriptExportOptions options) {
+            var ScriptArray = phrases
                 .Select(x => new DiffSingerScript(x, options).toRaw())
                 .ToArray();
             File.WriteAllText(filePath,
                 Json.Serialize(ScriptArray),
                 new UTF8Encoding(false));
+        }
+
+        static public void SavePart(UProject project, UVoicePart part, string filePath, DsScriptExportOptions options) {
+            SavePart(RenderPhrase.FromPart(project, project.tracks[part.trackNo], part), filePath, options);
         }
     }
 

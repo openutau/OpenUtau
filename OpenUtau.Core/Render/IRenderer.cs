@@ -136,9 +136,6 @@ namespace OpenUtau.Core.Render {
         /// Whether two adjacent phoneme groups (prev then next, separated by a
         /// gap) should stay in one phrase because their padded audio overlaps.
         /// </summary>
-        bool ShouldMergePhrases(UProject project, UTrack track, UPhoneme prev, UPhoneme next)
-            => GapOverlapsPadding(this, track, prev, next);
-
         bool ShouldMergePhrases(USinger singer, WorkGraph.PhonemeDoc prev, WorkGraph.PhonemeDoc next)
             => GapOverlapsPadding(this, singer, prev, next);
 
@@ -147,16 +144,6 @@ namespace OpenUtau.Core.Render {
         /// between two phoneme groups is smaller than the renderer's tail + head
         /// padding, so their padded audio would overlap.
         /// </summary>
-        static bool GapOverlapsPadding(IRenderer renderer, UTrack track, UPhoneme prev, UPhoneme next) {
-            if (prev == null || next == null) {
-                return false;
-            }
-            double gapMs = next.PositionMs - prev.EndMs;
-            var (_, tailMs) = renderer.PhrasePadding(track.Singer, new[] { prev });
-            var (headMs, _) = renderer.PhrasePadding(track.Singer, new[] { next });
-            return gapMs < headMs + tailMs;
-        }
-
         static bool GapOverlapsPadding(IRenderer renderer, USinger singer, WorkGraph.PhonemeDoc prev, WorkGraph.PhonemeDoc next) {
             if (prev == null || next == null) {
                 return false;

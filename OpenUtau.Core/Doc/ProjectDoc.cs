@@ -355,6 +355,30 @@ namespace OpenUtau.Core.Doc {
             }
             return $"Track{maxNum + 1}";
         }
+
+        /// <summary>
+        /// Whether a curve expression looks like a vocal mode carried over from another editor, which is offered for
+        /// remapping onto a DiffSinger voice color when a project is opened. Voice color curves and any curve the
+        /// track's renderer supports (e.g. DiffSinger's velc) are this track's own expressions, not imported modes.
+        /// </summary>
+        public static bool IsImportedVocalModeCurve(ExpressionDescriptorDoc? descriptor, Render.IRenderer? renderer) {
+            if (descriptor == null || string.IsNullOrEmpty(descriptor.Abbr)) {
+                return false;
+            }
+            string abbr = descriptor.Abbr;
+            // Voice color curves are cl01, cl02, ...; an imported mode such as "Clear" (abbr "clear") is not one.
+            if (abbr.Length > 2 && abbr.StartsWith("cl", StringComparison.OrdinalIgnoreCase)
+                && abbr.Substring(2).All(char.IsDigit)) {
+                return false;
+            }
+            if (renderer?.SupportsExpression(descriptor) == true) {
+                return false;
+            }
+            return abbr != Format.Ustx.DYN && abbr != Format.Ustx.PITD && abbr != Format.Ustx.TENC &&
+                abbr != Format.Ustx.BREC && abbr != Format.Ustx.GENC && abbr != Format.Ustx.VOIC &&
+                abbr != Format.Ustx.SHFC && abbr != Format.Ustx.CLR && abbr != Format.Ustx.CLRY &&
+                abbr != Format.Ustx.XSY && abbr != Format.Ustx.GRWC && abbr != "opec";
+        }
     }
 
     // --- Parts ---

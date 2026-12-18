@@ -226,12 +226,12 @@ namespace OpenUtau.Core {
                 Preferences.Default.PlaySineWhenNoSinger = false;
                 track.RendererSettings.Validate(track);
                 Assert.Null(track.RendererSettings.Renderer);
-                Assert.Null(Pipeline.PhraseSource.FromPart(project, track, part, 0));
+                Assert.Null(Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, 0));
 
                 Preferences.Default.PlaySineWhenNoSinger = true;
                 track.RendererSettings.Validate(track);
                 Assert.Same(SineRenderer.Instance, track.RendererSettings.Renderer);
-                Assert.NotNull(Pipeline.PhraseSource.FromPart(project, track, part, 0));
+                Assert.NotNull(Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, 0));
             } finally {
                 Preferences.Default.PlaySineWhenNoSinger = original;
             }

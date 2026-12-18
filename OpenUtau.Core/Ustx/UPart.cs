@@ -324,7 +324,7 @@ namespace OpenUtau.Core.Ustx {
                 return;
             }
             long generation = Execution.AppSession.Current.NextPhraseGeneration();
-            var source = Pipeline.PhraseSource.FromPart(project, track, this, generation);
+            var source = Doc.MutableProjectBridge.BuildPhraseSource(project, track, this, generation);
             if (source == null) {
                 ClearLivePhrases();
                 return;

@@ -67,10 +67,6 @@ namespace OpenUtau.Core.Enunu {
         /// Merging across longer rests made phrases too long to re-render quickly. The rests inside a
         /// merged phrase are written to the UST as "R" notes.
         /// </summary>
-        public bool ShouldMergePhrases(UProject project, UTrack track, UPhoneme prev, UPhoneme next) {
-            return prev != null && next != null && next.position - prev.End < mergeGapTicks;
-        }
-
         public bool ShouldMergePhrases(USinger singer, WorkGraph.PhonemeDoc prev, WorkGraph.PhonemeDoc next) {
             return prev != null && next != null && next.Position - prev.End < mergeGapTicks;
         }

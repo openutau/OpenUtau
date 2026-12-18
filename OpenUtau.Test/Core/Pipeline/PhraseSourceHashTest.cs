@@ -141,6 +141,7 @@ namespace OpenUtau.Core.Pipeline {
                 notes[i].ExtendedDuration = notes[i].duration;
                 notes[i].PositionMs = project.timeAxis.TickPosToMsPos(part.position + notes[i].position);
                 notes[i].EndMs = project.timeAxis.TickPosToMsPos(part.position + notes[i].End);
+                notes[i].pitch.snapFirst = false;
                 part.notes.Add(notes[i]);
             }
             note3.Extends = note2;
