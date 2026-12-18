@@ -61,8 +61,10 @@ namespace OpenUtau.Core.Execution {
             var next = new CancellationTokenSource();
             var prev = Interlocked.Exchange(ref slot, next);
             if (prev != null) {
+                // Cancel only — do not Dispose here. In-flight render/async tasks still hold
+                // `prev` and read `prev.Token` (which throws ObjectDisposedException if disposed);
+                // an unlinked, timer-free CancellationTokenSource holds no unmanaged resources.
                 prev.Cancel();
-                prev.Dispose();
             }
             return next;
         }

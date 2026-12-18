@@ -484,14 +484,19 @@ namespace OpenUtau.Core {
         }
 
         private async Task RenderAsync(UProject project, int tick, int endTick, int trackNo) {
+            CancellationToken passCt = default;
             try {
                 DocManager.Inst.Post(new WaveformReadyNotification());
 
                 var doc = ResolveProjectDoc(project);
                 var cts = Execution.WorkLanes.SwapCancellation(ref renderCancellation);
+                passCt = cts.Token;
                 RenderEngine engine = new RenderEngine(doc, startTick: tick, endTick: endTick, trackNo: trackNo);
                 var (mix, trackFaders) = await Task.Run(() =>
                     engine.RenderMixdownAsync(cts, wait: false, applyMixFx: true, planner: MixPlanner)).ConfigureAwait(false);
+                if (passCt.IsCancellationRequested) {
+                    return;
+                }
                 playbackMix = new PlaybackMix(mix, metronomeEngine);
                 var playbackAdapter = new MasterAdapter(playbackMix);
                 // Hold mode: wait for pending phrases (today's behaviour), except
@@ -504,7 +509,12 @@ namespace OpenUtau.Core {
                 StartPlayback(tickMs, playbackAdapter);
 
                 DocManager.Inst.Post(new WaveformReadyNotification());
+            } catch (OperationCanceledException) when (passCt.IsCancellationRequested) {
+                // Superseded by a newer play/pre-render pass.
             } catch (Exception e) {
+                if (passCt.IsCancellationRequested) {
+                    return;
+                }
                 Log.Error(e, "Failed to render.");
                 StopPlayback();
                 var customEx = new MessageCustomizableException("Failed to render.", "<translate:errors.failed.render>", e);
