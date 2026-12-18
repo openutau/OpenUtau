@@ -36,8 +36,8 @@ namespace OpenUtau.Core.Pipeline {
         class FixtureRenderer : IRenderer {
             public USingerType SingerType => USingerType.Classic;
             public bool SupportsRenderPitch => false;
-            public bool SupportsExpression(UExpressionDescriptor descriptor) =>
-                descriptor.abbr == Format.Ustx.MODP;
+            public bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor) =>
+                descriptor.Abbr == Format.Ustx.MODP;
             public RenderResult Layout(RenderPhrase phrase) => new RenderResult() {
                 leadingMs = phrase.leadingMs,
                 positionMs = phrase.positionMs,
@@ -47,8 +47,8 @@ namespace OpenUtau.Core.Pipeline {
                     System.Threading.CancellationTokenSource cancellation, bool isPreRender = false,
                     RenderPhraseEvents? renderEvents = null) => throw new NotImplementedException();
             public RenderPitchResult LoadRenderedPitch(RenderPhrase phrase) => null;
-            public UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) =>
-                Array.Empty<UExpressionDescriptor>();
+            public Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) =>
+                Array.Empty<Doc.ExpressionDescriptorDoc>();
         }
 
         /// <summary>

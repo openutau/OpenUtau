@@ -109,13 +109,6 @@ namespace OpenUtau.Core.Render {
             return string.IsNullOrEmpty(rendererName) ? null : GetOrCreate(rendererName);
         }
 
-        public static bool SupportsExpression(IRenderer renderer, Doc.ExpressionDescriptorDoc descriptor) {
-            if (renderer == null || descriptor == null) {
-                return false;
-            }
-            return renderer.SupportsExpression(Doc.MutableProjectBridge.ToMutable(descriptor));
-        }
-
         readonly static ConcurrentDictionary<string, object> cacheLockMap
             = new ConcurrentDictionary<string, object>();
 

@@ -422,18 +422,14 @@ namespace OpenUtau.Core.ExpressionGraph {
         };
 
         /// <summary>Whether a graph can drive a per-phoneme expression on a renderer.</summary>
-        public static bool CanDrivePhonemeExpression(Ustx.UExpressionDescriptor descriptor, Render.IRenderer? renderer) =>
-            descriptor.type == Ustx.UExpressionType.Numerical && !TimingExpressions.Contains(descriptor.abbr)
-                && (!string.IsNullOrEmpty(descriptor.flag) || renderer == null || renderer.SupportsExpression(descriptor));
-
         public static bool CanDrivePhonemeExpression(Doc.ExpressionDescriptorDoc descriptor, Render.IRenderer? renderer) =>
             descriptor.Type == Ustx.UExpressionType.Numerical && !TimingExpressions.Contains(descriptor.Abbr)
-                && (!string.IsNullOrEmpty(descriptor.Flag) || renderer == null || Render.Renderers.SupportsExpression(renderer, descriptor));
+                && (!string.IsNullOrEmpty(descriptor.Flag) || renderer == null || renderer.SupportsExpression(descriptor));
 
         /// <summary>Whether a graph can drive a curve on a renderer. PITD is driven through the pitch output.</summary>
         public static bool CanDriveCurve(Doc.ExpressionDescriptorDoc descriptor, Render.IRenderer? renderer) =>
             descriptor.Type == Ustx.UExpressionType.Curve && descriptor.Abbr != Format.Ustx.PITD
-                && (renderer == null || Render.Renderers.SupportsExpression(renderer, descriptor));
+                && (renderer == null || renderer.SupportsExpression(descriptor));
 
         /// <summary>The expressions a node's "abbr" parameter can name, for a graph targeting a renderer.</summary>
         public static IEnumerable<Doc.ExpressionDescriptorDoc> ExpressionChoices(Doc.ProjectDoc doc, string? type, string? renderer) {

@@ -2311,7 +2311,7 @@ namespace OpenUtau.App.Views {
                         curve.Abbr.Substring(2).All(char.IsDigit)) {
                         continue;
                     }
-                    if (Core.Render.Renderers.SupportsExpression(renderer, desc)) {
+                    if (renderer?.SupportsExpression(desc) == true) {
                         continue;
                     }
                     if (curve.Abbr == Ustx.DYN || curve.Abbr == Ustx.PITD || curve.Abbr == Ustx.TENC ||

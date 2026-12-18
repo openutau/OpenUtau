@@ -156,7 +156,7 @@ namespace OpenUtau.Core.Ustx {
             var exps = project.expressions.Keys.ToList();
             exps.Union(TrackExpressions.Select(exp => exp.abbr));
             foreach (var abbr in exps) {
-                if (TryGetExpDescriptor(project, abbr, out var descriptor) && RendererSettings.Renderer.SupportsExpression(descriptor)) {
+                if (TryGetExpDescriptor(project, abbr, out var descriptor) && RendererSettings.Renderer.SupportsExpression(Doc.MutableProjectBridge.FromMutable(descriptor))) {
                     list.Add(descriptor);
                 }
             }
@@ -177,7 +177,7 @@ namespace OpenUtau.Core.Ustx {
                 && curve.abbr.Substring(2).All(char.IsDigit)) {
                 return false;
             }
-            if (RendererSettings?.Renderer?.SupportsExpression(curve.descriptor) == true) {
+            if (RendererSettings?.Renderer?.SupportsExpression(Doc.MutableProjectBridge.FromMutable(curve.descriptor)) == true) {
                 return false;
             }
             return curve.abbr != Format.Ustx.DYN && curve.abbr != Format.Ustx.PITD && curve.abbr != Format.Ustx.TENC &&

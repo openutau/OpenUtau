@@ -283,8 +283,8 @@ namespace OpenUtau.Core.Pipeline {
 
         internal PhonemeSource(UPhoneme phoneme, int noteIndex, TimeAxis axis,
                 int partPosition, UTrack track, UProject project,
-                string trackResampler, bool xsyAvailable, IReadOnlyList<UExpressionDescriptor> flagExpressions,
-                IReadOnlyList<UExpressionDescriptor>? graphExpressions) {
+                string trackResampler, bool xsyAvailable, IReadOnlyList<ExpressionDescriptorDoc> flagExpressions,
+                IReadOnlyList<ExpressionDescriptorDoc>? graphExpressions) {
             Position = phoneme.position;
             Duration = phoneme.Duration;
             End = phoneme.End;
@@ -352,7 +352,7 @@ namespace OpenUtau.Core.Pipeline {
             if (graphExpressions != null) {
                 var values = new Dictionary<string, float>();
                 foreach (var descriptor in graphExpressions) {
-                    values[descriptor.abbr] = phoneme.GetExpression(project, track, descriptor.abbr).Item1;
+                    values[descriptor.Abbr] = phoneme.GetExpression(project, track, descriptor.Abbr).Item1;
                 }
                 Values = values;
             }
@@ -371,8 +371,8 @@ namespace OpenUtau.Core.Pipeline {
                 TimeAxis axis, int partPosition, ProjectDoc doc, TrackDoc track, VoicePartDoc part,
                 PartNoteLayout layout, USinger? singer, string[]? voiceColors,
                 string? trackResampler, bool xsyAvailable,
-                IReadOnlyList<UExpressionDescriptor> flagExpressions,
-                IReadOnlyList<UExpressionDescriptor>? graphExpressions) {
+                IReadOnlyList<ExpressionDescriptorDoc> flagExpressions,
+                IReadOnlyList<ExpressionDescriptorDoc>? graphExpressions) {
             Position = phoneme.Position;
             Duration = phoneme.Duration;
             End = phoneme.End;
@@ -451,7 +451,7 @@ namespace OpenUtau.Core.Pipeline {
             if (graphExpressions != null) {
                 var values = new Dictionary<string, float>();
                 foreach (var descriptor in graphExpressions) {
-                    values[descriptor.abbr] = GetExp(descriptor.abbr);
+                    values[descriptor.Abbr] = GetExp(descriptor.Abbr);
                 }
                 Values = values;
             }
@@ -537,7 +537,7 @@ namespace OpenUtau.Core.Pipeline {
                 envelope[3].Y = vol * (1f - dec / 100f);
                 copy.Envelope = envelope;
             }
-            if (source.FlagExpressions.Any(d => driven.ContainsKey(d.abbr))) {
+            if (source.FlagExpressions.Any(d => driven.ContainsKey(d.Abbr))) {
                 copy.Flags = UPhoneme.BuildResamplerFlags(source.FlagExpressions, Value);
             }
             return copy;
@@ -570,7 +570,7 @@ namespace OpenUtau.Core.Pipeline {
         public readonly NoteSource[] Notes;
         public readonly CurveSource[] Curves;
         /// <summary>The supported curve descriptors in document order.</summary>
-        public readonly UExpressionDescriptor[] CurveDescriptors;
+        public readonly ExpressionDescriptorDoc[] CurveDescriptors;
         public readonly bool XsyAvailable;
         public readonly int Resolution;
         /// <summary>The default value of every curve expression, for curves the part doesn't have.</summary>
@@ -582,10 +582,10 @@ namespace OpenUtau.Core.Pipeline {
         /// <summary>The per-phoneme values graph inputs read. Only set when the track has a graph.</summary>
         public readonly ExpressionGraph.PhonemeAnchors? PhonemeAnchors;
         /// <summary>The track's expressions in flag order.</summary>
-        public readonly UExpressionDescriptor[] FlagExpressions;
+        public readonly ExpressionDescriptorDoc[] FlagExpressions;
         /// <summary>The per-phoneme expressions a graph can drive, by abbreviation.</summary>
-        public readonly IReadOnlyDictionary<string, UExpressionDescriptor> DrivablePhonemeExpressions =
-            new Dictionary<string, UExpressionDescriptor>();
+        public readonly IReadOnlyDictionary<string, ExpressionDescriptorDoc> DrivablePhonemeExpressions =
+            new Dictionary<string, ExpressionDescriptorDoc>();
 
 
         public readonly PhonemeSource[] Phonemes;
@@ -609,7 +609,7 @@ namespace OpenUtau.Core.Pipeline {
             Wavtool = track.RendererSettings.wavtool;
             ClassicSinger = Singer as ClassicSinger;
             ModpSupported = track.TryGetExpDescriptor(project, Format.Ustx.MODP, out var modp)
-                && Renderer.SupportsExpression(modp);
+                && Renderer.SupportsExpression(MutableProjectBridge.FromMutable(modp));
             XsyAvailable = part.curves.Any(c => c.abbr == Format.Ustx.XSY);
 
             var noteIndexByNote = new Dictionary<UNote, int>();
@@ -630,25 +630,29 @@ namespace OpenUtau.Core.Pipeline {
                 .ToArray();
             // The supported project curve descriptors, in document order.
             CurveDescriptors = project.expressions.Values
-                .Where(d => d.type == UExpressionType.Curve && Renderer.SupportsExpression(d))
+                .Where(d => d.type == UExpressionType.Curve)
+                .Select(d => MutableProjectBridge.FromMutable(d))
+                .Where(d => Renderer.SupportsExpression(d))
                 .ToArray();
             Resolution = project.resolution;
             CurveDefaults = project.expressions.Values
                 .Where(d => d.type == UExpressionType.Curve)
                 .ToDictionary(d => d.abbr, d => (int)d.defaultValue);
             ExpressionGraph = OpenUtau.Core.ExpressionGraph.ExpressionGraphProgram.ForTrack(project, track);
-            FlagExpressions = UPhoneme.GetExpressionDescriptors(project, track).ToArray();
-            List<UExpressionDescriptor>? graphExpressions = null;
+            FlagExpressions = UPhoneme.GetExpressionDescriptors(project, track)
+                .Select(d => MutableProjectBridge.FromMutable(d))
+                .ToArray();
+            List<ExpressionDescriptorDoc>? graphExpressions = null;
             if (ExpressionGraph != null) {
                 graphExpressions = FlagExpressions
-                    .Where(d => d.type is UExpressionType.Numerical or UExpressionType.Options)
+                    .Where(d => d.Type is UExpressionType.Numerical or UExpressionType.Options)
                     .ToList();
                 MaskedCurves = part.maskedCurves
                     .GroupBy(c => c.abbr)
                     .ToDictionary(g => g.Key, g => g.First().runs.Select(r => r.Clone()).ToArray());
                 DrivablePhonemeExpressions = graphExpressions
                     .Where(d => OpenUtau.Core.ExpressionGraph.GraphNodeTypes.CanDrivePhonemeExpression(d, Renderer))
-                    .ToDictionary(d => d.abbr);
+                    .ToDictionary(d => d.Abbr);
             }
 
             bool sine = Renderer is SineRenderer;
@@ -682,7 +686,7 @@ namespace OpenUtau.Core.Pipeline {
                 .Select(g => PhraseNotes(g.Start, g.End).ToArray()).ToArray());
             if (!sine && ExpressionGraph != null) {
                 // Options expressions are indices, not values; the graph neither reads nor drives them.
-                var numerical = graphExpressions!.Where(d => d.type == UExpressionType.Numerical).Select(d => d.abbr);
+                var numerical = graphExpressions!.Where(d => d.Type == UExpressionType.Numerical).Select(d => d.Abbr);
                 PhonemeAnchors = new ExpressionGraph.PhonemeAnchors(
                     Phonemes.Select(p => p.Position).ToArray(),
                     numerical.ToDictionary(abbr => abbr, abbr => Phonemes.Select(p => p.Values![abbr]).ToArray()));
@@ -748,7 +752,7 @@ namespace OpenUtau.Core.Pipeline {
             Wavtool = wavtool;
             ClassicSinger = singer as ClassicSinger;
             ModpSupported = doc.TryGetTrackExpression(track.TrackNo, Format.Ustx.MODP, out var modpDoc)
-                && Renderers.SupportsExpression(renderer, modpDoc);
+                && renderer.SupportsExpression(modpDoc);
             XsyAvailable = part.Curves.Any(c => c.Abbr == Format.Ustx.XSY);
 
             Notes = new NoteSource[part.Notes.Length];
@@ -766,9 +770,9 @@ namespace OpenUtau.Core.Pipeline {
                 }
                 Curves[i] = new CurveSource(c, defaultY, min);
             }
-            var curveDescriptors = new List<UExpressionDescriptor>();
+            var curveDescriptors = new List<ExpressionDescriptorDoc>();
             var curveDefaults = new Dictionary<string, int>();
-            var flagExpressions = new List<UExpressionDescriptor>();
+            var flagExpressions = new List<ExpressionDescriptorDoc>();
             var trackExpAbbrs = new HashSet<string>();
             if (!track.TrackExpressions.IsDefaultOrEmpty) {
                 for (int i = 0; i < track.TrackExpressions.Length; i++) {
@@ -777,20 +781,19 @@ namespace OpenUtau.Core.Pipeline {
             }
             for (int i = 0; i < doc.Expressions.Length; i++) {
                 var d = doc.Expressions[i].Value;
-                var mut = MutableProjectBridge.ToMutable(d);
                 if (d.Type == UExpressionType.Curve) {
                     curveDefaults[d.Abbr] = (int)d.DefaultValue;
-                    if (renderer.SupportsExpression(mut)) {
-                        curveDescriptors.Add(mut);
+                    if (renderer.SupportsExpression(d)) {
+                        curveDescriptors.Add(d);
                     }
                 }
                 if (!trackExpAbbrs.Contains(d.Abbr)) {
-                    flagExpressions.Add(mut);
+                    flagExpressions.Add(d);
                 }
             }
             if (!track.TrackExpressions.IsDefaultOrEmpty) {
                 for (int i = 0; i < track.TrackExpressions.Length; i++) {
-                    flagExpressions.Add(MutableProjectBridge.ToMutable(track.TrackExpressions[i]));
+                    flagExpressions.Add(track.TrackExpressions[i]);
                 }
             }
             CurveDescriptors = curveDescriptors.ToArray();
@@ -798,10 +801,10 @@ namespace OpenUtau.Core.Pipeline {
             CurveDefaults = curveDefaults;
             ExpressionGraph = OpenUtau.Core.ExpressionGraph.ExpressionGraphProgram.ForTrack(doc, track);
             FlagExpressions = flagExpressions.ToArray();
-            List<UExpressionDescriptor>? graphExpressions = null;
+            List<ExpressionDescriptorDoc>? graphExpressions = null;
             if (ExpressionGraph != null) {
                 graphExpressions = flagExpressions
-                    .Where(d => d.type is UExpressionType.Numerical or UExpressionType.Options)
+                    .Where(d => d.Type is UExpressionType.Numerical or UExpressionType.Options)
                     .ToList();
                 var masked = new Dictionary<string, UMaskedRun[]>();
                 if (!part.MaskedCurves.IsDefaultOrEmpty) {
@@ -818,7 +821,7 @@ namespace OpenUtau.Core.Pipeline {
                 MaskedCurves = masked;
                 DrivablePhonemeExpressions = graphExpressions
                     .Where(d => OpenUtau.Core.ExpressionGraph.GraphNodeTypes.CanDrivePhonemeExpression(d, renderer))
-                    .ToDictionary(d => d.abbr);
+                    .ToDictionary(d => d.Abbr);
             }
 
             bool sine = renderer is SineRenderer;
@@ -858,7 +861,7 @@ namespace OpenUtau.Core.Pipeline {
             PhraseNoteIndex = new Lazy<int[][]>(() => PhraseGroups
                 .Select(g => PhraseNotes(g.Start, g.End).ToArray()).ToArray());
             if (!sine && ExpressionGraph != null) {
-                var numerical = graphExpressions!.Where(d => d.type == UExpressionType.Numerical).Select(d => d.abbr);
+                var numerical = graphExpressions!.Where(d => d.Type == UExpressionType.Numerical).Select(d => d.Abbr);
                 PhonemeAnchors = new ExpressionGraph.PhonemeAnchors(
                     Phonemes.Select(p => p.Position).ToArray(),
                     numerical.ToDictionary(abbr => abbr, abbr => Phonemes.Select(p => p.Values![abbr]).ToArray()));
@@ -984,7 +987,7 @@ namespace OpenUtau.Core.Pipeline {
                 foreach (var (abbr, values) in outputs) {
                     // Kept within the range the value could be set in.
                     var descriptor = DrivablePhonemeExpressions[abbr];
-                    driven[abbr] = Math.Clamp(values[i], descriptor.min, descriptor.max);
+                    driven[abbr] = Math.Clamp(values[i], descriptor.Min, descriptor.Max);
                 }
                 result[i] = Phonemes[i].WithDriven(driven, this);
             }

@@ -56,8 +56,8 @@ namespace OpenUtau.Core.Enunu {
 
         public bool SupportsPhonemeEnvelope => false;
 
-        public bool SupportsExpression(UExpressionDescriptor descriptor) {
-            return supportedExp.Contains(descriptor.abbr);
+        public bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor) {
+            return supportedExp.Contains(descriptor.Abbr);
         }
 
         /// <summary>
@@ -424,15 +424,16 @@ namespace OpenUtau.Core.Enunu {
             return notes.ToArray();
         }
 
-        public UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
+        public Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
             EnunuSinger? ensinger = singer as EnunuSinger;
             if (ensinger == null) {
                 return null;
             }
             var config = EnunuConfig.Load(ensinger);
-            var result = new List<UExpressionDescriptor>();
+            var result = new List<Doc.ExpressionDescriptorDoc>();
             foreach (var exp in config.extensions.styles) {
-                result.Add(new UExpressionDescriptor(exp.Value.name, exp.Key, exp.Value.min, exp.Value.max, exp.Value.default_value, exp.Value.flag + "/" + exp.Key));
+                result.Add(Doc.ExpressionDescriptorDoc.CreateNumerical(
+                    exp.Value.name, exp.Key, exp.Value.min, exp.Value.max, exp.Value.default_value, exp.Value.flag + "/" + exp.Key));
             }
 
             return result.ToArray();

@@ -262,7 +262,7 @@ namespace OpenUtau.App.ViewModels {
                         if (!seenAbbrs.Add(descDoc.Abbr)) {
                             return;
                         }
-                        if (!Renderers.SupportsExpression(renderer, descDoc)) {
+                        if (!renderer.SupportsExpression(descDoc)) {
                             return;
                         }
                         if (descDoc.Type is UExpressionType.Numerical or UExpressionType.Options) {

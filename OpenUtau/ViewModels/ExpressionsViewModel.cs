@@ -37,15 +37,6 @@ namespace OpenUtau.App.ViewModels {
         private ObservableAsPropertyHelper<bool> isCurve;
         private ObservableAsPropertyHelper<bool> isOptions;
 
-        public ExpressionBuilder(UExpressionDescriptor descriptor)
-            : this(descriptor.name, descriptor.abbr, descriptor.min, descriptor.max, descriptor.isFlag, descriptor.flag,
-                  descriptor.options == null ? string.Empty : string.Join(',', descriptor.options)) {
-            ExpressionType = (int)descriptor.type;
-            DefaultValue = descriptor.defaultValue;
-            CustomeDefaultValue = descriptor.CustomDefaultValue;
-            SkipOutputIfDefault = descriptor.skipOutputIfDefault;
-        }
-
         public ExpressionBuilder(Core.Doc.ExpressionDescriptorDoc descriptor)
             : this(descriptor.Name, descriptor.Abbr, descriptor.Min, descriptor.Max, descriptor.IsFlag, descriptor.Flag ?? string.Empty,
                   descriptor.Options.IsDefaultOrEmpty ? string.Empty : string.Join(',', descriptor.Options)) {
@@ -378,14 +369,17 @@ namespace OpenUtau.App.ViewModels {
                     wavtool = track.RendererSettings.Wavtool ?? string.Empty,
                     Renderer = renderer,
                 };
+                if (!string.IsNullOrEmpty(track.RendererSettings.Resampler)) {
+                    settings.Resampler = Classic.ToolsManager.Inst.GetResampler(track.RendererSettings.Resampler);
+                }
                 var suggestions = renderer.GetSuggestedExpressions(singer!, settings);
                 if (suggestions == null) {
                     continue;
                 }
                 foreach (var suggestion in suggestions) {
                     // Skip when the abbreviation, or a non-empty flag, is already taken.
-                    if (!expressionsSourceProject.Any(builder => builder.Abbr == suggestion.abbr
-                        || (!string.IsNullOrEmpty(suggestion.flag) && builder.Flag == suggestion.flag))) {
+                    if (!expressionsSourceProject.Any(builder => builder.Abbr == suggestion.Abbr
+                        || (!string.IsNullOrEmpty(suggestion.Flag) && builder.Flag == suggestion.Flag))) {
                         expressionsSourceProject.Add(new ExpressionBuilder(suggestion));
                     }
                 }

@@ -522,6 +522,36 @@ namespace OpenUtau.Core.Doc {
         string? Flag,
         ImmutableArray<string> Options,
         bool SkipOutputIfDefault) {
+        public static ExpressionDescriptorDoc CreateCurve(string name, string abbr, float min, float max, float defaultValue) =>
+            new ExpressionDescriptorDoc(
+                Name: name,
+                Abbr: abbr,
+                Type: UExpressionType.Curve,
+                Min: min,
+                Max: max,
+                DefaultValue: defaultValue,
+                CustomDefaultValue: defaultValue,
+                IsFlag: false,
+                Flag: string.Empty,
+                Options: ImmutableArray<string>.Empty,
+                SkipOutputIfDefault: false);
+
+        public static ExpressionDescriptorDoc CreateNumerical(string name, string abbr, float min, float max, float defaultValue, string flag = "") {
+            float clampedDefault = Math.Clamp(defaultValue, min, max);
+            return new ExpressionDescriptorDoc(
+                Name: name,
+                Abbr: abbr.ToLower(),
+                Type: UExpressionType.Numerical,
+                Min: min,
+                Max: max,
+                DefaultValue: clampedDefault,
+                CustomDefaultValue: clampedDefault,
+                IsFlag: !string.IsNullOrEmpty(flag),
+                Flag: flag,
+                Options: ImmutableArray<string>.Empty,
+                SkipOutputIfDefault: false);
+        }
+
         public override string ToString() => $"{Abbr.ToUpper()}: {Name}";
     }
 

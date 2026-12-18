@@ -123,7 +123,7 @@ namespace OpenUtau.Core.Render {
         bool SupportsRenderPitch => false;
         bool SupportsRealCurve => false;
         bool SupportsPhonemeEnvelope => true;
-        bool SupportsExpression(UExpressionDescriptor descriptor);
+        bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor);
         RenderResult Layout(RenderPhrase phrase);
 
         /// <summary>
@@ -172,7 +172,7 @@ namespace OpenUtau.Core.Render {
         List<RenderRealCurveResult> LoadRenderedRealCurves(RenderPhrase phrase) { return new List<RenderRealCurveResult>(0);}
         void ScheduleRealCurveRefresh(UProject project, UVoicePart part, UCommand command) { }
         void ScheduleRealCurveRefresh(Doc.ProjectDoc doc, Guid partId, UCommand command) { }
-        UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings);
+        Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings);
 
         /// <summary>
         /// The renderer id whose expression graphs this renderer uses: its own by default.
