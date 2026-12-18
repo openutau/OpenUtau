@@ -174,7 +174,12 @@ namespace OpenUtau.Core {
                 if (File.Exists(oldBuiltin)) {
                     File.Delete(oldBuiltin);
                 }
-                SearchPluginInternal(PathManager.Inst.PluginsPath, files);
+                // Packages may ship plugin assemblies too, and then installing a package is enough:
+                // the same scan, the same menu, the same rules. See PluginSources.
+                foreach (var directory in PluginSources.Directories(
+                             PathManager.Inst.PluginsPath, PathManager.Inst.DependencyPath)) {
+                    files.AddRange(PluginSources.Assemblies(directory));
+                }
             } catch (Exception e) {
                 Log.Error(e, "Failed to search plugins.");
             }
@@ -235,17 +240,6 @@ namespace OpenUtau.Core {
                 if (track.Phonemizer is Js.JsPhonemizer && PhonemizerFactory.Get(track.Phonemizer.Id) is PhonemizerFactory factory) {
                     track.Phonemizer = factory.Create();
                 }
-            }
-        }
-
-        private void SearchPluginInternal(string path, List<string> result) {
-            if (Directory.EnumerateFiles(path, "plugin.txt", SearchOption.TopDirectoryOnly).Any()) {
-                return;
-            }
-            result.AddRange(Directory.EnumerateFiles(path, "*.dll", SearchOption.TopDirectoryOnly));
-            var directories = Directory.EnumerateDirectories(path, "*", SearchOption.TopDirectoryOnly);
-            foreach (var directory in directories) {
-                SearchPluginInternal(directory, result);
             }
         }
 
