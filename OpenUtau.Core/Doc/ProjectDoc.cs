@@ -390,6 +390,23 @@ namespace OpenUtau.Core.Doc {
             }
             return null;
         }
+
+        public VoicePartDoc WithMaskedCurve(string abbr, MaskedCurveDoc? curve) {
+            int idx = -1;
+            for (int i = 0; i < MaskedCurves.Length; i++) {
+                if (MaskedCurves[i].Abbr == abbr) {
+                    idx = i;
+                    break;
+                }
+            }
+            if (curve == null || curve.IsEmpty) {
+                return idx >= 0 ? this with { MaskedCurves = MaskedCurves.RemoveAt(idx) } : this;
+            }
+            var normalized = curve.Abbr == abbr ? curve : curve with { Abbr = abbr };
+            return idx >= 0
+                ? this with { MaskedCurves = MaskedCurves.SetItem(idx, normalized) }
+                : this with { MaskedCurves = MaskedCurves.Add(normalized) };
+        }
     }
 
     public sealed record WavePartDoc(
@@ -849,6 +866,118 @@ namespace OpenUtau.Core.Doc {
                 ? run.Ys[i]
                 : (float)(run.Ys[i] + (pos - i) * (run.Ys[i + 1] - run.Ys[i]));
             return true;
+        }
+
+        public static int Snap(double tick) => (int)Math.Round(tick / CurveDoc.Interval) * CurveDoc.Interval;
+
+        public static MaskedCurveDoc WithLine(string abbr, MaskedCurveDoc? existing, int x0, float y0, int x1, float y1) {
+            x0 = Snap(x0);
+            x1 = Snap(x1);
+            if (x1 < x0) {
+                (x0, y0, x1, y1) = (x1, y1, x0, y0);
+            }
+            var steps = ToSteps(existing);
+            for (int x = x0; x <= x1; x += CurveDoc.Interval) {
+                steps[x] = x1 == x0 ? y1 : y0 + (y1 - y0) * (x - x0) / (float)(x1 - x0);
+            }
+            return FromSteps(abbr, steps);
+        }
+
+        public static MaskedCurveDoc WithValues(string abbr, MaskedCurveDoc? existing, IEnumerable<(int x, float y)> values) {
+            var steps = ToSteps(existing);
+            foreach (var (x, y) in values) {
+                steps[Snap(x)] = y;
+            }
+            return FromSteps(abbr, steps);
+        }
+
+        public static MaskedCurveDoc WithCleared(string abbr, MaskedCurveDoc? existing, int x0, int x1) {
+            if (existing == null || existing.IsEmpty) {
+                return new MaskedCurveDoc(abbr, ImmutableArray<MaskedRunDoc>.Empty);
+            }
+            var steps = ToSteps(existing);
+            RemoveRange(steps, x0, x1);
+            return FromSteps(abbr, steps);
+        }
+
+        public static MaskedCurveDoc WithClearedAndValues(
+            string abbr,
+            MaskedCurveDoc? existing,
+            IEnumerable<(int from, int to)> cleared,
+            IEnumerable<(int x, float y)> values) {
+            var steps = ToSteps(existing);
+            foreach (var (from, to) in cleared) {
+                RemoveRange(steps, from, to);
+            }
+            foreach (var (x, y) in values) {
+                steps[Snap(x)] = y;
+            }
+            return FromSteps(abbr, steps);
+        }
+
+        private static SortedDictionary<int, float> ToSteps(MaskedCurveDoc? existing) {
+            var steps = new SortedDictionary<int, float>();
+            if (existing == null || existing.Runs.IsDefaultOrEmpty) {
+                return steps;
+            }
+            for (int r = 0; r < existing.Runs.Length; r++) {
+                var run = existing.Runs[r];
+                if (run.Ys.IsDefaultOrEmpty) {
+                    continue;
+                }
+                for (int i = 0; i < run.Ys.Length; i++) {
+                    steps[run.X + i * CurveDoc.Interval] = run.Ys[i];
+                }
+            }
+            return steps;
+        }
+
+        private static void RemoveRange(SortedDictionary<int, float> steps, int x0, int x1) {
+            x0 = Snap(x0);
+            x1 = Snap(x1);
+            if (x1 < x0) {
+                (x0, x1) = (x1, x0);
+            }
+            if (steps.Count == 0) {
+                return;
+            }
+            var toRemove = new List<int>();
+            foreach (var x in steps.Keys) {
+                if (x > x1) {
+                    break;
+                }
+                if (x >= x0) {
+                    toRemove.Add(x);
+                }
+            }
+            for (int i = 0; i < toRemove.Count; i++) {
+                steps.Remove(toRemove[i]);
+            }
+        }
+
+        private static MaskedCurveDoc FromSteps(string abbr, SortedDictionary<int, float> steps) {
+            if (steps.Count == 0) {
+                return new MaskedCurveDoc(abbr, ImmutableArray<MaskedRunDoc>.Empty);
+            }
+            var runs = ImmutableArray.CreateBuilder<MaskedRunDoc>();
+            int runStart = 0;
+            bool hasRun = false;
+            var values = ImmutableArray.CreateBuilder<float>();
+            foreach (var (x, y) in steps) {
+                if (!hasRun || x != runStart + values.Count * CurveDoc.Interval) {
+                    if (hasRun) {
+                        runs.Add(new MaskedRunDoc(runStart, values.ToImmutable()));
+                        values.Clear();
+                    }
+                    runStart = x;
+                    hasRun = true;
+                }
+                values.Add(y);
+            }
+            if (hasRun) {
+                runs.Add(new MaskedRunDoc(runStart, values.ToImmutable()));
+            }
+            return new MaskedCurveDoc(abbr, runs.ToImmutable());
         }
     }
 }

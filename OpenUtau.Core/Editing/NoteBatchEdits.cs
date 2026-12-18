@@ -730,39 +730,9 @@ namespace OpenUtau.Core.Editing {
                         : updated with { Curves = updated.Curves.Add(nextCurve) };
                 }
                 if (cleared.Count > 0 && current.TryGetExpression(Format.Ustx.RPIT, out _)) {
-                    var existingMasked = vp.FindMaskedCurve(Format.Ustx.RPIT);
-                    var curve = new UMaskedCurve(Format.Ustx.RPIT);
-                    if (existingMasked != null) {
-                        for (int i = 0; i < existingMasked.Runs.Length; i++) {
-                            curve.runs.Add(new UMaskedRun {
-                                x = existingMasked.Runs[i].X,
-                                ys = existingMasked.Runs[i].Ys.ToArray(),
-                            });
-                        }
-                    }
-                    foreach (var (from, to) in cleared) {
-                        curve.Clear(from, to);
-                    }
-                    curve.SetValues(rendered);
-                    var nextMasked = new MaskedCurveDoc(
-                        curve.abbr,
-                        curve.runs.Select(r => new MaskedRunDoc(r.x, r.ys.ToImmutableArray())).ToImmutableArray());
-                    int idx = -1;
-                    for (int i = 0; i < updated.MaskedCurves.Length; i++) {
-                        if (updated.MaskedCurves[i].Abbr == Format.Ustx.RPIT) {
-                            idx = i;
-                            break;
-                        }
-                    }
-                    if (nextMasked.IsEmpty) {
-                        if (idx >= 0) {
-                            updated = updated with { MaskedCurves = updated.MaskedCurves.RemoveAt(idx) };
-                        }
-                    } else if (idx >= 0) {
-                        updated = updated with { MaskedCurves = updated.MaskedCurves.SetItem(idx, nextMasked) };
-                    } else {
-                        updated = updated with { MaskedCurves = updated.MaskedCurves.Add(nextMasked) };
-                    }
+                    var nextMasked = MaskedCurveDoc.WithClearedAndValues(
+                        Format.Ustx.RPIT, vp.FindMaskedCurve(Format.Ustx.RPIT), cleared, rendered);
+                    updated = updated.WithMaskedCurve(Format.Ustx.RPIT, nextMasked);
                 }
                 return updated;
             });
@@ -809,8 +779,8 @@ namespace OpenUtau.Core.Editing {
                         last++;
                     }
                     int k = i;
-                    int first = (int)Math.Ceiling((offset + result.ticks[i]) / UMaskedCurve.interval) * UMaskedCurve.interval;
-                    for (int x = first; x <= offset + result.ticks[last]; x += UMaskedCurve.interval) {
+                    int first = (int)Math.Ceiling((offset + result.ticks[i]) / CurveDoc.Interval) * CurveDoc.Interval;
+                    for (int x = first; x <= offset + result.ticks[last]; x += CurveDoc.Interval) {
                         double tick = x - offset;
                         while (k < last && result.ticks[k + 1] <= tick) {
                             k++;
