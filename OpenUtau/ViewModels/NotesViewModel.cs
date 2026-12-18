@@ -1355,7 +1355,7 @@ namespace OpenUtau.App.ViewModels {
             if (doc.TryGetTrackExpression(partDoc.TrackNo, expKey, out var descDoc)) {
                 // Masked curves are for expression graphs, which read them whatever the renderer.
                 return descDoc.Type == UExpressionType.MaskedCurve
-                    || renderer.SupportsExpression(MutableProjectBridge.ToMutable(descDoc));
+                    || Renderers.SupportsExpression(renderer, descDoc);
             }
             return true;
         }

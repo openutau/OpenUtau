@@ -404,10 +404,6 @@ namespace OpenUtau.Core {
             }
         }
 
-        public void Play(UProject project, int tick, int endTick = -1, int trackNo = -1) {
-            Play(ResolveProjectDoc(project), tick, endTick, trackNo);
-        }
-
         public void Play(Doc.ProjectDoc doc, int tick, int endTick = -1, int trackNo = -1) {
             playbackEndTick = endTick == -1 ? doc.EndTick : endTick;
             if (AudioOutput.PlaybackState == PlaybackState.Paused) {
@@ -475,12 +471,6 @@ namespace OpenUtau.Core {
         public void CancelAllRenders() {
             try { renderCancellation?.Cancel(); } catch (ObjectDisposedException) { }
             try { exportCancellation?.Cancel(); } catch (ObjectDisposedException) { }
-        }
-
-        private static Doc.ProjectDoc ResolveProjectDoc(UProject project) {
-            return Execution.AppSession.Current.DocStore.TryGetForProject(project, out var doc)
-                ? doc
-                : Doc.MutableProjectBridge.FromMutable(project);
         }
 
         private async Task RenderAsync(Doc.ProjectDoc doc, int tick, int endTick, int trackNo) {
@@ -574,9 +564,6 @@ namespace OpenUtau.Core {
         }
 
         // Exporting mixdown
-        public Task RenderMixdown(UProject project, string exportPath, int startTick = 0, int endTick = -1) =>
-            RenderMixdown(ResolveProjectDoc(project), exportPath, startTick, endTick);
-
         public async Task RenderMixdown(Doc.ProjectDoc doc, string exportPath, int startTick = 0, int endTick = -1) {
             try {
                 var cts = Execution.WorkLanes.SwapCancellation(ref exportCancellation);
@@ -606,9 +593,6 @@ namespace OpenUtau.Core {
         }
 
         // Exporting each tracks
-        public Task RenderToFiles(UProject project, string exportPath, int startTick = 0, int endTick = -1) =>
-            RenderToFiles(ResolveProjectDoc(project), exportPath, startTick, endTick);
-
         public async Task RenderToFiles(Doc.ProjectDoc doc, string exportPath, int startTick = 0, int endTick = -1) {
             string file = "";
             try {

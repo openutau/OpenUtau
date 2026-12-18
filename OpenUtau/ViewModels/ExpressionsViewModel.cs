@@ -46,6 +46,15 @@ namespace OpenUtau.App.ViewModels {
             SkipOutputIfDefault = descriptor.skipOutputIfDefault;
         }
 
+        public ExpressionBuilder(Core.Doc.ExpressionDescriptorDoc descriptor)
+            : this(descriptor.Name, descriptor.Abbr, descriptor.Min, descriptor.Max, descriptor.IsFlag, descriptor.Flag ?? string.Empty,
+                  descriptor.Options.IsDefaultOrEmpty ? string.Empty : string.Join(',', descriptor.Options)) {
+            ExpressionType = (int)descriptor.Type;
+            DefaultValue = descriptor.DefaultValue;
+            CustomeDefaultValue = descriptor.CustomDefaultValue;
+            SkipOutputIfDefault = descriptor.SkipOutputIfDefault;
+        }
+
         public ExpressionBuilder()
             : this("new expression", string.Empty, 0, 100, false, string.Empty, string.Empty) {
         }
@@ -164,12 +173,12 @@ namespace OpenUtau.App.ViewModels {
             selectexpressions = new ObservableCollection<ExpressionBuilder>();
             expressionsSourceProject = new ObservableCollectionExtended<ExpressionBuilder>();
             var doc = DocManager.Inst.ProjectDoc;
-            expressionsSourceProject.AddRange(doc.Expressions.Select(pair => new ExpressionBuilder(Core.Doc.MutableProjectBridge.ToMutable(pair.Value))));
+            expressionsSourceProject.AddRange(doc.Expressions.Select(pair => new ExpressionBuilder(pair.Value)));
             expressionsSourceTrack = new ObservableCollectionExtended<ExpressionBuilder>();
             if (trackId is Guid tid && doc.TryGetTrack(tid, out var trackDoc)) {
                 IsSwitchVisible = true;
                 this.trackId = tid;
-                expressionsSourceTrack.AddRange(trackDoc.TrackExpressions.Select(d => new ExpressionBuilder(Core.Doc.MutableProjectBridge.ToMutable(d))));
+                expressionsSourceTrack.AddRange(trackDoc.TrackExpressions.Select(d => new ExpressionBuilder(d)));
             }
             expressionsSourceProject.ToObservableChangeSet()
                 .Bind(out expressions)

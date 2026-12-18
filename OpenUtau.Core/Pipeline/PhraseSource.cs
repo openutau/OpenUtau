@@ -748,7 +748,7 @@ namespace OpenUtau.Core.Pipeline {
             Wavtool = wavtool;
             ClassicSinger = singer as ClassicSinger;
             ModpSupported = doc.TryGetTrackExpression(track.TrackNo, Format.Ustx.MODP, out var modpDoc)
-                && renderer.SupportsExpression(MutableProjectBridge.ToMutable(modpDoc));
+                && Renderers.SupportsExpression(renderer, modpDoc);
             XsyAvailable = part.Curves.Any(c => c.Abbr == Format.Ustx.XSY);
 
             Notes = new NoteSource[part.Notes.Length];

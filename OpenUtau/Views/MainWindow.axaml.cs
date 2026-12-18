@@ -2252,7 +2252,7 @@ namespace OpenUtau.App.Views {
                         curve.Abbr.Substring(2).All(char.IsDigit)) {
                         continue;
                     }
-                    if (renderer?.SupportsExpression(Core.Doc.MutableProjectBridge.ToMutable(desc)) == true) {
+                    if (Core.Render.Renderers.SupportsExpression(renderer, desc)) {
                         continue;
                     }
                     if (curve.Abbr == Ustx.DYN || curve.Abbr == Ustx.PITD || curve.Abbr == Ustx.TENC ||

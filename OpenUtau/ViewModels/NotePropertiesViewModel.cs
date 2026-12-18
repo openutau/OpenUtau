@@ -262,8 +262,7 @@ namespace OpenUtau.App.ViewModels {
                         if (!seenAbbrs.Add(descDoc.Abbr)) {
                             return;
                         }
-                        var uDesc = MutableProjectBridge.ToMutable(descDoc);
-                        if (!renderer.SupportsExpression(uDesc)) {
+                        if (!Renderers.SupportsExpression(renderer, descDoc)) {
                             return;
                         }
                         if (descDoc.Type is UExpressionType.Numerical or UExpressionType.Options) {
