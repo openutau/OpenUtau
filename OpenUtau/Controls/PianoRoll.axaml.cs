@@ -1272,12 +1272,11 @@ namespace OpenUtau.App.Controls {
             }
             var doc = DocManager.Inst.ProjectDoc;
             if (notesVm.PartId is not Guid partId || !doc.TryGetVoicePart(partId, out var partDoc) ||
-                !doc.TryGetTrackExpression(partDoc.TrackNo, notesVm.PrimaryKey, out var descDoc)) {
+                !doc.TryGetTrackExpression(partDoc.TrackNo, notesVm.PrimaryKey, out var descriptor)) {
                 return;
             }
-            var descriptor = Core.Doc.MutableProjectBridge.ToMutable(descDoc);
             if (point.Properties.IsLeftButtonPressed) {
-                if (descriptor.type == UExpressionType.Curve) {
+                if (descriptor.Type == UExpressionType.Curve) {
                     switch (ViewModel.CurveViewModel.CurveTool) {
                         case CurveTools.CurveSelectTool:
                             editState = new CurveSelectionState(control, ViewModel, this, descriptor);
@@ -1315,7 +1314,7 @@ namespace OpenUtau.App.Controls {
                 }
                 Cursor = null;
             } else if (point.Properties.IsRightButtonPressed) {
-                if (descriptor.type == UExpressionType.Curve && ViewModel.CurveViewModel.CurveTool == CurveTools.CurveSelectTool) {
+                if (descriptor.Type == UExpressionType.Curve && ViewModel.CurveViewModel.CurveTool == CurveTools.CurveSelectTool) {
                     ViewModel.CurveViewModel.ClearSelect();
                 } else {
                     ViewModel.CurveViewModel.ClearSelect();

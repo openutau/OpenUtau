@@ -1162,10 +1162,16 @@ namespace OpenUtau.App.ViewModels {
             DocManager.Inst.EndUndoGroup();
         }
 
-        private string? activeCurvePreviewKey;
-        private UCurve? activeCurvePreview;
+        public sealed record CurvePreview(
+            IReadOnlyList<int> Xs,
+            IReadOnlyList<int> Ys,
+            IReadOnlyList<int>? RealXs = null,
+            IReadOnlyList<int>? RealYs = null);
 
-        public void SetActiveCurvePreview(string key, UCurve curve) {
+        private string? activeCurvePreviewKey;
+        private CurvePreview? activeCurvePreview;
+
+        public void SetActiveCurvePreview(string key, CurvePreview curve) {
             activeCurvePreviewKey = key;
             activeCurvePreview = curve;
         }
@@ -1175,7 +1181,7 @@ namespace OpenUtau.App.ViewModels {
             activeCurvePreview = null;
         }
 
-        public bool TryGetActiveCurvePreview(string key, out UCurve? curve) {
+        public bool TryGetActiveCurvePreview(string key, out CurvePreview? curve) {
             if (activeCurvePreview != null && activeCurvePreviewKey == key) {
                 curve = activeCurvePreview;
                 return true;

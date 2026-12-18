@@ -857,9 +857,10 @@ namespace OpenUtau.App.Views {
     /// </summary>
     sealed class CurveStrokeBuffer {
         private readonly Guid partId;
-        private readonly UExpressionDescriptor descriptor;
+        private readonly ExpressionDescriptorDoc descriptor;
         private readonly string key;
-        private readonly UCurve preview;
+        private readonly List<int> xs;
+        private readonly List<int> ys;
         private readonly NotesViewModel notesVm;
         private readonly Control control;
         private bool dirty;
@@ -868,20 +869,26 @@ namespace OpenUtau.App.Views {
                 NotesViewModel notesVm,
                 Control control,
                 Guid partId,
-                UExpressionDescriptor descriptor,
+                ExpressionDescriptorDoc descriptor,
                 string key) {
             this.notesVm = notesVm;
             this.control = control;
             this.partId = partId;
             this.descriptor = descriptor;
             this.key = key;
-            preview = new UCurve(descriptor);
+            IReadOnlyList<int>? realXs = null;
+            IReadOnlyList<int>? realYs = null;
             if (DocManager.Inst.ProjectDoc.TryGetVoicePart(partId, out var partDoc) &&
                 partDoc.FindCurve(key) is { } existing) {
-                preview.xs = existing.Xs.ToList();
-                preview.ys = existing.Ys.ToList();
+                xs = existing.Xs.ToList();
+                ys = existing.Ys.ToList();
+                realXs = existing.RealXs.IsDefault ? null : existing.RealXs;
+                realYs = existing.RealYs.IsDefault ? null : existing.RealYs;
+            } else {
+                xs = new List<int>();
+                ys = new List<int>();
             }
-            notesVm.SetActiveCurvePreview(key, preview);
+            notesVm.SetActiveCurvePreview(key, new NotesViewModel.CurvePreview(xs, ys, realXs, realYs));
         }
 
         public void AddSegment(int x, double y, int lastX, double lastY) {
@@ -895,9 +902,9 @@ namespace OpenUtau.App.Views {
             if (!SetCurveCommand.ClipToDuration(partDoc.Duration, ref x0, ref y0, ref x1, ref y1)) {
                 return;
             }
-            int clampedY0 = (int)Math.Clamp(Math.Round(y0), descriptor.min, descriptor.max);
-            int clampedY1 = (int)Math.Clamp(Math.Round(y1), descriptor.min, descriptor.max);
-            preview.Set(x1, clampedY1, x0, clampedY0);
+            int clampedY0 = (int)Math.Clamp(Math.Round(y0), descriptor.Min, descriptor.Max);
+            int clampedY1 = (int)Math.Clamp(Math.Round(y1), descriptor.Min, descriptor.Max);
+            CurveDoc.ApplySegment(xs, ys, x1, clampedY1, x0, clampedY0, (int)descriptor.DefaultValue);
             dirty = true;
             control.InvalidateVisual();
         }
@@ -908,10 +915,10 @@ namespace OpenUtau.App.Views {
                 control.InvalidateVisual();
                 return;
             }
-            preview.Simplify();
+            var (simplifiedXs, simplifiedYs) = CurveDoc.SimplifyToArrays(xs, ys, descriptor.Min, descriptor.Max);
             DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(
                 partId, key,
-                preview.xs.ToArray(), preview.ys.ToArray()));
+                simplifiedXs, simplifiedYs));
         }
     }
 
@@ -919,7 +926,7 @@ namespace OpenUtau.App.Views {
         public override bool UsesIntermediatePoints => true;
         private Point firstPoint;
         private Point lastPoint;
-        private UExpressionDescriptor? descriptor;
+        private ExpressionDescriptorDoc? descriptor;
         private readonly USinger? singer;
         private double startValue = 0;
         private bool shiftWasHeld = false;
@@ -930,7 +937,7 @@ namespace OpenUtau.App.Views {
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UExpressionDescriptor descriptor) : base(control, vm, valueTip) {
+            ExpressionDescriptorDoc descriptor) : base(control, vm, valueTip) {
             var notesVm = vm.NotesViewModel;
             var doc = DocManager.Inst.ProjectDoc;
             if (notesVm.PartId is Guid partId && doc.TryGetVoicePart(partId, out var partDoc) &&
@@ -946,7 +953,7 @@ namespace OpenUtau.App.Views {
             lastPoint = point;
             startValue = 0;
             var notesVm = vm.NotesViewModel;
-            if (descriptor?.type == UExpressionType.Curve && notesVm.PartId is Guid pid) {
+            if (descriptor?.Type == UExpressionType.Curve && notesVm.PartId is Guid pid) {
                 strokeBuffer = new CurveStrokeBuffer(notesVm, control, pid, descriptor, notesVm.PrimaryKey);
             }
         }
@@ -959,30 +966,30 @@ namespace OpenUtau.App.Views {
             if (descriptor == null) {
                 return;
             }
-            if (descriptor.type == UExpressionType.MaskedCurve) {
+            if (descriptor.Type == UExpressionType.MaskedCurve) {
                 UpdateCurveExp(pointer, point, masked: true);
-            } else if (descriptor.type != UExpressionType.Curve) {
+            } else if (descriptor.Type != UExpressionType.Curve) {
                 UpdatePhonemeExp(pointer, point);
             } else {
                 UpdateCurveExp(pointer, point);
             }
-            bool typeOptions = descriptor.type == UExpressionType.Options;
-            double viewMax = descriptor.max + (typeOptions ? 1 : 0);
+            bool typeOptions = descriptor.Type == UExpressionType.Options;
+            double viewMax = descriptor.Max + (typeOptions ? 1 : 0);
             double displayValue;
             if (shiftHeld) {
                 displayValue = startValue;
             } else {
-                displayValue = descriptor.min + (viewMax - descriptor.min) * (1 - point.Y / control.Bounds.Height);
-                displayValue = Math.Max(descriptor.min, Math.Min(descriptor.max, displayValue));
+                displayValue = descriptor.Min + (viewMax - descriptor.Min) * (1 - point.Y / control.Bounds.Height);
+                displayValue = Math.Max(descriptor.Min, Math.Min(descriptor.Max, displayValue));
             }
             string valueTipText = string.Empty;
             if (typeOptions) {
                 int index = (int)displayValue;
-                if (index >= 0 && index < descriptor.options.Length) {
-                    var value = string.IsNullOrWhiteSpace(descriptor.options[index]) ? "(Default)" : descriptor.options[index];
-                    if (descriptor.abbr == Ustx.CLR && singer is ClassicSinger classicSinger) {
+                if (!descriptor.Options.IsDefault && index >= 0 && index < descriptor.Options.Length) {
+                    var value = string.IsNullOrWhiteSpace(descriptor.Options[index]) ? "(Default)" : descriptor.Options[index];
+                    if (descriptor.Abbr == Ustx.CLR && singer is ClassicSinger classicSinger) {
                         var subbanks = classicSinger.Subbanks
-                            .Where(bank => bank.Color == descriptor.options[index])
+                            .Where(bank => bank.Color == descriptor.Options[index])
                             .OrderBy(bank => bank.toneSet.FirstOrDefault());
                         if (subbanks.Count() > 1) {
                             var low = string.IsNullOrWhiteSpace(subbanks.First().Prefix) ? subbanks.First().Suffix : subbanks.First().Prefix;
@@ -1030,10 +1037,10 @@ namespace OpenUtau.App.Views {
             }
             string key = notesVm.PrimaryKey;
             var hits = notesVm.HitTest.HitTestExpRange(p1, p2);
-            double viewMax = descriptor.max + (descriptor.type == UExpressionType.Options ? 1 : 0);
+            double viewMax = descriptor.Max + (descriptor.Type == UExpressionType.Options ? 1 : 0);
             if (shiftHeld != shiftWasHeld) {
-                startValue = descriptor.min + (viewMax - descriptor.min) * (1 - point.Y / control.Bounds.Height);
-                startValue = Math.Max(descriptor.min, Math.Min(descriptor.max, startValue));
+                startValue = descriptor.Min + (viewMax - descriptor.Min) * (1 - point.Y / control.Bounds.Height);
+                startValue = Math.Max(descriptor.Min, Math.Min(descriptor.Max, startValue));
             }
             foreach (var hit in hits) {
                 if (hit.PhonemeDoc == null || hit.NoteDoc == null) {
@@ -1044,8 +1051,8 @@ namespace OpenUtau.App.Views {
                 }
                 var valuePoint = notesVm.TickToneToPoint(hit.NoteDoc.Position + hit.PhonemeDoc.Position, 0);
                 double y = Lerp(p1, p2, valuePoint.X);
-                double newValue = descriptor.min + (viewMax - descriptor.min) * (1 - y / control.Bounds.Height);
-                newValue = Math.Max(descriptor.min, Math.Min(descriptor.max, newValue));
+                double newValue = descriptor.Min + (viewMax - descriptor.Min) * (1 - y / control.Bounds.Height);
+                newValue = Math.Max(descriptor.Min, Math.Min(descriptor.Max, newValue));
 
                 float value = hit.PhonemeDoc.GetExpression(doc, trackDoc, partDoc, layout, key).Value;
                 double finalValue = shiftHeld ? startValue : newValue;
@@ -1064,7 +1071,7 @@ namespace OpenUtau.App.Views {
             }
             // Masked curves keep fractional values; curves round to integers.
             double Value(Point p) {
-                double value = descriptor.min + (descriptor.max - descriptor.min) * (1 - p.Y / control.Bounds.Height);
+                double value = descriptor.Min + (descriptor.Max - descriptor.Min) * (1 - p.Y / control.Bounds.Height);
                 return masked ? value : Math.Round(value);
             }
             int lastX = notesVm.PointToTick(lastPoint);
@@ -1099,7 +1106,7 @@ namespace OpenUtau.App.Views {
     class ExpResetValueState : NoteEditState {
         public override bool UsesIntermediatePoints => true;
         private Point lastPoint;
-        private UExpressionDescriptor? descriptor;
+        private ExpressionDescriptorDoc? descriptor;
         private CurveStrokeBuffer? strokeBuffer;
         public override MouseButton MouseButton => mouseButton;
         private MouseButton mouseButton;
@@ -1109,7 +1116,7 @@ namespace OpenUtau.App.Views {
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UExpressionDescriptor descriptor,
+            ExpressionDescriptorDoc descriptor,
             MouseButton mouseButton = MouseButton.Right) : base(control, vm, valueTip) {
             this.descriptor = descriptor;
             this.mouseButton = mouseButton;
@@ -1118,7 +1125,7 @@ namespace OpenUtau.App.Views {
             base.Begin(pointer, point);
             lastPoint = point;
             var notesVm = vm.NotesViewModel;
-            if (descriptor?.type == UExpressionType.Curve && notesVm.PartId is Guid pid) {
+            if (descriptor?.Type == UExpressionType.Curve && notesVm.PartId is Guid pid) {
                 strokeBuffer = new CurveStrokeBuffer(notesVm, control, pid, descriptor, notesVm.PrimaryKey);
             }
         }
@@ -1131,7 +1138,7 @@ namespace OpenUtau.App.Views {
             if (descriptor == null) {
                 return;
             }
-            if (descriptor.type == UExpressionType.MaskedCurve) {
+            if (descriptor.Type == UExpressionType.MaskedCurve) {
                 // Erasing removes the values: a masked curve has no default to reset to.
                 var notesVm = vm.NotesViewModel;
                 if (notesVm.Part != null) {
@@ -1141,7 +1148,7 @@ namespace OpenUtau.App.Views {
                 lastPoint = point;
                 return;
             }
-            if (descriptor.type != UExpressionType.Curve) {
+            if (descriptor.Type != UExpressionType.Curve) {
                 ResetPhonemeExp(pointer, point);
             } else {
                 ResetCurveExp(pointer, point);
@@ -1185,11 +1192,11 @@ namespace OpenUtau.App.Views {
             int x = notesVm.PointToTick(point);
             if (descriptor != null && notesVm.PartId is Guid partId) {
                 if (strokeBuffer != null) {
-                    strokeBuffer.AddSegment(x, descriptor.defaultValue, lastX, descriptor.defaultValue);
+                    strokeBuffer.AddSegment(x, descriptor.DefaultValue, lastX, descriptor.DefaultValue);
                 } else {
                     DocManager.Inst.ExecuteCmd(new SetCurveCommand(
                         partId, notesVm.PrimaryKey,
-                        x, (int)descriptor.defaultValue, lastX, (int)descriptor.defaultValue, withinPart: true));
+                        x, (int)descriptor.DefaultValue, lastX, (int)descriptor.DefaultValue, withinPart: true));
                 }
             }
         }
@@ -1198,14 +1205,14 @@ namespace OpenUtau.App.Views {
     class CurveSelectionState : NoteEditState {
         private int startTick;
         private int? endTick;
-        private UExpressionDescriptor? descriptor;
+        private ExpressionDescriptorDoc? descriptor;
         protected override bool ShowValueTip => false;
 
         public CurveSelectionState(
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UExpressionDescriptor descriptor) : base(control, vm, valueTip) {
+            ExpressionDescriptorDoc descriptor) : base(control, vm, valueTip) {
             this.descriptor = descriptor;
         }
         public override void Begin(IPointer pointer, Point point) {
@@ -1226,7 +1233,8 @@ namespace OpenUtau.App.Views {
         }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            if (descriptor == null || notesVm.Part == null) {
+            if (descriptor == null || notesVm.PartId is not Guid partId ||
+                !DocManager.Inst.ProjectDoc.TryGetVoicePart(partId, out var partDoc)) {
                 return;
             }
             int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / notesVm.SnapDiv;
@@ -1242,20 +1250,16 @@ namespace OpenUtau.App.Views {
             }
             // Only the open part's ticks can be selected; the lanes show the track around it too.
             int minTick = Math.Max(0, Math.Min(tick, startTick));
-            int maxTick = Math.Min(notesVm.Part.Duration, Math.Max(tick, startTick));
+            int maxTick = Math.Min(partDoc.Duration, Math.Max(tick, startTick));
             if (minTick >= maxTick) {
                 vm.CurveViewModel.ClearSelect();
                 return;
             }
-            if (notesVm.PartId is Guid partId &&
-                DocManager.Inst.ProjectDoc.TryGetVoicePart(partId, out var partDoc) &&
-                DocManager.Inst.ProjectDoc.TryGetTrackExpression(partDoc.TrackNo, descriptor.abbr, out var descDoc)) {
-                vm.CurveViewModel.Select(descDoc, minTick, maxTick, partDoc.FindCurve(descriptor.abbr));
-            }
+            vm.CurveViewModel.Select(descriptor, minTick, maxTick, partDoc.FindCurve(descriptor.Abbr));
         }
     }
     abstract class CurveTransformState : NoteEditState {
-        protected readonly UExpressionDescriptor descriptor;
+        protected readonly ExpressionDescriptorDoc descriptor;
         protected CurveSelection? initialSelection;
         protected string abbr = string.Empty;
 
@@ -1272,14 +1276,14 @@ namespace OpenUtau.App.Views {
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UExpressionDescriptor descriptor) : base(control, vm, valueTip) {
+            ExpressionDescriptorDoc descriptor) : base(control, vm, valueTip) {
             this.descriptor = descriptor;
         }
 
         public override void Begin(IPointer pointer, Point point) {
             base.Begin(pointer, point);
 
-            abbr = descriptor.abbr;
+            abbr = descriptor.Abbr;
 
             if (!vm.CurveViewModel.TryGetSelection(abbr, out var selection)) {
                 initialSelection = null;
@@ -1385,13 +1389,13 @@ namespace OpenUtau.App.Views {
             if (movedMaxTick < originalMinTick || originalMaxTick < movedMinTick) {
                 // The selection no longer overlaps its original range: clear the original range and
                 // overwrite the destination separately, leaving the curve in between untouched.
-                var (clearedXs, clearedYs) = UCurve.ReplaceRange(
+                var (clearedXs, clearedYs) = CurveDoc.ReplaceRange(
                     baseXs, baseYs, originalMinTick, originalMaxTick, Array.Empty<(int x, int y)>(), descriptor);
-                return UCurve.ReplaceRange(
+                return CurveDoc.ReplaceRange(
                     clearedXs, clearedYs, movedMinTick, movedMaxTick, points, descriptor);
             }
             // Clear both the original range and the destination range as one range.
-            return UCurve.ReplaceRange(
+            return CurveDoc.ReplaceRange(
                 baseXs, baseYs,
                 Math.Min(originalMinTick, movedMinTick), Math.Max(originalMaxTick, movedMaxTick),
                 points, descriptor);
@@ -1423,7 +1427,7 @@ namespace OpenUtau.App.Views {
             }
 
             return ClampY(Math.Round(
-                descriptor.min + (descriptor.max - descriptor.min) * (1 - point.Y / control.Bounds.Height)));
+                descriptor.Min + (descriptor.Max - descriptor.Min) * (1 - point.Y / control.Bounds.Height)));
         }
 
         protected int ClampTick(int tick) {
@@ -1431,7 +1435,7 @@ namespace OpenUtau.App.Views {
         }
 
         protected int ClampY(double y) {
-            return (int)Math.Round(Math.Clamp(y, descriptor.min, descriptor.max));
+            return (int)Math.Round(Math.Clamp(y, descriptor.Min, descriptor.Max));
         }
     }
 
@@ -1440,7 +1444,7 @@ namespace OpenUtau.App.Views {
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UExpressionDescriptor descriptor) : base(control, vm, valueTip, descriptor) {
+            ExpressionDescriptorDoc descriptor) : base(control, vm, valueTip, descriptor) {
         }
 
         protected override int TransformY(int x, int y, Point point) {
@@ -1457,7 +1461,7 @@ namespace OpenUtau.App.Views {
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UExpressionDescriptor descriptor) : base(control, vm, valueTip, descriptor) {
+            ExpressionDescriptorDoc descriptor) : base(control, vm, valueTip, descriptor) {
         }
 
         public override void Begin(IPointer pointer, Point point) {
@@ -1471,7 +1475,7 @@ namespace OpenUtau.App.Views {
             }
 
             int deltaY = PointToCurveValue(point) - PointToCurveValue(startPoint);
-            double range = descriptor.max - descriptor.min;
+            double range = descriptor.Max - descriptor.Min;
             if (range <= 0) {
                 return y;
             }
@@ -1506,7 +1510,7 @@ namespace OpenUtau.App.Views {
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UExpressionDescriptor descriptor) : base(control, vm, valueTip, descriptor) {
+            ExpressionDescriptorDoc descriptor) : base(control, vm, valueTip, descriptor) {
         }
 
         protected override int TransformX(int x, int y, Point point) {
@@ -1520,7 +1524,7 @@ namespace OpenUtau.App.Views {
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UExpressionDescriptor descriptor) : base(control, vm, valueTip, descriptor) {
+            ExpressionDescriptorDoc descriptor) : base(control, vm, valueTip, descriptor) {
         }
 
         protected override int TransformX(int x, int y, Point point) {

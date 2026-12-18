@@ -780,24 +780,97 @@ namespace OpenUtau.Core.Doc {
         }
 
         public (int[] Xs, int[] Ys) SimplifyToArrays(float min, float max) {
-            if (Xs.IsDefaultOrEmpty || Xs.Length < 3) {
-                return (Xs.IsDefault ? Array.Empty<int>() : Xs.ToArray(),
-                        Ys.IsDefault ? Array.Empty<int>() : Ys.ToArray());
+            if (Xs.IsDefaultOrEmpty) {
+                return (Array.Empty<int>(), Array.Empty<int>());
+            }
+            return SimplifyToArrays(Xs, Ys, min, max);
+        }
+
+        public static (int[] Xs, int[] Ys) SimplifyToArrays(IReadOnlyList<int> xs, IReadOnlyList<int> ys, float min, float max) {
+            if (xs.Count < 3) {
+                return (xs.ToArray(), ys.ToArray());
             }
             int first = 0;
-            int last = Xs.Length - 1;
+            int last = xs.Count - 1;
             var toKeep = new List<int> { first, last };
             double tolerance = Math.Min(5, (max - min) * 0.005);
-            SimplifyRange(Xs, Ys, first, last, tolerance, toKeep);
+            SimplifyRange(xs, ys, first, last, tolerance, toKeep);
             toKeep.Sort();
             var newXs = new int[toKeep.Count];
             var newYs = new int[toKeep.Count];
             for (int i = 0; i < toKeep.Count; i++) {
                 int idx = toKeep[i];
-                newXs[i] = Xs[idx];
-                newYs[i] = Ys[idx];
+                newXs[i] = xs[idx];
+                newYs[i] = ys[idx];
             }
             return (newXs, newYs);
+        }
+
+        public static (int[] xs, int[] ys) ReplaceRange(
+                IReadOnlyList<int> xs,
+                IReadOnlyList<int> ys,
+                int clearMinX,
+                int clearMaxX,
+                IEnumerable<(int x, int y)> points,
+                ExpressionDescriptorDoc descriptor) =>
+            ReplaceRange(xs, ys, clearMinX, clearMaxX, points, descriptor.DefaultValue, descriptor.Min, descriptor.Max);
+
+        public static (int[] xs, int[] ys) ReplaceRange(
+                IReadOnlyList<int> xs,
+                IReadOnlyList<int> ys,
+                int clearMinX,
+                int clearMaxX,
+                IEnumerable<(int x, int y)> points,
+                float defaultValue,
+                float min,
+                float max) {
+            var baseXs = xs as List<int> ?? xs.ToList();
+            var baseYs = ys as List<int> ?? ys.ToList();
+            int def = (int)defaultValue;
+            var newXs = new List<int>(xs.Count);
+            var newYs = new List<int>(ys.Count);
+            int leftIdx = -1;
+            int rightIdx = xs.Count;
+            for (int i = 0; i < xs.Count; i++) {
+                if (clearMinX <= xs[i] && xs[i] <= clearMaxX) {
+                    continue;
+                }
+                if (xs[i] < clearMinX) {
+                    leftIdx = i;
+                } else if (rightIdx == xs.Count) {
+                    rightIdx = i;
+                }
+                newXs.Add(xs[i]);
+                newYs.Add(ys[i]);
+            }
+
+            // A side without points still gets an anchor, so the edited points always
+            // return to the default value there (as UCurve.Set does).
+            var anchors = new List<int>();
+            int leftAnchor = clearMinX - Interval;
+            if (leftIdx < 0 || xs[leftIdx] < leftAnchor) {
+                if (leftIdx >= 0 && leftIdx == xs.Count - 1) {
+                    // The curve is at its default value after its last point. Keep it flat.
+                    anchors.Add(xs[leftIdx] + 1);
+                }
+                anchors.Add(leftAnchor);
+            }
+            int rightAnchor = clearMaxX + Interval;
+            if (rightIdx == xs.Count || rightAnchor < xs[rightIdx]) {
+                anchors.Add(rightAnchor);
+                if (rightIdx == 0 && xs.Count > 0) {
+                    // The curve is at its default value before its first point. Keep it flat.
+                    anchors.Add(xs[rightIdx] - 1);
+                }
+            }
+
+            foreach (int x in anchors) {
+                InsertList(newXs, newYs, x, SampleList(baseXs, baseYs, x, def));
+            }
+            foreach (var (x, y) in points) {
+                InsertList(newXs, newYs, x, (int)Math.Clamp(y, min, max));
+            }
+            return (newXs.ToArray(), newYs.ToArray());
         }
 
         private static int SampleList(List<int> xs, List<int> ys, int x, int defaultValue) {
@@ -834,7 +907,7 @@ namespace OpenUtau.Core.Doc {
             }
         }
 
-        private static void ApplySegment(List<int> xs, List<int> ys, int x, int y, int lastX, int lastY, int defaultValue) {
+        public static void ApplySegment(List<int> xs, List<int> ys, int x, int y, int lastX, int lastY, int defaultValue) {
             x = (int)Math.Round((float)x / Interval) * Interval;
             lastX = (int)Math.Round((float)lastX / Interval) * Interval;
             if (x == lastX) {
@@ -857,7 +930,7 @@ namespace OpenUtau.Core.Doc {
         }
 
         private static void SimplifyRange(
-                ImmutableArray<int> xs, ImmutableArray<int> ys, int first, int last, double tolerance, List<int> toKeep) {
+                IReadOnlyList<int> xs, IReadOnlyList<int> ys, int first, int last, double tolerance, List<int> toKeep) {
             double maxHeight = 0;
             int maxHeightIdx = 0;
             for (int index = first; index < last; index++) {
