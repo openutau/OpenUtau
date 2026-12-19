@@ -274,6 +274,76 @@ namespace OpenUtau.Core.Doc {
             return doc with { Tracks = doc.Tracks.SetItem(idx, updated) };
         }
 
+        /// <summary>
+        /// Copies the state that is edited without undo entries — where the project is saved and the
+        /// expression selectors — from <paramref name="current"/> into <paramref name="restored"/>, a
+        /// snapshot that undo, redo or a rolled-back gesture is about to publish. Without this,
+        /// restoring any snapshot would also revert those edits.
+        /// </summary>
+        public static ProjectDoc CarryOverNonUndoableState(ProjectDoc restored, ProjectDoc current) {
+            ArgumentNullException.ThrowIfNull(restored);
+            ArgumentNullException.ThrowIfNull(current);
+            if (ReferenceEquals(restored, current)) {
+                return restored;
+            }
+            var result = restored;
+            if (result.FilePath != current.FilePath || result.Saved != current.Saved ||
+                result.ExpPrimary != current.ExpPrimary || result.ExpSecondary != current.ExpSecondary ||
+                result.ExpSelectors != current.ExpSelectors) {
+                result = result with {
+                    FilePath = current.FilePath,
+                    Saved = current.Saved,
+                    ExpPrimary = current.ExpPrimary,
+                    ExpSecondary = current.ExpSecondary,
+                    ExpSelectors = current.ExpSelectors,
+                };
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// Sets each track's <see cref="TrackDoc.Muted"/>, whether it is silent: a soloed track plays,
+        /// a muted one doesn't, and while any track is soloed the others don't either.
+        /// </summary>
+        public static ProjectDoc RecomputeMuted(ProjectDoc doc) {
+            ArgumentNullException.ThrowIfNull(doc);
+            bool anySolo = false;
+            for (int i = 0; i < doc.Tracks.Length; i++) {
+                anySolo |= doc.Tracks[i].Solo;
+            }
+            ImmutableArray<TrackDoc>.Builder? builder = null;
+            for (int i = 0; i < doc.Tracks.Length; i++) {
+                var t = doc.Tracks[i];
+                bool muted = !t.Solo && (t.Mute || anySolo);
+                if (t.Muted != muted) {
+                    builder ??= doc.Tracks.ToBuilder();
+                    builder[i] = t with { Muted = muted };
+                }
+            }
+            return builder == null ? doc : doc with { Tracks = builder.MoveToImmutable() };
+        }
+
+        /// <summary>Sets Mute and Solo of the given tracks; tracks not in a map keep theirs.</summary>
+        public static ProjectDoc SetTracksMuteSolo(
+                ProjectDoc doc, IReadOnlyDictionary<Guid, bool>? mutes, IReadOnlyDictionary<Guid, bool>? solos) {
+            ArgumentNullException.ThrowIfNull(doc);
+            var result = doc;
+            for (int i = 0; i < doc.Tracks.Length; i++) {
+                var id = doc.Tracks[i].Id;
+                bool hasMute = mutes != null && mutes.ContainsKey(id);
+                bool hasSolo = solos != null && solos.ContainsKey(id);
+                if (!hasMute && !hasSolo) {
+                    continue;
+                }
+                result = UpdateTrack(result, id, t => {
+                    bool mute = hasMute ? mutes![id] : t.Mute;
+                    bool solo = hasSolo ? solos![id] : t.Solo;
+                    return t.Mute == mute && t.Solo == solo ? t : t with { Mute = mute, Solo = solo };
+                });
+            }
+            return RecomputeMuted(result);
+        }
+
         // --- Parts ---
 
         public static ProjectDoc AddPart(ProjectDoc doc, PartDoc part) {

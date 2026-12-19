@@ -66,43 +66,36 @@ namespace OpenUtau.App.Controls {
                         trackAdder.TrackNo = trackHeaders.Count;
                     }
                 });
+            // Each event is one undo step; the headers follow through the TrackCommand's refresh.
             MessageBus.Current.Listen<TracksSoloEvent>()
                 .Subscribe(e => {
-                    foreach (var (_, header) in trackHeaders) {
-                        if (header.ViewModel != null) {
-                            int trackNo = header.ViewModel.TrackNo - 1;
-                            if (e.solo) {
-                                if (trackNo == e.trackNo) {
-                                    header.ViewModel.Solo = true;
-                                } else if (!e.additionally) {
-                                    header.ViewModel.Solo = false;
-                                }
-                            } else {
-                                if (trackNo == e.trackNo || e.trackNo == -1) {
-                                    header.ViewModel.Solo = false;
-                                }
+                    var tracks = DocManager.Inst.ProjectDoc.Tracks;
+                    var solos = new Dictionary<Guid, bool>();
+                    for (int i = 0; i < tracks.Length; i++) {
+                        if (e.solo) {
+                            if (i == e.trackNo) {
+                                solos[tracks[i].Id] = true;
+                            } else if (!e.additionally) {
+                                solos[tracks[i].Id] = false;
                             }
+                        } else if (i == e.trackNo || e.trackNo == -1) {
+                            solos[tracks[i].Id] = false;
                         }
                     }
-                    foreach (var (_, header) in trackHeaders) {
-                        if (header.ViewModel != null) {
-                            header.ViewModel.JudgeMuted();
-                            header.ViewModel.ManuallyRaise();
-                        }
-                    }
+                    TrackHeaderViewModel.RunMixCommand(new SetTracksMuteSoloCommand(null, solos), "command.track.solo");
                 });
             MessageBus.Current.Listen<TracksMuteEvent>()
                 .Subscribe(e => {
-                    foreach (var (_, header) in trackHeaders) {
-                        if (header.ViewModel != null) {
-                            int trackNo = header.ViewModel.TrackNo - 1;
-                            if (e.trackNo == -1) {
-                                header.ViewModel.ToggleMuteWithBool(e.allmute);
-                            } else if (trackNo == e.trackNo) {
-                                header.ViewModel.ToggleMute();
-                            }
+                    var tracks = DocManager.Inst.ProjectDoc.Tracks;
+                    var mutes = new Dictionary<Guid, bool>();
+                    for (int i = 0; i < tracks.Length; i++) {
+                        if (e.trackNo == -1) {
+                            mutes[tracks[i].Id] = e.allmute;
+                        } else if (i == e.trackNo) {
+                            mutes[tracks[i].Id] = !tracks[i].Mute;
                         }
                     }
+                    TrackHeaderViewModel.RunMixCommand(new SetTracksMuteSoloCommand(mutes, null), "command.track.mute");
                 });
             MessageBus.Current.Listen<MixFxChangedNotification>()
                 .Subscribe(e => {

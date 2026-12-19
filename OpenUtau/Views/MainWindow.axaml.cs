@@ -1127,11 +1127,13 @@ namespace OpenUtau.App.Views {
                             .ToList();
                         if (trackNos.Count > 0) {
                             bool allMuted = trackNos.All(n => tracks[n].Mute);
+                            DocManager.Inst.StartUndoGroup("command.track.mute");
                             foreach (int trackNo in trackNos) {
                                 if (allMuted || !tracks[trackNo].Mute) {
                                     MessageBus.Current.SendMessage(new TracksMuteEvent(trackNo, false));
                                 }
                             }
+                            DocManager.Inst.EndUndoGroup();
                         }
                         break;
                     }
