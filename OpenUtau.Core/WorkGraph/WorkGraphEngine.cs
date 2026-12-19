@@ -153,14 +153,6 @@ namespace OpenUtau.Core.WorkGraph {
             return created;
         }
 
-        internal void ResetOverridePhonemizers(Guid partId) {
-            foreach (var key in overridePhonemizers.Keys) {
-                if (key.PartId == partId) {
-                    overridePhonemizers.TryRemove(key, out _);
-                }
-            }
-        }
-
         private Phonemizer? GetOrCreateOverridePhonemizer(Guid partId, string name) {
             ThreadGuard.AssertDocWorker();
             if (overridePhonemizers.TryGetValue((partId, name), out var existing)) {
@@ -273,13 +265,6 @@ namespace OpenUtau.Core.WorkGraph {
             return livePhonemes.TryGetValue(partId, out snapshot);
         }
 
-        public LivePhonemeSnapshot GetLivePhonemes(UVoicePart part) {
-            ArgumentNullException.ThrowIfNull(part);
-            return livePhonemes.TryGetValue(part.Id, out var snapshot)
-                ? snapshot
-                : LivePhonemeSnapshot.FromPart(part);
-        }
-
         // --- Unified DocWorker Phonemize -> Phrase Build ---
 
         public async Task<PartRenderData?> SchedulePartAsync(
@@ -310,9 +295,9 @@ namespace OpenUtau.Core.WorkGraph {
 
             // Fast-path cache check before touching DocWorker:
             // if both phoneme and phrase caches already hit for this exact input tuple, return immediately.
-            var phonemeKey = new PhonemeKey(layout, track.PhonemizerName, singer);
+            var phonemeKey = new PhonemeKey(layout, track.PhonemizerName, singer, doc, track);
             if (phonemeCache.TryGet(partId, phonemeKey, out var cachedPhonemes)) {
-                var phraseKey = new PhraseKey(cachedPhonemes, voicePart, track, doc.TimeAxis, singer);
+                var phraseKey = new PhraseKey(cachedPhonemes, voicePart, track, doc.TimeAxis, singer, doc);
                 if (phraseCache.TryGet(partId, phraseKey, out var cachedRender)) {
                     if (published.Version >= session.DocStore.Current.Version) {
                         phonemeCache.SetLatest(partId, cachedPhonemes);
@@ -335,7 +320,7 @@ namespace OpenUtau.Core.WorkGraph {
                 }
 
                 // Phrase & Graph (runs immediately on the same DocWorker thread; zero tearing).
-                var phraseKey = new PhraseKey(phonemes, voicePart, track, doc.TimeAxis, singer);
+                var phraseKey = new PhraseKey(phonemes, voicePart, track, doc.TimeAxis, singer, doc);
                 if (!phraseCache.TryGet(partId, phraseKey, out var renderData)) {
                     renderData = await session.Lanes.RunAsync(phraseBuildWorkUnit, new PhraseBuildInput(voicePart, layout, phonemes, track, doc.TimeAxis, singer), token);
                     token.ThrowIfCancellationRequested();
@@ -348,7 +333,7 @@ namespace OpenUtau.Core.WorkGraph {
 
             await (ct.CanBeCanceled ? task.WaitAsync(ct) : task).ConfigureAwait(false);
             if (result == null && phonemeCache.TryGet(partId, phonemeKey, out var cachedPhonemesAfter)) {
-                var phraseKey = new PhraseKey(cachedPhonemesAfter, voicePart, track, doc.TimeAxis, singer);
+                var phraseKey = new PhraseKey(cachedPhonemesAfter, voicePart, track, doc.TimeAxis, singer, doc);
                 phraseCache.TryGet(partId, phraseKey, out result);
             }
             return result;
@@ -440,15 +425,6 @@ namespace OpenUtau.Core.WorkGraph {
         }
 
         // --- Lock-Free / Fast Read Accessors ---
-
-        public bool TryGetNoteLayout(Guid partId, [NotNullWhen(true)] out PartNoteLayout? layout) =>
-            layoutCache.TryGetLatest(partId, out layout);
-
-        public bool TryGetPhonemes(Guid partId, [NotNullWhen(true)] out PartPhonemeData? phonemes) =>
-            phonemeCache.TryGetLatest(partId, out phonemes);
-
-        public bool TryGetRenderData(Guid partId, [NotNullWhen(true)] out PartRenderData? renderData) =>
-            phraseCache.TryGetLatest(partId, out renderData);
 
         public bool TryGetPhrasePcm(ulong phraseHash, [NotNullWhen(true)] out PhrasePcmData? pcm) =>
             pcmCache.TryGet(phraseHash, out pcm);

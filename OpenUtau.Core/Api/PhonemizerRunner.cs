@@ -76,18 +76,14 @@ namespace OpenUtau.Api {
             // here invalidate it anyway.
             using var preRenderHold = PlaybackManager.Inst.HoldPreRender();
             var result = new List<Phonemizer.Phoneme[]>();
-            UProject? setupProject = null;
-            UTrack? setupTrack = null;
-            if (request.doc != null) {
-                (setupProject, setupTrack) = OpenUtau.Core.Doc.MutableProjectBridge.ToPhonemizerShell(
-                    request.doc, request.partId, request.trackNo);
-            } else {
-                var proj = DocManager.Inst.ExportMutableProject();
-                var tracks = proj?.tracks;
-                if (tracks != null && request.trackNo >= 0 && request.trackNo < tracks.Count) {
-                    setupProject = proj;
-                    setupTrack = tracks[request.trackNo];
-                }
+            if (request.doc == null) {
+                throw new ArgumentException("A phonemizer request needs the document its notes come from.", nameof(request));
+            }
+            var (setupProject, setupTrack) = OpenUtau.Core.Doc.MutableProjectBridge.ToPhonemizerShell(
+                request.doc, request.partId, request.trackNo);
+            if (setupTrack != null) {
+                // The track's phonemizer is the one phonemizing it.
+                setupTrack.Phonemizer = trackPhonemizer;
             }
             try {
                 foreach (var p in phonemizers) {

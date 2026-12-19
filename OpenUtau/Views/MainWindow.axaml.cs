@@ -618,7 +618,8 @@ namespace OpenUtau.App.Views {
                     var part = project.parts[i];
                     if (part is UVoicePart voicePart) {
                         var savePath = PathManager.Inst.GetPartSavePath(path, voicePart.DisplayName, i);
-                        Ust.SavePart(project, voicePart, savePath);
+                        Ust.SavePart(project, voicePart, savePath,
+                            Ust.CollectPhonemes(DocManager.Inst.ProjectDoc, voicePart.Id));
                         DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"{savePath}."));
                     }
                 }
@@ -634,7 +635,8 @@ namespace OpenUtau.App.Views {
                     var part = project.parts[i];
                     if (part is UVoicePart voicePart) {
                         var savePath = PathManager.Inst.GetPartSavePath(file, voicePart.DisplayName, i);
-                        Ust.SavePart(project, voicePart, savePath);
+                        Ust.SavePart(project, voicePart, savePath,
+                            Ust.CollectPhonemes(DocManager.Inst.ProjectDoc, voicePart.Id));
                         DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"{savePath}."));
                     }
                 }
@@ -1127,11 +1129,13 @@ namespace OpenUtau.App.Views {
                             .ToList();
                         if (trackNos.Count > 0) {
                             bool allMuted = trackNos.All(n => tracks[n].Mute);
+                            DocManager.Inst.StartUndoGroup("command.track.mute");
                             foreach (int trackNo in trackNos) {
                                 if (allMuted || !tracks[trackNo].Mute) {
                                     MessageBus.Current.SendMessage(new TracksMuteEvent(trackNo, false));
                                 }
                             }
+                            DocManager.Inst.EndUndoGroup();
                         }
                         break;
                     }

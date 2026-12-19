@@ -401,25 +401,64 @@ namespace OpenUtau.Core.WorkGraph {
     }
 
     /// <summary>
+    /// The project-wide expression definitions — descriptors (defaults, options, flags) and
+    /// expression graphs — by reference: unchanged by any edit that doesn't touch them.
+    /// </summary>
+    public readonly struct ProjectExpressionsKey : IEquatable<ProjectExpressionsKey> {
+        public readonly ImmutableArray<KeyValuePair<string, ExpressionDescriptorDoc>> Expressions;
+        public readonly ImmutableArray<ExpressionGraphDoc> ExpressionGraphs;
+        public readonly ImmutableDictionary<string, string>? DefaultExpressionGraphs;
+
+        public ProjectExpressionsKey(ProjectDoc doc) {
+            Expressions = doc.Expressions;
+            ExpressionGraphs = doc.ExpressionGraphs;
+            DefaultExpressionGraphs = doc.DefaultExpressionGraphs;
+        }
+
+        public bool Equals(ProjectExpressionsKey other) =>
+            Expressions == other.Expressions &&
+            ExpressionGraphs == other.ExpressionGraphs &&
+            ReferenceEquals(DefaultExpressionGraphs, other.DefaultExpressionGraphs);
+
+        public override bool Equals(object? obj) => obj is ProjectExpressionsKey other && Equals(other);
+
+        public override int GetHashCode() => HashCode.Combine(
+            Expressions.GetHashCode(),
+            ExpressionGraphs.GetHashCode(),
+            DefaultExpressionGraphs != null ? RuntimeHelpers.GetHashCode(DefaultExpressionGraphs) : 0);
+    }
+
+    /// <summary>
     /// Reference-identity memoization key for <see cref="PartPhonemeData"/>.
     /// Intentionally excludes curves and mix parameters (Volume/Pan/Mute) so those edits
-    /// never re-phonemize.
+    /// never re-phonemize. Includes the expression definitions and voice colours phonemizer
+    /// notes are built from.
     /// </summary>
     public readonly struct PhonemeKey : IEquatable<PhonemeKey> {
         public readonly PartNoteLayout Layout;
         public readonly string? PhonemizerName;
         public readonly SingerSnapshot? Singer;
+        public readonly ProjectExpressionsKey ProjectExpressions;
+        public readonly ImmutableArray<ExpressionDescriptorDoc> TrackExpressions;
+        public readonly ImmutableArray<string> VoiceColorNames;
 
-        public PhonemeKey(PartNoteLayout layout, string? phonemizerName, SingerSnapshot? singer) {
+        public PhonemeKey(PartNoteLayout layout, string? phonemizerName, SingerSnapshot? singer,
+                ProjectDoc? doc = null, TrackDoc? track = null) {
             Layout = layout;
             PhonemizerName = phonemizerName;
             Singer = singer;
+            ProjectExpressions = doc != null ? new ProjectExpressionsKey(doc) : default;
+            TrackExpressions = track?.TrackExpressions ?? default;
+            VoiceColorNames = track?.VoiceColorNames ?? default;
         }
 
         public bool Equals(PhonemeKey other) {
             return ReferenceEquals(Layout, other.Layout) &&
                 string.Equals(PhonemizerName, other.PhonemizerName, StringComparison.Ordinal) &&
-                ReferenceEquals(Singer, other.Singer);
+                ReferenceEquals(Singer, other.Singer) &&
+                ProjectExpressions.Equals(other.ProjectExpressions) &&
+                TrackExpressions == other.TrackExpressions &&
+                VoiceColorNames == other.VoiceColorNames;
         }
 
         public override bool Equals(object? obj) => obj is PhonemeKey other && Equals(other);
@@ -428,7 +467,10 @@ namespace OpenUtau.Core.WorkGraph {
             return HashCode.Combine(
                 RuntimeHelpers.GetHashCode(Layout),
                 PhonemizerName != null ? StringComparer.Ordinal.GetHashCode(PhonemizerName) : 0,
-                Singer != null ? RuntimeHelpers.GetHashCode(Singer) : 0);
+                Singer != null ? RuntimeHelpers.GetHashCode(Singer) : 0,
+                ProjectExpressions,
+                TrackExpressions.GetHashCode(),
+                VoiceColorNames.GetHashCode());
         }
     }
 
@@ -502,19 +544,22 @@ namespace OpenUtau.Core.WorkGraph {
         public readonly TrackRenderConfigKey TrackConfig;
         public readonly TimeAxisDoc TimeAxis;
         public readonly SingerSnapshot? Singer;
+        public readonly ProjectExpressionsKey ProjectExpressions;
 
         public PhraseKey(
                 PartPhonemeData phonemes,
                 VoicePartDoc part,
                 TrackDoc track,
                 TimeAxisDoc timeAxis,
-                SingerSnapshot? singer) {
+                SingerSnapshot? singer,
+                ProjectDoc? doc = null) {
             Phonemes = phonemes;
             Curves = part.Curves;
             MaskedCurves = part.MaskedCurves;
             TrackConfig = new TrackRenderConfigKey(track);
             TimeAxis = timeAxis;
             Singer = singer;
+            ProjectExpressions = doc != null ? new ProjectExpressionsKey(doc) : default;
         }
 
         public bool Equals(PhraseKey other) {
@@ -523,7 +568,8 @@ namespace OpenUtau.Core.WorkGraph {
                 MaskedCurves == other.MaskedCurves &&
                 TrackConfig.Equals(other.TrackConfig) &&
                 ReferenceEquals(TimeAxis, other.TimeAxis) &&
-                ReferenceEquals(Singer, other.Singer);
+                ReferenceEquals(Singer, other.Singer) &&
+                ProjectExpressions.Equals(other.ProjectExpressions);
         }
 
         public override bool Equals(object? obj) => obj is PhraseKey other && Equals(other);
@@ -535,7 +581,8 @@ namespace OpenUtau.Core.WorkGraph {
                 MaskedCurves.GetHashCode(),
                 TrackConfig,
                 RuntimeHelpers.GetHashCode(TimeAxis),
-                Singer != null ? RuntimeHelpers.GetHashCode(Singer) : 0);
+                Singer != null ? RuntimeHelpers.GetHashCode(Singer) : 0,
+                ProjectExpressions);
         }
     }
 

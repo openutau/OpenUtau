@@ -355,7 +355,10 @@ namespace OpenUtau.App.ViewModels {
             }
         }
 
-        /// <summary>Commit dialog state back to the track + Preferences.  Called on OK.</summary>
+        /// <summary>
+        /// Commit dialog state back to the track + Preferences.  Called on OK.  The whole session
+        /// of live edits becomes one undo step, from the rack as it was when the dialog opened.
+        /// </summary>
         public void Apply() {
             if (trackId is Guid id) {
                 var mixFxDoc = BuildMixFxDoc();
@@ -363,6 +366,11 @@ namespace OpenUtau.App.ViewModels {
                     doc => Core.Doc.ProjectDocReducers.UpdateTrack(doc, id,
                         t => t with { MixFx = mixFxDoc }),
                     notify: false);
+                DocManager.Inst.RecordPreviewedEdit(
+                    doc => Core.Doc.ProjectDocReducers.UpdateTrack(doc, id,
+                        t => Equals(t.MixFx, original) ? t : t with { MixFx = original }),
+                    new SetTrackMixFxCommand(id, mixFxDoc),
+                    "command.track.mixfx");
             }
             Preferences.Default.MixFxApplyOnExportMixdown = ApplyOnExportMixdown;
             Preferences.Save();

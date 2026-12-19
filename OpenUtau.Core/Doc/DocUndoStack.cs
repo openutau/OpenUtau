@@ -33,7 +33,6 @@ namespace OpenUtau.Core.Doc {
             this.undoLimitProvider = undoLimitProvider ?? (() => Math.Max(1, Util.Preferences.Default.UndoLimit));
         }
 
-        public bool HasOpenGroup => activeGroupBefore != null;
         public int UndoCount => undoEntries.Count;
         public int RedoCount => redoEntries.Count;
         /// <summary>

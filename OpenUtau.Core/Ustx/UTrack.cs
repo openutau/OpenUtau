@@ -94,8 +94,12 @@ namespace OpenUtau.Core.Ustx {
                 }
             }
         }
-        [YamlIgnore] public Phonemizer Phonemizer { get; set; } = PhonemizerFactory.Get(typeof(DefaultPhonemizer)).Create();
-        [YamlIgnore] public string PhonemizerTag => Phonemizer.Tag;
+        /// <summary>
+        /// The phonemizer instance, set only on the track handed to <see cref="Phonemizer.SetUp"/>.
+        /// Elsewhere <see cref="phonemizer"/> names the track's phonemizer.
+        /// </summary>
+        [YamlIgnore] public Phonemizer? Phonemizer { get; set; }
+        [YamlIgnore] public string? PhonemizerTag => Phonemizer?.Tag;
         [YamlIgnore] public int TrackNo { set; get; }
         public string TrackName { get; set; } = "New Track";
         public string TrackColor { get; set; } = "Blue";
@@ -188,34 +192,9 @@ namespace OpenUtau.Core.Ustx {
             }
         }
 
-        public bool ValidateVoiceColor(out string[] oldColors, out string[] newColors) {
-            bool discrepancy = false;
-            oldColors = VoiceColorNames.ToArray();
-            newColors = new string[0];
-
-            if (Singer != null && Singer.Found && VoiceColorExp != null && VoiceColorExp.options.Length > 0) {
-                newColors = VoiceColorExp.options.ToArray();
-
-                if (VoiceColorNames.Length > 1) {
-                    if (VoiceColorNames.Length != VoiceColorExp.options.Length) {
-                        discrepancy = true;
-                    } else {
-                        for (int i = 0; i < VoiceColorNames.Length; i++) {
-                            if (VoiceColorNames[i] != VoiceColorExp.options[i]) {
-                                discrepancy = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-                VoiceColorNames = VoiceColorExp.options.ToArray();
-            }
-            return discrepancy;
-        }
-
         public void BeforeSave() {
             singer = Singer?.Id;
-            phonemizer = Phonemizer.Id;
+            phonemizer = Phonemizer?.Id ?? phonemizer;
             if (Singer != null && Singer.Found && VoiceColorExp != null && VoiceColorExp.options.Length > 0) {
                 VoiceColorNames = VoiceColorExp.options.ToArray();
             } else {
@@ -224,17 +203,11 @@ namespace OpenUtau.Core.Ustx {
         }
 
         public void AfterLoad(UProject project) {
-            if (Phonemizer == null || !string.IsNullOrEmpty(phonemizer)) {
-                try {
-                    var factory = PhonemizerFactory.Get(phonemizer);
-                    Phonemizer = factory?.Create();
-                    phonemizer = null;
-                } catch (Exception e) {
-                    Log.Error(e, $"Failed to load phonemizer {phonemizer}");
-                }
-            }
+            // Only the name is kept: the work graph makes the track's phonemizer on its own lane.
+            // A phonemizer that isn't installed falls back to the default, as it always has.
             if (Phonemizer == null) {
-                Phonemizer = PhonemizerFactory.Get(typeof(DefaultPhonemizer)).Create();
+                phonemizer = PhonemizerFactory.Get(phonemizer)?.Id
+                    ?? PhonemizerFactory.Get(typeof(DefaultPhonemizer)).Id;
             }
             if (Singer == null && !string.IsNullOrEmpty(singer)) {
                 Singer = SingerManager.Inst.GetSinger(singer);

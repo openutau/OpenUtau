@@ -145,22 +145,16 @@ namespace OpenUtau.Core.DawIntegration {
 
         /// <summary>
         /// Serializes the open project to USTX YAML. An unsaved project has no
-        /// <c>FilePath</c>, and <c>UWavePart.BeforeSave</c> builds paths relative to it, so
-        /// serializing one dies inside <c>Path.GetRelativePath</c> with a null-argument
-        /// exception that tells the user nothing. That case is reported here instead, in the
-        /// same shape as the renderer's friendly errors.
+        /// <c>FilePath</c> for wave paths to be relative to; that case is reported here as an
+        /// error that tells the user what to do, in the same shape as the renderer's friendly errors.
         /// </summary>
         public static string Serialize(Ustx.UProject project) {
             if (string.IsNullOrEmpty(project.FilePath)) {
                 throw UnsavedProject();
             }
-            project.ustxVersion = Format.Ustx.kUstxVersion;
-            project.BeforeSave();
-            try {
-                return Yaml.DefaultSerializer.Serialize(project);
-            } finally {
-                project.AfterSave();
-            }
+            // As a .ustx save writes it: from the project's document, so tracks keep their
+            // phonemizer and voice colours rather than being rebuilt from runtime state.
+            return Format.Ustx.Serialize(Doc.MutableProjectBridge.FromMutable(project), project.FilePath);
         }
     }
 

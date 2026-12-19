@@ -56,8 +56,7 @@
                   </Grid>
                   <Grid ColumnDefinitions="173,20,*">
                       <Label Content="{DynamicResource context.pitch.shape}"/>
-                      <ComboBox Grid.Column="2" ItemsSource="{Binding PortamentoPresets}"
-                        SelectedIndex="{Binding CurrentPitchShape}" HorizontalAlignment="Stretch">
+                      <ComboBox Grid.Column="2" SelectedIndex="{Binding CurrentPitchShape}" HorizontalAlignment="Stretch">
                         <ComboBoxItem Content="{DynamicResource context.pitch.easeinout}"/>
                         <ComboBoxItem Content="{DynamicResource context.pitch.linear}"/>
                         <ComboBoxItem Content="{DynamicResource context.pitch.easein}"/>

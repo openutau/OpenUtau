@@ -161,17 +161,7 @@ namespace OpenUtau.Core.Format {
         /// or corrupts existing files.
         /// </summary>
         public static void Save(string filePath, Doc.ProjectDoc doc) {
-            var snapshot = Doc.MutableProjectBridge.ToMutable(doc);
-            snapshot.ustxVersion = kUstxVersion;
-            string? projectDir = Path.GetDirectoryName(string.IsNullOrEmpty(snapshot.FilePath) ? filePath : snapshot.FilePath);
-            if (!string.IsNullOrEmpty(projectDir) && snapshot.waveParts != null) {
-                foreach (var wp in snapshot.waveParts) {
-                    if (!string.IsNullOrEmpty(wp.FilePath)) {
-                        wp.relativePath = Path.GetRelativePath(projectDir, wp.FilePath);
-                    }
-                }
-            }
-            string yaml = Yaml.DefaultSerializer.Serialize(snapshot);
+            string yaml = Serialize(doc, filePath);
             string normalizedPath = Path.GetFullPath(filePath);
             var pathLock = savePathLocks.GetOrAdd(normalizedPath, static _ => new object());
             lock (pathLock) {
@@ -188,6 +178,24 @@ namespace OpenUtau.Core.Format {
                     throw;
                 }
             }
+        }
+
+        /// <summary>
+        /// The <c>.ustx</c> YAML of <paramref name="doc"/>, with wave paths relative to the project's
+        /// folder, or to <paramref name="filePath"/>'s when the project has no file yet.
+        /// </summary>
+        public static string Serialize(Doc.ProjectDoc doc, string filePath) {
+            var snapshot = Doc.MutableProjectBridge.ToMutable(doc);
+            snapshot.ustxVersion = kUstxVersion;
+            string? projectDir = Path.GetDirectoryName(string.IsNullOrEmpty(snapshot.FilePath) ? filePath : snapshot.FilePath);
+            if (!string.IsNullOrEmpty(projectDir) && snapshot.waveParts != null) {
+                foreach (var wp in snapshot.waveParts) {
+                    if (!string.IsNullOrEmpty(wp.FilePath)) {
+                        wp.relativePath = Path.GetRelativePath(projectDir, wp.FilePath);
+                    }
+                }
+            }
+            return Yaml.DefaultSerializer.Serialize(snapshot);
         }
 
         public sealed class SaveProjectWorkUnit : Execution.IWorkUnit<(string FilePath, Doc.ProjectDoc Doc)> {

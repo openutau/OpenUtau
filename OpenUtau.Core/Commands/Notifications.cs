@@ -91,12 +91,6 @@ namespace OpenUtau.Core {
     public class LoadPartNotification : UNotification {
         public readonly int tick;
         public readonly Guid PartId;
-        public LoadPartNotification(UPart part, UProject project, int tick) {
-            this.part = part;
-            this.project = project;
-            this.tick = tick;
-            PartId = part.Id;
-        }
         public LoadPartNotification(Guid partId, int tick) {
             PartId = partId;
             this.tick = tick;

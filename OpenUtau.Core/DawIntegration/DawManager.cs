@@ -1071,7 +1071,9 @@ namespace OpenUtau.Core.DawIntegration {
                     await OnDocumentThreadAsync(() => {
                         // Skipped if a save or another project came in between: the file read
                         // may predate the save, and a save clears the mark it would set again.
-                        if (ReferenceEquals(ProjectSource(), project) && project.FilePath == filePath
+                        // The source builds a new UProject per call, so compare which project it is.
+                        var current = ProjectSource();
+                        if (current.Id == project.Id && current.FilePath == filePath
                             && Interlocked.Read(ref documentSaves) == saves
                             && MarkTrackIdsUnsaved()) {
                             PublishCommand(new DawTrackIdsUnsavedNotification());

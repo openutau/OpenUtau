@@ -330,8 +330,6 @@ namespace OpenUtau.App.ViewModels {
             MessageBus.Current.SendMessage(new TrackSelectionEvent(Array.Empty<Guid>()));
         }
 
-        public void SelectTrack(UTrack track) => SelectTrack(track.Id);
-
         public void SelectTrack(Guid trackId) {
             if (selectedTrackIds.Count == 1 && selectedTrackIds.Contains(trackId)) {
                 return;
@@ -376,8 +374,6 @@ namespace OpenUtau.App.ViewModels {
             }
             MessageBus.Current.SendMessage(new TrackSelectionEvent(selectedTrackIds));
         }
-
-        public void SelectPart(UPart part) => SelectPart(part.Id);
 
         public void SelectPart(Guid partId) {
             tempSelectedPartIds.Clear();

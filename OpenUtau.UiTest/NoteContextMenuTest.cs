@@ -74,6 +74,17 @@ namespace OpenUtau.UiTest {
             model.NotesContextMenuItems.SingleOrDefault(item => item.Header == window.FindResource("context.note.merge") as string);
 
         [Fact]
+        public void NotePropertiesFollowTheSelection() => WithPianoRoll((window, model, canvas, part) => {
+            var panel = (NotePropertiesViewModel)window.GetVisualDescendants().OfType<NotePropertiesControl>().Single().DataContext!;
+
+            model.NotesViewModel.SelectNote(part.Notes[0].Id);
+            HeadlessUi.Flush();
+
+            Assert.True(panel.IsNoteSelected);
+            Assert.Equal("a", panel.Lyric);
+        });
+
+        [Fact]
         public void MergesSelectedNotes() => WithPianoRoll((window, model, canvas, part) => {
             var (first, second) = (part.Notes[0], part.Notes[^1]);
             model.NotesViewModel.SelectNote(first.Id);

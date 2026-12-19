@@ -18,6 +18,8 @@ namespace OpenUtau.Core {
     /// </summary>
     public abstract class DocEditCommand : UCommand {
         public abstract Doc.ProjectDoc Reduce(Doc.ProjectDoc doc);
+        /// <summary>True for edits that change nothing phonemes or phrases depend on, such as the mixer.</summary>
+        public virtual bool SkipsValidation => false;
     }
 
     public class UCommandGroup {

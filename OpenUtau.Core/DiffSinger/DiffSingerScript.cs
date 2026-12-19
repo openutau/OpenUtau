@@ -192,10 +192,6 @@ namespace OpenUtau.Core.DiffSinger {
                 Json.Serialize(ScriptArray),
                 new UTF8Encoding(false));
         }
-
-        static public void SavePart(UProject project, UVoicePart part, string filePath, DsScriptExportOptions options) {
-            SavePart(RenderPhrase.FromPart(project, project.tracks[part.trackNo], part), filePath, options);
-        }
     }
 
     public class RawDiffSingerScript {

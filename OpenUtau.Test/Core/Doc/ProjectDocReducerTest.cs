@@ -231,6 +231,67 @@ namespace OpenUtau.Core.Doc.Tests {
         }
 
         [Fact]
+        public void UndoKeepsSaveLocationAndSelectorsButUndoesMixerEdits() {
+            var project = MakeProject(out var part, out var note);
+            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
+            var trackId = DocManager.Inst.ProjectDoc.Tracks[0].Id;
+
+            Assert.True(DocManager.Inst.ExecuteDocEdit(
+                doc => ProjectDocReducers.SetKey(doc, 5),
+                nameKey: "command.key.change"));
+            // The save location and the expression selector are edited without undo steps.
+            DocManager.Inst.ApplyTransientDocEdit(
+                doc => doc with { ExpPrimary = 3, FilePath = "saved-as.ustx", Saved = true },
+                notify: false);
+
+            void AssertKept() {
+                var doc = DocManager.Inst.ProjectDoc;
+                Assert.Equal(3, doc.ExpPrimary);
+                Assert.Equal("saved-as.ustx", doc.FilePath);
+                Assert.True(doc.Saved);
+            }
+
+            DocManager.Inst.Undo();
+            Assert.Equal(0, DocManager.Inst.ProjectDoc.Key);
+            AssertKept();
+            DocManager.Inst.Redo();
+            Assert.Equal(5, DocManager.Inst.ProjectDoc.Key);
+            AssertKept();
+
+            // A fader drag is one undo step; Muted follows Mute and Solo.
+            DocManager.Inst.StartUndoGroup("command.track.volume");
+            DocManager.Inst.ExecuteCmd(new SetTrackVolumeCommand(trackId, -3));
+            DocManager.Inst.ExecuteCmd(new SetTrackVolumeCommand(trackId, -6));
+            DocManager.Inst.EndUndoGroup();
+            DocManager.Inst.StartUndoGroup("command.track.mute");
+            DocManager.Inst.ExecuteCmd(new SetTracksMuteSoloCommand(new Dictionary<Guid, bool> { [trackId] = true }, null));
+            DocManager.Inst.EndUndoGroup();
+            Assert.Equal(-6, DocManager.Inst.ProjectDoc.Tracks[0].Volume);
+            Assert.True(DocManager.Inst.ProjectDoc.Tracks[0].Muted);
+
+            DocManager.Inst.Undo();
+            Assert.False(DocManager.Inst.ProjectDoc.Tracks[0].Mute);
+            Assert.False(DocManager.Inst.ProjectDoc.Tracks[0].Muted);
+            Assert.Equal(-6, DocManager.Inst.ProjectDoc.Tracks[0].Volume);
+            DocManager.Inst.Undo();
+            Assert.Equal(0, DocManager.Inst.ProjectDoc.Tracks[0].Volume);
+            Assert.Equal(5, DocManager.Inst.ProjectDoc.Key);
+            DocManager.Inst.Redo();
+            Assert.Equal(-6, DocManager.Inst.ProjectDoc.Tracks[0].Volume);
+            AssertKept();
+
+            // Rolling back a gesture keeps the save location set during it.
+            DocManager.Inst.StartUndoGroup("command.note.edit");
+            Assert.True(DocManager.Inst.ExecuteDocEdit(
+                doc => ProjectDocReducers.UpdateNote(doc, part.Id, note.Id, n => n with { Lyric = "o" })));
+            DocManager.Inst.ApplyTransientDocEdit(doc => doc with { FilePath = "moved.ustx" }, notify: false);
+            DocManager.Inst.RollBackUndoGroup();
+            DocManager.Inst.EndUndoGroup();
+            Assert.Equal("a", Assert.IsType<VoicePartDoc>(DocManager.Inst.ProjectDoc.Parts[0]).FindNote(note.Id)!.Lyric);
+            Assert.Equal("moved.ustx", DocManager.Inst.ProjectDoc.FilePath);
+        }
+
+        [Fact]
         public void ExecuteDocEditMultiStepReducersAndUndoParity() {
             var project = MakeProject(out var part, out var note);
             DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));

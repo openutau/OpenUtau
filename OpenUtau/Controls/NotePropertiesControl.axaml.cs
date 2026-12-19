@@ -154,8 +154,8 @@ foreach (var box in this.GetLogicalDescendants().OfType<TextBox>()) {
 
         public void OnNext(UCommand cmd, bool isUndo) {
             if (cmd is UNotification notif) {
-                if (cmd is LoadPartNotification) {
-                    LoadPart(notif.part?.Id);
+                if (cmd is LoadPartNotification loadPart) {
+                    LoadPart(loadPart.PartId);
                 } else if (cmd is LoadProjectNotification) {
                     LoadPart(null);
                 } else if (cmd is SingersRefreshedNotification srn && srn.singer != null &&

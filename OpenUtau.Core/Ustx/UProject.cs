@@ -68,7 +68,6 @@ namespace OpenUtau.Core.Ustx {
         public List<UTempo> tempos;
         public List<UTrack> tracks;
         [YamlIgnore] public List<UPart> parts;
-        [YamlIgnore] public bool SoloTrackExist { get => tracks.Any(t => t.Solo); }
 
         /// <summary>
         /// Transient field used for serialization.
@@ -84,46 +83,6 @@ namespace OpenUtau.Core.Ustx {
         [YamlIgnore] public int EndTick => parts.Count == 0 ? 0 : parts.Max(p => p.End);
 
         [YamlIgnore] public readonly TimeAxis timeAxis = new TimeAxis();
-        [YamlIgnore] private HashSet<Guid>? noteIdIndex;
-
-        internal HashSet<Guid> GetNoteIdIndex() {
-            if (noteIdIndex == null) {
-                noteIdIndex = new HashSet<Guid>(
-                    parts.OfType<UVoicePart>().SelectMany(p => p.notes).Select(n => n.Id));
-            }
-            return noteIdIndex;
-        }
-
-        internal void TrackNoteIds(IEnumerable<UNote> notes) {
-            if (noteIdIndex == null) {
-                return;
-            }
-            foreach (var note in notes) {
-                noteIdIndex.Add(note.Id);
-            }
-        }
-
-        internal void UntrackNoteIds(IEnumerable<UNote> notes) {
-            if (noteIdIndex == null) {
-                return;
-            }
-            foreach (var note in notes) {
-                noteIdIndex.Remove(note.Id);
-            }
-        }
-
-        internal void EnsureUniqueNoteIds(IEnumerable<UNote> notes) {
-            var index = GetNoteIdIndex();
-            foreach (var note in notes) {
-                if (!index.Add(note.Id)) {
-                    Guid next;
-                    do {
-                        next = Guid.NewGuid();
-                    } while (!index.Add(next));
-                    note.Id = next;
-                }
-            }
-        }
 
         public UProject() {
             timeSignatures = new List<UTimeSignature> { new UTimeSignature(0, 4, 4) };
@@ -279,7 +238,6 @@ namespace OpenUtau.Core.Ustx {
                     }
                 }
             }
-            noteIdIndex = seenNotes;
         }
 
         /// <summary>
@@ -291,17 +249,14 @@ namespace OpenUtau.Core.Ustx {
             foreach (var track in tracks) {
                 track.Id = Guid.NewGuid();
             }
-            var seenNotes = new HashSet<Guid>();
             foreach (var part in parts) {
                 part.Id = Guid.NewGuid();
                 if (part is UVoicePart voicePart) {
                     foreach (var note in voicePart.notes) {
                         note.Id = Guid.NewGuid();
-                        seenNotes.Add(note.Id);
                     }
                 }
             }
-            noteIdIndex = seenNotes;
         }
 
         public void AfterLoad() {

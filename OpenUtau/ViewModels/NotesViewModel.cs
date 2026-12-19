@@ -38,7 +38,7 @@ namespace OpenUtau.App.ViewModels {
 
     public partial class NotesViewModel : ViewModelBase, ICmdSubscriber {
         [Reactive] public partial Rect Bounds { get; set; }
-        private VoicePartDoc? CurrentPartDoc =>
+        public VoicePartDoc? CurrentPartDoc =>
             PartId is Guid id && DocManager.Inst.ProjectDoc.TryGetVoicePart(id, out var vp) ? vp : null;
 
         /// <summary>
@@ -120,7 +120,6 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial double ExpShadowOpacity { get; set; }
         [Reactive] public partial double ExpHeightMin { get; set; }
         [Reactive] public partial double ExpHeightMax { get; set; }
-        [Reactive] public partial UVoicePart? Part { get; set; }
         [Reactive] public partial Guid? PartId { get; set; }
         [Reactive] public partial Bitmap? Avatar { get; set; }
         [Reactive] public partial Bitmap? Portrait { get; set; }
@@ -152,7 +151,7 @@ namespace OpenUtau.App.ViewModels {
         private readonly ObservableAsPropertyHelper<double> smallChangeY;
 
         public readonly NoteSelectionViewModel Selection;
-        public UNote? SelectableNote;
+        public Guid? SelectableNoteId;
 
         internal NotesViewModelHitTest HitTest;
         private int _lastNoteLength = 480;
@@ -370,15 +369,6 @@ namespace OpenUtau.App.ViewModels {
             HitTest = new NotesViewModelHitTest(this);
             DocManager.Inst.AddSubscriber(this);
 
-            this.WhenAnyValue(x => x.Part)
-                .Subscribe(p => {
-                    PartId = p?.Id;
-                    if (p != null) {
-                        MessageBus.Current.SendMessage(new PianoRollOpenPartChangedEvent(p.Id));
-                        PublishPianoRollViewport();
-                    }
-                });
-
             this.WhenAnyValue(x => x.TickOffset, x => x.ViewportTicks, x => x.Bounds)
                 .Subscribe(_ => PublishPianoRollViewport());
 
@@ -557,19 +547,15 @@ namespace OpenUtau.App.ViewModels {
             return note;
         }
 
-        private void LoadPart(Guid partId, UPart? legacyPart = null) {
+        private void LoadPart(Guid partId) {
             var doc = DocManager.Inst.ProjectDoc;
             if (!doc.TryGetVoicePart(partId, out var vp)) {
                 return;
             }
             UnloadPart();
-            Part = legacyPart as UVoicePart ?? new UVoicePart {
-                Id = vp.Id,
-                name = vp.Name,
-                trackNo = vp.TrackNo,
-                position = vp.Position,
-                Duration = vp.Duration,
-            };
+            PartId = vp.Id;
+            MessageBus.Current.SendMessage(new PianoRollOpenPartChangedEvent(vp.Id));
+            PublishPianoRollViewport();
             OnPartModified();
             LoadPortrait(partId);
             LoadWindowTitle(partId);
@@ -691,7 +677,7 @@ namespace OpenUtau.App.ViewModels {
 
         private void UnloadPart() {
             DeselectNotes();
-            Part = null;
+            PartId = null;
             playbackNotes = Array.Empty<PlaybackNote>();
             LoadPortrait(null);
             LoadWindowTitle(null);
@@ -720,18 +706,10 @@ namespace OpenUtau.App.ViewModels {
             IsDiffSinger = renderer != null && renderer.SingerType == USingerType.DiffSinger;
         }
 
-        private void DeselectNote(UNote note) {
-            if (Selection.Remove(note)) {
-                MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
-            }
-        }
-
         public void DeselectNotes() {
             Selection.SelectNone();
             MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
         }
-
-        public void ToggleSelectNote(UNote note) => ToggleSelectNote(note.Id);
 
         public void ToggleSelectNote(Guid noteId) {
             /// <summary>
@@ -749,14 +727,6 @@ namespace OpenUtau.App.ViewModels {
                 SelectNote(noteId, false);
             }
         }
-
-        public void SelectNote(UNote note) {
-            /// <summary>
-            /// Select a note and deselect all the other notes.
-            /// </summary>
-            SelectNote(note.Id, true);
-        }
-        public void SelectNote(UNote note, bool deselectExisting) => SelectNote(note.Id, deselectExisting);
 
         public void SelectNote(Guid noteId, bool deselectExisting = true) {
             if (PartId == null) {
@@ -782,8 +752,8 @@ namespace OpenUtau.App.ViewModels {
                 }
             }
         }
-        public void ExtendSelection(UNote note) {
-            if (Selection.SelectTo(note)) {
+        public void ExtendSelection(Guid noteId) {
+            if (Selection.SelectTo(noteId)) {
                 MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
             }
         }
@@ -816,8 +786,6 @@ namespace OpenUtau.App.ViewModels {
             Selection.SelectAll();
             MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
         }
-
-        public void SelectNotesUntil(UNote note) => SelectNotesUntil(note.Id);
 
         public void SelectNotesUntil(Guid noteId) {
             var partDoc = CurrentPartDoc;
@@ -1140,8 +1108,6 @@ namespace OpenUtau.App.ViewModels {
             }
         }
 
-        public void ToggleVibrato(UNote note) => ToggleVibrato(note.Id);
-
         public void ToggleVibrato(Guid noteId) {
             var partDoc = CurrentPartDoc;
             if (partDoc == null) {
@@ -1375,7 +1341,7 @@ namespace OpenUtau.App.ViewModels {
                     ClearActiveCurvePreview();
                     var partId = loadPart.PartId;
                     if (DocManager.Inst.ProjectDoc.TryGetVoicePart(partId, out var partDoc)) {
-                        LoadPart(partId, loadPart.part);
+                        LoadPart(partId);
                         double tickOffset = loadPart.tick - partDoc.Position - Bounds.Width / TickWidth / 2;
                         // Centred on the tick, but within the part where it can be, so that opening a part
                         // near its start or end puts that edge at the side of the view, as before the view
@@ -1425,9 +1391,9 @@ namespace OpenUtau.App.ViewModels {
                     OnPartModified();
                     RebuildPlaybackNoteIndex();
                     MessageBus.Current.SendMessage(new NotesRefreshEvent());
-                } else if (notif is RealCurvesUpdatedNotification realCurvesNotif && Part != null && realCurvesNotif.PartId == Part.Id) {
+                } else if (notif is RealCurvesUpdatedNotification realCurvesNotif && PartId != null && realCurvesNotif.PartId == PartId) {
                     MessageBus.Current.SendMessage(new RealCurveRefreshEvent());
-                } else if (notif is RealCurveCoverageNotification coverageNotif && Part != null && coverageNotif.PartId == Part.Id) {
+                } else if (notif is RealCurveCoverageNotification coverageNotif && PartId != null && coverageNotif.PartId == PartId) {
                     MessageBus.Current.SendMessage(new RealCurveRefreshEvent());
                 }
             } else if (cmd is PartCommand partCommand) {
@@ -1438,9 +1404,9 @@ namespace OpenUtau.App.ViewModels {
                         LoadPart(replacePart.PartId);
                     }
                 }
-                if (Part == null || partCommand.PartId != Part.Id) {
+                if (PartId == null || partCommand.PartId != PartId) {
                     // Other parts on the track show in the piano roll, and set how far it scrolls.
-                    if (Part != null) {
+                    if (PartId != null) {
                         Notify();
                         RebuildPlaybackNoteIndex();
                         MessageBus.Current.SendMessage(new NotesRefreshEvent());
@@ -1452,7 +1418,7 @@ namespace OpenUtau.App.ViewModels {
                         UnloadPart();
                     }
                 } else if (cmd is AddPartCommand addPart) {
-                    if (isUndo && addPart.PartId == Part.Id) {
+                    if (isUndo && addPart.PartId == PartId) {
                         UnloadPart();
                     }
                 } else if (cmd is ResizeVoicePartCommand) {

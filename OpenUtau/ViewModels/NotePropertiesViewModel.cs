@@ -472,8 +472,6 @@ namespace OpenUtau.App.ViewModels {
                         VibratoVolLink = note.Vibrato.VolLink;
                         this.RaisePropertyChanged(nameof(VibratoVolLink));
                     }
-                } else if (cmd is ChangeNotePhonemizerCommand) {
-                    PhonemizerOverride = note.PhonemizerOverride ?? "";
                 }
             } else if (cmd is ExpCommand) {
                 if (cmd is PitchExpCommand) {
