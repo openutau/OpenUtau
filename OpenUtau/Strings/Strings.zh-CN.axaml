@@ -888,7 +888,6 @@ OpenUtau 是一个开源项目, 旨在为 UTAU 用户社区提供现代的用户
   <system:String x:Key="prefs.rendering.mergephrases">乐句合并间隔（秒）</system:String>
   <!--<system:String x:Key="prefs.rendering.onnxgpu">GPU</system:String>-->
   <system:String x:Key="prefs.rendering.onnxrunner">机器学习运行器</system:String>
-  <system:String x:Key="prefs.rendering.onnxrunner.auto">自动（推荐）</system:String>
   <system:String x:Key="prefs.rendering.onnxrunner.directml">DirectML</system:String>
   <system:String x:Key="prefs.rendering.onnxrunner.cuda">CUDA</system:String>
   <system:String x:Key="prefs.rendering.onnxrunner.cpu">CPU</system:String>

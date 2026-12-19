@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -184,9 +184,10 @@ namespace OpenUtau.Core {
         public static List<string> getRunnerOptions() {
             if (OS.IsWindows()) {
 #if ONNXRUNTIME_CUDA
-                // CUDA is listed even while unavailable: the preferences UI disables it
-                // and shows the detection summary as the reason.
-                return new List<string> { "Auto", "CUDA", "CPU" };
+                // The CUDA artifact exists precisely because the user wants CUDA; empty
+                // preferences resolve to it, and the preferences UI shows the detection
+                // summary when the environment falls short (the runner then runs on CPU).
+                return new List<string> { "CUDA", "CPU" };
 #else
                 return new List<string> { "DirectML", "CPU" };
 #endif
@@ -288,7 +289,7 @@ namespace OpenUtau.Core {
                 if (runner == "CPU") {
                     return "CPU";
                 }
-                // "Auto", empty and "CUDA" all resolve to CUDA while the environment
+                // Empty (the default) and "CUDA" both resolve to CUDA while the environment
                 // supports it, and to CPU otherwise (the startup log carries the reason).
                 return CudaAvailable ? "CUDA" : "CPU";
             }
