@@ -59,6 +59,9 @@
               <MenuItem Header="{DynamicResource menu.file.exportust}" Click="OnMenuExportUst"/>
               <MenuItem Header="{DynamicResource menu.file.exportustto}" Click="OnMenuExportUstTo"/>
               <MenuItem Header="{DynamicResource menu.file.exportmidi}" Click="OnMenuExportMidi"/>
+              <MenuItem Header="{DynamicResource menu.file.exportvvproj}" Click="OnMenuExportVvproj"/>
+              <MenuItem Header="{DynamicResource menu.file.exportsvp}" Click="OnMenuExportSvp"/>
+              <MenuItem Header="{DynamicResource menu.file.exportsvpsv1}" Click="OnMenuExportSvpSv1"/>
               <MenuItem Header="{DynamicResource menu.file.exportds}" Click="OnMenuExportDsTo"/>
             </MenuItem>
             <MenuItem Header="{DynamicResource menu.file.openexportlocation}" Click="OnMenuOpenProjectLocation"/>
@@ -382,7 +385,7 @@
                               DataContext="{Binding TracksViewModel}"
                               TrackHeight="{Binding TrackHeight}"
                               TrackOffset="{Binding TrackOffset}"
-                              Items="{Binding Tracks}"
+                              Items="{Binding TrackIds}"
                               PointerWheelChanged="MainPagePointerWheelChanged"
                               Cursor="Arrow"/>
           <c:TrackBackground Grid.Row="2" Grid.Column="1" Margin="0" IsHitTestVisible="False"
@@ -406,10 +409,10 @@
                         TrackHeight="{Binding TrackHeight}"
                         TickOffset="{Binding TickOffset}"
                         TrackOffset="{Binding TrackOffset}"
-                        PianoRollOpenPart="{Binding PianoRollOpenPart}"
+                        PianoRollOpenPartId="{Binding PianoRollOpenPartId}"
                         PianoRollViewTickOffset="{Binding PianoRollViewTickOffset}"
                         PianoRollViewViewportTicks="{Binding PianoRollViewViewportTicks}"
-                        Items="{Binding Parts}"
+                        Items="{Binding PartIds}"
                         PointerPressed="PartsCanvasPointerPressed"
                         PointerMoved="PartsCanvasPointerMoved"
                         PointerExited="PartsCanvasPointerExited"

@@ -117,18 +117,18 @@ namespace OpenUtau.Core {
             Directory.CreateDirectory(dir);
             var filename = Path.GetFileNameWithoutExtension(exportPath);
             var name = invalid.Replace(partName, "_");
-            if (DocManager.Inst.Project.parts.FindAll(p => p is UVoicePart).Count(p => p.DisplayName == partName) > 1) {
+            if (DocManager.Inst.ProjectDoc.Parts.Count(p => p is Doc.VoicePartDoc vp && vp.Name == partName) > 1) {
                 name += $"_{partNo:D2}";
             }
             return Path.Combine(dir, $"{filename}_{name}.ust");
         }
 
-        public string GetExportPath(string exportPath, UTrack track) {
+        public string GetExportPath(string exportPath, Doc.TrackDoc track, Doc.ProjectDoc doc) {
             var dir = Path.GetDirectoryName(exportPath);
             Directory.CreateDirectory(dir);
             var filename = Path.GetFileNameWithoutExtension(exportPath);
             var trackName = invalid.Replace(track.TrackName, "_");
-            if (DocManager.Inst.Project.tracks.Count(t => t.TrackName == track.TrackName) > 1) {
+            if (doc.Tracks.Count(t => t.TrackName == track.TrackName) > 1) {
                 trackName += $"_{track.TrackNo:D2}";
             }
             return Path.Combine(dir, $"{filename}_{trackName}.wav");

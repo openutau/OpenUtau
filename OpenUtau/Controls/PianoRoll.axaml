@@ -35,7 +35,8 @@
         <Rectangle HorizontalAlignment="Left" VerticalAlignment="Stretch" Width="12" Fill="{Binding NotesViewModel.TrackAccentColor}"/>
         <Border Margin="12,0,0,0" Width="48" Height="48" ClipToBounds="True">
           <Image HorizontalAlignment="Center" VerticalAlignment="Center"
-                 Width="50" Height="50" Stretch="UniformToFill" Source="{Binding NotesViewModel.Avatar}"/>
+                 Width="50" Height="50" Stretch="UniformToFill" Source="{Binding NotesViewModel.Avatar}"
+                 RenderOptions.BitmapInterpolationMode="HighQuality" />
         </Border>
       </Grid>
       <ScrollBar Name="HScrollBar" Classes="music" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
@@ -175,7 +176,7 @@
                      ShowPlaybackNoteHighlight="{Binding NotesViewModel.ShowPlaybackNoteHighlight}"
                      ShowPlaybackNoteBounce="{Binding NotesViewModel.ShowPlaybackNoteBounce}"
                      PlayPosTick="{Binding NotesViewModel.PlayPosTick, Mode=OneWay}"
-                     Part="{Binding NotesViewModel.Part}"
+                     PartId="{Binding NotesViewModel.PartId}"
                      PointerPressed="NotesCanvasPointerPressed"
                      PointerMoved="NotesCanvasPointerMoved"
                      PointerReleased="NotesCanvasPointerReleased"
@@ -605,7 +606,7 @@
                        Background="{DynamicResource BackgroundBrushSemi}"
                        TickWidth="{Binding NotesViewModel.TickWidth}"
                        TickOffset="{Binding NotesViewModel.TickOffset}"
-                       Part="{Binding NotesViewModel.Part}" IsVisible="{Binding NotesViewModel.ShowPhoneme}"
+                       PartId="{Binding NotesViewModel.PartId}" IsVisible="{Binding NotesViewModel.ShowPhoneme}"
                        DoubleTapped="PhonemeCanvasDoubleTapped"
                        PointerPressed="PhonemeCanvasPointerPressed"
                        PointerMoved="PhonemeCanvasPointerMoved"
@@ -630,7 +631,7 @@
                           IsVisible="{Binding NotesViewModel.ShowExpressions}"
                           TickWidth="{Binding NotesViewModel.TickWidth}"
                           TickOffset="{Binding NotesViewModel.TickOffset}"
-                          Part="{Binding NotesViewModel.Part}"
+                          PartId="{Binding NotesViewModel.PartId}"
                           Key="{Binding NotesViewModel.SecondaryKey}"
                           ShowRealCurve="False"/>
       <c:ExpressionCanvas Grid.Row="5" Grid.Column="1"
@@ -639,7 +640,7 @@
                           Bounds="{Binding NotesViewModel.ExpBounds, Mode=OneWayToSource}"
                           TickWidth="{Binding NotesViewModel.TickWidth}"
                           TickOffset="{Binding NotesViewModel.TickOffset}"
-                          Part="{Binding NotesViewModel.Part}"
+                          PartId="{Binding NotesViewModel.PartId}"
                           Key="{Binding NotesViewModel.PrimaryKey}"
                           ShowRealCurve="True"
                           PointerPressed="ExpCanvasPointerPressed"

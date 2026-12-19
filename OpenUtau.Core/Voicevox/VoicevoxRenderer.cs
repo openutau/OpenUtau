@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
-using System.Threading.Tasks;
 using K4os.Hash.xxHash;
 using NAudio.Wave;
 using OpenUtau.Core.Format;
@@ -37,6 +36,8 @@ namespace OpenUtau.Core.Voicevox {
             REPM,
         };
 
+        // Serializes Render against other callers (e.g. LoadRenderedPitch) and guards shared engine/dictionary
+        // state even if InferenceConcurrency is raised above 1.
         static readonly object lockObj = new object();
 
         public USingerType SingerType => USingerType.Voicevox;
@@ -45,8 +46,8 @@ namespace OpenUtau.Core.Voicevox {
 
         public bool SupportsPhonemeEnvelope => false;
 
-        public bool SupportsExpression(UExpressionDescriptor descriptor) {
-            return supportedExp.Contains(descriptor.abbr);
+        public bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor) {
+            return supportedExp.Contains(descriptor.Abbr);
         }
 
         public RenderResult Layout(RenderPhrase phrase) {
@@ -54,109 +55,106 @@ namespace OpenUtau.Core.Voicevox {
             return VoicevoxUtils.ComputeLayout(span.startMs, span.endMs, phrase.leadingMs);
         }
 
-        public Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender, RenderPhraseEvents? renderEvents = null) {
-            var task = Task.Run(() => {
-                lock (lockObj) {
-                    var singer = phrase.singer as VoicevoxSinger;
-                    var config = singer?.voicevoxConfig;
-                    if (config == null || singer == null) {
-                        return new RenderResult();
+        public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender, RenderPhraseEvents? renderEvents = null) {
+            lock (lockObj) {
+                var singer = phrase.singer as VoicevoxSinger;
+                var config = singer?.voicevoxConfig;
+                if (config == null || singer == null) {
+                    return new RenderResult();
+                }
+                if (cancellation.IsCancellationRequested) {
+                    return new RenderResult();
+                }
+                string progressInfo = $"Track {trackNo + 1}: {this} \"{string.Join(" ", phrase.phones.Select(p => p.phoneme))}\"";
+                progress.Complete(0, progressInfo);
+                ulong toneHash = HashPhraseGroups(phrase);
+                var wavPath = Path.Join(PathManager.Inst.CachePath, $"vv-{phrase.hash:x16}_{toneHash:x16}.wav");
+                phrase.AddCacheFile(wavPath);
+                var result = Layout(phrase);
+                if (!File.Exists(wavPath)) {
+                    if (VoicevoxUtils.dic == null) {
+                        VoicevoxUtils.Loaddic(singer);
+                    }
+                    try {
+                        VoicevoxSynthParams vsParams = PhraseToVoicevoxSynthParams(phrase, singer, false);
+
+                        int vvTotalFrames = 0;
+                        double frameMs = (1000d / VoicevoxUtils.fps);
+                        vsParams.phonemes.ForEach(x => vvTotalFrames += x.frame_length);
+                        if (!phrase.phones[0].direct) {
+                            vsParams.f0 = VoicevoxUtils.SampleCurve(phrase, phrase.pitches, 0, frameMs, vvTotalFrames, vsParams.phonemes[0].frame_length, vsParams.phonemes[^1].frame_length, 0, x => MusicMath.ToneToFreq(x * 0.01)).ToList();
+                        } else {
+                            //vsParams.f0 = ToneShift(phrase, vsParams);
+                            vsParams.f0 = vsParams.f0.Select(f0 => f0 = f0 * Math.Pow(2, ((phrase.phones[0].toneShift * -1) / 12d))).ToList();
+                        }
+
+                        //Volume parameter for synthesis. Scheduled to be revised
+                        var volumeCurve = phrase.curves.FirstOrDefault(c => c.Item1 == VOLC);
+                        if (volumeCurve != null) {
+                            var volumes = VoicevoxUtils.SampleCurve(phrase, volumeCurve.Item2, 0, frameMs, vvTotalFrames, vsParams.phonemes[0].frame_length, vsParams.phonemes[^1].frame_length, -10, x => x * 0.01);
+                            vsParams.volume = vsParams.volume.Select((vol, i) => vol = vol * volumes[i]).ToList();
+                        } else {
+                            vsParams.volume = vsParams.volume.Select(vol => vol = vol * phrase.phones[0].volume).ToList();
+                        }
+                        for (int i = 0; i < vsParams.phonemes[0].frame_length; i++) {
+                            vsParams.volume[i] = 0;
+                        }
+                        for (int i = vsParams.volume.Count - vsParams.phonemes[vsParams.phonemes.Count - 1].frame_length; i < vsParams.volume.Count; i++) {
+                            vsParams.volume[i] = 0;
+                        }
+
+                        int speakerID = 0;
+                        singer.voicevoxConfig.styles.ForEach(style => {
+                            if (style.name.Equals(phrase.singer.Subbanks[1].Suffix) && style.type.Equals("frame_decode")) {
+                                speakerID = style.id;
+                            }
+                            // Apply the voice color setting value
+                            if (style.name.Equals(phrase.phones[0].suffix) && style.type.Equals("frame_decode")) {
+                                speakerID = style.id;
+                            } else // Supports styles with the same name but different types
+                            if ((style.name + "_" + style.type).Equals(phrase.phones[0].suffix)) {
+                                speakerID = style.id;
+                            }
+                        });
+                        VoicevoxUtils.InitializedSpeaker(speakerID.ToString(), false);
+                        var queryurl = new VoicevoxURL() { method = "POST", path = "/frame_synthesis", query = new Dictionary<string, string> { { "speaker", speakerID.ToString() } }, body = Json.Serialize(vsParams), accept = "audio/wav" };
+                        var response = VoicevoxClient.Inst.SendRequest(queryurl);
+                        byte[] bytes = null;
+                        if (!response.Item2.Equals(null)) {
+                            bytes = response.Item2;
+                        } else if (!string.IsNullOrEmpty(response.Item1)) {
+                            var jObj = JsonObject.Parse(response.Item1);
+                            if (jObj?.AsObject().ContainsKey("detail") == true) {
+                                Log.Error($"Voice synthesis failed with the VOICEVOX engine. : {jObj}");
+                            }
+                        }
+                        if (bytes != null) {
+                            File.WriteAllBytes(wavPath, bytes);
+                        }
+                    } catch (MessageCustomizableException) {
+                        //BuildVNotes has already built a message for the user.
+                        throw;
+                    } catch (VoicevoxException e) {
+                        throw new MessageCustomizableException("Failed to create the audio.", e.Message, e);
+                    } catch (Exception e) {
+                        Log.Error(e, "Failed to create the audio.");
                     }
                     if (cancellation.IsCancellationRequested) {
                         return new RenderResult();
                     }
-                    string progressInfo = $"Track {trackNo + 1}: {this} \"{string.Join(" ", phrase.phones.Select(p => p.phoneme))}\"";
-                    progress.Complete(0, progressInfo);
-                    ulong toneHash = HashPhraseGroups(phrase);
-                    var wavPath = Path.Join(PathManager.Inst.CachePath, $"vv-{phrase.hash:x16}_{toneHash:x16}.wav");
-                    phrase.AddCacheFile(wavPath);
-                    var result = Layout(phrase);
-                    if (!File.Exists(wavPath)) {
-                            if (VoicevoxUtils.dic == null) {
-                                VoicevoxUtils.Loaddic(singer);
-                            }
-                            try {
-                                VoicevoxSynthParams vsParams = PhraseToVoicevoxSynthParams(phrase, singer, false);
-
-                                int vvTotalFrames = 0;
-                                double frameMs = (1000d / VoicevoxUtils.fps);
-                                vsParams.phonemes.ForEach(x => vvTotalFrames += x.frame_length);
-                                if (!phrase.phones[0].direct) {
-                                    vsParams.f0 = VoicevoxUtils.SampleCurve(phrase, phrase.pitches, 0, frameMs, vvTotalFrames, vsParams.phonemes[0].frame_length, vsParams.phonemes[^1].frame_length, 0, x => MusicMath.ToneToFreq(x * 0.01)).ToList();
-                                } else {
-                                    //vsParams.f0 = ToneShift(phrase, vsParams);
-                                    vsParams.f0 = vsParams.f0.Select(f0 => f0 = f0 * Math.Pow(2, ((phrase.phones[0].toneShift * -1) / 12d))).ToList();
-                                }
-
-                                //Volume parameter for synthesis. Scheduled to be revised
-                                var volumeCurve = phrase.curves.FirstOrDefault(c => c.Item1 == VOLC);
-                                if (volumeCurve != null) {
-                                    var volumes = VoicevoxUtils.SampleCurve(phrase, volumeCurve.Item2, 0, frameMs, vvTotalFrames, vsParams.phonemes[0].frame_length, vsParams.phonemes[^1].frame_length, -10, x => x * 0.01);
-                                    vsParams.volume = vsParams.volume.Select((vol, i) => vol = vol * volumes[i]).ToList();
-                                } else {
-                                    vsParams.volume = vsParams.volume.Select(vol => vol = vol * phrase.phones[0].volume).ToList();
-                                }
-                                for (int i = 0; i < vsParams.phonemes[0].frame_length; i++) {
-                                    vsParams.volume[i] = 0;
-                                }
-                                for (int i = vsParams.volume.Count - vsParams.phonemes[vsParams.phonemes.Count - 1].frame_length; i < vsParams.volume.Count; i++) {
-                                    vsParams.volume[i] = 0;
-                                }
-
-                                int speakerID = 0;
-                                singer.voicevoxConfig.styles.ForEach(style => {
-                                    if (style.name.Equals(phrase.singer.Subbanks[1].Suffix) && style.type.Equals("frame_decode")) {
-                                        speakerID = style.id;
-                                    }
-                                    // Apply the voice color setting value
-                                    if (style.name.Equals(phrase.phones[0].suffix) && style.type.Equals("frame_decode")) {
-                                        speakerID = style.id;
-                                    } else // Supports styles with the same name but different types
-                                    if ((style.name + "_" + style.type).Equals(phrase.phones[0].suffix)) {
-                                        speakerID = style.id;
-                                    }
-                                });
-                                VoicevoxUtils.InitializedSpeaker(speakerID.ToString(), false);
-                                var queryurl = new VoicevoxURL() { method = "POST", path = "/frame_synthesis", query = new Dictionary<string, string> { { "speaker", speakerID.ToString() } }, body = Json.Serialize(vsParams), accept = "audio/wav" };
-                                var response = VoicevoxClient.Inst.SendRequest(queryurl);
-                                byte[] bytes = null;
-                                if (!response.Item2.Equals(null)) {
-                                    bytes = response.Item2;
-                                } else if (!string.IsNullOrEmpty(response.Item1)) {
-                                    var jObj = JsonObject.Parse(response.Item1);
-                                    if (jObj?.AsObject().ContainsKey("detail") == true) {
-                                        Log.Error($"Voice synthesis failed with the VOICEVOX engine. : {jObj}");
-                                    }
-                                }
-                                if (bytes != null) {
-                                    File.WriteAllBytes(wavPath, bytes);
-                                }
-                            } catch (MessageCustomizableException) {
-                                //BuildVNotes has already built a message for the user.
-                                throw;
-                            } catch (VoicevoxException e) {
-                                throw new MessageCustomizableException("Failed to create the audio.", e.Message, e);
-                            } catch (Exception e) {
-                                Log.Error(e, "Failed to create the audio.");
-                            }
-                            if (cancellation.IsCancellationRequested) {
-                                return new RenderResult();
-                            }
-                    }
-                    progress.Complete(phrase.phones.Length, progressInfo);
-                    if (File.Exists(wavPath)) {
-                        using (var waveStream = new WaveFileReader(wavPath)) {
-
-                            result.samples = Wave.GetSamples(waveStream.ToSampleProvider().ToMono(1, 0));
-                        }
-                        if (result.samples != null) {
-                            Renderers.ApplyDynamics(phrase, result);
-                        }
-                    }
-                    return result;
                 }
-            });
-            return task;
+                progress.Complete(phrase.phones.Length, progressInfo);
+                if (File.Exists(wavPath)) {
+                    using (var waveStream = new WaveFileReader(wavPath)) {
+
+                        result.samples = Wave.GetSamples(waveStream.ToSampleProvider().ToMono(1, 0));
+                    }
+                    if (result.samples != null) {
+                        Renderers.ApplyDynamics(phrase, result);
+                    }
+                }
+                return result;
+            }
         }
 
         //Match the phonemes in the synthesis parameters to the scores in the score to update F0 and volume  
@@ -283,29 +281,13 @@ namespace OpenUtau.Core.Voicevox {
             return vsParams;
         }
 
-        public UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
+        public Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
             //under development
-            var result = new List<UExpressionDescriptor> {
+            var result = new List<Doc.ExpressionDescriptorDoc> {
                 //volumes
-                new UExpressionDescriptor{
-                    name="input volume (curve)",
-                    abbr=VOLC,
-                    type=UExpressionType.Curve,
-                    min=0,
-                    max=200,
-                    defaultValue=100,
-                    isFlag = false,
-                },
+                Doc.ExpressionDescriptorDoc.CreateCurve("input volume (curve)", VOLC, 0, 200, 100),
                 //expressiveness
-                new UExpressionDescriptor {
-                    name = "pitch smoothened (curve)",
-                    abbr = SMOC,
-                    type = UExpressionType.Curve,
-                    min = 0,
-                    max = 10,
-                    defaultValue = 0,
-                    isFlag = false
-                },
+                Doc.ExpressionDescriptorDoc.CreateCurve("pitch smoothened (curve)", SMOC, 0, 10, 0),
                 //phoneme replace mode
                 //new UExpressionDescriptor{
                 //    name = "phoneme replace mode",

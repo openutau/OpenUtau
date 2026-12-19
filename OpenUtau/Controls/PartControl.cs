@@ -7,9 +7,10 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using OpenUtau.Core.Doc;
+using OpenUtau.Core.Execution;
 using OpenUtau.Core.Render;
 using OpenUtau.Core.Format;
-using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 using ReactiveUI;
 using ReactiveUI.Primitives;
@@ -112,7 +113,11 @@ namespace OpenUtau.App.Controls {
         private double fadeOut;
         private Geometry pointGeometry;
 
-        public readonly UPart part;
+        public Guid PartId { get; }
+        public PartDoc? PartDoc => AppSession.Current.DocStore.Doc.TryGetPart(PartId, out var pd) ? pd : null;
+        public bool IsWavePart => PartDoc is WavePartDoc;
+        public bool IsVoicePart => PartDoc is VoicePartDoc;
+
         private const byte ContentAlpha = 0xF8;
         private readonly Pen notePen = new Pen(new SolidColorBrush(Color.FromArgb(ContentAlpha, 255, 255, 255)), 3);
         private readonly Pen fadePen = new Pen(Brushes.White);
@@ -121,14 +126,15 @@ namespace OpenUtau.App.Controls {
         private readonly WaveformEnvelope waveform = new WaveformEnvelope();
 
         private (RenderPhrase phrase, bool rendered)[] phraseBlocks = [];
+        private CancellationTokenSource? waveWatchCts;
 
-        public PartControl(UPart part, PartsCanvas canvas) {
-            this.part = part;
+        public PartControl(Guid partId, PartsCanvas canvas) {
+            PartId = partId;
             pointGeometry = new EllipseGeometry(new Rect(0, 0, 6, 6));
 
             unbinds.Add(this.Bind(TickWidthProperty, canvas.GetObservable(PartsCanvas.TickWidthProperty)));
             unbinds.Add(this.Bind(TrackHeightProperty, canvas.GetObservable(PartsCanvas.TrackHeightProperty)));
-            unbinds.Add(this.Bind(WidthProperty, canvas.GetObservable(PartsCanvas.TickWidthProperty).Select(tickWidth => tickWidth * part.Duration)));
+            unbinds.Add(this.Bind(WidthProperty, canvas.GetObservable(PartsCanvas.TickWidthProperty).Select(tickWidth => tickWidth * (PartDoc?.Duration ?? 0))));
             unbinds.Add(this.Bind(HeightProperty, canvas.GetObservable(PartsCanvas.TrackHeightProperty)));
             unbinds.Add(this.Bind(OffsetProperty, canvas.WhenAnyValue(x => x.TickOffset, x => x.TrackOffset,
                 (tick, track) => new Point(-tick * TickWidth, -track * TrackHeight))));
@@ -138,15 +144,34 @@ namespace OpenUtau.App.Controls {
             SetPosition();
             Refersh();
 
-            if (part is UWavePart wavePart) {
-                var scheduler = TaskScheduler.FromCurrentSynchronizationContext();
-                wavePart.Peaks.ContinueWith((task) => {
-                    if (task.IsFaulted) {
-                        Log.Error(task.Exception, "Failed to build peaks");
-                    } else {
-                        InvalidateVisual();
+            if (PartDoc is WavePartDoc &&
+                    !AppSession.Current.WorkGraph.TryGetWaveData(PartId, out _)) {
+                waveWatchCts = new CancellationTokenSource();
+                _ = WatchWaveDataAsync(PartId, waveWatchCts.Token);
+            }
+        }
+
+        private async Task WatchWaveDataAsync(Guid partId, CancellationToken ct) {
+            var session = AppSession.Current;
+            try {
+                long version = session.StateVersion;
+                while (!session.WorkGraph.TryGetWaveData(partId, out _)) {
+                    if (!session.DocStore.Doc.TryGetPart(partId, out _)) {
+                        return;
                     }
-                }, CancellationToken.None, TaskContinuationOptions.None, scheduler);
+                    version = await session.WaitForStateChangeAsync(version, ct).ConfigureAwait(false);
+                }
+                if (!ct.IsCancellationRequested) {
+                    await session.Lanes.Ui.RunAsync(() => {
+                        if (!ct.IsCancellationRequested) {
+                            Refersh();
+                        }
+                    }, ct).ConfigureAwait(false);
+                }
+            } catch (OperationCanceledException) {
+                // Control disposed or session ended before wave data arrived.
+            } catch (Exception ex) {
+                Log.Error(ex, "Failed to observe wave part peaks");
             }
         }
 
@@ -169,20 +194,35 @@ namespace OpenUtau.App.Controls {
         }
 
         public void SetPosition() {
-            Canvas.SetLeft(this, Offset.X + part.position * tickWidth);
-            Canvas.SetTop(this, Offset.Y + part.trackNo * trackHeight);
+            var pd = PartDoc;
+            if (pd == null) {
+                return;
+            }
+            Canvas.SetLeft(this, Offset.X + pd.Position * tickWidth);
+            Canvas.SetTop(this, Offset.Y + pd.TrackNo * trackHeight);
         }
 
         public void SetSize() {
-            Width = TickWidth * part.Duration;
+            var pd = PartDoc;
+            if (pd == null) {
+                return;
+            }
+            Width = TickWidth * pd.Duration;
             Height = trackHeight;
         }
 
         public void Refersh() {
-            Text = part.DisplayName;
-            if (part is UWavePart wavePart) {
-                FadeIn = wavePart.fadein;
-                FadeOut = wavePart.fadeout;
+            var pd = PartDoc;
+            if (pd == null) {
+                return;
+            }
+            if (pd is WavePartDoc wavePartDoc) {
+                bool missing = AppSession.Current.WorkGraph.TryGetWaveData(PartId, out var wd) && wd.Missing;
+                Text = missing ? $"[Missing] {pd.Name}" : pd.Name;
+                FadeIn = wavePartDoc.FadeIn;
+                FadeOut = wavePartDoc.FadeOut;
+            } else {
+                Text = pd.Name;
             }
             InvalidateWaveform();
         }
@@ -194,15 +234,24 @@ namespace OpenUtau.App.Controls {
         }
 
         public override void Render(DrawingContext context) {
+            var doc = AppSession.Current.DocStore.Doc;
+            if (!doc.TryGetPart(PartId, out var partDoc)) {
+                return;
+            }
+            var voicePartDoc = partDoc as VoicePartDoc;
+            var wavePartDoc = partDoc as WavePartDoc;
             var backgroundBrush = Selected ? ThemeManager.AccentBrush2 : ThemeManager.AccentBrush1;
             // Background
-            if (Preferences.Default.RenderStatusInTrackBar && part is UVoicePart { notes.Count: > 0 }) {
+            bool hasVoiceNotes = voicePartDoc != null && !voicePartDoc.Notes.IsDefaultOrEmpty;
+            if (Preferences.Default.RenderStatusInTrackBar && hasVoiceNotes) {
                 context.DrawRectangle(Selected ? ThemeManager.AccentBrush2Semi : ThemeManager.AccentBrush1Semi, null, new Rect(1, 0, Width - 1, Height - 1), 4, 4);
             } else {
                 context.DrawRectangle(backgroundBrush, null, new Rect(1, 0, Width - 1, Height - 1), 4, 4);
             }
 
-            if (part is UVoicePart voicePart) {
+            if (voicePartDoc != null) {
+                int partPos = voicePartDoc.Position;
+                int partEnd = voicePartDoc.End;
                 // Note Render Status
                 if (Preferences.Default.RenderStatusInTrackBar) {
                     List<Rect> phraseRects = [];
@@ -212,10 +261,10 @@ namespace OpenUtau.App.Controls {
                         var (phrase, rendered) = phraseBlocks[i];
 
                         int startX = (int) phraseRects.ElementAtOrDefault(i-1).Right;
-                        int endX = (int)((phrase.end - part.position) * tickWidth);
+                        int endX = (int)((phrase.end - partPos) * tickWidth);
 
                         // Extend to end of part if notes aren't at end of part.
-                        if (i == phraseBlocks.Length - 1) endX = (int)((part.End - part.position) * tickWidth);
+                        if (i == phraseBlocks.Length - 1) endX = (int)((partEnd - partPos) * tickWidth);
 
                         Point topLeft = new Point(startX, 1);
                         Point bottomRight = new Point(endX + 0.5f, Height - 1);
@@ -238,41 +287,50 @@ namespace OpenUtau.App.Controls {
                     }
                 }
                 // Notes
-                if (voicePart.notes.Count > 0) {
-                    int maxTone = voicePart.notes.Max(note => note.tone);
-                    int minTone = voicePart.notes.Min(note => note.tone);
+                var notes = voicePartDoc.Notes;
+                if (!notes.IsDefaultOrEmpty) {
+                    int maxTone = int.MinValue;
+                    int minTone = int.MaxValue;
+                    for (int i = 0; i < notes.Length; i++) {
+                        int tone = notes[i].Tone;
+                        if (tone > maxTone) maxTone = tone;
+                        if (tone < minTone) minTone = tone;
+                    }
                     if (maxTone - minTone < 52) {
                         int additional = (52 - (maxTone - minTone)) / 2;
                         minTone -= additional;
                         maxTone += additional;
                     }
                     using var pushedState = context.PushTransform(Matrix.CreateScale(1, trackHeight / (maxTone - minTone)));
-                    foreach (var note in voicePart.notes) {
-                        var start = new Point((int)(note.position * tickWidth), maxTone - note.tone);
-                        var end = new Point((int)(note.End * tickWidth), maxTone - note.tone);
+                    for (int i = 0; i < notes.Length; i++) {
+                        var note = notes[i];
+                        var start = new Point((int)(note.Position * tickWidth), maxTone - note.Tone);
+                        var end = new Point((int)(note.End * tickWidth), maxTone - note.Tone);
                         context.DrawLine(notePen, start, end);
                     }
                 }
-            } else if (part is UWavePart wavePart) {
+            } else if (wavePartDoc != null) {
                 // Waveform
                 try {
-                    DrawWaveform(context, wavePart);
+                    DrawWaveform(context, wavePartDoc, doc.TimeAxis);
                 } catch (Exception e) {
                     Log.Error(e, "failed to draw waveform");
                 }
                 // Fade
+                int fadeInTicks = wavePartDoc.FadeIn;
+                int fadeOutTicks = wavePartDoc.FadeOut;
                 var brush = Brushes.White;
                 var pen = Selected ? ThemeManager.AccentPen2 : ThemeManager.AccentPen1;
                 using (var state = context.PushTransform(Matrix.CreateTranslation(FadeIn, 0))) {
                     context.DrawGeometry(brush, pen, pointGeometry);
                 }
-                if (wavePart.fadein > 0) {
+                if (fadeInTicks > 0) {
                     context.DrawLine(fadePen, new Point(2, Height - 2), new Point(FadeIn + 1, 2));
                 }
                 using (var state = context.PushTransform(Matrix.CreateTranslation(FadeOut - 6, 0))) {
                     context.DrawGeometry(brush, pen, pointGeometry);
                 }
-                if (wavePart.fadeout > 0) {
+                if (fadeOutTicks > 0) {
                     context.DrawLine(fadePen, new Point(Width - 1, Height - 2), new Point(FadeOut, 2));
                 }
             }
@@ -287,24 +345,27 @@ namespace OpenUtau.App.Controls {
 
         // The file's channels as lanes, on a grid from the part's start: scrolling
         // moves the whole control, so it never re-bins the samples.
-        private void DrawWaveform(DrawingContext context, UWavePart wavePart) {
-            if (wavePart.Peaks is not { IsCompletedSuccessfully: true, Result: WavePeaks peaks }) {
+        private void DrawWaveform(DrawingContext context, WavePartDoc wavePartDoc, TimeAxisDoc timeAxis) {
+            if (!AppSession.Current.WorkGraph.TryGetWaveData(wavePartDoc.Id, out var waveData) || waveData.Peaks == null) {
                 return;
             }
-            var project = Core.DocManager.Inst.Project;
+            var peaks = waveData.Peaks;
+            int partPos = wavePartDoc.Position;
+            int partDuration = wavePartDoc.Duration;
+            int skip = wavePartDoc.Skip;
             double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
             // Everything below is in device pixels. left is where the part starts,
             // from the left edge of the canvas.
             double pixelsPerTick = TickWidth * scale;
             double left = Bounds.X * scale;
-            int columns = (int)Math.Ceiling(wavePart.Duration * pixelsPerTick);
+            int columns = (int)Math.Ceiling(partDuration * pixelsPerTick);
             int visibleStart = Math.Clamp((int)Math.Floor(-left), 0, columns);
             int visibleEnd = Math.Clamp((int)Math.Ceiling(ViewWidth * scale - left) + 1, visibleStart, columns);
             if (visibleEnd <= visibleStart) {
                 return;
             }
-            double fileStartMs = project.timeAxis.TickPosToMsPos(wavePart.position) - wavePart.GetSkipMs(project);
-            waveform.Update(project.timeAxis, (peaks, fileStartMs), wavePart.position, pixelsPerTick,
+            double fileStartMs = timeAxis.TickPosToMsPos(partPos) - timeAxis.MsBetweenTickPos(partPos - skip, partPos);
+            waveform.Update(timeAxis, (peaks, fileStartMs), partPos, pixelsPerTick,
                 Lanes(peaks.Channels, Math.Round(Bounds.Height * scale), scale), visibleStart, visibleEnd, 0, columns,
                 (edges, min, max) => FillColumns(peaks, fileStartMs, edges, min, max));
             // Snap the columns to whole device pixels of the canvas.
@@ -386,12 +447,10 @@ namespace OpenUtau.App.Controls {
         }
 
         /// <summary>
-        /// Updates the phrase blocks based on voicePart, retains render status if phrases match.
-        /// Computationally expensive.
+        /// Updates the phrase blocks based on the part's current RenderPhrases in WorkGraph,
+        /// retaining render status if phrase hashes match.
         /// </summary>
-        /// <param name="voicePart">VoicePart to check render blocks by</param>
-        /// <returns>Visual update required</returns>
-        public bool RebuildPhraseBlocks(UVoicePart voicePart) {
+        public bool RebuildPhraseBlocks() {
             List<(RenderPhrase phrase, bool rendered)> newPhraseBlocks = [];
             List<RenderPhrase> renderedPhrases = (
                 from phraseBlock
@@ -400,16 +459,17 @@ namespace OpenUtau.App.Controls {
                 select phraseBlock.phrase)
                 .ToList();
 
-            foreach (var partPhrase in voicePart.renderPhrases) {
-                bool rendered = false;
-                // Search for rendered phrase that exists in voicePart
-                foreach (var renderedPhrase in renderedPhrases) {
-                    if (partPhrase.hash == renderedPhrase.hash) {
-                        rendered = true;
-                        break;
+            if (AppSession.Current.WorkGraph.TryGetRenderPhrases(PartId, out var graphPhrases)) {
+                foreach (var partPhrase in graphPhrases) {
+                    bool rendered = false;
+                    foreach (var renderedPhrase in renderedPhrases) {
+                        if (partPhrase.hash == renderedPhrase.hash) {
+                            rendered = true;
+                            break;
+                        }
                     }
+                    newPhraseBlocks.Add((partPhrase, rendered));
                 }
-                newPhraseBlocks.Add((partPhrase, rendered));
             }
 
             bool requiresVisualUpdate = newPhraseBlocks.Count != phraseBlocks.Length;
@@ -430,12 +490,20 @@ namespace OpenUtau.App.Controls {
         /// Sets all phrase blocks, and updates visual.
         /// </summary>
         public void SetAllBlocks(bool state) {
-            UpdateRenderStatus(part.position, part.End, state);
+            var pd = PartDoc;
+            if (pd != null) {
+                UpdateRenderStatus(pd.Position, pd.End, state);
+            }
         }
 
         public void Report(int value) { }
 
         public void Dispose() {
+            if (waveWatchCts != null) {
+                waveWatchCts.Cancel();
+                waveWatchCts.Dispose();
+                waveWatchCts = null;
+            }
             unbinds.ForEach(u => u.Dispose());
             unbinds.Clear();
         }

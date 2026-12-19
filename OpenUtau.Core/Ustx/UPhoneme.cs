@@ -297,27 +297,31 @@ namespace OpenUtau.Core.Ustx {
             return flags.ToArray();
         }
 
-        public string GetVoiceColor(UProject project, UTrack track) {
-            if (track.VoiceColorExp == null) {
-                return null;
+        /// <summary>The resampler flags of the given immutable expressions, from each expression's value.</summary>
+        public static Tuple<string, int?, string>[] BuildResamplerFlags(
+                IEnumerable<Doc.ExpressionDescriptorDoc> expressions, Func<string, float> getValue) {
+            var flags = new List<Tuple<string, int?, string>>();
+            foreach (var descriptor in expressions) {
+                if (descriptor.Type == UExpressionType.Numerical) {
+                    if (!string.IsNullOrEmpty(descriptor.Flag)) {
+                        int value = (int)getValue(descriptor.Abbr);
+                        if (descriptor.SkipOutputIfDefault && value == (int)descriptor.DefaultValue) {
+                            continue;
+                        }
+                        flags.Add(Tuple.Create<string, int?, string>(descriptor.Flag, value, descriptor.Abbr));
+                    }
+                } else if (descriptor.Type == UExpressionType.Options) {
+                    if (descriptor.IsFlag && !descriptor.Options.IsDefault) {
+                        int value = (int)getValue(descriptor.Abbr);
+                        if (value >= 0 && value < descriptor.Options.Length) {
+                            flags.Add(Tuple.Create<string, int?, string>(descriptor.Options[value], null, descriptor.Abbr));
+                        }
+                    }
+                }
             }
-            int index = (int)GetExpression(project, track, Format.Ustx.CLR).Item1;
-            if (index < 0 || index >= track.VoiceColorExp.options.Length) {
-                return null;
-            }
-            return track.VoiceColorExp.options[index];
+            return flags.ToArray();
         }
 
-        public string GetVoiceColor2(UProject project, UTrack track) {
-            if (track.VoiceColor2Exp == null) {
-                return null;
-            }
-            int index = (int)GetExpression(project, track, Format.Ustx.CLRY).Item1;
-            if (index < 0 || index >= track.VoiceColor2Exp.options.Length) {
-                return null;
-            }
-            return track.VoiceColor2Exp.options[index];
-        }
     }
 
     public class UEnvelope {

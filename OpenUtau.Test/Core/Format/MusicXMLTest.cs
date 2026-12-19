@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -284,6 +285,118 @@ namespace OpenUtau.Core.Format {
             var notes = ((UVoicePart)project.parts.First()).notes.ToList();
             Assert.Equal(2, notes.Count);
             Assert.All(notes, n => Assert.Equal(project.resolution, n.duration));
+        }
+
+        const string ScoreHeader = @"<?xml version=""1.0"" encoding=""UTF-8""?>
+<score-partwise version=""4.0"">
+  <part-list><score-part id=""P1""><part-name>Voice</part-name></score-part></part-list>
+  <part id=""P1"">";
+        const string ScoreFooter = "</part></score-partwise>";
+
+        static string Serialize<T>(T value) {
+            var writer = new StringWriter();
+            new System.Xml.Serialization.XmlSerializer(typeof(T)).Serialize(writer, value);
+            return writer.ToString();
+        }
+
+        static T Deserialize<T>(string xml) {
+            return (T)new System.Xml.Serialization.XmlSerializer(typeof(T)).Deserialize(new StringReader(xml));
+        }
+
+        [Fact]
+        public void MeasureWriteXmlAttributesTest() {
+            var measure = new MusicXMLSchema.ScorePartwisePartMeasure {
+                Number = "3",
+                Text = "X1",
+                Implicit = MusicXMLSchema.YesNo.Yes,
+                ImplicitSpecified = true,
+                NonControlling = MusicXMLSchema.YesNo.No,
+                NonControllingSpecified = true,
+                Width = 12.5m,
+                WidthSpecified = true,
+                Id = "m3",
+            };
+            var xml = Serialize(measure);
+            Assert.Contains("number=\"3\"", xml);
+            Assert.Contains("text=\"X1\"", xml);
+            Assert.Contains("implicit=\"yes\"", xml);
+            Assert.Contains("non-controlling=\"no\"", xml);
+            Assert.Contains("width=\"12.5\"", xml);
+            Assert.Contains("id=\"m3\"", xml);
+
+            var back = Deserialize<MusicXMLSchema.ScorePartwisePartMeasure>(xml);
+            Assert.Equal("3", back.Number);
+            Assert.Equal("X1", back.Text);
+            Assert.True(back.ImplicitSpecified);
+            Assert.Equal(MusicXMLSchema.YesNo.Yes, back.Implicit);
+            Assert.True(back.NonControllingSpecified);
+            Assert.Equal(MusicXMLSchema.YesNo.No, back.NonControlling);
+            Assert.True(back.WidthSpecified);
+            Assert.Equal(12.5m, back.Width);
+            Assert.Equal("m3", back.Id);
+        }
+
+        [Fact]
+        public void MeasureReadWidthIsCultureInvariantTest() {
+            var original = CultureInfo.CurrentCulture;
+            try {
+                // In de-DE "." is the group separator, so a culture-sensitive parse reads "12.5" as 125.
+                CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+                var measure = Deserialize<MusicXMLSchema.ScorePartwisePartMeasure>("<ScorePartwisePartMeasure number=\"1\" width=\"12.5\"/>");
+                Assert.True(measure.WidthSpecified);
+                Assert.Equal(12.5m, measure.Width);
+            } finally {
+                CultureInfo.CurrentCulture = original;
+            }
+        }
+
+        [Fact]
+        public void MeasureRoundTripKeepsContentOrderTest() {
+            var score = Deserialize<MusicXMLSchema.ScorePartwise>(ScoreHeader + @"
+<measure number=""1"">
+  <attributes><divisions>2</divisions></attributes>
+  <note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration></note>
+  <backup><duration>2</duration></backup>
+  <note><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration></note>
+</measure>
+<measure number=""2""/>" + ScoreFooter);
+
+            var xml = Serialize(score);
+            var back = Deserialize<MusicXMLSchema.ScorePartwise>(xml);
+
+            var measures = back.Part[0].Measure;
+            Assert.Equal(2, measures.Count);
+            Assert.Equal("1", measures[0].Number);
+            Assert.Equal("2", measures[1].Number);
+            Assert.Equal(
+                new[] { typeof(MusicXMLSchema.Attributes), typeof(MusicXMLSchema.Note), typeof(MusicXMLSchema.Backup), typeof(MusicXMLSchema.Note) },
+                measures[0].Content.Select(e => e.GetType()).ToArray());
+            Assert.Empty(measures[1].Content);
+
+            // Writing what was read is stable.
+            Assert.Equal(xml, Serialize(back));
+        }
+
+        [Fact]
+        public void MeasureRoundTripLoadsAsProjectTest() {
+            var score = Deserialize<MusicXMLSchema.ScorePartwise>(ScoreHeader + @"
+<measure number=""1"">
+  <attributes><divisions>2</divisions></attributes>
+  <note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration></note>
+</measure>" + ScoreFooter);
+
+            var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".musicxml");
+            using (var fs = File.Create(path)) {
+                new System.Xml.Serialization.XmlSerializer(typeof(MusicXMLSchema.ScorePartwise)).Serialize(fs, score);
+            }
+            try {
+                var project = MusicXML.LoadProject(path);
+                var note = ((UVoicePart)project.parts.First()).notes.Single();
+                Assert.Equal(60, note.tone);
+                Assert.Equal(project.resolution, note.duration);
+            } finally {
+                File.Delete(path);
+            }
         }
     }
 }

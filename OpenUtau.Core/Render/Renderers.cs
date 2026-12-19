@@ -92,6 +92,23 @@ namespace OpenUtau.Core.Render {
             return rendererCache.GetOrAdd(renderer ?? string.Empty, CreateRenderer);
         }
 
+        public static IRenderer ResolveRenderer(Doc.TrackDoc track) {
+            if (track == null) {
+                return null;
+            }
+            var singer = !string.IsNullOrEmpty(track.SingerId)
+                ? SingerManager.Inst.GetSinger(track.SingerId)
+                : null;
+            if (singer == null || !singer.Found || !singer.Loaded) {
+                return Preferences.Default.PlaySineWhenNoSinger ? SineRenderer.Instance : null;
+            }
+            string rendererName = track.RendererSettings?.Renderer;
+            if (string.IsNullOrEmpty(rendererName)) {
+                rendererName = GetDefaultRenderer(singer.SingerType);
+            }
+            return string.IsNullOrEmpty(rendererName) ? null : GetOrCreate(rendererName);
+        }
+
         readonly static ConcurrentDictionary<string, object> cacheLockMap
             = new ConcurrentDictionary<string, object>();
 
@@ -122,7 +139,7 @@ namespace OpenUtau.Core.Render {
         }
 
         public static IReadOnlyList<IResampler> GetSupportedResamplers(IWavtool? wavtool) {
-            if (wavtool is SharpWavtool) {
+            if (wavtool is SharpWavtool or SharpWavtoolCoalesce) {
                 return ToolsManager.Inst.Resamplers;
             } else {
                 return ToolsManager.Inst.Resamplers

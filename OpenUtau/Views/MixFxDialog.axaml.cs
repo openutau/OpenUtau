@@ -20,46 +20,46 @@ namespace OpenUtau.App.Views {
     /// heard live.  One window per track.
     /// </summary>
     public partial class MixFxDialog : Window, ICmdSubscriber {
-        static readonly Dictionary<UTrack, MixFxDialog> open = new Dictionary<UTrack, MixFxDialog>();
+        static readonly Dictionary<Guid, MixFxDialog> open = new Dictionary<Guid, MixFxDialog>();
 
         readonly MixFxViewModel viewModel;
-        readonly UTrack? track;
+        readonly Guid? trackId;
         // False once the edits should stay: OK, or the track went away.
         bool revertOnClose = true;
 
         public MixFxDialog() : this(null) { }
 
-        public MixFxDialog(UTrack? track) {
+        public MixFxDialog(Guid? trackId) {
             InitializeComponent();
-            this.track = track;
-            DataContext = viewModel = new MixFxViewModel(track);
+            this.trackId = trackId;
+            DataContext = viewModel = new MixFxViewModel(trackId);
             viewModel.AskForName = PromptForNameAsync;
             // Keep the track header's FX indicator in step with the power switch.
             viewModel.WhenAnyValue(x => x.Enabled).Subscribe(_ => NotifyTrackHeader());
-            if (track != null) {
+            if (trackId != null) {
                 DocManager.Inst.AddSubscriber(this);
             }
         }
 
-        /// <summary>Opens the rack for <paramref name="track"/>, or brings its open one to the front.</summary>
-        public static void Open(Window owner, UTrack track) {
-            if (open.TryGetValue(track, out var existing)) {
+        /// <summary>Opens the rack for <paramref name="trackId"/>, or brings its open one to the front.</summary>
+        public static void Open(Window owner, Guid trackId) {
+            if (open.TryGetValue(trackId, out var existing)) {
                 existing.Activate();
                 return;
             }
-            var dialog = new MixFxDialog(track);
-            open[track] = dialog;
+            var dialog = new MixFxDialog(trackId);
+            open[trackId] = dialog;
             dialog.Show(owner);
         }
 
         protected override void OnClosed(EventArgs e) {
             base.OnClosed(e);
-            if (track == null) {
+            if (trackId is not Guid id) {
                 return;
             }
             DocManager.Inst.RemoveSubscriber(this);
-            if (open.TryGetValue(track, out var dialog) && dialog == this) {
-                open.Remove(track);
+            if (open.TryGetValue(id, out var dialog) && dialog == this) {
+                open.Remove(id);
             }
             // Edits are previewed live on the track; closing without OK
             // (Cancel, the title bar close button) undoes them.
@@ -76,25 +76,25 @@ namespace OpenUtau.App.Views {
         /// renames.
         /// </summary>
         public void OnNext(UCommand cmd, bool isUndo) {
-            if (track == null || !(cmd is TrackCommand || cmd is LoadProjectNotification)) {
+            if (trackId is not Guid id || !(cmd is TrackCommand || cmd is LoadProjectNotification)) {
                 return;
             }
             Dispatcher.UIThread.Post(() => {
-                if (!open.TryGetValue(track, out var dialog) || dialog != this) {
+                if (!open.TryGetValue(id, out var dialog) || dialog != this) {
                     return;
                 }
-                if (cmd is LoadProjectNotification || !DocManager.Inst.Project.tracks.Contains(track)) {
+                if (cmd is LoadProjectNotification || !DocManager.Inst.ProjectDoc.TryGetTrack(id, out var td)) {
                     revertOnClose = false;
                     Close();
                 } else {
-                    viewModel.TrackName = track.TrackName;
+                    viewModel.TrackName = td.TrackName;
                 }
             });
         }
 
         void NotifyTrackHeader() {
-            if (track != null) {
-                MessageBus.Current.SendMessage(new MixFxChangedNotification(track.TrackNo));
+            if (trackId is Guid id && DocManager.Inst.ProjectDoc.TryGetTrack(id, out var td)) {
+                MessageBus.Current.SendMessage(new MixFxChangedNotification(td.TrackNo));
             }
         }
 

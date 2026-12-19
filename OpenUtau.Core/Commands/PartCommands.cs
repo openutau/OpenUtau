@@ -1,57 +1,142 @@
-﻿using OpenUtau.Core.Ustx;
-using SharpCompress;
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using OpenUtau.Core.Doc;
+using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.Core {
-    public abstract class PartCommand : UCommand {
-        public readonly UProject project;
-        public readonly UPart part;
+    public abstract class PartCommand : DocEditCommand {
+        public readonly UProject? project;
+        public readonly UPart? part;
+        public Guid PartId { get; protected set; }
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
+            PartId = PartId,
         };
         public PartCommand(UProject project, UPart part) {
             this.project = project;
             this.part = part;
+            PartId = part.Id;
+        }
+        protected PartCommand(Guid partId) {
+            PartId = partId;
         }
     }
 
     public class AddPartCommand : PartCommand {
-        public AddPartCommand(UProject project, UPart part) : base(project, part) { }
+        private PartDoc partDocInput;
+        public AddPartCommand(PartDoc partDoc) : base(partDoc.Id) {
+            partDocInput = partDoc;
+        }
         public override string ToString() => "Add part";
-        public override void Execute() => project.parts.Add(part);
-        public override void Unexecute() => project.parts.Remove(part);
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            var pd = partDocInput;
+            if (pd.Id == Guid.Empty || doc.Parts.Any(other => other.Id == pd.Id)) {
+                pd = pd with { Id = Guid.NewGuid() };
+            }
+            if (pd is VoicePartDoc vp) {
+                pd = DeduplicateNoteIds(doc, vp);
+            }
+            partDocInput = pd;
+            PartId = pd.Id;
+            return ProjectDocReducers.AddPart(doc, pd);
+        }
+
+        internal static VoicePartDoc DeduplicateNoteIds(ProjectDoc doc, VoicePartDoc vp) {
+            if (vp.Notes.IsDefaultOrEmpty) {
+                return vp;
+            }
+            var existingIds = new HashSet<Guid>();
+            for (int p = 0; p < doc.Parts.Length; p++) {
+                if (doc.Parts[p] is VoicePartDoc existingVp) {
+                    for (int i = 0; i < existingVp.Notes.Length; i++) {
+                        existingIds.Add(existingVp.Notes[i].Id);
+                    }
+                }
+            }
+            bool changed = false;
+            var builder = System.Collections.Immutable.ImmutableArray.CreateBuilder<NoteDoc>(vp.Notes.Length);
+            for (int i = 0; i < vp.Notes.Length; i++) {
+                var n = vp.Notes[i];
+                if (n.Id == Guid.Empty || !existingIds.Add(n.Id)) {
+                    Guid next;
+                    do {
+                        next = Guid.NewGuid();
+                    } while (!existingIds.Add(next));
+                    builder.Add(n with { Id = next });
+                    changed = true;
+                } else {
+                    builder.Add(n);
+                }
+            }
+            return changed ? vp with { Notes = builder.MoveToImmutable() } : vp;
+        }
     }
 
     public class RemovePartCommand : PartCommand {
         public RemovePartCommand(UProject project, UPart part) : base(project, part) { }
+        public RemovePartCommand(Guid partId) : base(partId) { }
+        public override ValidateOptions ValidateOptions => new ValidateOptions {
+            SkipTiming = true,
+            PartId = PartId,
+            SkipPhonemizer = true,
+            SkipPhoneme = true,
+        };
         public override string ToString() => "Remove parts";
-        public override void Execute() => project.parts.Remove(part);
-        public override void Unexecute() => project.parts.Add(part);
+        public override ProjectDoc Reduce(ProjectDoc doc) => ProjectDocReducers.RemovePart(doc, PartId);
     }
 
     public class MovePartCommand : PartCommand {
         public readonly int newPos;
-        public readonly int oldPos;
         public readonly int newTrackNo;
-        public readonly int oldTrackNo;
+        private bool skipPhonemize;
+        private bool skipPhoneme;
+        public bool InvalidatesRender { get; private set; } = true;
+
+        public override ValidateOptions ValidateOptions => new ValidateOptions {
+            SkipTiming = true,
+            PartId = PartId,
+            SkipPhonemizer = skipPhonemize,
+            SkipPhoneme = skipPhoneme,
+        };
         public MovePartCommand(UProject project, UPart part, int position, int trackNo) : base(project, part) {
             newPos = position;
             newTrackNo = trackNo;
-            oldPos = part.position;
-            oldTrackNo = part.trackNo;
+        }
+        public MovePartCommand(Guid partId, int position, int trackNo) : base(partId) {
+            newPos = position;
+            newTrackNo = trackNo;
         }
         public override string ToString() => "Move parts";
-        public override void Execute() {
-            part.position = newPos;
-            part.trackNo = newTrackNo;
-        }
-        public override void Unexecute() {
-            part.position = oldPos;
-            part.trackNo = oldTrackNo;
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            if (doc.TryGetPart(PartId, out var existing)) {
+                if (existing is VoicePartDoc) {
+                    bool trackChanged = existing.TrackNo != newTrackNo;
+                    bool multiTempo = doc.TimeAxis.Tempos.Length > 1;
+                    var oldTrack = doc.GetTrackByNo(existing.TrackNo);
+                    var newTrack = doc.GetTrackByNo(newTrackNo);
+                    bool sameRenderTrack = !trackChanged || (oldTrack != null && newTrack != null
+                        && oldTrack.SingerId == newTrack.SingerId
+                        && oldTrack.PhonemizerName == newTrack.PhonemizerName
+                        && oldTrack.RendererSettings.Equals(newTrack.RendererSettings)
+                        && oldTrack.ExpressionGraph == newTrack.ExpressionGraph
+                        && oldTrack.TrackExpressions.SequenceEqual(newTrack.TrackExpressions));
+                    skipPhonemize = sameRenderTrack && !multiTempo;
+                    // Recompute absolute PhonemeDoc.PositionMs when a voice part moves.
+                    skipPhoneme = false;
+                    InvalidatesRender = !sameRenderTrack || multiTempo;
+                } else {
+                    skipPhonemize = true;
+                    skipPhoneme = true;
+                    InvalidatesRender = false;
+                }
+            }
+            return ProjectDocReducers.MovePart(doc, PartId, newPos, newTrackNo);
         }
     }
 
     public class ResizeVoicePartCommand : PartCommand {
-        public readonly new UVoicePart part;
+        public readonly new UVoicePart? part;
         readonly int deltaDur;
         readonly bool fromStart;
         public ResizeVoicePartCommand(UProject project, UVoicePart part, int deltaDur, bool fromStart) : base(project, part) {
@@ -59,125 +144,128 @@ namespace OpenUtau.Core {
             this.deltaDur = deltaDur;
             this.fromStart = fromStart;
         }
+        public ResizeVoicePartCommand(Guid partId, int deltaDur, bool fromStart) : base(partId) {
+            this.deltaDur = deltaDur;
+            this.fromStart = fromStart;
+        }
         public override string ToString() => "Change parts duration";
-        public override void Execute() {
-            if (fromStart) {
-                part.position -= deltaDur;
-                part.Duration += deltaDur;
-                foreach (var note in part.notes) {
-                    note.position += deltaDur;
-                }
-                foreach (var curve in part.curves) {
-                    for (var i = 0; i < curve.xs.Count; i++) {
-                        curve.xs[i] += deltaDur;
-                    }
-                }
-            } else {
-                part.Duration += deltaDur;
-            }
-        }
-        public override void Unexecute() {
-            if (fromStart) {
-                part.position += deltaDur;
-                part.Duration -= deltaDur;
-                foreach (var note in part.notes) {
-                    note.position -= deltaDur;
-                }
-                foreach (var curve in part.curves) {
-                    for (var i = 0; i < curve.xs.Count; i++) {
-                        curve.xs[i] -= deltaDur;
-                    }
-                }
-            } else {
-                part.Duration -= deltaDur;
-            }
-        }
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.ResizeVoicePart(doc, PartId, deltaDur, fromStart);
     }
 
     public class ResizeWavePartCommand : PartCommand {
-        public readonly new UWavePart part;
+        public readonly new UWavePart? part;
         readonly int deltaDur;
         readonly bool fromStart;
+        public override ValidateOptions ValidateOptions => new ValidateOptions {
+            SkipTiming = true,
+            PartId = PartId,
+            SkipPhonemizer = true,
+            SkipPhoneme = true,
+        };
         public ResizeWavePartCommand(UProject project, UWavePart part, int deltaDur, bool fromStart) : base(project, part) {
             this.part = part;
             this.deltaDur = deltaDur;
             this.fromStart = fromStart;
         }
+        public ResizeWavePartCommand(Guid partId, int deltaDur, bool fromStart) : base(partId) {
+            this.deltaDur = deltaDur;
+            this.fromStart = fromStart;
+        }
         public override string ToString() => "Change parts duration";
-        public override void Execute() {
-            if (fromStart) {
-                part.position -= deltaDur;
-                part.skip -= deltaDur;
-            } else {
-                part.trim -= deltaDur;
-            }
-        }
-        public override void Unexecute() {
-            if (fromStart) {
-                part.position += deltaDur;
-                part.skip += deltaDur;
-            } else {
-                part.trim += deltaDur;
-            }
-        }
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.UpdateWavePart(doc, PartId, wp =>
+                fromStart
+                    ? wp with { Position = wp.Position - deltaDur, Duration = Math.Max(0, wp.Duration + deltaDur), Skip = wp.Skip - deltaDur }
+                    : wp with { Duration = Math.Max(0, wp.Duration + deltaDur), Trim = wp.Trim - deltaDur });
     }
 
     public class PartFadeInCommand : PartCommand {
-        public readonly new UWavePart part;
+        public readonly new UWavePart? part;
         readonly int fadeTick;
-        readonly int oldFade;
+        public override ValidateOptions ValidateOptions => new ValidateOptions {
+            SkipTiming = true,
+            PartId = PartId,
+            SkipPhonemizer = true,
+            SkipPhoneme = true,
+        };
         public PartFadeInCommand(UProject project, UWavePart part, int fadeTick) : base(project, part) {
             this.part = part;
             this.fadeTick = fadeTick;
-            this.oldFade = part.fadein;
+        }
+        public PartFadeInCommand(Guid partId, int fadeTick) : base(partId) {
+            this.fadeTick = fadeTick;
         }
         public override string ToString() => "Fade in part";
-        public override void Execute() {
-            part.fadein = fadeTick;
-        }
-        public override void Unexecute() {
-            part.fadein = oldFade;
-        }
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.UpdateWavePart(doc, PartId,
+                wp => wp.FadeIn == fadeTick ? wp : wp with { FadeIn = fadeTick });
     }
 
     public class PartFadeOutCommand : PartCommand {
-        public readonly new UWavePart part;
+        public readonly new UWavePart? part;
         readonly int fadeTick;
-        readonly int oldFade;
+        public override ValidateOptions ValidateOptions => new ValidateOptions {
+            SkipTiming = true,
+            PartId = PartId,
+            SkipPhonemizer = true,
+            SkipPhoneme = true,
+        };
         public PartFadeOutCommand(UProject project, UWavePart part, int fadeTick) : base(project, part) {
             this.part = part;
             this.fadeTick = fadeTick;
-            this.oldFade = part.fadeout;
+        }
+        public PartFadeOutCommand(Guid partId, int fadeTick) : base(partId) {
+            this.fadeTick = fadeTick;
         }
         public override string ToString() => "Fade out part";
-        public override void Execute() {
-            part.fadeout = fadeTick;
-        }
-        public override void Unexecute() {
-            part.fadeout = oldFade;
-        }
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.UpdateWavePart(doc, PartId,
+                wp => wp.FadeOut == fadeTick ? wp : wp with { FadeOut = fadeTick });
     }
 
     public class RenamePartCommand : PartCommand {
-        readonly string newName, oldName;
+        readonly string newName;
+        public override ValidateOptions ValidateOptions => new ValidateOptions {
+            SkipTiming = true,
+            PartId = PartId,
+            SkipPhonemizer = true,
+            SkipPhoneme = true,
+        };
         public RenamePartCommand(UProject project, UPart part, string name) : base(project, part) {
             newName = name;
-            oldName = part.name;
+        }
+        public RenamePartCommand(Guid partId, string name) : base(partId) {
+            newName = name;
         }
         public override string ToString() => "Rename part";
-        public override void Execute() => part.name = newName;
-        public override void Unexecute() => part.name = oldName;
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.RenamePart(doc, PartId, newName);
     }
 
     public class ReplacePartCommand : PartCommand {
-        public readonly int index;
-        public readonly UPart newPart;
-        public ReplacePartCommand(UProject project, UPart part, UPart newPart) : base(project, part) {
-            index = project.parts.IndexOf(part);
-            this.newPart = newPart;
+        private PartDoc newPartDoc;
+        public Guid NewPartId { get; private set; }
+        public override ValidateOptions ValidateOptions => new ValidateOptions {
+            SkipTiming = true,
+            PartId = NewPartId,
+        };
+        public ReplacePartCommand(Guid partId, PartDoc newPart) : base(partId) {
+            newPartDoc = newPart;
+            NewPartId = newPart.Id;
         }
         public override string ToString() => "Replace part";
-        public override void Execute() => project.parts[index] = newPart;
-        public override void Unexecute() => project.parts[index] = part;
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            var pd = newPartDoc;
+            if (pd.Id == Guid.Empty || (pd.Id != PartId && doc.Parts.Any(other => other.Id == pd.Id))) {
+                pd = pd with { Id = Guid.NewGuid() };
+            }
+            if (pd is VoicePartDoc newVoice) {
+                pd = AddPartCommand.DeduplicateNoteIds(doc, newVoice);
+            }
+            newPartDoc = pd;
+            NewPartId = pd.Id;
+            return ProjectDocReducers.ReplacePart(doc, PartId, pd);
+        }
     }
 }

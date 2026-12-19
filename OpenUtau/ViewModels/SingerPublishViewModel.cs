@@ -36,9 +36,7 @@ namespace OpenUtau.App.ViewModels {
                         File.Copy(singer.Location, outputFile);
                     }
                 } finally {
-                    new Task(() => {
-                        DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, ""));
-                    }).Start(DocManager.Inst.MainScheduler);
+                    DocManager.Inst.Post(new ProgressBarNotification(0, ""));
                 }
             });
         }

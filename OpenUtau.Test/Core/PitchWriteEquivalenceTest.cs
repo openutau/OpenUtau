@@ -41,15 +41,17 @@ namespace OpenUtau.Core {
 
             var points = PitchLikePoints();
             foreach (var (x, y, lastX, lastY) in points) {
-                new SetCurveCommand(project, perPoint, Format.Ustx.PITD, x, y, lastX, lastY).Execute();
+                OpenUtau.Test.Core.TestCommandRunner.Apply(project,
+                    new SetCurveCommand(project, perPoint, Format.Ustx.PITD, x, y, lastX, lastY));
             }
 
             var edited = new UCurve(descriptor);
             foreach (var (x, y, lastX, lastY) in points) {
                 edited.Set(x, y, lastX, lastY);
             }
-            new MergedSetCurveCommand(project, merged, Format.Ustx.PITD,
-                null, null, edited.xs.ToArray(), edited.ys.ToArray()).Execute();
+            OpenUtau.Test.Core.TestCommandRunner.Apply(project,
+                new MergedSetCurveCommand(project, merged, Format.Ustx.PITD,
+                    edited.xs.ToArray(), edited.ys.ToArray()));
 
             var expected = perPoint.curves.Single(c => c.abbr == Format.Ustx.PITD);
             var actual = merged.curves.Single(c => c.abbr == Format.Ustx.PITD);
@@ -71,8 +73,9 @@ namespace OpenUtau.Core {
 
             var edited = curve.Clone();
             edited.Set(3000, 200, 3000, 200);
-            new MergedSetCurveCommand(project, part, Format.Ustx.PITD,
-                curve.xs.ToArray(), curve.ys.ToArray(), edited.xs.ToArray(), edited.ys.ToArray()).Execute();
+            OpenUtau.Test.Core.TestCommandRunner.Apply(project,
+                new MergedSetCurveCommand(project, part, Format.Ustx.PITD,
+                    edited.xs.ToArray(), edited.ys.ToArray()));
 
             var result = part.curves.Single(c => c.abbr == Format.Ustx.PITD);
             Assert.Equal(50, result.Sample(100));

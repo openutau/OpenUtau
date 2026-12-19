@@ -33,6 +33,16 @@ namespace OpenUtau.Core.Ustx {
     }
 
     public class UProject {
+        private Guid id = Guid.NewGuid();
+        /// <summary>
+        /// Stable UUID for this project, saved in the .ustx file. Preserved across Save As
+        /// (same project saved to a new path); regenerated when starting from a template.
+        /// </summary>
+        [YamlMember(Order = -1)]
+        public Guid Id {
+            get => id;
+            set => id = value == Guid.Empty ? Guid.NewGuid() : value;
+        }
         public string name = "New Project";
         public string comment = string.Empty;
         public string outputDir = "Vocal";
@@ -58,7 +68,6 @@ namespace OpenUtau.Core.Ustx {
         public List<UTempo> tempos;
         public List<UTrack> tracks;
         [YamlIgnore] public List<UPart> parts;
-        [YamlIgnore] public bool SoloTrackExist { get => tracks.Any(t => t.Solo); }
 
         /// <summary>
         /// Transient field used for serialization.
@@ -125,7 +134,7 @@ namespace OpenUtau.Core.Ustx {
             }
         }
 
-        public UNote CreateNote() {
+        public static UNote CreateDefaultNote() {
             UNote note = UNote.Create();
             int start = NotePresets.Default.DefaultPortamento.PortamentoStart;
             int length = NotePresets.Default.DefaultPortamento.PortamentoLength;
@@ -135,13 +144,17 @@ namespace OpenUtau.Core.Ustx {
             return note;
         }
 
-        public UNote CreateNote(int noteNum, int posTick, int durTick) {
-            var note = CreateNote();
+        public static UNote CreateDefaultNote(int noteNum, int posTick, int durTick) {
+            var note = CreateDefaultNote();
             note.tone = noteNum;
             note.position = posTick;
             note.duration = durTick;
             return note;
         }
+
+        public UNote CreateNote() => CreateDefaultNote();
+
+        public UNote CreateNote(int noteNum, int posTick, int durTick) => CreateDefaultNote(noteNum, posTick, durTick);
 
         public void BeforeSave() {
             foreach (var track in tracks) {
@@ -185,6 +198,67 @@ namespace OpenUtau.Core.Ustx {
             waveParts = null;
         }
 
+        /// <summary>
+        /// Ensures project, track, part, and note UUIDs are non-empty and unique within this
+        /// project, keeping the first occurrence and replacing duplicates.
+        /// </summary>
+        public void EnsureUniqueIds() {
+            if (id == Guid.Empty) {
+                id = Guid.NewGuid();
+            }
+            var seenTracks = new HashSet<Guid>();
+            foreach (var track in tracks) {
+                if (track.Id == Guid.Empty || !seenTracks.Add(track.Id)) {
+                    Guid next;
+                    do {
+                        next = Guid.NewGuid();
+                    } while (!seenTracks.Add(next));
+                    track.Id = next;
+                }
+            }
+            var seenParts = new HashSet<Guid>();
+            var seenNotes = new HashSet<Guid>();
+            foreach (var part in parts) {
+                if (part.Id == Guid.Empty || !seenParts.Add(part.Id)) {
+                    Guid next;
+                    do {
+                        next = Guid.NewGuid();
+                    } while (!seenParts.Add(next));
+                    part.Id = next;
+                }
+                if (part is UVoicePart voicePart) {
+                    foreach (var note in voicePart.notes) {
+                        if (note.Id == Guid.Empty || !seenNotes.Add(note.Id)) {
+                            Guid next;
+                            do {
+                                next = Guid.NewGuid();
+                            } while (!seenNotes.Add(next));
+                            note.Id = next;
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Assigns fresh UUIDs to the project and all of its tracks, parts, and notes.
+        /// Used when starting a new project from a template.
+        /// </summary>
+        public void RegenerateIds() {
+            id = Guid.NewGuid();
+            foreach (var track in tracks) {
+                track.Id = Guid.NewGuid();
+            }
+            foreach (var part in parts) {
+                part.Id = Guid.NewGuid();
+                if (part is UVoicePart voicePart) {
+                    foreach (var note in voicePart.notes) {
+                        note.Id = Guid.NewGuid();
+                    }
+                }
+            }
+        }
+
         public void AfterLoad() {
             foreach (var track in tracks) {
                 track.AfterLoad(this);
@@ -197,6 +271,7 @@ namespace OpenUtau.Core.Ustx {
                 parts.AddRange(waveParts);
                 waveParts = null;
             }
+            EnsureUniqueIds();
             foreach (var part in parts) {
                 part.AfterLoad(this, tracks[part.trackNo]);
             }
@@ -209,13 +284,14 @@ namespace OpenUtau.Core.Ustx {
                 tempos.Sort((lhs, rhs) => lhs.position.CompareTo(rhs.position));
                 timeAxis.BuildSegments(this);
             }
-            if (options.Part == null) {
+            var targetPartId = options.TargetPartId;
+            if (targetPartId == null) {
                 foreach (var track in tracks) {
                     track.Validate(options, this);
                 }
             }
             foreach (var part in parts) {
-                if (options.Part == null || options.Part == part) {
+                if (targetPartId == null || part.Id == targetPartId.Value) {
                     part.Validate(options, this, tracks[part.trackNo]);
                 }
             }

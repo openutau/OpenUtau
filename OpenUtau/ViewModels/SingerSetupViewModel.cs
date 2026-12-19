@@ -156,6 +156,8 @@ namespace OpenUtau.App.ViewModels {
             string archiveFilePath = ArchiveFilePath;
             var archiveEncoding = ArchiveEncoding;
             var textEncoding = TextEncoding;
+            var succeededMsg = ThemeManager.GetString("singersetup.succeeded");
+            var failedMsg = ThemeManager.GetString("singersetup.failed");
             return Task.Run(() => {
                 try {
                     var basePath = PathManager.Inst.SingersInstallPath;
@@ -164,15 +166,11 @@ namespace OpenUtau.App.ViewModels {
                     }, archiveEncoding, textEncoding);
                     installer.Install(archiveFilePath, SingerType);
 
-                    new Task(() => {
-                        DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, ThemeManager.GetString("singersetup.succeeded")));
-                        DocManager.Inst.ExecuteCmd(new SingersChangedNotification());
-                    }).Start(DocManager.Inst.MainScheduler);
+                    DocManager.Inst.Post(new ProgressBarNotification(0, succeededMsg));
+                    DocManager.Inst.Post(new SingersChangedNotification());
                 } catch {
-                    new Task(() => {
-                        DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, ThemeManager.GetString("singersetup.failed")));
-                        DocManager.Inst.ExecuteCmd(new SingersChangedNotification());
-                    }).Start(DocManager.Inst.MainScheduler);
+                    DocManager.Inst.Post(new ProgressBarNotification(0, failedMsg));
+                    DocManager.Inst.Post(new SingersChangedNotification());
                     throw;
                 }
             });

@@ -38,8 +38,8 @@ namespace OpenUtau.Core.Render {
 
         public bool SupportsRenderPitch => false;
 
-        public bool SupportsExpression(UExpressionDescriptor descriptor) {
-            return supportedExp.Contains(descriptor.abbr);
+        public bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor) {
+            return supportedExp.Contains(descriptor.Abbr);
         }
 
         public RenderResult Layout(RenderPhrase phrase) {
@@ -50,21 +50,19 @@ namespace OpenUtau.Core.Render {
             };
         }
 
-        public Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender = false, RenderPhraseEvents? renderEvents = null) {
-            return Task.Run(() => {
-                var result = Layout(phrase);
-                string progressInfo = $"Track {trackNo + 1}: sine tone";
-                progress.Complete(0, progressInfo);
-                int totalSamples = (int)Math.Ceiling(result.estimatedLengthMs / 1000.0 * SampleRate);
-                if (totalSamples <= 0 || cancellation.IsCancellationRequested) {
-                    return result;
-                }
-                result.samples = Synthesize(phrase, result, totalSamples);
-                progress.Complete(phrase.phones.Length, progressInfo);
-                Renderers.ApplyDynamics(phrase, result);
-                DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
+        public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender = false, RenderPhraseEvents? renderEvents = null) {
+            var result = Layout(phrase);
+            string progressInfo = $"Track {trackNo + 1}: sine tone";
+            progress.Complete(0, progressInfo);
+            int totalSamples = (int)Math.Ceiling(result.estimatedLengthMs / 1000.0 * SampleRate);
+            if (totalSamples <= 0 || cancellation.IsCancellationRequested) {
                 return result;
-            });
+            }
+            result.samples = Synthesize(phrase, result, totalSamples);
+            progress.Complete(phrase.phones.Length, progressInfo);
+            Renderers.ApplyDynamics(phrase, result);
+            DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
+            return result;
         }
 
         internal float[] Synthesize(RenderPhrase phrase, RenderResult result, int totalSamples) {
@@ -97,8 +95,8 @@ namespace OpenUtau.Core.Render {
             return null;
         }
 
-        public UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
-            return new UExpressionDescriptor[] { };
+        public Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
+            return Array.Empty<Doc.ExpressionDescriptorDoc>();
         }
 
         public override string ToString() => "SINE";

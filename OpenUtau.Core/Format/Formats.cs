@@ -5,7 +5,7 @@ using OpenUtau.Classic;
 using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.Core.Format {
-    public enum ProjectFormats { Unknown, Vsq3, Vsq4, Ust, Ustx, Midi, Ufdata, Musicxml, Svp };
+    public enum ProjectFormats { Unknown, Vsq3, Vsq4, Ust, Ustx, Midi, Ufdata, Musicxml, Svp, Vvproj };
 
     public static class Formats {
         const string ustMatch = "[#SETTING]";
@@ -19,6 +19,8 @@ namespace OpenUtau.Core.Format {
         const string svpVersion = "\"version\":";
         const string svpdata = "\"database\":";
         const string svp2 = "\"mouthOpening\":";
+        // VOICEVOX 工程以 appVersion 打头，talk/song 两个子树是自己的结构。
+        const string vvprojMatch = "\"appVersion\":";
 
         public static ProjectFormats DetectProjectFormat(string file) {
             var lines = new List<string>();
@@ -42,6 +44,8 @@ namespace OpenUtau.Core.Format {
                 return ProjectFormats.Ufdata;
             } else if (contents.Contains(musicxmlMatch)) {
                 return ProjectFormats.Musicxml;
+            } else if (contents.Contains(vvprojMatch)) {
+                return ProjectFormats.Vvproj;
             } else if (contents.Contains(svp2)) {
                 return ProjectFormats.Svp;
             } else if (contents.Contains(svpVersion) || contents.Contains(svpdata)) {
@@ -88,6 +92,9 @@ namespace OpenUtau.Core.Format {
                 case ProjectFormats.Musicxml:
                     project = MusicXML.LoadProject(files[0]);
                     break;
+                case ProjectFormats.Vvproj:
+                    project = Vvproj.Load(files[0]);
+                    break;
                 case ProjectFormats.Svp:
                     if (contents.Contains(svp2)) {
                         project = SVP2.Load(files[0]);
@@ -108,6 +115,20 @@ namespace OpenUtau.Core.Format {
         public static void LoadProject(string[] files) {
             UProject project = ReadProject(files);
             if (project != null) {
+                DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
+            }
+        }
+
+        /// <summary>
+        /// Load a template file as a new unsaved project, regenerating all entity UUIDs before
+        /// publishing the load notification so snapshot stores never index template IDs.
+        /// </summary>
+        public static void LoadTemplate(string file) {
+            UProject project = ReadProject(new[] { file });
+            if (project != null) {
+                project.RegenerateIds();
+                project.Saved = false;
+                project.FilePath = string.Empty;
                 DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
             }
         }
@@ -184,6 +205,7 @@ namespace OpenUtau.Core.Format {
                 project.tempos.Clear();
                 project.tempos.AddRange(loaded.tempos);
             }
+            project.EnsureUniqueIds();
             for (int i = initialTracks; i < project.tracks.Count; i++) {
                 project.tracks[i].AfterLoad(project);
             }

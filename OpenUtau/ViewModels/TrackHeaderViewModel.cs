@@ -11,6 +11,7 @@ using Avalonia.Styling;
 using OpenUtau.Api;
 using OpenUtau.App.Views;
 using OpenUtau.Core;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 using ReactiveUI;
@@ -20,11 +21,41 @@ using Serilog;
 
 namespace OpenUtau.App.ViewModels {
     public partial class TrackHeaderViewModel : ViewModelBase, IActivatableViewModel {
-        public int TrackNo => track.TrackNo + 1;
-        public USinger Singer => track.Singer;
-        public Phonemizer Phonemizer => track.Phonemizer;
-        public string PhonemizerTag => track.Phonemizer.Tag;
-        public Core.Render.IRenderer Renderer => track.RendererSettings.Renderer;
+        private TrackDoc? CurrentTrack =>
+            trackId != Guid.Empty && DocManager.Inst.ProjectDoc.TryGetTrack(trackId, out var td) ? td : null;
+        private PhonemizerFactory? CurrentPhonemizerFactory =>
+            (CurrentTrack?.PhonemizerName is { } name ? PhonemizerFactory.Get(name) : null)
+            ?? PhonemizerFactory.Get(typeof(DefaultPhonemizer));
+
+        public int TrackNo => (CurrentTrack?.TrackNo ?? 0) + 1;
+        public USinger? Singer {
+            get {
+                string? singerId = CurrentTrack?.SingerId;
+                if (string.IsNullOrEmpty(singerId)) {
+                    return null;
+                }
+                return SingerManager.Inst.GetSinger(singerId) ?? USinger.CreateMissing(singerId);
+            }
+        }
+        public string Phonemizer => CurrentPhonemizerFactory?.ToString() ?? string.Empty;
+        public string PhonemizerTag => CurrentPhonemizerFactory?.tag ?? string.Empty;
+        public Core.Render.IRenderer? Renderer {
+            get {
+                var td = CurrentTrack;
+                if (td == null) {
+                    return null;
+                }
+                var singer = Singer;
+                if (singer == null || !singer.Found || !singer.Loaded) {
+                    return Preferences.Default.PlaySineWhenNoSinger ? Core.Render.SineRenderer.Instance : null;
+                }
+                string? name = td.RendererSettings.Renderer;
+                if (string.IsNullOrEmpty(name)) {
+                    name = Core.Render.Renderers.GetDefaultRenderer(singer.SingerType);
+                }
+                return Core.Render.Renderers.GetOrCreate(name);
+            }
+        }
         public ReactiveCommand<USinger, RxVoid> SelectSingerCommand { get; }
         public IReadOnlyList<MenuItemViewModel>? PhonemizerMenuItems { get; set; }
         public ReactiveCommand<PhonemizerFactory, RxVoid> SelectPhonemizerCommand { get; }
@@ -49,7 +80,7 @@ namespace OpenUtau.App.ViewModels {
 
         public ViewModelActivator Activator { get; }
 
-        private readonly UTrack track;
+        private readonly Guid trackId;
 
         // Parameterless constructor for Avalonia preview only.
         public TrackHeaderViewModel() {
@@ -57,19 +88,20 @@ namespace OpenUtau.App.ViewModels {
             SelectPhonemizerCommand = ReactiveCommand.Create<PhonemizerFactory>(_ => { });
             SelectRendererCommand = ReactiveCommand.Create<string>(_ => { });
             Activator = new ViewModelActivator();
-            track = new UTrack(DocManager.Inst.Project);
+            trackId = Guid.Empty;
             this.WhenAnyValue(x => x.IsSelected)
                 .Subscribe(_ => RefreshSelectionStyle());
             RefreshSelectionStyle();
         }
 
-        public TrackHeaderViewModel(UTrack track) {
-            this.track = track;
+        public TrackHeaderViewModel(Guid trackId) {
+            this.trackId = trackId;
             SelectSingerCommand = ReactiveCommand.Create<USinger>(singer => {
-                if (track.Singer != singer) {
+                var td = CurrentTrack;
+                if (td != null && Singer != singer) {
                     DocManager.Inst.StartUndoGroup("command.track.singer");
-                    ApplySingerToTrack(track, singer);
-                    DocManager.Inst.ExecuteCmd(new VoiceColorRemappingNotification(track.TrackNo, true));
+                    ApplySingerToTrack(td, singer);
+                    DocManager.Inst.ExecuteCmd(new VoiceColorRemappingNotification(td.TrackNo, true));
                     DocManager.Inst.EndUndoGroup();
                     UpdateRecentSingers(singer);
                     Preferences.Save();
@@ -81,14 +113,14 @@ namespace OpenUtau.App.ViewModels {
                 RefreshAvatar();
             });
             SelectPhonemizerCommand = ReactiveCommand.Create<PhonemizerFactory>(factory => {
-                if (track.Phonemizer.Id != factory.Id) {
+                var td = CurrentTrack;
+                if (td != null && CurrentPhonemizerFactory?.Id != factory.Id) {
                     DocManager.Inst.StartUndoGroup("command.track.setting");
-                    var phonemizer = factory.Create();
-                    Log.Information($"Loading Phonemizer: {phonemizer.ToString()}");
-                    DocManager.Inst.ExecuteCmd(new TrackChangePhonemizerCommand(DocManager.Inst.Project, track, phonemizer));
+                    Log.Information($"Loading Phonemizer: {factory}");
+                    DocManager.Inst.ExecuteCmd(new TrackChangePhonemizerCommand(trackId, factory.Id));
                     DocManager.Inst.EndUndoGroup();
-                    var name = phonemizer.Id;
-                    if (!string.IsNullOrEmpty(Singer?.Id) && phonemizer != null) {
+                    var name = factory.Id;
+                    if (!string.IsNullOrEmpty(Singer?.Id)) {
                         Preferences.Default.SingerPhonemizers[Singer.Id] = name;
                     }
                     Preferences.Default.RecentPhonemizers.Remove(name);
@@ -103,58 +135,66 @@ namespace OpenUtau.App.ViewModels {
                 this.RaisePropertyChanged(nameof(PhonemizerTag));
             });
             SelectRendererCommand = ReactiveCommand.Create<string>(name => {
-                var settings = new URenderSettings {
-                    renderer = name,
-                };
+                var settings = new RenderSettingsDoc(name, null, null);
                 DocManager.Inst.StartUndoGroup("command.track.setting");
-                DocManager.Inst.ExecuteCmd(new TrackChangeRenderSettingCommand(DocManager.Inst.Project, track, settings));
+                DocManager.Inst.ExecuteCmd(new TrackChangeRenderSettingCommand(trackId, settings));
                 DocManager.Inst.EndUndoGroup();
                 this.RaisePropertyChanged(nameof(Renderer));
             });
 
             Activator = new ViewModelActivator();
 
-            TrackName = track.TrackName;
-            TrackAccentColor = ThemeManager.GetTrackColor(track.TrackColor).AccentColor;
-            TrackColor = Preferences.Default.UseTrackColor
-                ? ThemeManager.GetTrackColor(track.TrackColor)
-                : ThemeManager.GetTrackColor("Blue");
-            Volume = track.Volume;
-            Pan = track.Pan;
-            Mute = track.Mute;
-            Muted = track.Muted;
-            Solo = track.Solo;
-            MixFxEnabled = track.MixFx?.Enabled ?? false;
+            var initial = CurrentTrack;
+            if (initial != null) {
+                TrackName = initial.TrackName;
+                TrackAccentColor = ThemeManager.GetTrackColor(initial.TrackColor).AccentColor;
+                TrackColor = Preferences.Default.UseTrackColor
+                    ? ThemeManager.GetTrackColor(initial.TrackColor)
+                    : ThemeManager.GetTrackColor("Blue");
+                Volume = initial.Volume;
+                Pan = initial.Pan;
+                Mute = initial.Mute;
+                Muted = initial.Muted;
+                Solo = initial.Solo;
+                MixFxEnabled = initial.MixFx?.Enabled ?? false;
+            }
+            // Volume and pan are bound to the faders: a change made there is an edit, and a change
+            // that only follows the document (after undo, for example) finds nothing to record.
+            // Mute, Solo and Muted only follow the document; the methods below edit it.
             this.WhenAnyValue(x => x.Volume)
                 .Subscribe(volume => {
-                    track.Volume = volume;
-                    DocManager.Inst.ExecuteCmd(new VolumeChangeNotification(track.TrackNo, Muted ? -24 : volume));
+                    var td = CurrentTrack;
+                    if (td == null) {
+                        return;
+                    }
+                    RunMixCommand(new SetTrackVolumeCommand(trackId, volume), "command.track.volume");
+                    DocManager.Inst.ExecuteCmd(new VolumeChangeNotification(td.TrackNo, Muted ? -24 : volume));
                 });
             this.WhenAnyValue(x => x.Pan)
                 .Subscribe(pan => {
-                    track.Pan = pan;
-                    DocManager.Inst.ExecuteCmd(new PanChangeNotification(track.TrackNo, pan));
-                });
-            this.WhenAnyValue(x => x.Mute)
-                .Subscribe(mute => {
-                    track.Mute = mute;
+                    var td = CurrentTrack;
+                    if (td == null) {
+                        return;
+                    }
+                    RunMixCommand(new SetTrackPanCommand(trackId, pan), "command.track.pan");
+                    DocManager.Inst.ExecuteCmd(new PanChangeNotification(td.TrackNo, pan));
                 });
             this.WhenAnyValue(x => x.Muted)
                 .Subscribe(muted => {
-                    track.Muted = muted;
-                    DocManager.Inst.ExecuteCmd(new VolumeChangeNotification(track.TrackNo, muted ? -24 : Volume));
-                });
-            this.WhenAnyValue(x => x.Solo)
-                .Subscribe(solo => {
-                    track.Solo = solo;
+                    var td = CurrentTrack;
+                    if (td == null) {
+                        return;
+                    }
+                    DocManager.Inst.ExecuteCmd(new VolumeChangeNotification(td.TrackNo, muted ? -24 : Volume));
                 });
             this.WhenAnyValue(x => x.MixFxEnabled)
+                .Skip(1)
                 .Subscribe(enabled => {
-                    if (track.MixFx != null) {
-                        track.MixFx.Enabled = enabled;
-                    } else if (enabled) {
-                        track.MixFx = new UMixFx { Enabled = true };
-                    }
+                    var mixFx = CurrentTrack?.MixFx;
+                    var next = mixFx != null
+                        ? (mixFx.Enabled == enabled ? mixFx : mixFx with { Enabled = enabled })
+                        : (enabled ? MixFxDoc.CreateDefault(enabled: true) : null);
+                    RunMixCommand(new SetTrackMixFxCommand(trackId, next), "command.track.mixfx");
                 });
             this.WhenAnyValue(x => x.IsSelected)
                 .Subscribe(_ => RefreshSelectionStyle());
@@ -170,11 +210,17 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void ToggleSolo() {
-            MessageBus.Current.SendMessage(new TracksSoloEvent(track.TrackNo, !track.Solo, false));
+            var td = CurrentTrack;
+            if (td != null) {
+                MessageBus.Current.SendMessage(new TracksSoloEvent(td.TrackNo, !td.Solo, false));
+            }
         }
 
         public void SoloAdditionally() {
-            MessageBus.Current.SendMessage(new TracksSoloEvent(track.TrackNo, !track.Solo, true));
+            var td = CurrentTrack;
+            if (td != null) {
+                MessageBus.Current.SendMessage(new TracksSoloEvent(td.TrackNo, !td.Solo, true));
+            }
         }
 
         public void UnsoloAll() {
@@ -182,71 +228,103 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void ToggleMute() {
-            if (!Mute) {
-                Mute = true;
-            } else {
-                Mute = false;
+            var td = CurrentTrack;
+            if (td != null) {
+                SetMutes(_ => null, !td.Mute);
             }
-            this.RaisePropertyChanged(nameof(Mute));
-            JudgeMuted();
-        }
-
-        public void ToggleMuteWithBool(bool mute) {
-            Mute = mute;
-            this.RaisePropertyChanged(nameof(Mute));
-            JudgeMuted();
         }
 
         public void MuteOnly() {
-            MessageBus.Current.SendMessage(new TracksMuteEvent(-1, false));
-            ToggleMute();
+            SetMutes(_ => false, true);
         }
 
         public void MuteAllOthers() {
-            MessageBus.Current.SendMessage(new TracksMuteEvent(-1, true));
-            ToggleMute();
+            SetMutes(_ => true, false);
         }
 
         public void UnmuteAll() {
-            MessageBus.Current.SendMessage(new TracksMuteEvent(-1, false));
+            SetMutes(_ => false, null);
         }
 
-        public void JudgeMuted() {
-            if (Solo) {
-                Muted = false;
-            } else if (Mute) {
-                Muted = true;
-            } else if (DocManager.Inst.Project.SoloTrackExist) {
-                Muted = true;
-            } else {
-                Muted = false;
+        /// <summary>One undo step: <paramref name="others"/> for the other tracks (null keeps theirs), <paramref name="self"/> for this one.</summary>
+        private void SetMutes(Func<TrackDoc, bool?> others, bool? self) {
+            var mutes = new Dictionary<Guid, bool>();
+            foreach (var t in DocManager.Inst.ProjectDoc.Tracks) {
+                if ((t.Id == trackId ? self : others(t)) is bool mute) {
+                    mutes[t.Id] = mute;
+                }
             }
-            this.RaisePropertyChanged(nameof(Muted));
+            RunMixCommand(new SetTracksMuteSoloCommand(mutes, null), "command.track.mute");
         }
 
-        private void ApplySingerToTrack(UTrack targetTrack, USinger? singer) {
+        /// <summary>
+        /// Runs a mixer command as one undo step, or as part of the step of an open gesture such as a
+        /// fader drag. Does nothing when the document already holds what it sets, so following the
+        /// document never records a step.
+        /// </summary>
+        public static void RunMixCommand(TrackMixCommand command, string nameKey) {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (ReferenceEquals(command.Reduce(doc), doc)) {
+                return;
+            }
+            if (DocManager.Inst.HasOpenUndoGroup) {
+                DocManager.Inst.ExecuteCmd(command);
+                return;
+            }
+            DocManager.Inst.StartUndoGroup(nameKey);
+            DocManager.Inst.ExecuteCmd(command);
+            DocManager.Inst.EndUndoGroup();
+        }
+
+        private bool faderGestureOpen;
+
+        /// <summary>A fader drag starts: every value it sets until <see cref="EndFaderGesture"/> is one undo step.</summary>
+        public void BeginFaderGesture(string nameKey) {
+            if (faderGestureOpen || DocManager.Inst.HasOpenUndoGroup) {
+                return;
+            }
+            DocManager.Inst.StartUndoGroup(nameKey);
+            faderGestureOpen = true;
+        }
+
+        public void EndFaderGesture() {
+            if (!faderGestureOpen) {
+                return;
+            }
+            faderGestureOpen = false;
+            DocManager.Inst.EndUndoGroup();
+        }
+
+        /// <summary>Follows the document's mute state, which is derived from every track's Mute and Solo.</summary>
+        public void JudgeMuted() {
+            var td = CurrentTrack;
+            if (td != null) {
+                Mute = td.Mute;
+                Solo = td.Solo;
+                Muted = td.Muted;
+            }
+        }
+
+        private void ApplySingerToTrack(TrackDoc targetTrack, USinger? singer) {
+            var prevRenderer = Renderer;
             if (singer is USinger selectedSinger) {
                 Log.Information($"Loading Singer: {selectedSinger.Name}");
-                DocManager.Inst.ExecuteCmd(new TrackChangeSingerCommand(DocManager.Inst.Project, targetTrack, selectedSinger));
+                DocManager.Inst.ExecuteCmd(new TrackChangeSingerCommand(targetTrack.Id, selectedSinger));
                 if (!string.IsNullOrEmpty(selectedSinger.Id) &&
                     Preferences.Default.SingerPhonemizers.TryGetValue(selectedSinger.Id, out var phonemizerName) &&
-                    TryChangePhonemizer(targetTrack, phonemizerName)) {
+                    TryChangePhonemizer(targetTrack.Id, phonemizerName)) {
                 } else if (!string.IsNullOrEmpty(selectedSinger.DefaultPhonemizer)) {
-                    TryChangePhonemizer(targetTrack, selectedSinger.DefaultPhonemizer);
+                    TryChangePhonemizer(targetTrack.Id, selectedSinger.DefaultPhonemizer);
                 }
-                if (!selectedSinger.Found || targetTrack.RendererSettings.Renderer is Core.Render.SineRenderer || selectedSinger.SingerType != targetTrack.RendererSettings.Renderer?.SingerType) {
-                    var settings = new URenderSettings();
-                    if (selectedSinger.Found) {
-                        settings = new URenderSettings {
-                            renderer = Core.Render.Renderers.GetDefaultRenderer(selectedSinger.SingerType),
-                        };
-                    }
-                    DocManager.Inst.ExecuteCmd(new TrackChangeRenderSettingCommand(DocManager.Inst.Project, targetTrack, settings));
+                if (!selectedSinger.Found || prevRenderer is Core.Render.SineRenderer || selectedSinger.SingerType != prevRenderer?.SingerType) {
+                    var settings = selectedSinger.Found
+                        ? new RenderSettingsDoc(Core.Render.Renderers.GetDefaultRenderer(selectedSinger.SingerType), null, null)
+                        : RenderSettingsDoc.Empty;
+                    DocManager.Inst.ExecuteCmd(new TrackChangeRenderSettingCommand(targetTrack.Id, settings));
                 }
             } else {
-                DocManager.Inst.ExecuteCmd(new TrackChangeSingerCommand(DocManager.Inst.Project, targetTrack, USinger.CreateMissing(string.Empty)));
-                var settings = new URenderSettings();
-                DocManager.Inst.ExecuteCmd(new TrackChangeRenderSettingCommand(DocManager.Inst.Project, targetTrack, settings));
+                DocManager.Inst.ExecuteCmd(new TrackChangeSingerCommand(targetTrack.Id, USinger.CreateMissing(string.Empty)));
+                DocManager.Inst.ExecuteCmd(new TrackChangeRenderSettingCommand(targetTrack.Id, RenderSettingsDoc.Empty));
             }
         }
 
@@ -261,12 +339,11 @@ namespace OpenUtau.App.ViewModels {
             }
         }
 
-        private bool TryChangePhonemizer(UTrack targetTrack, string phonemizerName) {
+        private bool TryChangePhonemizer(Guid targetTrackId, string phonemizerName) {
             try {
                 var factory = PhonemizerFactory.Get(phonemizerName);
-                var phonemizer = factory?.Create();
-                if (phonemizer != null) {
-                    DocManager.Inst.ExecuteCmd(new TrackChangePhonemizerCommand(DocManager.Inst.Project, targetTrack, phonemizer));
+                if (factory != null) {
+                    DocManager.Inst.ExecuteCmd(new TrackChangePhonemizerCommand(targetTrackId, factory.Id));
                     return true;
                 }
             } catch (Exception e) {
@@ -292,8 +369,9 @@ namespace OpenUtau.App.ViewModels {
         public void RefreshPhonemizers() {
             var items = new List<MenuItemViewModel>();
             //Singer default
-            if (track != null && track.Singer != null && track.Singer.Found) {
-                var factory = FindPhonemizerByName(track.Singer.DefaultPhonemizer);
+            var singer = Singer;
+            if (singer != null && singer.Found) {
+                var factory = FindPhonemizerByName(singer.DefaultPhonemizer);
                 if (factory != null) {
                     items.Add(new MenuItemViewModel() {
                         Header = ThemeManager.GetString("tracks.singerdefault") + factory.ToString(),
@@ -332,8 +410,9 @@ namespace OpenUtau.App.ViewModels {
 
         public void RefreshRenderers() {
             var items = new List<MenuItemViewModel>();
-            if (track != null && track.Singer != null && track.Singer.Found) {
-                items.AddRange(Core.Render.Renderers.GetSupportedRenderers(track.Singer.SingerType)
+            var singer = Singer;
+            if (singer != null && singer.Found) {
+                items.AddRange(Core.Render.Renderers.GetSupportedRenderers(singer.SingerType)
                     .Select(name => new MenuItemViewModel() {
                         Header = name,
                         Command = SelectRendererCommand,
@@ -349,24 +428,29 @@ namespace OpenUtau.App.ViewModels {
         private static Bitmap EmptyAvatar => emptyAvatar ??= new RenderTargetBitmap(new PixelSize(1, 1));
 
         public void RefreshAvatar() {
-            var singer = track?.Singer;
+            var singer = Singer;
             if (singer == null) {
                 Avatar = EmptyAvatar;
                 return;
             }
+            string? expectedSingerId = CurrentTrack?.SingerId;
             // Cached bitmaps are shared, so they are never disposed here.
             Avatar = SingerAvatarCache.Get(singer, bitmap => {
-                if (ReferenceEquals(track?.Singer, singer)) {
+                if (CurrentTrack?.SingerId == expectedSingerId) {
                     Avatar = bitmap ?? EmptyAvatar;
                 }
             }) ?? EmptyAvatar;
         }
 
         public void ManuallyRaise() {
-            TrackName = track.TrackName;
-            TrackAccentColor = ThemeManager.GetTrackColor(track.TrackColor).AccentColor;
+            var td = CurrentTrack;
+            if (td == null) {
+                return;
+            }
+            TrackName = td.TrackName;
+            TrackAccentColor = ThemeManager.GetTrackColor(td.TrackColor).AccentColor;
             TrackColor = Preferences.Default.UseTrackColor
-                ? ThemeManager.GetTrackColor(track.TrackColor)
+                ? ThemeManager.GetTrackColor(td.TrackColor)
                 : ThemeManager.GetTrackColor("Blue");
             RefreshSelectionStyle();
             this.RaisePropertyChanged(nameof(Singer));
@@ -377,49 +461,62 @@ namespace OpenUtau.App.ViewModels {
             this.RaisePropertyChanged(nameof(Phonemizer));
             this.RaisePropertyChanged(nameof(PhonemizerTag));
             this.RaisePropertyChanged(nameof(Renderer));
-            this.RaisePropertyChanged(nameof(Mute));
-            this.RaisePropertyChanged(nameof(Muted));
-            this.RaisePropertyChanged(nameof(Solo));
-            MixFxEnabled = track.MixFx?.Enabled ?? false;
-            this.RaisePropertyChanged(nameof(MixFxEnabled));
-            this.RaisePropertyChanged(nameof(Volume));
-            this.RaisePropertyChanged(nameof(Pan));
+            Mute = td.Mute;
+            Solo = td.Solo;
+            Muted = td.Muted;
+            MixFxEnabled = td.MixFx?.Enabled ?? false;
+            if (!faderGestureOpen) {
+                Volume = td.Volume;
+                Pan = td.Pan;
+            }
             RefreshAvatar();
         }
 
         public void Remove() {
+            if (CurrentTrack == null) {
+                return;
+            }
             DocManager.Inst.StartUndoGroup("command.track.delete");
-            DocManager.Inst.ExecuteCmd(new RemoveTrackCommand(DocManager.Inst.Project, track));
+            DocManager.Inst.ExecuteCmd(new RemoveTrackCommand(trackId));
             DocManager.Inst.EndUndoGroup();
         }
 
         public void MoveUp() {
-            if (track == DocManager.Inst.Project.tracks.First()) {
+            var td = CurrentTrack;
+            var tracks = DocManager.Inst.ProjectDoc.Tracks;
+            if (td == null || tracks.Length == 0 || td.Id == tracks[0].Id) {
                 return;
             }
             DocManager.Inst.StartUndoGroup("command.track.order");
-            DocManager.Inst.ExecuteCmd(new MoveTrackCommand(DocManager.Inst.Project, track, true));
+            DocManager.Inst.ExecuteCmd(new MoveTrackCommand(trackId, td.TrackNo, true));
             DocManager.Inst.EndUndoGroup();
         }
 
         public void MoveDown() {
-            if (track == DocManager.Inst.Project.tracks.Last()) {
+            var td = CurrentTrack;
+            var tracks = DocManager.Inst.ProjectDoc.Tracks;
+            if (td == null || tracks.Length == 0 || td.Id == tracks[^1].Id) {
                 return;
             }
             DocManager.Inst.StartUndoGroup("command.track.order");
-            DocManager.Inst.ExecuteCmd(new MoveTrackCommand(DocManager.Inst.Project, track, false));
+            DocManager.Inst.ExecuteCmd(new MoveTrackCommand(trackId, td.TrackNo, false));
             DocManager.Inst.EndUndoGroup();
         }
 
         public void Rename() {
+            var td = CurrentTrack;
+            if (td == null) {
+                return;
+            }
             var dialog = new TypeInDialog();
             dialog.Title = ThemeManager.GetString("tracks.rename");
-            dialog.SetText(track.TrackName);
+            dialog.SetText(td.TrackName);
             dialog.onFinish = name => {
-                if (!string.IsNullOrWhiteSpace(name) && name != track.TrackName) {
+                var current = CurrentTrack;
+                if (current != null && !string.IsNullOrWhiteSpace(name) && name != current.TrackName) {
                     DocManager.Inst.StartUndoGroup("command.track.setting");
                     this.TrackName = name;
-                    DocManager.Inst.ExecuteCmd(new RenameTrackCommand(DocManager.Inst.Project, track, name));
+                    DocManager.Inst.ExecuteCmd(new RenameTrackCommand(trackId, name));
                     DocManager.Inst.EndUndoGroup();
                 }
             };
@@ -429,72 +526,100 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public async void SelectTrackColor() {
+            if (CurrentTrack == null) {
+                return;
+            }
             var dialog = new TrackColorDialog();
-            dialog.DataContext = new TrackColorViewModel(track);
+            dialog.DataContext = new TrackColorViewModel(trackId);
 
             if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop && desktop.MainWindow != null) {
                 await dialog.ShowDialog(desktop.MainWindow);
-                TrackAccentColor = ThemeManager.GetTrackColor(track.TrackColor).AccentColor;
-                TrackColor = Preferences.Default.UseTrackColor
-                ? ThemeManager.GetTrackColor(track.TrackColor)
-                : ThemeManager.GetTrackColor("Blue");
-                RefreshSelectionStyle();
+                var td = CurrentTrack;
+                if (td != null) {
+                    TrackAccentColor = ThemeManager.GetTrackColor(td.TrackColor).AccentColor;
+                    TrackColor = Preferences.Default.UseTrackColor
+                        ? ThemeManager.GetTrackColor(td.TrackColor)
+                        : ThemeManager.GetTrackColor("Blue");
+                    RefreshSelectionStyle();
+                }
             }
         }
 
         public void Duplicate() {
+            var doc = DocManager.Inst.ProjectDoc;
+            var td = CurrentTrack;
+            if (td == null) {
+                return;
+            }
             DocManager.Inst.StartUndoGroup("command.track.duplicate");
-            var newTrack = new UTrack(track.TrackName + "_copy") {
-                TrackNo = track.TrackNo + 1,
-                Singer = track.Singer,
-                Phonemizer = track.Phonemizer,
-                RendererSettings = track.RendererSettings,
-                Mute = track.Mute,
-                Muted = track.Muted,
-                Solo = false,
-                Volume = track.Volume,
-                Pan = track.Pan,
-                TrackColor = track.TrackColor,
-                TrackExpressions = track.TrackExpressions.Select(exp => exp.Clone()).ToList()
-            };
-            DocManager.Inst.ExecuteCmd(new AddTrackCommand(DocManager.Inst.Project, newTrack));
-            var parts = DocManager.Inst.Project.parts
-                .Where(part => part.trackNo == track.TrackNo)
-                .Select(part => part.Clone()).ToList();
-            foreach (var part in parts) {
-                part.trackNo = newTrack.TrackNo;
-                DocManager.Inst.ExecuteCmd(new AddPartCommand(DocManager.Inst.Project, part));
+            int targetTrackNo = td.TrackNo + 1;
+            var newTrack = CloneTrackDocForDuplicate(td, targetTrackNo);
+            DocManager.Inst.ExecuteCmd(new AddTrackCommand(newTrack, targetTrackNo));
+            foreach (var part in doc.Parts) {
+                if (part.TrackNo != td.TrackNo) {
+                    continue;
+                }
+                if (part is Core.Doc.VoicePartDoc vp) {
+                    var clonedNotes = System.Collections.Immutable.ImmutableArray.CreateBuilder<Core.Doc.NoteDoc>(vp.Notes.Length);
+                    for (int i = 0; i < vp.Notes.Length; i++) {
+                        clonedNotes.Add(vp.Notes[i] with { Id = Guid.NewGuid() });
+                    }
+                    var clonedPart = vp with {
+                        Id = Guid.NewGuid(),
+                        TrackNo = targetTrackNo,
+                        Notes = clonedNotes.MoveToImmutable(),
+                    };
+                    DocManager.Inst.ExecuteCmd(new AddPartCommand(clonedPart));
+                } else if (part is Core.Doc.WavePartDoc wp) {
+                    var clonedPart = wp with {
+                        Id = Guid.NewGuid(),
+                        TrackNo = targetTrackNo,
+                    };
+                    DocManager.Inst.ExecuteCmd(new AddPartCommand(clonedPart));
+                    // Reuse or trigger wave data loading for the cloned wave part.
+                    if (Core.Execution.AppSession.Current.WorkGraph.TryGetWaveData(wp.Id, out var existingWave) && existingWave != null) {
+                        Core.Execution.AppSession.Current.WorkGraph.PublishWaveData(new Core.WorkGraph.WavePartData(
+                            clonedPart.Id, existingWave.Key, existingWave.SampleRate, existingWave.Channels,
+                            existingWave.Samples, existingWave.Peaks, existingWave.Missing));
+                    }
+                }
             }
             DocManager.Inst.EndUndoGroup();
         }
 
         public void DuplicateSettings() {
+            var td = CurrentTrack;
+            if (td == null) {
+                return;
+            }
             DocManager.Inst.StartUndoGroup("command.track.duplicate");
-            DocManager.Inst.ExecuteCmd(new AddTrackCommand(DocManager.Inst.Project, new UTrack(track.TrackName + "_copy") {
-                TrackNo = track.TrackNo + 1,
-                Singer = track.Singer,
-                Phonemizer = track.Phonemizer,
-                RendererSettings = track.RendererSettings,
-                Mute = track.Mute,
-                Muted = track.Muted,
-                Solo = false,
-                Volume = track.Volume,
-                Pan = track.Pan,
-                TrackColor = track.TrackColor,
-                TrackExpressions = track.TrackExpressions.Select(exp => exp.Clone()).ToList()
-            }));
+            int targetTrackNo = td.TrackNo + 1;
+            DocManager.Inst.ExecuteCmd(new AddTrackCommand(CloneTrackDocForDuplicate(td, targetTrackNo), targetTrackNo));
             DocManager.Inst.EndUndoGroup();
         }
 
+        private static Core.Doc.TrackDoc CloneTrackDocForDuplicate(Core.Doc.TrackDoc source, int targetTrackNo) {
+            return source with {
+                Id = Guid.NewGuid(),
+                TrackNo = targetTrackNo,
+                TrackName = source.TrackName + "_copy",
+                Solo = false,
+            };
+        }
+
         public void VoiceColorRemapping() {
-            if (track.Singer != null && track.Singer.Found && track.VoiceColorExp != null) {
-                DocManager.Inst.ExecuteCmd(new VoiceColorRemappingNotification(track.TrackNo, false));
+            var td = CurrentTrack;
+            var singer = Singer;
+            if (td != null && singer != null && singer.Found) {
+                DocManager.Inst.ExecuteCmd(new VoiceColorRemappingNotification(td.TrackNo, false));
             }
         }
 
         public void OpenMixFxDialog() {
             if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop && desktop.MainWindow != null) {
-                MixFxDialog.Open(desktop.MainWindow, track);
+                if (DocManager.Inst.ProjectDoc.TryGetTrack(trackId, out _)) {
+                    MixFxDialog.Open(desktop.MainWindow, trackId);
+                }
             }
         }
     }

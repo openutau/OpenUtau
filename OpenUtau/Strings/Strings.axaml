@@ -61,10 +61,15 @@
   <system:String x:Key="command.track.delete">Delete track</system:String>
   <system:String x:Key="command.track.duplicate">Duplicate track</system:String>
   <system:String x:Key="command.track.exp">Edit track expressions</system:String>
+  <system:String x:Key="command.track.mixfx">Change track effects</system:String>
+  <system:String x:Key="command.track.mute">Mute track</system:String>
   <system:String x:Key="command.track.order">Edit track order</system:String>
+  <system:String x:Key="command.track.pan">Change track pan</system:String>
   <system:String x:Key="command.track.remapvc">Remap voice color</system:String>
   <system:String x:Key="command.track.setting">Change track setting</system:String>
   <system:String x:Key="command.track.singer">Change track singer</system:String>
+  <system:String x:Key="command.track.solo">Solo track</system:String>
+  <system:String x:Key="command.track.volume">Change track volume</system:String>
   <system:String x:Key="command.vibrato.edit">Edit vibrato</system:String>
 
   <system:String x:Key="context.note.clearcache">Clear cache of phrase</system:String>
@@ -101,6 +106,9 @@
 
   <system:String x:Key="dawintegration.autoconnect">Connect automatically</system:String>
   <system:String x:Key="dawintegration.autoconnect.tooltip">Connect every OpenUtau Bridge instance as soon as it appears in the DAW, without opening this window. The project has to be saved first. A plugin you disconnect here stays disconnected until it is loaded again.</system:String>
+  <system:String x:Key="dawintegration.binding.duplicate">{0} plugins play the track {1}, so it sounds louder in the DAW.</system:String>
+  <system:String x:Key="dawintegration.binding.missing">(deleted track)</system:String>
+  <system:String x:Key="dawintegration.binding.none">(no track)</system:String>
   <system:String x:Key="dawintegration.bpmmismatch">The DAW project's tempo does not match this project's tempo. The two timelines will only agree in seconds, not in bars — align the tempos to keep them in sync.</system:String>
   <system:String x:Key="dawintegration.caption">DAW Integration</system:String>
   <system:String x:Key="dawintegration.col.apiversion">API</system:String>
@@ -108,6 +116,7 @@
   <system:String x:Key="dawintegration.col.name">Plugin</system:String>
   <system:String x:Key="dawintegration.col.port">Port</system:String>
   <system:String x:Key="dawintegration.col.state">Connection</system:String>
+  <system:String x:Key="dawintegration.col.track">Track</system:String>
   <system:String x:Key="dawintegration.compatible">Compatible</system:String>
   <system:String x:Key="dawintegration.connect">Connect</system:String>
   <system:String x:Key="dawintegration.connectall">Connect all</system:String>
@@ -474,9 +483,12 @@ Do you want to continue by splitting at the nearest position after current playh
   <system:String x:Key="menu.file.exportaudio">Export Audio</system:String>
   <system:String x:Key="menu.file.exportds">Export DiffSinger Scripts To</system:String>
   <system:String x:Key="menu.file.exportmidi">Export Midi File</system:String>
+  <system:String x:Key="menu.file.exportvvproj">Export Vvproj File</system:String>
   <system:String x:Key="menu.file.exportmixdown">Mixdown To Wav File</system:String>
   <system:String x:Key="menu.file.exportmixdownrange">Mixdown Selected Range To Wav File</system:String>
   <system:String x:Key="menu.file.exportproject">Export Project</system:String>
+  <system:String x:Key="menu.file.exportsvp">Export Svp File</system:String>
+  <system:String x:Key="menu.file.exportsvpsv1">Export Svp File (SV1 Compatible)</system:String>
   <system:String x:Key="menu.file.exportust">Export Ust Files</system:String>
   <system:String x:Key="menu.file.exportustto">Export Ust Files To...</system:String>
   <system:String x:Key="menu.file.exportwav">Export Wav Files</system:String>
@@ -1010,9 +1022,44 @@ The voicebank may not work on another OS.</system:String>
   <system:String x:Key="singersetup.textfileencoding.prompt">Choose an encoding that make file contents look right.</system:String>
   <system:String x:Key="singersetup.title">Singer Setup</system:String>
 
-  <system:String x:Key="themeeditor.cancel">Cancel</system:String>
-  <system:String x:Key="themeeditor.save">Save</system:String>
   <system:String x:Key="themeeditor.title">Theme Editor</system:String>
+  <system:String x:Key="themeeditor.simplemode">Simple Mode</system:String>
+  <system:String x:Key="themeeditor.simplemode.accentcolora">Accent Color A</system:String>
+  <system:String x:Key="themeeditor.simplemode.accentcolorb">Accent Color B</system:String>
+  <system:String x:Key="themeeditor.color.accentcolor1">Accent Color 1</system:String>
+  <system:String x:Key="themeeditor.color.accentcolor2">Accent Color 2</system:String>
+  <system:String x:Key="themeeditor.color.accentcolor3">Accent Color 3</system:String>
+  <system:String x:Key="themeeditor.color.backgroundcolor">Background Color</system:String>
+  <system:String x:Key="themeeditor.color.backgroundcolordisabled">Background Color Disabled</system:String>
+  <system:String x:Key="themeeditor.color.backgroundcolorpointerover">Background Color Pointer Over</system:String>
+  <system:String x:Key="themeeditor.color.backgroundcolorpressed">Background Color Pressed</system:String>
+  <system:String x:Key="themeeditor.color.barnumbercolor">Bar Number Color</system:String>
+  <system:String x:Key="themeeditor.color.blackkeycolorleft">Black Key Color Left</system:String>
+  <system:String x:Key="themeeditor.color.blackkeycolorright">Black Key Color Right</system:String>
+  <system:String x:Key="themeeditor.color.blackkeynamecolor">Black Key Name Color</system:String>
+  <system:String x:Key="themeeditor.color.bordercolor">Border Color</system:String>
+  <system:String x:Key="themeeditor.color.bordercolorpointerover">Border Color Pointer Over</system:String>
+  <system:String x:Key="themeeditor.color.centerkeycolorleft">Center Key Color Left</system:String>
+  <system:String x:Key="themeeditor.color.centerkeycolorright">Center Key Color Right</system:String>
+  <system:String x:Key="themeeditor.color.centerkeynamecolor">Center Key Name Color</system:String>
+  <system:String x:Key="themeeditor.color.finalpitchcolor">Final Pitch Color</system:String>
+  <system:String x:Key="themeeditor.color.foregroundcolor">Foreground Color</system:String>
+  <system:String x:Key="themeeditor.color.foregroundcolordisabled">Foreground Color Disabled</system:String>
+  <system:String x:Key="themeeditor.color.foregroundcolorpointerover">Foreground Color Pointer Over</system:String>
+  <system:String x:Key="themeeditor.color.foregroundcolorpressed">Foreground Color Pressed</system:String>
+  <system:String x:Key="themeeditor.color.isdarkmode">Is Dark Mode</system:String>
+  <system:String x:Key="themeeditor.color.neutralaccentcolor">Neutral Accent Color</system:String>
+  <system:String x:Key="themeeditor.color.neutralaccentcolorpointerover">Neutral Accent Color Pointer Over</system:String>
+  <system:String x:Key="themeeditor.color.systemaccentcolor">System Accent Color</system:String>
+  <system:String x:Key="themeeditor.color.systemaccentcolordark">System Accent Color Dark</system:String>
+  <system:String x:Key="themeeditor.color.systemaccentcolorlight">System Accent Color Light</system:String>
+  <system:String x:Key="themeeditor.color.ticklinecolor">Tick Line Color</system:String>
+  <system:String x:Key="themeeditor.color.trackbackgroundaltcolor">Track Background Alt Color</system:String>
+  <system:String x:Key="themeeditor.color.transparency">Transparency</system:String>
+  <system:String x:Key="themeeditor.color.warningcolor">Warning Color</system:String>
+  <system:String x:Key="themeeditor.color.whitekeycolorleft">White Key Color Left</system:String>
+  <system:String x:Key="themeeditor.color.whitekeycolorright">White Key Color Right</system:String>
+  <system:String x:Key="themeeditor.color.whitekeynamecolor">White Key Name Color</system:String>
 
   <system:String x:Key="tip.aliasbox">Override Alias</system:String>
   <system:String x:Key="tip.exps">Numerical,Options Type
