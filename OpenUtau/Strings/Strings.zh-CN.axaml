@@ -1,4 +1,4 @@
-<!--UI strings. Entries commented out are untranslated and fall back to en-US.-->
+﻿<!--UI strings. Entries commented out are untranslated and fall back to en-US.-->
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:system="clr-namespace:System;assembly=mscorlib"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
@@ -1078,6 +1078,9 @@ OpenUtau 是一个开源项目, 旨在为 UTAU 用户社区提供现代的用户
   <system:String x:Key="tracks.selectrenderer">选择渲染器</system:String>
   <system:String x:Key="tracks.selectsinger">选择歌手</system:String>
   <system:String x:Key="tracks.singerdefault">(歌手默认) </system:String>
+  <system:String x:Key="tracks.prephonemizer">先经过音素器</system:String>
+  <system:String x:Key="tracks.prephonemizer.none">（无）</system:String>
+  <system:String x:Key="tracks.prephonemizer.tip">先运行这个音素器，轨道音素器再读取它输出的音节</system:String>
   <system:String x:Key="tracks.solo">独奏</system:String>
   <system:String x:Key="tracks.solo.add">添加到独奏 (其他音轨的独奏状态保持不变)</system:String>
   <system:String x:Key="tracks.solo.only">仅独奏该音轨 (并使其他音轨不再独奏)</system:String>

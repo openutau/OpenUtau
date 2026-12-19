@@ -1,4 +1,4 @@
-<!--UI strings. Entries commented out are untranslated and fall back to en-US.-->
+﻿<!--UI strings. Entries commented out are untranslated and fall back to en-US.-->
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:system="clr-namespace:System;assembly=mscorlib"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
@@ -1073,6 +1073,8 @@ Shift + 左鍵描繪：繪製水平線
   <!--<system:String x:Key="tracks.searchterms.prompt">Extra words that find this singer, separated by commas.</system:String>-->
   <system:String x:Key="tracks.selectrenderer">選取算繪器</system:String>
   <system:String x:Key="tracks.selectsinger">選取歌手</system:String>
+  <system:String x:Key="tracks.prephonemizer">先經過音素器</system:String>
+  <system:String x:Key="tracks.prephonemizer.none">（無）</system:String>
   <system:String x:Key="tracks.singerdefault">（歌手預設） </system:String>
   <system:String x:Key="tracks.solo">獨奏</system:String>
   <system:String x:Key="tracks.solo.add">獨奏（不解除其他音軌的獨奏）</system:String>

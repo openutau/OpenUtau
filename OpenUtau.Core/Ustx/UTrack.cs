@@ -79,6 +79,11 @@ namespace OpenUtau.Core.Ustx {
         }
         public string singer;
         public string phonemizer;
+        /// <summary>
+        /// Optional first-stage phonemizer: notes go through it before <see cref="phonemizer"/>,
+        /// which reads its syllables. Null when the track has one stage only, the usual case.
+        /// </summary>
+        public string? prePhonemizer;
         public URenderSettings RendererSettings { get; set; } = new URenderSettings();
 
         private USinger singer_;
@@ -100,6 +105,12 @@ namespace OpenUtau.Core.Ustx {
         /// </summary>
         [YamlIgnore] public Phonemizer? Phonemizer { get; set; }
         [YamlIgnore] public string? PhonemizerTag => Phonemizer?.Tag;
+        /// <summary>
+        /// The first-stage phonemizer instance, set only on the track handed to
+        /// <see cref="Phonemizer.SetUp"/> like <see cref="Phonemizer"/>.
+        /// </summary>
+        [YamlIgnore] public Phonemizer? PrePhonemizer { get; set; }
+        [YamlIgnore] public string? PrePhonemizerTag => PrePhonemizer?.Tag;
         [YamlIgnore] public int TrackNo { set; get; }
         public string TrackName { get; set; } = "New Track";
         public string TrackColor { get; set; } = "Blue";
@@ -195,6 +206,7 @@ namespace OpenUtau.Core.Ustx {
         public void BeforeSave() {
             singer = Singer?.Id;
             phonemizer = Phonemizer?.Id ?? phonemizer;
+            prePhonemizer = PrePhonemizer?.Id ?? prePhonemizer;
             if (Singer != null && Singer.Found && VoiceColorExp != null && VoiceColorExp.options.Length > 0) {
                 VoiceColorNames = VoiceColorExp.options.ToArray();
             } else {
@@ -208,6 +220,11 @@ namespace OpenUtau.Core.Ustx {
             if (Phonemizer == null) {
                 phonemizer = PhonemizerFactory.Get(phonemizer)?.Id
                     ?? PhonemizerFactory.Get(typeof(DefaultPhonemizer)).Id;
+            }
+            // Same rule for the first stage, except that dropping it is fine: a track that loses its
+            // pre phonemizer still sings, only without the extra step.
+            if (PrePhonemizer == null && !string.IsNullOrEmpty(prePhonemizer)) {
+                prePhonemizer = PhonemizerFactory.Get(prePhonemizer)?.Id;
             }
             if (Singer == null && !string.IsNullOrEmpty(singer)) {
                 Singer = SingerManager.Inst.GetSinger(singer);
