@@ -11,9 +11,16 @@
   <PropertyGroup>
     <OnnxRuntimeProvider Condition="'$(OnnxRuntimeProvider)' == ''">DirectML</OnnxRuntimeProvider>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(OnnxRuntimeProvider)' == 'CUDA'">
+  <PropertyGroup Condition="'$(OnnxRuntimeProvider)' == 'CUDA' or '$(OnnxRuntimeProvider)' == 'CUDA11'">
     <DefineConstants>$(DefineConstants);ONNXRUNTIME_CUDA</DefineConstants>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(OnnxRuntimeProvider)' == 'CUDA11' and '$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Windows)))' == 'true'">
+    <DefineConstants>$(DefineConstants);ONNXRUNTIME_CUDA_LEGACY</DefineConstants>
+  </PropertyGroup>
+  <Target Name="ValidateCuda11Provider" BeforeTargets="PrepareForBuild"
+          Condition="'$(OnnxRuntimeProvider)' == 'CUDA11' and '$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Windows)))' != 'true'">
+    <Error Text="OnnxRuntimeProvider=CUDA11 is supported only for Windows builds." />
+  </Target>
   <ItemGroup>
     <PackageReference Include="BunLabs.NAudio.Flac" Version="2.0.1" />
     <PackageReference Include="Concentus.OggFile" Version="1.0.6" />
@@ -62,8 +69,10 @@
          any fix made after it will never ship as a package upgrade. Note this
          package never had a 1.23.1/1.23.2, so the former "1.23.2" silently
          resolved upward to 1.24.x through NU1603. -->
-    <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.23.0" Condition="'$(OnnxRuntimeProvider)' != 'CUDA'" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.23.0" Condition="'$(OnnxRuntimeProvider)' != 'CUDA' and '$(OnnxRuntimeProvider)' != 'CUDA11'" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu.Windows" Version="1.24.4" Condition="'$(OnnxRuntimeProvider)' == 'CUDA'" />
+    <!-- The CUDA 11 feed build supports Pascal GPUs such as the GTX 1060. -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu.Windows" Version="1.20.1" Condition="'$(OnnxRuntimeProvider)' == 'CUDA11'" />
   </ItemGroup>
   <ItemGroup Condition="'$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Linux)))' == 'true'">
     <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu.Linux" Version="1.24.4" Condition="'$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64'" />

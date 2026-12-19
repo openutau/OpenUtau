@@ -117,6 +117,7 @@ jobs:
         arch:
           - { name: win-x64, rid: win-x64, arch: x64, os: win, runs-on: windows-latest }
           - { name: win-x64-cuda, rid: win-x64, arch: x64, os: win, runs-on: windows-latest, onnx_provider: CUDA }
+          - { name: win-x64-cuda-legacy, rid: win-x64, arch: x64, os: win, runs-on: windows-latest, onnx_provider: CUDA11 }
           - { name: win-arm64, rid: win-arm64, arch: arm64, os: win, runs-on: windows-latest }
           - { name: osx-arm64, rid: osx-arm64, arch: arm64, os: osx, runs-on: macos-latest }
           - { name: linux-x64, rid: linux-x64, arch: x64, os: linux, runs-on: ubuntu-latest, linuxarch: x86_64}
@@ -195,7 +196,7 @@ jobs:
           mkdir Microsoft.AI.DirectML
           tar -xf Microsoft.AI.DirectML.nupkg -C Microsoft.AI.DirectML
           copy /y Microsoft.AI.DirectML\bin\${{ matrix.arch.arch }}-${{ matrix.arch.os }}\DirectML.dll bin\${{ matrix.arch.name }}\
-        if: ${{ matrix.arch.os == 'win' && matrix.arch.onnx_provider != 'CUDA' }}
+        if: ${{ matrix.arch.os == 'win' && matrix.arch.onnx_provider != 'CUDA' && matrix.arch.onnx_provider != 'CUDA11' }}
 
       - name: Set executable permission
         run: chmod +x bin/${{ matrix.arch.name }}/OpenUtau
@@ -315,6 +316,12 @@ jobs:
           name: OpenUtau-win-x64-cuda.exe
       - uses: actions/download-artifact@v4
         with:
+          name: OpenUtau-win-x64-cuda-legacy.zip
+      - uses: actions/download-artifact@v4
+        with:
+          name: OpenUtau-win-x64-cuda-legacy.exe
+      - uses: actions/download-artifact@v4
+        with:
           name: OpenUtau-win-arm64.zip
       - uses: actions/download-artifact@v4
         with:
@@ -342,6 +349,8 @@ jobs:
           python appcast.py -v=${{ needs.next-version.outputs.version }} --tag=${{ needs.next-version.outputs.tag }} -o=windows -r=win-x64-installer -f=OpenUtau-win-x64.exe
           python appcast.py -v=${{ needs.next-version.outputs.version }} --tag=${{ needs.next-version.outputs.tag }} -o=windows -r=win-x64-cuda -f=OpenUtau-win-x64-cuda.zip
           python appcast.py -v=${{ needs.next-version.outputs.version }} --tag=${{ needs.next-version.outputs.tag }} -o=windows -r=win-x64-cuda-installer -f=OpenUtau-win-x64-cuda.exe
+          python appcast.py -v=${{ needs.next-version.outputs.version }} --tag=${{ needs.next-version.outputs.tag }} -o=windows -r=win-x64-cuda-legacy -f=OpenUtau-win-x64-cuda-legacy.zip
+          python appcast.py -v=${{ needs.next-version.outputs.version }} --tag=${{ needs.next-version.outputs.tag }} -o=windows -r=win-x64-cuda-legacy-installer -f=OpenUtau-win-x64-cuda-legacy.exe
           python appcast.py -v=${{ needs.next-version.outputs.version }} --tag=${{ needs.next-version.outputs.tag }} -o=windows -r=win-arm64 -f=OpenUtau-win-arm64.zip
           python appcast.py -v=${{ needs.next-version.outputs.version }} --tag=${{ needs.next-version.outputs.tag }} -o=windows -r=win-arm64-installer -f=OpenUtau-win-arm64.exe
           python appcast.py -v=${{ needs.next-version.outputs.version }} --tag=${{ needs.next-version.outputs.tag }} -o=macos -r=osx-arm64 -f=OpenUtau-osx-arm64.dmg
@@ -370,8 +379,8 @@ jobs:
 
             If you encountered issues, see [FAQ](https://github.com/stakira/OpenUtau/wiki/FAQ)
 
-            ## Windows CUDA build
-            `OpenUtau-win-x64-cuda` runs neural network inference on NVIDIA GPUs through CUDA instead of DirectML. It requires an NVIDIA driver with CUDA 12.8 support, the CUDA Toolkit 12.8 or newer (its runtime DLLs must be on PATH) and cuDNN 9. Other users should keep using the regular `win-x64` build.
+            ## Windows CUDA builds
+            `OpenUtau-win-x64-cuda` uses CUDA 12.8 and cuDNN 9 and requires compute capability 7.5 or newer. `OpenUtau-win-x64-cuda-legacy` uses CUDA 11.8 and cuDNN 8 and supports Pascal GPUs such as the GTX 1060. Each build checks the driver, CUDA runtime, cuDNN and GPU architecture at startup, selects CUDA by default when they match, and otherwise uses CPU. The runner can still be changed in Preferences. Choose the build matching your GPU and installed CUDA runtime. Other users should use the regular `win-x64` build.
 
             ## macOS says "This app is damaged"
             Open a terminal and run `xattr -rc /Applications/OpenUtau.app`. Try opening OpenUtau again.

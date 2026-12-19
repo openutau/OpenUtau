@@ -26,13 +26,18 @@ namespace OpenUtau.Core {
     public class Onnx {
 
 #if ONNXRUNTIME_CUDA
+#if ONNXRUNTIME_CUDA_LEGACY
+        private static bool cudaAvailable = CudaGpuDetector.IsCudaAvailable(11, 8) && CudaGpuDetector.IsCuDnnAvailable() && CudaGpuDetector.IsCudaRuntimeAvailable();
+#else
         private static bool cudaAvailable = OS.IsWindows()
             ? CudaGpuDetector.IsCudaAvailable(12, 8) && CudaGpuDetector.IsCuDnnAvailable() && CudaGpuDetector.IsCudaRuntimeAvailable()
             : OS.IsLinux() && CudaGpuDetector.IsCudaAvailable() && CudaGpuDetector.IsCuDnnAvailable();
+#endif
 #else
         private static bool cudaAvailable = OS.IsLinux() && CudaGpuDetector.IsCudaAvailable() && CudaGpuDetector.IsCuDnnAvailable();
 #endif
 
+#if !ONNXRUNTIME_CUDA_LEGACY
         private static readonly Dictionary<int, OrtEpDevice> devices = initializeDevices();
 
         private static Dictionary<int, OrtEpDevice> initializeDevices() {
@@ -45,12 +50,14 @@ namespace OpenUtau.Core {
                 .Where(x => !WindowsGpuDetector.IsIndirectDisplayAdapter(x.device.HardwareDevice.Metadata.Entries))
                 .ToDictionary(x => x.index, x => x.device);
         }
+#endif
 
         // ---- WebGPU plugin execution provider ----------------------------------
         // The native WebGPU EP ships as a plugin library that has to be registered
         // with OrtEnv before its devices show up in GetEpDevices(). It is only
         // packaged for macOS here, so every other platform reports it unavailable.
 
+#if !ONNXRUNTIME_CUDA_LEGACY
         /// <summary>EP name reported by the WebGPU plugin library.</summary>
         private const string WebGpuEpName = "WebGpuExecutionProvider";
         /// <summary>Registration name is arbitrary, only used to unregister.</summary>
@@ -153,18 +160,23 @@ namespace OpenUtau.Core {
             }
             return null;
         }
+#endif
 
         /// <summary>Whether the WebGPU plugin EP is registered and reported a device.</summary>
         public static bool IsWebGpuAvailable() {
+#if ONNXRUNTIME_CUDA_LEGACY
+            return false;
+#else
             EnsureWebGpuInitialized();
             return webGpuReady;
+#endif
         }
 
         public static List<string> getRunnerOptions() {
             if (OS.IsWindows()) {
 #if ONNXRUNTIME_CUDA
                 return cudaAvailable
-                    ? new List<string> { "CPU", "CUDA" }
+                    ? new List<string> { "CUDA", "CPU" }
                     : new List<string> { "CPU" };
 #else
                 return new List<string> {
@@ -174,9 +186,11 @@ namespace OpenUtau.Core {
 #endif
             } else if (OS.IsMacOS()) {
                 var options = new List<string> { "CPU" };
+#if !ONNXRUNTIME_CUDA_LEGACY
                 if (IsWebGpuAvailable()) {
                     options.Add("WebGPU");
                 }
+#endif
                 return options;
             } else if (cudaAvailable) {
                 return new List<string> {
@@ -194,6 +208,7 @@ namespace OpenUtau.Core {
             };
         }
 
+#if !ONNXRUNTIME_CUDA_LEGACY
         private static string describe(OrtEpDevice device) {
             foreach (var item in device.HardwareDevice.Metadata.Entries) {
                 if (item.Key.ToLower() == "description") {
@@ -202,6 +217,7 @@ namespace OpenUtau.Core {
             }
             return $"{device.EpName} {device.HardwareDevice.Vendor} ({device.HardwareDevice.Type})";
         }
+#endif
 
         public static List<GpuInfo> getGpuInfo() {
             if (cudaAvailable) {
@@ -214,6 +230,7 @@ namespace OpenUtau.Core {
                 }};
             }
 
+ #if !ONNXRUNTIME_CUDA_LEGACY
             if (OS.IsMacOS()) {
                 if (!IsWebGpuAvailable()) {
                     return new List<GpuInfo>();
@@ -230,8 +247,10 @@ namespace OpenUtau.Core {
                     .Select((device, index) => new GpuInfo { deviceId = index, description = describe(device) })
                     .ToList();
             }
+#endif
 
             List<GpuInfo> gpuList = new List<GpuInfo>();
+#if !ONNXRUNTIME_CUDA_LEGACY
             // devices already excludes virtual display adapters (upstream #2549), so a
             // key is the original enumeration index and the numbering may have gaps.
             foreach (var entry in devices) {
@@ -240,6 +259,7 @@ namespace OpenUtau.Core {
                     description = describe(entry.Value),
                 });
             }
+#endif
             return gpuList;
         }
 
@@ -252,8 +272,9 @@ namespace OpenUtau.Core {
             }
             if (!runnerOptions.Contains(runner)) {
                 // Happens after a runner is dropped, e.g. CoreML on macOS.
-                Log.Information("Machine learning runner \"{Runner}\" is no longer available, using CPU.", runner);
-                runner = "CPU";
+                runner = runnerOptions[0];
+                Log.Information("Machine learning runner \"{PreviousRunner}\" is no longer available, using {Runner}.",
+                    Preferences.Default.OnnxRunner, runner);
             }
             return runner;
         }
@@ -362,6 +383,7 @@ namespace OpenUtau.Core {
             return withProvider();
         }
 
+#if !ONNXRUNTIME_CUDA_LEGACY
         private static OrtEpDevice getWebGpuDevice() {
             EnsureWebGpuInitialized();
             if (webGpuDevices.Count == 0) {
@@ -373,6 +395,7 @@ namespace OpenUtau.Core {
             }
             return webGpuDevices[index];
         }
+#endif
 
         private static SessionOptions getBaseSessionOptions(bool allowSpinning) {
             var options = new SessionOptions();
@@ -386,6 +409,7 @@ namespace OpenUtau.Core {
             SessionOptions options = getBaseSessionOptions(allowSpinning);
             string runner = getRunner();
             switch (runner) {
+#if !ONNXRUNTIME_CUDA_LEGACY
                 case "DirectML":
                     var d = devices.TryGetValue(Preferences.Default.OnnxGpu, out var selected)
                         ? selected : devices.Values.First();
@@ -402,6 +426,7 @@ namespace OpenUtau.Core {
                         new Dictionary<string, string> { }
                      );
                     break;
+#endif
                 case "CUDA":
                     options.AppendExecutionProvider_CUDA(
                         CudaGpuDetector.ResolveDeviceId(CudaGpuDetector.GetCudaDevices(), Preferences.Default.OnnxGpu));
