@@ -1,8 +1,12 @@
 ﻿using System;
 using System.Linq;
+using System.Globalization;
+using System.Collections.Generic;
+using System.Collections.Immutable;
 using DynamicData.Binding;
 using OpenUtau.Classic;
 using OpenUtau.Core;
+using OpenUtau.Core.ExpressionGraph;
 using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
@@ -22,6 +26,8 @@ namespace OpenUtau.App.ViewModels {
         public ObservableCollectionExtended<IWavtool> Wavtools => wavtools;
         [Reactive] public partial IWavtool? Wavtool { get; set; }
         [Reactive] public partial bool NeedsWavtool { get; set; }
+        public ObservableCollectionExtended<RendererSettingViewModel> RendererSettings { get; } = new();
+        [Reactive] public partial bool HasRendererSettings { get; set; }
         [Reactive] public partial bool HasRenderer { get; set; }
         /// <summary>The graphs the track can use: its renderer's default, or any graph made for its renderer.</summary>
         public ObservableCollectionExtended<GraphChoice> Graphs => graphs;
@@ -74,6 +80,17 @@ namespace OpenUtau.App.ViewModels {
                 Wavtool = ToolsManager.Inst.GetWavtool(wavtoolName);
                 NeedsResampler = Renderers.CLASSIC == renderer;
                 NeedsWavtool = Renderers.CLASSIC == renderer;
+                var metadata = ExternalRendererRegistry.Renderers
+                    .FirstOrDefault(item => string.Equals(item.Id, renderer,
+                        StringComparison.OrdinalIgnoreCase))?.Metadata;
+                if (metadata != null) {
+                    foreach (var pair in metadata.Settings) {
+                        initialRenderSettings.Settings.TryGetValue(pair.Key, out var value);
+                        RendererSettings.Add(new RendererSettingViewModel(
+                            pair.Key, pair.Value, value ?? pair.Value.DefaultValue));
+                    }
+                }
+                HasRendererSettings = RendererSettings.Count > 0;
                 HasRenderer = true;
 
                 // The Worldline-R variants share Worldline-R's graphs.
@@ -134,7 +151,7 @@ namespace OpenUtau.App.ViewModels {
 
         public void Finish() {
             var doc = DocManager.Inst.ProjectDoc;
-            if (!doc.TryGetTrack(trackId, out var trackDoc)) {
+            if (!doc.TryGetTrack(trackId, out var trackDoc) || string.IsNullOrEmpty(rendererName)) {
                 return;
             }
             if (Graph != null && Graph.Id != trackDoc.ExpressionGraph) {
@@ -142,16 +159,67 @@ namespace OpenUtau.App.ViewModels {
                 int index = trackDoc.TrackNo;
                 Core.ExpressionGraph.ExpressionGraphEdits.Apply(doc, draft => draft.TrackOverrides[index] = id);
             }
-            if (Renderers.CLASSIC != rendererName) {
+            bool classic = Renderers.CLASSIC == rendererName;
+            var settings = new Core.Doc.RenderSettingsDoc(
+                rendererName,
+                classic ? Resampler?.ToString() ?? string.Empty : null,
+                classic ? Wavtool?.ToString() ?? string.Empty : null,
+                RendererSettings.ToImmutableDictionary(row => row.Key, row => row.Value));
+            var current = trackDoc.RendererSettings;
+            bool settingsChanged = settings.Resampler != current.Resampler || settings.Wavtool != current.Wavtool
+                || settings.Settings.Count != current.Settings.Count
+                || settings.Settings.Any(pair =>
+                    !current.Settings.TryGetValue(pair.Key, out var value) || value != pair.Value);
+            if (!settingsChanged) {
                 return;
             }
             DocManager.Inst.StartUndoGroup("command.track.setting");
-            var settings = new Core.Doc.RenderSettingsDoc(
-                rendererName,
-                Resampler?.ToString() ?? string.Empty,
-                Wavtool?.ToString() ?? string.Empty);
             DocManager.Inst.ExecuteCmd(new TrackChangeRenderSettingCommand(trackId, settings));
             DocManager.Inst.EndUndoGroup();
+        }
+    }
+
+    public sealed class RendererSettingViewModel {
+        public string Key { get; }
+        public string Name { get; }
+        public string Description { get; }
+        public bool IsBoolean { get; }
+        public bool IsNumber { get; }
+        public bool IsInteger { get; }
+        public bool IsChoice { get; }
+        public bool IsText => !IsBoolean && !IsNumber && !IsChoice;
+        public decimal Minimum { get; }
+        public decimal Maximum { get; }
+        public IReadOnlyList<string> Choices { get; }
+        public bool BoolValue { get; set; }
+        public string NumberText { get; set; }
+        public string TextValue { get; set; }
+        public string ChoiceValue { get; set; }
+        public string Value => IsBoolean ? BoolValue.ToString().ToLowerInvariant() :
+            IsNumber ? NormalizeNumber() :
+            IsChoice ? ChoiceValue : TextValue;
+
+        public RendererSettingViewModel(string key, RendererSettingDescriptor descriptor, string value) {
+            Key = key; Name = descriptor.Name; Description = descriptor.Description;
+            IsBoolean = descriptor.Type == RendererSettingType.Boolean;
+            IsNumber = descriptor.Type is RendererSettingType.Integer or RendererSettingType.Number;
+            IsInteger = descriptor.Type == RendererSettingType.Integer;
+            IsChoice = descriptor.Type == RendererSettingType.Choice;
+            Minimum = (decimal)(descriptor.Min ?? -1000000);
+            Maximum = (decimal)(descriptor.Max ?? 1000000);
+            Choices = descriptor.Choices;
+            BoolValue = bool.TryParse(value, out var boolean) && boolean;
+            NumberText = value;
+            TextValue = value;
+            ChoiceValue = Choices.Contains(value) ? value : descriptor.DefaultValue;
+        }
+
+        string NormalizeNumber() {
+            if (!decimal.TryParse(NumberText, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)) {
+                number = 0;
+            }
+            if (IsInteger) number = decimal.Round(number, 0);
+            return Math.Clamp(number, Minimum, Maximum).ToString(CultureInfo.InvariantCulture);
         }
     }
 }

@@ -262,6 +262,21 @@ namespace OpenUtau.UiTest {
                 Assert.Equal("b", DocManager.Inst.ProjectDoc.Tracks[0].ExpressionGraph);
                 DocManager.Inst.Undo();
                 Assert.Null(DocManager.Inst.ProjectDoc.Tracks[0].ExpressionGraph);
+                DocManager.Inst.Redo();
+                Assert.Equal("b", DocManager.Inst.ProjectDoc.Tracks[0].ExpressionGraph);
+                // Accepting unchanged settings must not add an undo entry.
+                var unchanged = new TrackSettingsDialog(trackId);
+                try {
+                    unchanged.Show();
+                    HeadlessUi.Flush();
+                    unchanged.GetVisualDescendants().OfType<Button>().Last().RaiseEvent(
+                        new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    HeadlessUi.Flush();
+                } finally {
+                    unchanged.Close();
+                }
+                DocManager.Inst.Undo();
+                Assert.Null(DocManager.Inst.ProjectDoc.Tracks[0].ExpressionGraph);
                 Assert.Empty(HeadlessUi.Errors.Snapshot());
             } finally {
                 dialog.Close();

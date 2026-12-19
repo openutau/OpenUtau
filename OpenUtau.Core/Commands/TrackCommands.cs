@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using OpenUtau.Api;
 using OpenUtau.Core.Doc;
@@ -181,19 +182,67 @@ namespace OpenUtau.Core {
 
     public class TrackChangeRenderSettingCommand : TrackCommand {
         public RenderSettingsDoc NewSettings { get; }
+        readonly ImmutableArray<KeyValuePair<string, ExpressionDescriptorDoc>> addedExpressions;
+
+        // Explicit renderer change: the selected renderer must load now, or the
+        // command is refused before any doc edit is recorded. Suggested
+        // expressions are collected here as well so Reduce stays a pure
+        // transform.
         public TrackChangeRenderSettingCommand(UProject project, UTrack track, URenderSettings newSettings) {
             this.project = project;
             this.track = track;
             TrackId = track.Id;
-            NewSettings = new RenderSettingsDoc(newSettings.renderer, newSettings.resampler, newSettings.wavtool);
+            var settings = newSettings.Clone();
+            var added = ImmutableArray.CreateBuilder<KeyValuePair<string, ExpressionDescriptorDoc>>();
+            try {
+                settings.Validate(track, fallbackUnavailableRenderer: false);
+                if (settings.Renderer != null && track.Singer?.Found == true) {
+                    foreach (var descriptor in settings.Renderer.GetSuggestedExpressions(track.Singer, settings)
+                            ?? Array.Empty<ExpressionDescriptorDoc>()) {
+                        if (descriptor == null || string.IsNullOrWhiteSpace(descriptor.Abbr)) {
+                            continue;
+                        }
+                        if (project.expressions.Keys.Any(abbr => string.Equals(abbr, descriptor.Abbr,
+                                StringComparison.OrdinalIgnoreCase))) {
+                            continue;
+                        }
+                        added.Add(new(descriptor.Abbr, descriptor));
+                    }
+                }
+            } catch {
+                if (settings.Renderer is IDisposable disposable) disposable.Dispose();
+                throw;
+            }
+            NewSettings = new RenderSettingsDoc(settings.renderer, settings.resampler, settings.wavtool,
+                settings.rendererSettings is { Count: > 0 }
+                    ? ImmutableDictionary.CreateRange(settings.rendererSettings)
+                    : null);
+            addedExpressions = added.ToImmutable();
         }
+
+        // Doc-only constructor for automatic renderer switches (singer change,
+        // reset to default). Load failures surface permissively through
+        // URenderSettings.RendererLoadError instead of refusing the edit.
         public TrackChangeRenderSettingCommand(Guid trackId, RenderSettingsDoc newSettings) {
             TrackId = trackId;
             NewSettings = newSettings;
+            addedExpressions = ImmutableArray<KeyValuePair<string, ExpressionDescriptorDoc>>.Empty;
         }
         public override string ToString() => "Change render setting";
-        public override ProjectDoc Reduce(ProjectDoc doc) =>
-            ProjectDocReducers.UpdateTrack(doc, TrackId,
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            var next = ProjectDocReducers.UpdateTrack(doc, TrackId,
                 t => t.RendererSettings.Equals(NewSettings) ? t : t with { RendererSettings = NewSettings });
+            if (addedExpressions.Length > 0) {
+                var builder = next.Expressions.ToBuilder();
+                foreach (var pair in addedExpressions) {
+                    if (!builder.Any(existing => string.Equals(existing.Key, pair.Key,
+                            StringComparison.OrdinalIgnoreCase))) {
+                        builder.Add(pair);
+                    }
+                }
+                next = next with { Expressions = builder.ToImmutable() };
+            }
+            return next;
+        }
     }
 }

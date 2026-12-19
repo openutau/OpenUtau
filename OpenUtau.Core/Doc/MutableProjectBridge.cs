@@ -196,7 +196,13 @@ namespace OpenUtau.Core.Doc {
             string? phonemizerName = track.Phonemizer?.Id ?? track.phonemizer;
             var renderSettings = track.RendererSettings == null
                 ? RenderSettingsDoc.Empty
-                : new RenderSettingsDoc(track.RendererSettings.renderer, track.RendererSettings.resampler, track.RendererSettings.wavtool);
+                : new RenderSettingsDoc(
+                    track.RendererSettings.renderer,
+                    track.RendererSettings.resampler,
+                    track.RendererSettings.wavtool,
+                    track.RendererSettings.rendererSettings is { Count: > 0 }
+                        ? ImmutableDictionary.CreateRange(track.RendererSettings.rendererSettings)
+                        : null);
             var mixFx = FromMutable(track.MixFx);
 
             if (previous != null && TrackEquals(previous, track, trackNo, singerId, phonemizerName, renderSettings, mixFx)) {
@@ -918,6 +924,7 @@ namespace OpenUtau.Core.Doc {
                     renderer = trackDoc.RendererSettings.Renderer,
                     resampler = trackDoc.RendererSettings.Resampler,
                     wavtool = trackDoc.RendererSettings.Wavtool,
+                    rendererSettings = new Dictionary<string, string>(trackDoc.RendererSettings.Settings),
                     Renderer = Render.Renderers.ResolveRenderer(trackDoc),
                 },
                 Mute = trackDoc.Mute,
