@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using Avalonia.Styling;
 using OpenUtau.Audio;
 using OpenUtau.Classic;
 using OpenUtau.Core;
@@ -23,6 +24,36 @@ namespace OpenUtau.App.ViewModels {
         }
         public override string ToString() {
             return klass.Name;
+        }
+    }
+
+    public sealed class OnnxRunnerOption {
+        public string Value { get; }
+        public string DisplayName { get; }
+        public bool IsEnabled { get; }
+        public string? DisabledReason { get; }
+
+        public OnnxRunnerOption(string value, bool isEnabled, string? disabledReason = null) {
+            Value = value;
+            DisplayName = getDisplayName(value);
+            IsEnabled = isEnabled;
+            DisabledReason = disabledReason;
+        }
+
+        private static string getDisplayName(string value) {
+            string key = value switch {
+                "Auto" => "prefs.rendering.onnxrunner.auto",
+                "DirectML" => "prefs.rendering.onnxrunner.directml",
+                "CUDA" => "prefs.rendering.onnxrunner.cuda",
+                "CPU" => "prefs.rendering.onnxrunner.cpu",
+                _ => "",
+            };
+            if (!string.IsNullOrEmpty(key)
+                && App.Current?.Resources.TryGetResource(key, ThemeVariant.Default, out var resource) == true
+                && resource is string label) {
+                return label;
+            }
+            return value;
         }
     }
 
@@ -95,11 +126,16 @@ namespace OpenUtau.App.ViewModels {
         }
         [Reactive] public partial bool SkipRenderingMutedTracks { get; set; }
         [Reactive] public partial bool ClearCacheOnQuit { get; set; }
-        public List<string> OnnxRunnerOptions { get; set; }
-        [Reactive] public partial string OnnxRunner { get; set; }
+        public List<OnnxRunnerOption> OnnxRunnerOptions { get; set; }
+        [Reactive] public partial OnnxRunnerOption? OnnxRunner { get; set; }
         public List<GpuInfo> OnnxGpuOptions { get; set; }
         [Reactive] public partial GpuInfo OnnxGpu { get; set; }
         public bool ShowOnnxGpu => showOnnxGpu.Value;
+        public bool ShowOnnxCudaStatus => OS.IsWindows();
+        public string OnnxCudaStatus => OnnxCoreLoader.CudaStatus.GetSummary();
+        public bool OnnxCoreRestartRequired => OS.IsWindows()
+            && OnnxRunner != null
+            && OnnxCoreLoader.IsRestartRequired(OnnxRunner.Value);
 
         public List<string> MergePhrasesSecs { get; } = new List<string> { "Auto", "2.5", "5", "7.5", "10" };
         [Reactive] public partial int MergePhrasesSecIndex { get; set; }
@@ -212,12 +248,20 @@ namespace OpenUtau.App.ViewModels {
             DefaultRenderer = String.IsNullOrEmpty(Preferences.Default.DefaultRenderer) ?
                DefaultRendererOptions[0] : Preferences.Default.DefaultRenderer;
             NumRenderThreads = Preferences.Default.NumRenderThreads;
-            OnnxRunnerOptions = Onnx.getRunnerOptions();
-            OnnxRunner = String.IsNullOrEmpty(Preferences.Default.OnnxRunner) ?
-               OnnxRunnerOptions[0] : Preferences.Default.OnnxRunner;
-            if (!OnnxRunnerOptions.Contains(OnnxRunner)) {
-                OnnxRunner = OnnxRunnerOptions[0];
-            }
+            var runnerValues = Onnx.getRunnerOptions();
+            OnnxRunnerOptions = runnerValues
+                .Select(value => new OnnxRunnerOption(
+                    value,
+                    value != "CUDA" || OnnxCoreLoader.CudaStatus.IsAvailable,
+                    value == "CUDA" && !OnnxCoreLoader.CudaStatus.IsAvailable
+                        ? OnnxCoreLoader.CudaStatus.GetSummary()
+                        : null))
+                .ToList();
+            string selectedRunner = string.IsNullOrEmpty(Preferences.Default.OnnxRunner)
+                ? (OS.IsWindows() ? "Auto" : runnerValues[0])
+                : Preferences.Default.OnnxRunner;
+            OnnxRunner = OnnxRunnerOptions.FirstOrDefault(option => option.Value == selectedRunner)
+                ?? OnnxRunnerOptions[0];
             OnnxGpuOptions = Onnx.getGpuInfo();
             OnnxGpu = OnnxGpuOptions.Count > 0
                 ? OnnxGpuOptions.FirstOrDefault(x => x.deviceId == Preferences.Default.OnnxGpu, OnnxGpuOptions[0])
@@ -286,8 +330,13 @@ namespace OpenUtau.App.ViewModels {
                 .Select(n => n > SafeMaxThreadCount)
                 .ToProperty(this, vm => vm.HighThreads, out highThreads);
             this.WhenAnyValue(vm => vm.OnnxRunner)
-                .Select(runner => runner == "DirectML" || runner == "CUDA" || runner == "WebGPU")
+                .Select(runner => runner?.Value == "Auto"
+                    || runner?.Value == "DirectML"
+                    || runner?.Value == "CUDA"
+                    || runner?.Value == "WebGPU")
                 .ToProperty(this, vm => vm.ShowOnnxGpu, out showOnnxGpu);
+            this.WhenAnyValue(vm => vm.OnnxRunner)
+                .Subscribe(_ => this.RaisePropertyChanged(nameof(OnnxCoreRestartRequired)));
             this.WhenAnyValue(vm => vm.ThemeName)
                 .Select(themeName => themeName != "Light" && themeName != "Dark" && !Colors.CustomTheme.IsPackageTheme(themeName))
                 .ToProperty(this, vm => vm.ThemeEditable, out themeEditable);
@@ -488,8 +537,11 @@ namespace OpenUtau.App.ViewModels {
                 });
             PersistOn(this.WhenAnyValue(vm => vm.DefaultRenderer),
                 index => Preferences.Default.DefaultRenderer = index);
-            PersistOn(this.WhenAnyValue(vm => vm.OnnxRunner),
-                index => Preferences.Default.OnnxRunner = index);
+            PersistOn(this.WhenAnyValue(vm => vm.OnnxRunner).OfType<OnnxRunnerOption>(),
+                option => {
+                    Preferences.Default.OnnxRunner = option.Value;
+                    this.RaisePropertyChanged(nameof(OnnxCoreRestartRequired));
+                });
             PersistOn(this.WhenAnyValue(vm => vm.OnnxGpu),
                 gpu => Preferences.Default.OnnxGpu = gpu.deviceId);
             this.WhenAnyValue(vm => vm.MergePhrasesSecIndex)

@@ -122,7 +122,13 @@ namespace OpenUtau.Core.Util {
                     if (!new[] { "stable", "beta", "alpha" }.Contains(Default.Channel)) Default.Channel = "stable";
                     if (Default.DefaultRenderer == "Classic") Default.DefaultRenderer = Renderers.CLASSIC;
                     if (!Renderers.getRendererOptions().Contains(Default.DefaultRenderer)) Default.DefaultRenderer = string.Empty;
-                    if (!Onnx.getRunnerOptions().Contains(Default.OnnxRunner)) Default.OnnxRunner = string.Empty;
+                    if (OS.IsWindows()) {
+                        if (!new[] { "Auto", "DirectML", "CUDA", "CPU" }.Contains(Default.OnnxRunner)) {
+                            Default.OnnxRunner = "Auto";
+                        }
+                    } else if (!Onnx.getRunnerOptions().Contains(Default.OnnxRunner)) {
+                        Default.OnnxRunner = string.Empty;
+                    }
                     if (OS.IsWindows()) Default.WinePath = string.Empty;
                     if (Default.Theme != null) {
                         Default.ThemeName = Default.Theme switch {
@@ -195,7 +201,7 @@ namespace OpenUtau.Core.Util {
             public int NumRenderThreads = 2;
             public string DefaultRenderer = string.Empty;
             public int WorldlineR = 0;
-            public string OnnxRunner = string.Empty;
+            public string OnnxRunner = "Auto";
             public int OnnxGpu = 0;
             public float MergePhrasesSec = 0;
             /// <summary>

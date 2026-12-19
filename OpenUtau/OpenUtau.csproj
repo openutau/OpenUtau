@@ -152,4 +152,37 @@
     <PropertyGroup>
         <NoWarn>$(NoWarn);AVLN3001</NoWarn>
     </PropertyGroup>
+    <!-- Unified Windows x64 build: the DirectML core (from the DirectML package) sits in
+         the output root; the CUDA core (from Gpu.Windows, same ORT version) goes to cuda12/
+         and is preloaded by OnnxCoreLoader when CUDA is selected. The provider DLLs
+         (onnxruntime_providers_shared.dll / onnxruntime_providers_cuda.dll) must live in the
+         output ROOT: the core loads them itself through the default loader search (exe dir
+         first), and preloading them manually fails because their DllMain requires an
+         initialized ORT environment (verified on hardware). -->
+    <Target Name="CopyOnnxCudaCoreToOutput" AfterTargets="Build"
+            Condition="'$(OS)' == 'Windows_NT' and ('$(RuntimeIdentifier)' == 'win-x64' or ('$(RuntimeIdentifier)' == '' and '$(NETCoreSdkRuntimeIdentifier)' == 'win-x64'))">
+        <ItemGroup>
+            <OnnxCudaProviders Include="$(NuGetPackageRoot)microsoft.ml.onnxruntime.gpu.windows\1.23.0\runtimes\win-x64\native\onnxruntime_providers_shared.dll" />
+            <OnnxCudaProviders Include="$(NuGetPackageRoot)microsoft.ml.onnxruntime.gpu.windows\1.23.0\runtimes\win-x64\native\onnxruntime_providers_cuda.dll" />
+            <OnnxCudaCore Include="$(NuGetPackageRoot)microsoft.ml.onnxruntime.gpu.windows\1.23.0\runtimes\win-x64\native\onnxruntime.dll" />
+        </ItemGroup>
+        <Error Condition="!Exists('$(NuGetPackageRoot)microsoft.ml.onnxruntime.gpu.windows\1.23.0\runtimes\win-x64\native\onnxruntime.dll')"
+               Text="The CUDA ONNX Runtime package (Microsoft.ML.OnnxRuntime.Gpu.Windows 1.23.0) was not restored." />
+        <Copy SourceFiles="@(OnnxCudaProviders)" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" />
+        <MakeDir Directories="$(TargetDir)cuda12" />
+        <Copy SourceFiles="@(OnnxCudaCore)" DestinationFolder="$(TargetDir)cuda12" SkipUnchangedFiles="true" />
+    </Target>
+    <Target Name="CopyOnnxCudaCoreToPublish" AfterTargets="Publish"
+            Condition="'$(OS)' == 'Windows_NT' and ('$(RuntimeIdentifier)' == 'win-x64' or ('$(RuntimeIdentifier)' == '' and '$(NETCoreSdkRuntimeIdentifier)' == 'win-x64'))">
+        <ItemGroup>
+            <OnnxCudaProvidersForPublish Include="$(NuGetPackageRoot)microsoft.ml.onnxruntime.gpu.windows\1.23.0\runtimes\win-x64\native\onnxruntime_providers_shared.dll" />
+            <OnnxCudaProvidersForPublish Include="$(NuGetPackageRoot)microsoft.ml.onnxruntime.gpu.windows\1.23.0\runtimes\win-x64\native\onnxruntime_providers_cuda.dll" />
+            <OnnxCudaCoreForPublish Include="$(NuGetPackageRoot)microsoft.ml.onnxruntime.gpu.windows\1.23.0\runtimes\win-x64\native\onnxruntime.dll" />
+        </ItemGroup>
+        <Error Condition="!Exists('$(NuGetPackageRoot)microsoft.ml.onnxruntime.gpu.windows\1.23.0\runtimes\win-x64\native\onnxruntime.dll')"
+               Text="The CUDA ONNX Runtime package (Microsoft.ML.OnnxRuntime.Gpu.Windows 1.23.0) was not restored." />
+        <Copy SourceFiles="@(OnnxCudaProvidersForPublish)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+        <MakeDir Directories="$(PublishDir)cuda12" />
+        <Copy SourceFiles="@(OnnxCudaCoreForPublish)" DestinationFolder="$(PublishDir)cuda12" SkipUnchangedFiles="true" />
+    </Target>
 </Project>
