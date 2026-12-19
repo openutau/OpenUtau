@@ -18,6 +18,12 @@ namespace OpenUtau.App.ViewModels {
         public bool GameAvailable { get; }
         public bool RmvpeAvailable { get; }
 
+        /// <summary>True when a stem separator (vocal remover) is installed.</summary>
+        public bool SeparatorAvailable { get; }
+
+        /// <summary>Name of the installed separator, shown in the option's tooltip.</summary>
+        public string? SeparatorName => StemSeparatorRegistry.Default?.DisplayName;
+
         // --- Algorithm selection ---
         [Reactive] public partial TranscribeAlgorithm SelectedAlgorithm { get; set; }
 
@@ -35,6 +41,15 @@ namespace OpenUtau.App.ViewModels {
         public string? SomeNotFoundTip => SomeAvailable ? null : ThemeManager.GetString("dialogs.transcribe.some.notfound");
         public string? GameNotFoundTip => GameAvailable ? null : ThemeManager.GetString("dialogs.transcribe.game.notfound");
         public string? RmvpeNotFoundTip => RmvpeAvailable ? null : ThemeManager.GetString("dialogs.transcribe.rmvpe.notfound");
+        public string? SeparatorNotFoundTip => SeparatorAvailable ? null : ThemeManager.GetString("dialogs.transcribe.separator.notfound");
+
+        /// <summary>Label of the "remove accompaniment first" option.</summary>
+        public string SeparatorLabel => ThemeManager.GetString("dialogs.transcribe.separator");
+
+        /// <summary>Hint naming the tool that will run, or why the option is off.</summary>
+        public string SeparatorHint => SeparatorAvailable
+            ? string.Format(ThemeManager.GetString("dialogs.transcribe.separator.hint"), SeparatorName)
+            : ThemeManager.GetString("dialogs.transcribe.separator.notfound");
 
         // True when neither algorithm is installed
         public bool NoneAvailable => !SomeAvailable && !GameAvailable;
@@ -48,6 +63,12 @@ namespace OpenUtau.App.ViewModels {
             (SelectedAlgorithm == TranscribeAlgorithm.GAME && GameAvailable);
 
         [Reactive] public partial bool PredictPitd { get; set; } = false;
+
+        /// <summary>
+        /// Separate the vocals from the accompaniment before detection, so the recognizer
+        /// and RMVPE only ever see the singing voice. Requires an installed separator.
+        /// </summary>
+        [Reactive] public partial bool RemoveAccompaniment { get; set; } = false;
 
         // --- GAME options ---
         public List<int> SamplingStepsOptions { get; } = new List<int> { 1, 2, 4, 8, 16 };
@@ -93,6 +114,9 @@ namespace OpenUtau.App.ViewModels {
 
             // Check RMVPE availability
             RmvpeAvailable = RmvpeTranscriber.IsInstalled();
+
+            // Check for an installed stem separator (vocal remover package)
+            SeparatorAvailable = StemSeparator.IsInstalled;
 
             // Default to GAME if available, otherwise fall back to SOME
             if (GameAvailable) {

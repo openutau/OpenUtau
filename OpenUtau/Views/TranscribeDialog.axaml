@@ -73,6 +73,31 @@
       </Panel>
 
 
+      <!-- Optional first pass: strip the accompaniment so only the voice is detected -->
+      <Panel ToolTip.Tip="{Binding SeparatorNotFoundTip}">
+        <Grid ColumnDefinitions="Auto,*"
+              Background="Transparent"
+              PointerPressed="OnSeparatorRowPressed">
+          <CheckBox Grid.Column="0"
+                    IsChecked="{Binding RemoveAccompaniment}"
+                    IsEnabled="{Binding SeparatorAvailable}"
+                    VerticalAlignment="Center"/>
+          <StackPanel Grid.Column="1" Margin="6,0,0,0" Spacing="2">
+            <TextBlock Text="{Binding SeparatorLabel}"
+                       VerticalAlignment="Center"
+                       IsVisible="{Binding SeparatorAvailable}"/>
+            <TextBlock Text="{Binding SeparatorLabel}"
+                       VerticalAlignment="Center"
+                       IsVisible="{Binding !SeparatorAvailable}"
+                       Foreground="{DynamicResource ForegroundBrushSecondary}"/>
+            <TextBlock Text="{Binding SeparatorHint}"
+                       FontSize="11"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource ForegroundBrushSecondary}"/>
+          </StackPanel>
+        </Grid>
+      </Panel>
+
       <!-- GAME options panel, shown when GAME is selected and available -->
       <Border IsVisible="{Binding GameOptionsVisible}"
               BorderThickness="1" BorderBrush="{DynamicResource SystemControlForegroundBaseHighBrush}"
