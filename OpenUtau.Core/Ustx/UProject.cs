@@ -176,7 +176,7 @@ namespace OpenUtau.Core.Ustx {
             }
         }
 
-        public UNote CreateNote() {
+        public static UNote CreateDefaultNote() {
             UNote note = UNote.Create();
             int start = NotePresets.Default.DefaultPortamento.PortamentoStart;
             int length = NotePresets.Default.DefaultPortamento.PortamentoLength;
@@ -186,13 +186,17 @@ namespace OpenUtau.Core.Ustx {
             return note;
         }
 
-        public UNote CreateNote(int noteNum, int posTick, int durTick) {
-            var note = CreateNote();
+        public static UNote CreateDefaultNote(int noteNum, int posTick, int durTick) {
+            var note = CreateDefaultNote();
             note.tone = noteNum;
             note.position = posTick;
             note.duration = durTick;
             return note;
         }
+
+        public UNote CreateNote() => CreateDefaultNote();
+
+        public UNote CreateNote(int noteNum, int posTick, int durTick) => CreateDefaultNote(noteNum, posTick, durTick);
 
         public void BeforeSave() {
             foreach (var track in tracks) {

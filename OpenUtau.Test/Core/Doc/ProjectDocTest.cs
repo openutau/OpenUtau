@@ -214,13 +214,13 @@ namespace OpenUtau.Core.Doc.Tests {
                 Assert.Equal(version, session.DocStore.Current.Version);
             };
 
-            var p1 = session.DocStore.PublishFromMutable(project);
+            var p1 = session.DocStore.Publish(MutableProjectBridge.FromMutable(project));
             Assert.Equal(1, p1.Version);
             Assert.Equal(1, observedVersion);
             Assert.Same(p1.Doc, observedDoc);
 
             project.name = "Edited";
-            var p2 = session.DocStore.PublishFromMutable(project);
+            var p2 = session.DocStore.Publish(MutableProjectBridge.FromMutable(project, p1.Doc));
             Assert.Equal(2, p2.Version);
             Assert.Equal("Edited", p2.Doc.Name);
 
@@ -279,7 +279,7 @@ namespace OpenUtau.Core.Doc.Tests {
             var ct = TestContext.Current.CancellationToken;
             await using var session = ProjectSession.CreateForTest();
             var project = CreateSampleProject();
-            var pub = session.DocStore.PublishFromMutable(project);
+            var pub = session.DocStore.Publish(MutableProjectBridge.FromMutable(project));
 
             string tmpDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "OpenUtau_DocAutoSaveTest_" + Guid.NewGuid().ToString("N"));
             System.IO.Directory.CreateDirectory(tmpDir);
@@ -323,6 +323,24 @@ namespace OpenUtau.Core.Doc.Tests {
             Assert.Equal(new[] { 0, 4, 8 }, doc.TimeAxis.TimeSignatures.Select(s => s.BarPosition));
             Assert.Equal(new[] { 0, 480, 960 }, doc.TimeAxis.Tempos.Select(t => t.Position));
             Assert.True(doc.TimeAxis.TickPosToMsPos(960) > 0);
+        }
+
+        [Fact]
+        public void ToPhonemizerShellBuildsSinglePartWithoutNullCollections() {
+            var project = CreateSampleProject();
+            var doc = MutableProjectBridge.FromMutable(project);
+            var vp = Assert.IsType<VoicePartDoc>(doc.Parts[0]);
+
+            var (shell, track) = MutableProjectBridge.ToPhonemizerShell(doc, vp.Id, vp.TrackNo);
+            Assert.NotNull(shell);
+            Assert.NotNull(track);
+            Assert.Equal(vp.TrackNo, shell.tracks.IndexOf(track!));
+            Assert.Single(shell.parts);
+            Assert.Single(shell.voiceParts);
+            Assert.NotNull(shell.waveParts);
+            Assert.Equal(vp.Notes.Length, shell.voiceParts[0].notes.Count);
+            Assert.Empty(shell.voiceParts[0].curves);
+            Assert.NotNull(track!.VoiceColorExp);
         }
     }
 }

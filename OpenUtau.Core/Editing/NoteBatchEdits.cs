@@ -715,18 +715,9 @@ namespace OpenUtau.Core.Editing {
             Func<ProjectDoc, ProjectDoc> reducer = current => ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
                 var updated = vp;
                 if (points.Count > 0 && pitdDescriptorDoc != null) {
-                    var mutableDesc = MutableProjectBridge.ToMutable(pitdDescriptorDoc);
-                    var existing = vp.FindCurve(Format.Ustx.PITD);
-                    var edited = existing != null
-                        ? MutableProjectBridge.ToMutable(existing, mutableDesc)
-                        : new UCurve(mutableDesc);
-                    foreach (var (x, y, lastX, lastY) in points) {
-                        edited.Set(x,
-                            (int)Math.Clamp(y, pitdDescriptorDoc.Min, pitdDescriptorDoc.Max),
-                            lastX,
-                            (int)Math.Clamp(lastY, pitdDescriptorDoc.Min, pitdDescriptorDoc.Max));
-                    }
-                    var nextCurve = MutableProjectBridge.FromMutable(edited);
+                    var nextCurve = CurveDoc.WithSegments(
+                        Format.Ustx.PITD, vp.FindCurve(Format.Ustx.PITD), points,
+                        pitdDescriptorDoc.DefaultValue, pitdDescriptorDoc.Min, pitdDescriptorDoc.Max);
                     int idx = -1;
                     for (int i = 0; i < updated.Curves.Length; i++) {
                         if (updated.Curves[i].Abbr == Format.Ustx.PITD) {
@@ -739,31 +730,9 @@ namespace OpenUtau.Core.Editing {
                         : updated with { Curves = updated.Curves.Add(nextCurve) };
                 }
                 if (cleared.Count > 0 && current.TryGetExpression(Format.Ustx.RPIT, out _)) {
-                    var existingMasked = vp.FindMaskedCurve(Format.Ustx.RPIT);
-                    var curve = existingMasked != null
-                        ? MutableProjectBridge.ToMutable(existingMasked)
-                        : new UMaskedCurve(Format.Ustx.RPIT);
-                    foreach (var (from, to) in cleared) {
-                        curve.Clear(from, to);
-                    }
-                    curve.SetValues(rendered);
-                    var nextMasked = MutableProjectBridge.FromMutable(curve);
-                    int idx = -1;
-                    for (int i = 0; i < updated.MaskedCurves.Length; i++) {
-                        if (updated.MaskedCurves[i].Abbr == Format.Ustx.RPIT) {
-                            idx = i;
-                            break;
-                        }
-                    }
-                    if (nextMasked.IsEmpty) {
-                        if (idx >= 0) {
-                            updated = updated with { MaskedCurves = updated.MaskedCurves.RemoveAt(idx) };
-                        }
-                    } else if (idx >= 0) {
-                        updated = updated with { MaskedCurves = updated.MaskedCurves.SetItem(idx, nextMasked) };
-                    } else {
-                        updated = updated with { MaskedCurves = updated.MaskedCurves.Add(nextMasked) };
-                    }
+                    var nextMasked = MaskedCurveDoc.WithClearedAndValues(
+                        Format.Ustx.RPIT, vp.FindMaskedCurve(Format.Ustx.RPIT), cleared, rendered);
+                    updated = updated.WithMaskedCurve(Format.Ustx.RPIT, nextMasked);
                 }
                 return updated;
             });
@@ -810,8 +779,8 @@ namespace OpenUtau.Core.Editing {
                         last++;
                     }
                     int k = i;
-                    int first = (int)Math.Ceiling((offset + result.ticks[i]) / UMaskedCurve.interval) * UMaskedCurve.interval;
-                    for (int x = first; x <= offset + result.ticks[last]; x += UMaskedCurve.interval) {
+                    int first = (int)Math.Ceiling((offset + result.ticks[i]) / CurveDoc.Interval) * CurveDoc.Interval;
+                    for (int x = first; x <= offset + result.ticks[last]; x += CurveDoc.Interval) {
                         double tick = x - offset;
                         while (k < last && result.ticks[k + 1] <= tick) {
                             k++;

@@ -22,18 +22,21 @@ namespace OpenUtau.App.Controls {
         }
 
         public static string getLangCode(int trackNo) {
-            var tracks = DocManager.Inst.Project.tracks;
-            if (trackNo < 0 || trackNo >= tracks.Count) {
+            var trackDoc = DocManager.Inst.ProjectDoc.GetTrackByNo(trackNo);
+            if (trackDoc == null) {
                 return "";
             }
-            var track = tracks[trackNo];
-            string langCode = "";
-            if (track.Phonemizer is DiffSingerG2pPhonemizer g2pPhonemizer) {
-                langCode = g2pPhonemizer.GetLangCode();
-            } else if (track.Phonemizer is DiffSingerBasePhonemizer basePhonemizer) {
-                langCode = basePhonemizer.GetLangCode();
+            if (!Core.Execution.AppSession.Current.WorkGraph.TryGetTrackPhonemizer(
+                    trackDoc.Id, trackDoc.PhonemizerName, out var phonemizer) || phonemizer == null) {
+                return "";
             }
-            return langCode;
+            if (phonemizer is DiffSingerG2pPhonemizer g2pPhonemizer) {
+                return g2pPhonemizer.GetLangCode();
+            }
+            if (phonemizer is DiffSingerBasePhonemizer basePhonemizer) {
+                return basePhonemizer.GetLangCode();
+            }
+            return "";
         }
         //Calculates the position of a phoneme alias on a piano roll view, 
         //considering factors like tick width, phoneme text, and text layout. 

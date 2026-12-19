@@ -42,8 +42,8 @@ namespace OpenUtau.Core.Vogen {
 
         public bool SupportsRenderPitch => true;
 
-        public bool SupportsExpression(UExpressionDescriptor descriptor) {
-            return supportedExp.Contains(descriptor.abbr);
+        public bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor) {
+            return supportedExp.Contains(descriptor.Abbr);
         }
 
         public RenderResult Layout(RenderPhrase phrase) {
@@ -223,8 +223,8 @@ namespace OpenUtau.Core.Vogen {
             return result;
         }
 
-        public UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
-            return new UExpressionDescriptor[] { };
+        public Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
+            return Array.Empty<Doc.ExpressionDescriptorDoc>();
         }
 
         public override string ToString() => Renderers.VOGEN;

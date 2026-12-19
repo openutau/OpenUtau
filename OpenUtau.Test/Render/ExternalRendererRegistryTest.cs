@@ -76,7 +76,7 @@ public class ExternalRendererRegistryTest {
             using var lifetime = (IDisposable)renderer;
             Assert.False(renderer.SupportsPhonemeEnvelope);
             Assert.Equal((123d, 456d), renderer.PhrasePadding(null, Array.Empty<UPhoneme>()));
-            Assert.True(renderer.ShouldMergePhrases(null, null, null, null));
+            Assert.True(renderer.ShouldMergePhrases(null, null, null));
             Assert.Equal("test-graph-slot", renderer.ExpressionGraphSlot);
         } finally { Directory.Delete(directory, true); }
     }
@@ -137,17 +137,23 @@ public class ExternalRendererRegistryTest {
             Assert.Equal(0, oldRenderer.DisposeCount);
             var command = new TrackChangeRenderSettingCommand(project, track, new() { renderer = "org.openutau.test.renderer" });
             var applied = TestCommandRunner.Apply(project, command);
-            Assert.Equal(1, oldRenderer.DisposeCount);
+            // Renderer instances are shared through the registry cache;
+            // switching renderers no longer disposes the replaced instance.
+            Assert.Equal(0, oldRenderer.DisposeCount);
+            Assert.Equal("org.openutau.test.renderer",
+                applied.after.Tracks.First(t => t.Id == command.TrackId).RendererSettings.Renderer);
             Assert.Contains("test-expression", project.expressions.Keys);
-            var proxy = track.RendererSettings.Renderer;
+            // The proxy owns its inner renderer: disposing it disposes the
+            // plugin renderer exactly once.
+            var proxy = (IDisposable)ExternalRendererRegistry.CreateRenderer("org.openutau.test.renderer");
             var selected = proxy.GetType().GetField("renderer", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(proxy);
             TestCommandRunner.Revert(project, applied);
             Assert.DoesNotContain("test-expression", project.expressions.Keys);
-            Assert.Equal(1, oldRenderer.DisposeCount);
+            Assert.Equal(0, oldRenderer.DisposeCount);
+            proxy.Dispose();
             Assert.Equal(1, selected.GetType().GetProperty("DisposeCount").GetValue(selected));
             TestCommandRunner.Apply(project, command);
             Assert.Contains("test-expression", project.expressions.Keys);
-            ((IDisposable)track.RendererSettings.Renderer).Dispose();
         } finally { Directory.Delete(directory, true); }
     }
 
@@ -400,7 +406,7 @@ public class ExternalRendererRegistryTest {
             Assert.Equal(typeof(TestRendererPlugin).FullName, descriptor.Manifest.renderer.bridge.type);
             var renderer = ExternalRendererRegistry.CreateRenderer(descriptor.Id);
             var expression = Assert.Single(renderer.GetSuggestedExpressions(null, null));
-            Assert.Equal("test-expression", expression.abbr);
+            Assert.Equal("test-expression", expression.Abbr);
             Assert.True(renderer.SupportsExpression(expression));
         } finally {
             Directory.Delete(directory, true);
@@ -589,8 +595,7 @@ public class ExternalRendererRegistryTest {
         return path;
     }
 }
-
-public sealed class TestSinger : USinger {
+public sealed class TestSinger : USinger {
     public TestSinger() {
         found = true;
         loaded = true;
@@ -656,19 +661,19 @@ public sealed class TestRenderer : IRenderer, IDisposable {
     public bool SupportsPhonemeEnvelope => name != "Forwarding Renderer";
     public string ExpressionGraphSlot => "test-graph-slot";
     public (double HeadMs, double TailMs) PhrasePadding(USinger singer, IEnumerable<UPhoneme> phonemes) => (123, 456);
-    public bool ShouldMergePhrases(UProject project, UTrack track, UPhoneme prev, UPhoneme next) => true;
+    public bool ShouldMergePhrases(USinger singer, OpenUtau.Core.WorkGraph.PhonemeDoc prev, OpenUtau.Core.WorkGraph.PhonemeDoc next) => true;
     public bool SupportsRenderPitch => false;
-    public bool SupportsExpression(UExpressionDescriptor descriptor) => false;
+    public bool SupportsExpression(OpenUtau.Core.Doc.ExpressionDescriptorDoc descriptor) => false;
     public RenderResult Layout(RenderPhrase phrase) => new();
     public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo,
         CancellationTokenSource cancellation, bool isPreRender = false,
         RenderPhraseEvents renderEvents = null) =>
         new RenderResult { samples = Array.Empty<float>() };
     public RenderPitchResult LoadRenderedPitch(RenderPhrase phrase) => null;
-    public UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) =>
+    public OpenUtau.Core.Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) =>
         name == "Conflict Renderer"
-            ? new[] { new UExpressionDescriptor(
+            ? new[] { OpenUtau.Core.Doc.ExpressionDescriptorDoc.CreateNumerical(
                 "Runtime Definition", "test-expression", 0, 100, 0) }
-            : Array.Empty<UExpressionDescriptor>();
+            : Array.Empty<OpenUtau.Core.Doc.ExpressionDescriptorDoc>();
     public override string ToString() => name;
 }

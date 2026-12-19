@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using OpenUtau.Classic;
 using OpenUtau.Core.Ustx;
+using System.Collections.Immutable;
 using Serilog;
 
 namespace OpenUtau.Core.Render {
@@ -646,11 +647,11 @@ namespace OpenUtau.Core.Render {
             public string ExpressionGraphSlot => renderer.ExpressionGraphSlot;
             public (double HeadMs, double TailMs) PhrasePadding(USinger singer, IEnumerable<UPhoneme> phonemes) =>
                 renderer.PhrasePadding(singer, phonemes);
-            public bool ShouldMergePhrases(UProject project, UTrack track, UPhoneme prev, UPhoneme next) =>
-                renderer.ShouldMergePhrases(project, track, prev, next);
-            public bool SupportsExpression(UExpressionDescriptor expression) =>
+            public bool ShouldMergePhrases(USinger singer, WorkGraph.PhonemeDoc prev, WorkGraph.PhonemeDoc next) =>
+                renderer.ShouldMergePhrases(singer, prev, next);
+            public bool SupportsExpression(Doc.ExpressionDescriptorDoc expression) =>
                 descriptor.Metadata.Expressions.Keys.Any(abbr =>
-                    string.Equals(abbr, expression.abbr, StringComparison.OrdinalIgnoreCase)) ||
+                    string.Equals(abbr, expression.Abbr, StringComparison.OrdinalIgnoreCase)) ||
                 renderer.SupportsExpression(expression);
             public RenderResult Layout(RenderPhrase phrase) => renderer.Layout(phrase);
             public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo,
@@ -688,38 +689,40 @@ namespace OpenUtau.Core.Render {
             public List<RenderRealCurveResult> LoadRenderedRealCurves(RenderPhrase phrase) => renderer.LoadRenderedRealCurves(phrase);
             public void ScheduleRealCurveRefresh(UProject project, UVoicePart part, UCommand command) =>
                 renderer.ScheduleRealCurveRefresh(project, part, command);
-            public UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings settings) {
-                var declared = descriptor.Metadata.Expressions.Values.ToDictionary(
-                    expression => expression.abbr, StringComparer.OrdinalIgnoreCase);
+            public Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings settings) {
+                var declared = descriptor.Metadata.Expressions.Values
+                    .Select(expression => Doc.MutableProjectBridge.FromMutable(expression))
+                    .ToDictionary(expression => expression.Abbr, StringComparer.OrdinalIgnoreCase);
                 var runtime = renderer.GetSuggestedExpressions(singer, settings)
-                    ?? Array.Empty<UExpressionDescriptor>();
+                    ?? Array.Empty<Doc.ExpressionDescriptorDoc>();
                 foreach (var expression in runtime) {
-                    if (expression == null || string.IsNullOrWhiteSpace(expression.abbr)) {
+                    if (expression == null || string.IsNullOrWhiteSpace(expression.Abbr)) {
                         throw new InvalidDataException(
                             $"Renderer {descriptor.Id} returned an expression without an abbreviation.");
                     }
-                    if (declared.TryGetValue(expression.abbr, out var staticExpression)) {
+                    if (declared.TryGetValue(expression.Abbr, out var staticExpression)) {
                         if (!ExpressionsEqual(staticExpression, expression)) {
                             throw new InvalidDataException(
                                 $"Renderer {descriptor.Id} returned a runtime definition for expression " +
-                                $"'{expression.abbr}' that conflicts with its declared metadata.");
+                                $"'{expression.Abbr}' that conflicts with its declared metadata.");
                         }
                     } else {
-                        declared.Add(expression.abbr, expression);
+                        declared.Add(expression.Abbr, expression);
                     }
                 }
                 return declared.Values.ToArray();
             }
-            static bool ExpressionsEqual(UExpressionDescriptor left, UExpressionDescriptor right) =>
-                string.Equals(left.name, right.name, StringComparison.Ordinal) &&
-                string.Equals(left.abbr, right.abbr, StringComparison.OrdinalIgnoreCase) &&
-                left.type == right.type && left.min == right.min && left.max == right.max &&
-                left.defaultValue == right.defaultValue &&
+            static bool ExpressionsEqual(Doc.ExpressionDescriptorDoc left, Doc.ExpressionDescriptorDoc right) =>
+                string.Equals(left.Name, right.Name, StringComparison.Ordinal) &&
+                string.Equals(left.Abbr, right.Abbr, StringComparison.OrdinalIgnoreCase) &&
+                left.Type == right.Type && left.Min == right.Min && left.Max == right.Max &&
+                left.DefaultValue == right.DefaultValue &&
                 left.CustomDefaultValue == right.CustomDefaultValue &&
-                left.isFlag == right.isFlag &&
-                string.Equals(left.flag, right.flag, StringComparison.Ordinal) &&
-                (left.options ?? Array.Empty<string>()).SequenceEqual(right.options ?? Array.Empty<string>()) &&
-                left.skipOutputIfDefault == right.skipOutputIfDefault;
+                left.IsFlag == right.IsFlag &&
+                string.Equals(left.Flag, right.Flag, StringComparison.Ordinal) &&
+                (!left.Options.IsDefault ? left.Options : ImmutableArray<string>.Empty)
+                    .SequenceEqual(!right.Options.IsDefault ? right.Options : ImmutableArray<string>.Empty) &&
+                left.SkipOutputIfDefault == right.SkipOutputIfDefault;
             public void Dispose() {
                 if (renderer is IDisposable rendererDisposable) rendererDisposable.Dispose();
                 if (analysisProvider is IDisposable providerDisposable) providerDisposable.Dispose();

@@ -50,6 +50,8 @@ namespace OpenUtau.Core.WorkGraph {
             new ConcurrentDictionary<Guid, PhraseBuildGate>();
         private readonly ConcurrentDictionary<Guid, LivePhonemeSnapshot> livePhonemes =
             new ConcurrentDictionary<Guid, LivePhonemeSnapshot>();
+        private readonly ConcurrentDictionary<Guid, PartPhonemeState> partStates =
+            new ConcurrentDictionary<Guid, PartPhonemeState>();
         private int disposed;
 
         /// <summary>
@@ -91,6 +93,15 @@ namespace OpenUtau.Core.WorkGraph {
             return built;
         }
 
+        // --- Pure ProjectDoc Validation Pipeline ---
+
+        internal PartPhonemeState GetOrCreatePartState(Guid partId) =>
+            partStates.GetOrAdd(partId, _ => new PartPhonemeState());
+
+        public void ValidateProject(ProjectDoc doc, ValidateOptions options) {
+            DocValidationPipeline.ValidateProject(this, session, doc, options);
+        }
+
         // --- Live DocWorker Phonemization ---
 
         internal bool SchedulePhonemize(PhonemizerRequest request, Action<PhonemizerResponse> onCompleted) {
@@ -113,6 +124,10 @@ namespace OpenUtau.Core.WorkGraph {
         internal void ResetPhonemizers() {
             trackPhonemizers.Clear();
             overridePhonemizers.Clear();
+        }
+
+        public bool TryGetTrackPhonemizer(Guid trackId, string? phonemizerId, out Phonemizer? phonemizer) {
+            return trackPhonemizers.TryGetValue((trackId, phonemizerId ?? string.Empty), out phonemizer);
         }
 
         private Phonemizer? GetOrCreateTrackPhonemizer(Guid trackId, string? phonemizerId) {
@@ -508,6 +523,12 @@ namespace OpenUtau.Core.WorkGraph {
                     pruned.Add(partId);
                 }
             }
+            foreach (var partId in partStates.Keys) {
+                if (!active.Contains(partId)) {
+                    partStates.TryRemove(partId, out _);
+                    pruned.Add(partId);
+                }
+            }
             foreach (var partId in phraseGates.Keys) {
                 if (!active.Contains(partId)) {
                     pruned.Add(partId);
@@ -548,6 +569,7 @@ namespace OpenUtau.Core.WorkGraph {
             }
             ClearPhraseGates();
             livePhonemes.Clear();
+            partStates.Clear();
             layoutCache.Clear();
             phonemeCache.Clear();
             phraseCache.Clear();
@@ -573,6 +595,7 @@ namespace OpenUtau.Core.WorkGraph {
             }
             ClearPhraseGates();
             livePhonemes.Clear();
+            partStates.Clear();
             layoutCache.Clear();
             phonemeCache.Clear();
             phraseCache.Clear();
@@ -604,6 +627,7 @@ namespace OpenUtau.Core.WorkGraph {
             }
             ClearPhraseGates();
             livePhonemes.Clear();
+            partStates.Clear();
         }
     }
 }

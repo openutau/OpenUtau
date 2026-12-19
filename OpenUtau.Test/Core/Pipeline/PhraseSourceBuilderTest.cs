@@ -37,7 +37,7 @@ namespace OpenUtau.Core.Pipeline {
         class TestRenderer : IRenderer {
             public USingerType SingerType => USingerType.Classic;
             public bool SupportsRenderPitch => false;
-            public bool SupportsExpression(UExpressionDescriptor descriptor) => false;
+            public bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor) => false;
             public RenderResult Layout(RenderPhrase phrase) => new RenderResult() {
                 leadingMs = phrase.leadingMs,
                 positionMs = phrase.positionMs,
@@ -47,8 +47,8 @@ namespace OpenUtau.Core.Pipeline {
                     CancellationTokenSource cancellation, bool isPreRender = false,
                     RenderPhraseEvents? renderEvents = null) => throw new NotImplementedException();
             public RenderPitchResult LoadRenderedPitch(RenderPhrase phrase) => null;
-            public UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) =>
-                Array.Empty<UExpressionDescriptor>();
+            public Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) =>
+                Array.Empty<Doc.ExpressionDescriptorDoc>();
         }
 
         static (UProject Project, UTrack Track, UVoicePart Part) BuildFixture() {
@@ -119,7 +119,7 @@ namespace OpenUtau.Core.Pipeline {
 
         static bool PushPhraseBuild(PhraseSource source, UVoicePart part) {
             return Execution.AppSession.Current.WorkGraph.SchedulePhraseBuild(source, (s, phrases) => {
-                if (DocManager.Inst.Project?.parts.Contains(part) != true) {
+                if (!DocManager.Inst.ProjectDoc.TryGetPart(part.Id, out _)) {
                     return;
                 }
                 part.ApplyPhraseSourceResult(s, phrases);
@@ -140,13 +140,12 @@ namespace OpenUtau.Core.Pipeline {
         [Fact]
         public void BuildsOffThreadAndAppliesToBackReferenceSlot() {
             var (project, track, part) = BuildFixture();
-            // Re-register the part with the installed project.
-            DocManager.Inst.Project.parts.Clear();
-            DocManager.Inst.Project.parts.Add(part);
+            // Register the fixture project so the part exists in DocManager.Inst.ProjectDoc.
+            DocManager.Inst.TakeProjectForTest(project);
             part.trackNo = 0;
 
             long generation = Execution.AppSession.Current.NextPhraseGeneration();
-            var source = PhraseSource.FromPart(project, track, part, generation);
+            var source = Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, generation);
             Assert.NotNull(source);
             var expected = source.BuildPhrases()[0].hash;
             var workGraph = Execution.AppSession.Current.WorkGraph;
@@ -163,16 +162,15 @@ namespace OpenUtau.Core.Pipeline {
         [Fact]
         public void CoalescesToLatestSnapshotPerPart() {
             var (project, track, part) = BuildFixture();
-            DocManager.Inst.Project.parts.Clear();
-            DocManager.Inst.Project.parts.Add(part);
+            DocManager.Inst.TakeProjectForTest(project);
             part.trackNo = 0;
 
             long generation1 = Execution.AppSession.Current.NextPhraseGeneration();
-            var source1 = PhraseSource.FromPart(project, track, part, generation1);
+            var source1 = Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, generation1);
             // Edit the part and take a newer snapshot.
             part.notes.First().tone = 70;
             long generation2 = Execution.AppSession.Current.NextPhraseGeneration();
-            var source2 = PhraseSource.FromPart(project, track, part, generation2);
+            var source2 = Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, generation2);
             Assert.NotNull(source1);
             Assert.NotNull(source2);
             Assert.NotEqual(source1.BuildPhrases()[0].hash, source2.BuildPhrases()[0].hash);
@@ -194,10 +192,10 @@ namespace OpenUtau.Core.Pipeline {
         public void DropsResultForDeletedPart() {
             var (project, track, part) = BuildFixture();
             long generation = Execution.AppSession.Current.NextPhraseGeneration();
-            var source = PhraseSource.FromPart(project, track, part, generation);
+            var source = Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, generation);
             Assert.NotNull(source);
             // The part is not in the installed project, so the result is dropped.
-            Assert.DoesNotContain(part, DocManager.Inst.Project.parts);
+            Assert.False(DocManager.Inst.ProjectDoc.TryGetPart(part.Id, out _));
             var workGraph = Execution.AppSession.Current.WorkGraph;
             workGraph.MarkPhraseBuildPending(part.Id, generation);
             PushPhraseBuild(source, part);

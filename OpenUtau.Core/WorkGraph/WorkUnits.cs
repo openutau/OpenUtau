@@ -101,6 +101,16 @@ namespace OpenUtau.Core.WorkGraph {
             return false;
         }
 
+        public NoteDoc? ResolveLeadingNote(VoicePartDoc part, Guid noteId) {
+            if (TryGetEntry(noteId, out var entry)) {
+                int idx = entry.ExtendsIndex >= 0 ? entry.ExtendsIndex : entry.Index;
+                if (idx >= 0 && idx < part.Notes.Length) {
+                    return part.Notes[idx];
+                }
+            }
+            return null;
+        }
+
         /// <summary>
         /// Pure note layout computation matching <c>UVoicePart.Validate</c> and <c>UNote.Validate</c>.
         /// </summary>
@@ -217,9 +227,48 @@ namespace OpenUtau.Core.WorkGraph {
         double AutoPreutter = 0,
         double AutoOverlap = 0,
         double MaxOtoPreutter = 0,
-        ImmutableArray<NoteExpressionDoc> PhonemizerExpressions = default) {
+        ImmutableArray<NoteExpressionDoc> PhonemizerExpressions = default,
+        double FadeIn = 5,
+        double FadeOut = 35,
+        double MaxFilePreutter = 0,
+        double? PreutterDelta = null,
+        double? OverlapDelta = null,
+        double? AttackTimeDelta = null,
+        double? ReleaseTimeDelta = null,
+        Exception? ErrorException = null) {
         public int End => Position + Duration;
         public double EndMs => PositionMs + DurationMs;
+
+        public (float Value, bool IsUserSet) GetExpression(
+            ProjectDoc doc, TrackDoc track, VoicePartDoc part, PartNoteLayout? layout, string abbr) {
+            NoteDoc? ownerNote = layout?.ResolveLeadingNote(part, NoteId);
+            if (ownerNote == null) {
+                for (int i = 0; i < part.Notes.Length; i++) {
+                    if (part.Notes[i].Id == NoteId) {
+                        ownerNote = part.Notes[i];
+                        break;
+                    }
+                }
+            }
+            if (ownerNote != null) {
+                var exps = ownerNote.PhonemeExpressions;
+                for (int i = 0; i < exps.Length; i++) {
+                    if (exps[i].Abbr == abbr && exps[i].Index == PhonemeIndex) {
+                        return (exps[i].Value, true);
+                    }
+                }
+            }
+            if (!PhonemizerExpressions.IsDefaultOrEmpty) {
+                for (int i = 0; i < PhonemizerExpressions.Length; i++) {
+                    if (PhonemizerExpressions[i].Abbr == abbr && PhonemizerExpressions[i].Index == PhonemeIndex) {
+                        return (PhonemizerExpressions[i].Value, false);
+                    }
+                }
+            }
+            return doc.TryGetTrackExpression(track.TrackNo, abbr, out var descriptor)
+                ? (descriptor.CustomDefaultValue, false)
+                : (0f, false);
+        }
     }
 
     /// <summary>
@@ -254,6 +303,30 @@ namespace OpenUtau.Core.WorkGraph {
             }
             count = 0;
             hasError = false;
+            return false;
+        }
+
+        public int IndexOf(Guid noteId, int phonemeIndex) {
+            for (int i = 0; i < Phonemes.Length; i++) {
+                var p = Phonemes[i];
+                if (p.NoteId == noteId && p.PhonemeIndex == phonemeIndex) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        public bool TryGetPhoneme(Guid noteId, int phonemeIndex, out PhonemeDoc phoneme, out PhonemeDoc? prev, out PhonemeDoc? next) {
+            int idx = IndexOf(noteId, phonemeIndex);
+            if (idx >= 0) {
+                phoneme = Phonemes[idx];
+                prev = idx > 0 ? Phonemes[idx - 1] : null;
+                next = idx + 1 < Phonemes.Length ? Phonemes[idx + 1] : null;
+                return true;
+            }
+            phoneme = null!;
+            prev = null;
+            next = null;
             return false;
         }
 
@@ -313,7 +386,15 @@ namespace OpenUtau.Core.WorkGraph {
                     AutoPreutter: p.autoPreutter,
                     AutoOverlap: p.autoOverlap,
                     MaxOtoPreutter: p.maxOtoPreutter,
-                    PhonemizerExpressions: phonemizerExps));
+                    PhonemizerExpressions: phonemizerExps,
+                    FadeIn: p.GetFadeIn(),
+                    FadeOut: p.GetFadeOut(),
+                    MaxFilePreutter: p.maxFilePreutter,
+                    PreutterDelta: p.preutterDelta,
+                    OverlapDelta: p.overlapDelta,
+                    AttackTimeDelta: p.attackTimeDelta,
+                    ReleaseTimeDelta: p.releaseTimeDelta,
+                    ErrorException: p.ErrorException));
             }
             return new LivePhonemeSnapshot(part.Id, builder.ToImmutable());
         }

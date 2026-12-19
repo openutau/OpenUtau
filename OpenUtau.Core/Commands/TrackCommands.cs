@@ -17,23 +17,27 @@ namespace OpenUtau.Core {
     }
 
     public class AddTrackCommand : TrackCommand {
-        public AddTrackCommand(UProject project, UTrack track) {
-            this.project = project;
-            this.track = track;
-            TrackId = track.Id;
+        private TrackDoc trackDocInput;
+        private readonly int insertAtOverride = -1;
+
+        public AddTrackCommand(TrackDoc trackDoc, int insertAt = -1) {
+            trackDocInput = trackDoc;
+            insertAtOverride = insertAt;
+            TrackId = trackDoc.Id;
         }
         public override string ToString() => "Add track";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            if (doc.Tracks.Any(t => t.Id == track!.Id)) {
-                track!.Id = Guid.NewGuid();
+            var td = trackDocInput;
+            if (td.Id == Guid.Empty || doc.Tracks.Any(t => t.Id == td.Id)) {
+                td = td with { Id = Guid.NewGuid() };
             }
-            TrackId = track!.Id;
-            MutableProjectBridge.RegisterTrackInstance(project!, track);
-            int insertAt = track.TrackNo >= 0 && track.TrackNo < doc.Tracks.Length
-                ? track.TrackNo
+            trackDocInput = td;
+            TrackId = td.Id;
+            int targetIndex = insertAtOverride >= 0 ? insertAtOverride : td.TrackNo;
+            int insertAt = targetIndex >= 0 && targetIndex < doc.Tracks.Length
+                ? targetIndex
                 : doc.Tracks.Length;
-            var trackDoc = MutableProjectBridge.FromMutable(track, insertAt);
-            return ProjectDocReducers.InsertTrack(doc, trackDoc, insertAt);
+            return ProjectDocReducers.InsertTrack(doc, td with { TrackNo = insertAt }, insertAt);
         }
     }
 
@@ -150,10 +154,6 @@ namespace OpenUtau.Core {
         }
         public override string ToString() => "Change singer";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            if (project != null) {
-                MutableProjectBridge.RegisterSingerInstance(project, track?.Singer);
-                MutableProjectBridge.RegisterSingerInstance(project, newSinger);
-            }
             string? singerId = newSinger?.Id;
             return ProjectDocReducers.UpdateTrack(doc, TrackId, t => t.SingerId == singerId ? t : t with { SingerId = singerId });
         }
@@ -175,10 +175,6 @@ namespace OpenUtau.Core {
         }
         public override string ToString() => "Change phonemizer";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            if (project != null) {
-                MutableProjectBridge.RegisterPhonemizerInstance(project, TrackId, track?.Phonemizer);
-                MutableProjectBridge.RegisterPhonemizerInstance(project, TrackId, newPhonemizer);
-            }
             return ProjectDocReducers.UpdateTrack(doc, TrackId,
                 t => t.PhonemizerName == newPhonemizerId ? t : t with { PhonemizerName = newPhonemizerId });
         }
@@ -202,22 +198,25 @@ namespace OpenUtau.Core {
                 settings.Validate(track, fallbackUnavailableRenderer: false);
                 if (settings.Renderer != null && track.Singer?.Found == true) {
                     foreach (var descriptor in settings.Renderer.GetSuggestedExpressions(track.Singer, settings)
-                            ?? Array.Empty<UExpressionDescriptor>()) {
-                        if (descriptor == null || string.IsNullOrWhiteSpace(descriptor.abbr)) {
+                            ?? Array.Empty<ExpressionDescriptorDoc>()) {
+                        if (descriptor == null || string.IsNullOrWhiteSpace(descriptor.Abbr)) {
                             continue;
                         }
-                        if (project.expressions.Keys.Any(abbr => string.Equals(abbr, descriptor.abbr,
+                        if (project.expressions.Keys.Any(abbr => string.Equals(abbr, descriptor.Abbr,
                                 StringComparison.OrdinalIgnoreCase))) {
                             continue;
                         }
-                        added.Add(new(descriptor.abbr, MutableProjectBridge.FromMutable(descriptor)));
+                        added.Add(new(descriptor.Abbr, descriptor));
                     }
                 }
             } catch {
                 if (settings.Renderer is IDisposable disposable) disposable.Dispose();
                 throw;
             }
-            NewSettings = new RenderSettingsDoc(settings.renderer, settings.resampler, settings.wavtool);
+            NewSettings = new RenderSettingsDoc(settings.renderer, settings.resampler, settings.wavtool,
+                settings.rendererSettings is { Count: > 0 }
+                    ? ImmutableDictionary.CreateRange(settings.rendererSettings)
+                    : null);
             addedExpressions = added.ToImmutable();
         }
 

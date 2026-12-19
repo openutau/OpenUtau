@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -93,6 +94,40 @@ namespace OpenUtau.Core.Format {
                 var e = new MessageCustomizableException("Expressions have been merged due to duplicate flags", $"<translate:errors.expression.marge>:{message}", new Exception(), false);
                 DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));
             }
+        }
+
+        private static readonly Lazy<ImmutableArray<KeyValuePair<string, Doc.ExpressionDescriptorDoc>>> defaultExpressionDocs =
+            new Lazy<ImmutableArray<KeyValuePair<string, Doc.ExpressionDescriptorDoc>>>(() => {
+                var temp = new UProject();
+                AddDefaultExpressions(temp);
+                return temp.expressions
+                    .Select(kv => new KeyValuePair<string, Doc.ExpressionDescriptorDoc>(
+                        kv.Key, Doc.MutableProjectBridge.FromMutable(kv.Value)))
+                    .ToImmutableArray();
+            });
+
+        public static ImmutableArray<KeyValuePair<string, Doc.ExpressionDescriptorDoc>> MergeDefaultExpressions(
+                IReadOnlyList<Doc.ExpressionDescriptorDoc> descriptors) {
+            var map = new Dictionary<string, Doc.ExpressionDescriptorDoc>(descriptors.Count + 32);
+            var order = new List<string>(descriptors.Count + 32);
+            for (int i = 0; i < descriptors.Count; i++) {
+                var d = descriptors[i];
+                if (!map.ContainsKey(d.Abbr)) {
+                    order.Add(d.Abbr);
+                }
+                map[d.Abbr] = d;
+            }
+            foreach (var kv in defaultExpressionDocs.Value) {
+                if (!map.ContainsKey(kv.Key)) {
+                    order.Add(kv.Key);
+                    map[kv.Key] = kv.Value;
+                }
+            }
+            var builder = ImmutableArray.CreateBuilder<KeyValuePair<string, Doc.ExpressionDescriptorDoc>>(order.Count);
+            for (int i = 0; i < order.Count; i++) {
+                builder.Add(new KeyValuePair<string, Doc.ExpressionDescriptorDoc>(order[i], map[order[i]]));
+            }
+            return builder.MoveToImmutable();
         }
         private static bool ValidateExpression(UProject project, string flag, string abbr) {
             if (project.expressions.Any(e => e.Value.flag == flag && e.Value.abbr != abbr)) {

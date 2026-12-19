@@ -165,52 +165,6 @@ namespace OpenUtau.Core.Doc.Tests {
             Assert.True(stack.CurrentEntryId > id1);
             Assert.Equal(0, stack.RedoCount);
         }
-
-        [Fact]
-        public void ApplyToMutableSyncsChangesWhilePreservingExistingIdentities() {
-            var project = new UProject();
-            project.RegisterExpression(new UExpressionDescriptor("velocity", "vel", 0, 200, 100));
-            var track = project.tracks[0];
-            track.TrackName = "Lead";
-            var part = new UVoicePart { trackNo = 0, position = 0, Duration = 1920, name = "Verse" };
-            var note = project.CreateNote(60, 240, 480);
-            note.lyric = "a";
-            part.notes.Add(note);
-            project.parts.Add(part);
-            project.timeAxis.BuildSegments(project);
-
-            var before = MutableProjectBridge.FromMutable(project);
-            var after = ProjectDocReducers.SetKey(before, 3);
-            after = ProjectDocReducers.SetTempo(after, 0, 140);
-            after = ProjectDocReducers.MovePart(after, part.Id, 480, 0);
-            after = ProjectDocReducers.RenamePart(after, part.Id, "Chorus");
-            after = ProjectDocReducers.MoveNotes(after, part.Id, new HashSet<Guid> { note.Id }, deltaPos: 120, deltaTone: 2);
-            after = ProjectDocReducers.UpdateNote(after, part.Id, note.Id, n => n with { Lyric = "i" });
-
-            MutableProjectBridge.ApplyToMutable(project, before, after);
-
-            Assert.Equal(3, project.key);
-            Assert.Equal(140, project.tempos[0].bpm);
-            Assert.Same(track, project.tracks[0]);
-            Assert.Same(part, project.parts[0]);
-            Assert.Equal(480, part.position);
-            Assert.Equal("Chorus", part.name);
-            Assert.Single(part.notes);
-            Assert.Same(note, part.notes.First());
-            Assert.Equal(360, note.position);
-            Assert.Equal(62, note.tone);
-            Assert.Equal("i", note.lyric);
-
-            // Reverse sync restores original state cleanly.
-            MutableProjectBridge.ApplyToMutable(project, after, before);
-            Assert.Equal(0, project.key);
-            Assert.Equal(120, project.tempos[0].bpm);
-            Assert.Equal(0, part.position);
-            Assert.Equal("Verse", part.name);
-            Assert.Equal(240, note.position);
-            Assert.Equal(60, note.tone);
-            Assert.Equal("a", note.lyric);
-        }
     }
 
     [Collection(RenderSingletonCollection.Name)]
@@ -237,7 +191,7 @@ namespace OpenUtau.Core.Doc.Tests {
             Assert.True(DocManager.Inst.ExecuteDocEdit(
                 doc => ProjectDocReducers.SetKey(doc, 5),
                 nameKey: "command.key.change"));
-            Assert.Equal(5, DocManager.Inst.Project.key);
+            Assert.Equal(5, DocManager.Inst.ExportMutableProject().key);
             Assert.Equal(5, AppSession.Current.DocStore.Doc.Key);
             Assert.False(DocManager.Inst.ChangesSaved);
             Assert.True(DocManager.Inst.GetUndoState(out var undoName));
@@ -245,33 +199,35 @@ namespace OpenUtau.Core.Doc.Tests {
 
             // Undo & redo restore both DocStore and mutable Project.
             DocManager.Inst.Undo();
-            Assert.Equal(0, DocManager.Inst.Project.key);
+            Assert.Equal(0, DocManager.Inst.ExportMutableProject().key);
             Assert.Equal(0, AppSession.Current.DocStore.Doc.Key);
             Assert.True(DocManager.Inst.ChangesSaved);
 
             DocManager.Inst.Redo();
-            Assert.Equal(5, DocManager.Inst.Project.key);
+            Assert.Equal(5, DocManager.Inst.ExportMutableProject().key);
             Assert.Equal(5, AppSession.Current.DocStore.Doc.Key);
 
             // Grouped reducer edits coalesce and support RollBackUndoGroup.
             DocManager.Inst.StartUndoGroup("command.note.edit");
             Assert.True(DocManager.Inst.ExecuteDocEdit(
                 doc => ProjectDocReducers.MoveNotes(doc, part.Id, new HashSet<Guid> { note.Id }, 120, 2)));
-            Assert.Equal(360, note.position);
-            Assert.Equal(62, note.tone);
+            var movedNote = Assert.IsType<VoicePartDoc>(DocManager.Inst.ProjectDoc.Parts[0]).FindNote(note.Id)!;
+            Assert.Equal(360, movedNote.Position);
+            Assert.Equal(62, movedNote.Tone);
 
             DocManager.Inst.RollBackUndoGroup();
-            Assert.Equal(240, note.position);
-            Assert.Equal(60, note.tone);
+            var rolledBackNote = Assert.IsType<VoicePartDoc>(DocManager.Inst.ProjectDoc.Parts[0]).FindNote(note.Id)!;
+            Assert.Equal(240, rolledBackNote.Position);
+            Assert.Equal(60, rolledBackNote.Tone);
 
             Assert.True(DocManager.Inst.ExecuteDocEdit(
                 doc => ProjectDocReducers.UpdateNote(doc, part.Id, note.Id, n => n with { Lyric = "o" })));
             DocManager.Inst.EndUndoGroup();
-            Assert.Equal("o", note.lyric);
+            Assert.Equal("o", Assert.IsType<VoicePartDoc>(DocManager.Inst.ProjectDoc.Parts[0]).FindNote(note.Id)!.Lyric);
 
             DocManager.Inst.Undo();
-            Assert.Equal("a", note.lyric);
-            Assert.Equal(5, DocManager.Inst.Project.key);
+            Assert.Equal("a", Assert.IsType<VoicePartDoc>(DocManager.Inst.ProjectDoc.Parts[0]).FindNote(note.Id)!.Lyric);
+            Assert.Equal(5, DocManager.Inst.ExportMutableProject().key);
         }
 
         [Fact]
@@ -301,17 +257,20 @@ namespace OpenUtau.Core.Doc.Tests {
             Assert.Equal(63, vp.Notes[0].Tone);
             Assert.Equal("u", vp.Notes[0].Lyric);
 
-            // Mutable Project matches DocStore identically.
-            Assert.Equal(2, project.key);
-            Assert.Equal(135, project.tempos[0].bpm);
-            Assert.Equal(480, part.position);
-            Assert.Equal("Renamed", part.name);
-            Assert.Equal(360, note.position);
-            Assert.Equal(720, note.duration);
-            Assert.Equal(63, note.tone);
-            Assert.Equal("u", note.lyric);
+            // Lazy mutable Project projection matches DocStore identically.
+            var projected = DocManager.Inst.ExportMutableProject();
+            Assert.Equal(2, projected.key);
+            Assert.Equal(135, projected.tempos[0].bpm);
+            var projectedPart = Assert.IsType<UVoicePart>(projected.parts[0]);
+            Assert.Equal(480, projectedPart.position);
+            Assert.Equal("Renamed", projectedPart.name);
+            var projectedNote = Assert.Single(projectedPart.notes);
+            Assert.Equal(360, projectedNote.position);
+            Assert.Equal(720, projectedNote.duration);
+            Assert.Equal(63, projectedNote.tone);
+            Assert.Equal("u", projectedNote.lyric);
 
-            // Undo restores both DocStore and mutable Project cleanly.
+            // Undo restores both DocStore and lazy mutable Project cleanly.
             DocManager.Inst.Undo();
             var undoneDoc = AppSession.Current.DocStore.Doc;
             Assert.Equal(0, undoneDoc.Key);
@@ -323,10 +282,61 @@ namespace OpenUtau.Core.Doc.Tests {
             Assert.Equal(480, undoneVp.Notes[0].Duration);
             Assert.Equal(60, undoneVp.Notes[0].Tone);
             Assert.Equal("a", undoneVp.Notes[0].Lyric);
-            Assert.Equal(0, project.key);
-            Assert.Equal(120, project.tempos[0].bpm);
-            Assert.Equal(240, note.position);
-            Assert.Equal("a", note.lyric);
+            var undoneProjected = DocManager.Inst.ExportMutableProject();
+            Assert.Equal(0, undoneProjected.key);
+            Assert.Equal(120, undoneProjected.tempos[0].bpm);
+            var undoneNote = Assert.Single(Assert.IsType<UVoicePart>(undoneProjected.parts[0]).notes);
+            Assert.Equal(240, undoneNote.position);
+            Assert.Equal("a", undoneNote.lyric);
+        }
+
+        [Fact]
+        public void MovePartCommandSkipsPhonemizerAndRenderInvalidationWhenUnchanged() {
+            var project = MakeProject(out var part, out _);
+            var sameTrack = new UTrack(project) { TrackNo = 1, TrackName = "Track 2" };
+            var diffSingerTrack = new UTrack(project) { TrackNo = 2, TrackName = "Track 3", singer = "other-singer" };
+            project.tracks.Add(sameTrack);
+            project.tracks.Add(diffSingerTrack);
+            var doc = MutableProjectBridge.FromMutable(project);
+
+            // 1. Horizontal move on same track (constant tempo)
+            var horiz = new MovePartCommand(part.Id, 480, 0);
+            var doc1 = horiz.Reduce(doc);
+            Assert.Equal(part.Id, horiz.ValidateOptions.PartId);
+            Assert.True(horiz.ValidateOptions.SkipPhonemizer);
+            Assert.False(horiz.ValidateOptions.SkipPhoneme);
+            Assert.False(horiz.InvalidatesRender);
+
+            // 2. Move to another track with same singer/phonemizer/renderer
+            var sameCfg = new MovePartCommand(part.Id, 480, 1);
+            var doc2 = sameCfg.Reduce(doc1);
+            Assert.Equal(part.Id, sameCfg.ValidateOptions.PartId);
+            Assert.True(sameCfg.ValidateOptions.SkipPhonemizer);
+            Assert.False(sameCfg.ValidateOptions.SkipPhoneme);
+            Assert.False(sameCfg.InvalidatesRender);
+
+            // 3. Move to another track with a different singer
+            var diffCfg = new MovePartCommand(part.Id, 480, 2);
+            _ = diffCfg.Reduce(doc2);
+            Assert.Equal(part.Id, diffCfg.ValidateOptions.PartId);
+            Assert.False(diffCfg.ValidateOptions.SkipPhonemizer);
+            Assert.False(diffCfg.ValidateOptions.SkipPhoneme);
+            Assert.True(diffCfg.InvalidatesRender);
+
+            // 4. ReplacePartCommand targets NewPartId in ValidateOptions
+            var replacement = new VoicePartDoc(
+                Id: Guid.NewGuid(),
+                Name: "Replacement",
+                Comment: string.Empty,
+                TrackNo: 0,
+                Position: 0,
+                Duration: 480,
+                Notes: System.Collections.Immutable.ImmutableArray<NoteDoc>.Empty,
+                Curves: System.Collections.Immutable.ImmutableArray<CurveDoc>.Empty,
+                MaskedCurves: System.Collections.Immutable.ImmutableArray<MaskedCurveDoc>.Empty);
+            var replaceCmd = new ReplacePartCommand(part.Id, replacement);
+            _ = replaceCmd.Reduce(doc);
+            Assert.Equal(replaceCmd.NewPartId, replaceCmd.ValidateOptions.PartId);
         }
     }
 }

@@ -200,7 +200,7 @@ namespace OpenUtau.Core.Ustx {
                     timeAxis = project.timeAxis.Clone(),
                 };
                 notesTimestamp = request.timestamp;
-                Execution.AppSession.Current.WorkGraph.SchedulePhonemize(request, ApplyPhonemizerResponse);
+                Execution.AppSession.Current.WorkGraph.SchedulePhonemize(request, resp => ApplyPhonemizerResponse(project, this, resp));
             }
             var resp = Interlocked.Exchange(ref phonemizerResponse, null);
             if (resp != null) {
@@ -324,7 +324,7 @@ namespace OpenUtau.Core.Ustx {
                 return;
             }
             long generation = Execution.AppSession.Current.NextPhraseGeneration();
-            var source = Pipeline.PhraseSource.FromPart(project, track, this, generation);
+            var source = Doc.MutableProjectBridge.BuildPhraseSource(project, track, this, generation);
             if (source == null) {
                 ClearLivePhrases();
                 return;
@@ -356,7 +356,7 @@ namespace OpenUtau.Core.Ustx {
         }
 
         private void ApplyPhraseBuildOnUi(Pipeline.PhraseSource source, RenderPhrase[]? phrases) {
-            if (DocManager.Inst.Project?.parts.Contains(this) != true) {
+            if (!DocManager.Inst.ProjectDoc.TryGetPart(Id, out _)) {
                 Execution.AppSession.Current.WorkGraph.MarkPhraseBuildCompleted(Id, source.Generation);
                 return;
             }
@@ -381,13 +381,9 @@ namespace OpenUtau.Core.Ustx {
             Volatile.Write(ref phonemizerResponse, response);
         }
 
-        private static void ApplyPhonemizerResponse(PhonemizerResponse response) {
-            var project = DocManager.Inst.Project;
-            var voicePart = project?.parts.FirstOrDefault(p => p.Id == response.partId) as UVoicePart;
-            if (voicePart != null) {
-                voicePart.SetPhonemizerResponse(response);
-            }
-            project?.Validate(new ValidateOptions {
+        private static void ApplyPhonemizerResponse(UProject project, UVoicePart voicePart, PhonemizerResponse response) {
+            voicePart.SetPhonemizerResponse(response);
+            project.Validate(new ValidateOptions {
                 SkipTiming = true,
                 PartId = response.partId,
                 SkipPhonemizer = true,
@@ -467,12 +463,20 @@ namespace OpenUtau.Core.Ustx {
                 skip = skip,
                 trim = trim,
             };
-            part.Load(DocManager.Inst.Project);
+            part.Load(DocManager.Inst.ProjectDoc);
             return part;
         }
 
         private readonly object loadLockObj = new object();
         public void Load(UProject project) {
+            Load(project.timeAxis, project.resolution);
+        }
+
+        public void Load(Doc.ProjectDoc doc) {
+            Load(doc.TimeAxis.CloneTimeAxis(), doc.Resolution);
+        }
+
+        private void Load(TimeAxis timeAxis, int resolution) {
             try {
                 using (var waveStream = Format.Wave.OpenFile(FilePath)) {
                     fileDurationMs = waveStream.TotalTime.TotalMilliseconds;
@@ -491,7 +495,7 @@ namespace OpenUtau.Core.Ustx {
                     return;
                 }
             }
-            UpdateDuration(project);
+            UpdateDuration(timeAxis, resolution);
             var key = new WorkGraph.WavePartKey(FilePath ?? string.Empty, skip, trim, fadein, fadeout, fileDurationMs);
             Peaks = Execution.AppSession.Current.Lanes.Io.RunAsync(() => {
                 var (data, samples) = WorkGraph.WaveLoadWorkUnit.Load(Id, FilePath, key);
@@ -507,14 +511,14 @@ namespace OpenUtau.Core.Ustx {
         }
 
         public override void Validate(ValidateOptions options, UProject project, UTrack track) {
-            UpdateDuration(project);
+            UpdateDuration(project.timeAxis, project.resolution);
         }
 
-        private void UpdateDuration(UProject project) {
-            double fileStartMs = project.timeAxis.TickPosToMsPos(position - skip);
-            int fileEnd = project.timeAxis.MsPosToTickPos(fileStartMs + fileDurationMs);
+        private void UpdateDuration(TimeAxis timeAxis, int resolution) {
+            double fileStartMs = timeAxis.TickPosToMsPos(position - skip);
+            int fileEnd = timeAxis.MsPosToTickPos(fileStartMs + fileDurationMs);
             int ticks = fileEnd - trim - position;
-            duration = ticks > 0 ? ticks : GetMinDurTick(project);
+            duration = ticks > 0 ? ticks : resolution;
         }
 
         public override void BeforeSave(UProject project, UTrack track) {

@@ -49,10 +49,10 @@ namespace OpenUtau.Classic {
         public USingerType SingerType => USingerType.Classic;
 
         public bool SupportsRenderPitch => false;
-        public bool SupportsExpression(UExpressionDescriptor descriptor) {
-            return descriptor.isFlag
-                || !string.IsNullOrEmpty(descriptor.flag)
-                || supportedExp.Contains(descriptor.abbr);
+        public bool SupportsExpression(Core.Doc.ExpressionDescriptorDoc descriptor) {
+            return descriptor.IsFlag
+                || !string.IsNullOrEmpty(descriptor.Flag)
+                || supportedExp.Contains(descriptor.Abbr);
         }
 
         public RenderResult Layout(RenderPhrase phrase) {
@@ -153,12 +153,12 @@ namespace OpenUtau.Classic {
             return null;
         }
 
-        public UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
+        public Core.Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
             var manifest = resamplerOverride?.Manifest ?? renderSettings.Resampler?.Manifest;
             if (manifest == null) {
-                return new UExpressionDescriptor[] { };
+                return Array.Empty<Core.Doc.ExpressionDescriptorDoc>();
             }
-            return manifest.expressions.Values.ToArray();
+            return manifest.expressions.Values.Select(d => Core.Doc.MutableProjectBridge.FromMutable(d)).ToArray();
         }
 
         public override string ToString() => rendererName;

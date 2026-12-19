@@ -240,20 +240,6 @@ namespace OpenUtau.App.ViewModels {
             AttachExpressions(selected);
         }
 
-        private static IRenderer? ResolveTrackRenderer(TrackDoc trackDoc) {
-            var singer = !string.IsNullOrEmpty(trackDoc.SingerId)
-                ? SingerManager.Inst.GetSinger(trackDoc.SingerId)
-                : null;
-            if (singer == null || !singer.Found || !singer.Loaded) {
-                return Preferences.Default.PlaySineWhenNoSinger ? SineRenderer.Instance : null;
-            }
-            string? name = trackDoc.RendererSettings.Renderer;
-            if (string.IsNullOrEmpty(name)) {
-                name = Renderers.GetDefaultRenderer(singer.SingerType);
-            }
-            return Renderers.GetOrCreate(name);
-        }
-
         public void LoadPart(Guid? partId) {
             Expressions.Clear();
             var doc = DocManager.Inst.ProjectDoc;
@@ -263,7 +249,7 @@ namespace OpenUtau.App.ViewModels {
                     return;
                 }
                 PartId = id;
-                var renderer = ResolveTrackRenderer(trackDoc);
+                var renderer = Renderers.ResolveRenderer(trackDoc);
                 if (renderer != null) {
                     var singer = !string.IsNullOrEmpty(trackDoc.SingerId)
                         ? SingerManager.Inst.GetSinger(trackDoc.SingerId)
@@ -276,8 +262,7 @@ namespace OpenUtau.App.ViewModels {
                         if (!seenAbbrs.Add(descDoc.Abbr)) {
                             return;
                         }
-                        var uDesc = MutableProjectBridge.ToMutable(descDoc);
-                        if (!renderer.SupportsExpression(uDesc)) {
+                        if (!renderer.SupportsExpression(descDoc)) {
                             return;
                         }
                         if (descDoc.Type is UExpressionType.Numerical or UExpressionType.Options) {

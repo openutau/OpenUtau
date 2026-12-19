@@ -200,10 +200,11 @@ namespace OpenUtau.App.Controls {
         }
 
         async void TrackSettingsButtonClicked(object sender, RoutedEventArgs args) {
-            var track = DocManager.Inst.Project.tracks.FirstOrDefault(t => t.Id == trackId);
-            if (track?.Singer != null && track.Singer.Found) {
+            if (DocManager.Inst.ProjectDoc.TryGetTrack(trackId, out var td) &&
+                !string.IsNullOrEmpty(td.SingerId) &&
+                SingerManager.Inst.GetSinger(td.SingerId) is { Found: true }) {
                 if (TopLevel.GetTopLevel(this) is Window window) {
-                    var dialog = new Views.TrackSettingsDialog(track);
+                    var dialog = new Views.TrackSettingsDialog(trackId);
                     await dialog.ShowDialog(window);
                 }
             }

@@ -18,34 +18,11 @@ namespace OpenUtau.Core {
         };
 
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            return ProjectDocReducers.UpdateVoicePart(doc, Part.Id, vp => {
-                var existing = vp.FindMaskedCurve(Key);
-                var working = existing == null
-                    ? new UMaskedCurve(Key)
-                    : new UMaskedCurve(Key) {
-                        runs = existing.Runs.Select(r => new UMaskedRun { x = r.X, ys = r.Ys.ToArray() }).ToList(),
-                    };
-                Change(working);
-                int idx = -1;
-                for (int i = 0; i < vp.MaskedCurves.Length; i++) {
-                    if (vp.MaskedCurves[i].Abbr == Key) {
-                        idx = i;
-                        break;
-                    }
-                }
-                if (working.IsEmpty) {
-                    return idx >= 0 ? vp with { MaskedCurves = vp.MaskedCurves.RemoveAt(idx) } : vp;
-                }
-                var nextDoc = new MaskedCurveDoc(
-                    Key,
-                    working.runs.Select(r => new MaskedRunDoc(r.x, ImmutableArray.Create(r.ys))).ToImmutableArray());
-                return idx >= 0
-                    ? vp with { MaskedCurves = vp.MaskedCurves.SetItem(idx, nextDoc) }
-                    : vp with { MaskedCurves = vp.MaskedCurves.Add(nextDoc) };
-            });
+            return ProjectDocReducers.UpdateVoicePart(doc, Part.Id, vp =>
+                vp.WithMaskedCurve(Key, ReduceCurve(vp.FindMaskedCurve(Key))));
         }
 
-        protected abstract void Change(UMaskedCurve curve);
+        protected abstract MaskedCurveDoc? ReduceCurve(MaskedCurveDoc? existing);
     }
 
     /// <summary>Draws a straight line of values on a masked curve.</summary>
@@ -66,11 +43,8 @@ namespace OpenUtau.Core {
         }
 
         public override string ToString() => "Edit masked curve";
-        protected override void Change(UMaskedCurve curve) {
-            if (!outside) {
-                curve.Set(x0, y0, x1, y1);
-            }
-        }
+        protected override MaskedCurveDoc? ReduceCurve(MaskedCurveDoc? existing) =>
+            outside ? existing : MaskedCurveDoc.WithLine(Key, existing, x0, y0, x1, y1);
     }
 
     /// <summary>Sets values of a masked curve at their ticks.</summary>
@@ -85,7 +59,8 @@ namespace OpenUtau.Core {
         }
 
         public override string ToString() => "Edit masked curve";
-        protected override void Change(UMaskedCurve curve) => curve.SetValues(values);
+        protected override MaskedCurveDoc? ReduceCurve(MaskedCurveDoc? existing) =>
+            MaskedCurveDoc.WithValues(Key, existing, values);
     }
 
     /// <summary>Removes the values of a masked curve between two ticks.</summary>
@@ -97,19 +72,25 @@ namespace OpenUtau.Core {
         }
 
         public override string ToString() => "Clear masked curve";
-        protected override void Change(UMaskedCurve curve) => curve.Clear(x0, x1);
+        protected override MaskedCurveDoc? ReduceCurve(MaskedCurveDoc? existing) =>
+            MaskedCurveDoc.WithCleared(Key, existing, x0, x1);
     }
 
     /// <summary>Replaces all values of a masked curve.</summary>
     public class ReplaceMaskedCurveCommand : MaskedCurveCommand {
-        readonly UMaskedCurve value;
+        readonly MaskedCurveDoc value;
+
+        public ReplaceMaskedCurveCommand(UVoicePart part, string abbr, MaskedCurveDoc value) : base(part, abbr) {
+            this.value = value with { Abbr = abbr };
+        }
 
         public ReplaceMaskedCurveCommand(UVoicePart part, string abbr, UMaskedCurve value) : base(part, abbr) {
-            this.value = value.Clone();
-            this.value.abbr = abbr;
+            this.value = new MaskedCurveDoc(
+                abbr,
+                value.runs.Select(r => new MaskedRunDoc(r.x, ImmutableArray.Create(r.ys))).ToImmutableArray());
         }
 
         public override string ToString() => "Replace masked curve";
-        protected override void Change(UMaskedCurve curve) => curve.runs = value.Clone().runs;
+        protected override MaskedCurveDoc? ReduceCurve(MaskedCurveDoc? existing) => value;
     }
 }
