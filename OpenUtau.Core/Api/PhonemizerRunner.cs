@@ -11,18 +11,22 @@ using Serilog;
 namespace OpenUtau.Api {
     internal class PhonemizerRequest {
         public USinger singer;
-        public UVoicePart part;
+        public Guid partId;
         public long timestamp;
         public int[] noteIndexes;
         public Phonemizer.Note[][] notes;
-        public Phonemizer trackPhonemizer;
+        public Guid trackId;
+        public int trackNo;
+        public string? trackPhonemizerId;
+        public Func<Phonemizer?>? resolveTrackPhonemizer;
         public string?[] notePhonemizerOverrides;
         public Func<string, Phonemizer?>? resolveOverridePhonemizer;
         public TimeAxis timeAxis;
+        public OpenUtau.Core.Doc.ProjectDoc? doc;
     }
 
     internal class PhonemizerResponse {
-        public UVoicePart part;
+        public Guid partId;
         public long timestamp;
         public int[] noteIndexes;
         public Phonemizer.Phoneme[][] phonemes;
@@ -37,16 +41,17 @@ namespace OpenUtau.Api {
             ct.ThrowIfCancellationRequested();
 
             var notes = request.notes;
-            if (request.singer == null || request.trackPhonemizer == null) {
+            var trackPhonemizer = request.resolveTrackPhonemizer?.Invoke();
+            if (request.singer == null || trackPhonemizer == null) {
                 return ValueTask.FromResult(new PhonemizerResponse() {
                     noteIndexes = request.noteIndexes,
-                    part = request.part,
+                    partId = request.partId,
                     phonemes = new Phonemizer.Phoneme[][] { },
                     timestamp = request.timestamp,
                 });
             }
 
-            var phonemizerList = new List<Phonemizer> { request.trackPhonemizer };
+            var phonemizerList = new List<Phonemizer> { trackPhonemizer };
             var overrides = request.notePhonemizerOverrides;
             var notePhonemizerIndices = new int[notes.Length];
             for (int i = 0; i < notes.Length; i++) {
@@ -71,6 +76,15 @@ namespace OpenUtau.Api {
             // here invalidate it anyway.
             using var preRenderHold = PlaybackManager.Inst.HoldPreRender();
             var result = new List<Phonemizer.Phoneme[]>();
+            if (request.doc == null) {
+                throw new ArgumentException("A phonemizer request needs the document its notes come from.", nameof(request));
+            }
+            var (setupProject, setupTrack) = OpenUtau.Core.Doc.MutableProjectBridge.ToPhonemizerShell(
+                request.doc, request.partId, request.trackNo);
+            if (setupTrack != null) {
+                // The track's phonemizer is the one phonemizing it.
+                setupTrack.Phonemizer = trackPhonemizer;
+            }
             try {
                 foreach (var p in phonemizers) {
                     p.SetUpException = null;
@@ -81,9 +95,9 @@ namespace OpenUtau.Api {
                         p.SetUpException = e;
                     }
                     p.SetTiming(request.timeAxis);
-                    if (p.SetUpException == null) {
+                    if (p.SetUpException == null && setupProject != null && setupTrack != null) {
                         try {
-                            p.SetUp(notes, DocManager.Inst.Project, DocManager.Inst.Project.tracks[request.part.trackNo]);
+                            p.SetUp(notes, setupProject, setupTrack);
                         } catch (Exception e) {
                             Log.Error(e, $"phonemizer failed to setup.");
                             p.SetUpException = e;
@@ -169,7 +183,7 @@ namespace OpenUtau.Api {
 
             return ValueTask.FromResult(new PhonemizerResponse() {
                 noteIndexes = request.noteIndexes,
-                part = request.part,
+                partId = request.partId,
                 phonemes = result.ToArray(),
                 timestamp = request.timestamp,
             });

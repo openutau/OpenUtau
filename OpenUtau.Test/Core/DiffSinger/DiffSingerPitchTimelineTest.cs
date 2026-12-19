@@ -42,7 +42,7 @@ namespace OpenUtau.Core {
         class TestRenderer : IRenderer {
             public USingerType SingerType => USingerType.DiffSinger;
             public bool SupportsRenderPitch => false;
-            public bool SupportsExpression(UExpressionDescriptor descriptor) => false;
+            public bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor) => false;
             // Wide enough to merge the short gap of the failed-middle-note test,
             // like DiffSinger's head/tail padding does for nearby phrases.
             public (double HeadMs, double TailMs) PhrasePadding(USinger singer, IEnumerable<UPhoneme> phonemes) =>
@@ -56,8 +56,8 @@ namespace OpenUtau.Core {
                     CancellationTokenSource cancellation, bool isPreRender = false,
                     RenderPhraseEvents? renderEvents = null) => throw new NotImplementedException();
             public RenderPitchResult LoadRenderedPitch(RenderPhrase phrase) => null;
-            public UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) =>
-                Array.Empty<UExpressionDescriptor>();
+            public Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) =>
+                Array.Empty<Doc.ExpressionDescriptorDoc>();
         }
 
         static bool IsVowel(string phoneme) => phoneme == "A";

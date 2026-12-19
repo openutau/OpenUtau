@@ -6,21 +6,26 @@ namespace OpenUtau.Core {
     public abstract class UCommand {
         public virtual bool Silent => false;
         public virtual ValidateOptions ValidateOptions => default;
-        /// <summary>
-        /// The blast radius of this command, driving fine-grained snapshot
-        /// invalidation. The default is conservative: project-wide.
-        /// </summary>
-        public virtual Pipeline.ImpactSet Impact => Pipeline.ImpactSet.All;
-        public abstract void Execute();
-        public abstract void Unexecute();
         public virtual bool CanMerge(IList<UCommand> commands) => false;
         public virtual UCommand Merge(IList<UCommand> commands) => throw new NotImplementedException();
         public abstract override string ToString();
     }
 
+    /// <summary>
+    /// A command whose authoritative mutation is a pure <see cref="Doc.ProjectDoc"/> transform.
+    /// <see cref="DocManager"/> executes <see cref="Reduce"/> against <see cref="Doc.DocStore"/>
+    /// and handles undo/redo by restoring snapshots from <see cref="Doc.DocUndoStack"/>.
+    /// </summary>
+    public abstract class DocEditCommand : UCommand {
+        public abstract Doc.ProjectDoc Reduce(Doc.ProjectDoc doc);
+        /// <summary>True for edits that change nothing phonemes or phrases depend on, such as the mixer.</summary>
+        public virtual bool SkipsValidation => false;
+    }
+
     public class UCommandGroup {
         public string? NameKey;
         public bool DeferValidate;
+        public bool HasDirectDocEdits;
         public List<UCommand> Commands;
         public UCommandGroup(string? nameKey, bool deferValidate) {
             NameKey = nameKey;

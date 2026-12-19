@@ -61,8 +61,8 @@ namespace OpenUtau.Classic {
 
         public bool SupportsRenderPitch => false;
 
-        public bool SupportsExpression(UExpressionDescriptor descriptor) {
-            return supportedExp.Contains(descriptor.abbr);
+        public bool SupportsExpression(Core.Doc.ExpressionDescriptorDoc descriptor) {
+            return supportedExp.Contains(descriptor.Abbr);
         }
 
         public RenderResult Layout(RenderPhrase phrase) {
@@ -251,8 +251,8 @@ namespace OpenUtau.Classic {
             return null;
         }
 
-        public UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
-            return new UExpressionDescriptor[] { };
+        public Core.Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
+            return Array.Empty<Core.Doc.ExpressionDescriptorDoc>();
         }
 
         // The Worldline-R variants render the same expressions, so share Worldline-R's graphs.

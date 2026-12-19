@@ -123,7 +123,7 @@ namespace OpenUtau.Core.Render {
         bool SupportsRenderPitch => false;
         bool SupportsRealCurve => false;
         bool SupportsPhonemeEnvelope => true;
-        bool SupportsExpression(UExpressionDescriptor descriptor);
+        bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor);
         RenderResult Layout(RenderPhrase phrase);
 
         /// <summary>
@@ -136,21 +136,20 @@ namespace OpenUtau.Core.Render {
         /// Whether two adjacent phoneme groups (prev then next, separated by a
         /// gap) should stay in one phrase because their padded audio overlaps.
         /// </summary>
-        bool ShouldMergePhrases(UProject project, UTrack track, UPhoneme prev, UPhoneme next)
-            => GapOverlapsPadding(this, track, prev, next);
+        bool ShouldMergePhrases(USinger singer, WorkGraph.PhonemeDoc prev, WorkGraph.PhonemeDoc next)
+            => GapOverlapsPadding(this, singer, prev, next);
 
         /// <summary>
         /// Shared test behind <see cref="ShouldMergePhrases"/>: true when the gap
         /// between two phoneme groups is smaller than the renderer's tail + head
         /// padding, so their padded audio would overlap.
         /// </summary>
-        static bool GapOverlapsPadding(IRenderer renderer, UTrack track, UPhoneme prev, UPhoneme next) {
+        static bool GapOverlapsPadding(IRenderer renderer, USinger singer, WorkGraph.PhonemeDoc prev, WorkGraph.PhonemeDoc next) {
             if (prev == null || next == null) {
                 return false;
             }
             double gapMs = next.PositionMs - prev.EndMs;
-            var (_, tailMs) = renderer.PhrasePadding(track.Singer, new[] { prev });
-            var (headMs, _) = renderer.PhrasePadding(track.Singer, new[] { next });
+            var (headMs, tailMs) = renderer.PhrasePadding(singer, Array.Empty<UPhoneme>());
             return gapMs < headMs + tailMs;
         }
 
@@ -159,7 +158,8 @@ namespace OpenUtau.Core.Render {
         RenderPitchResult LoadRenderedPitch(RenderPhrase phrase, HashSet<int> selectedNotePositions) { return LoadRenderedPitch(phrase); }
         List<RenderRealCurveResult> LoadRenderedRealCurves(RenderPhrase phrase) { return new List<RenderRealCurveResult>(0);}
         void ScheduleRealCurveRefresh(UProject project, UVoicePart part, UCommand command) { }
-        UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings);
+        void ScheduleRealCurveRefresh(Doc.ProjectDoc doc, Guid partId, UCommand command) { }
+        Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings);
 
         /// <summary>
         /// The renderer id whose expression graphs this renderer uses: its own by default.

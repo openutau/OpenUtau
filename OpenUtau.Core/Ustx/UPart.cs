@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using OpenUtau.Api;
 using OpenUtau.Core.Render;
@@ -52,14 +53,6 @@ namespace OpenUtau.Core.Ustx {
         public List<UMaskedCurve> maskedCurves = new List<UMaskedCurve>();
 
         [YamlIgnore] public List<UPhoneme> phonemes = new List<UPhoneme>();
-        [YamlIgnore] public int phonemesRevision = 0;
-        [YamlIgnore] public List<RenderPhrase> renderPhrases = new List<RenderPhrase>();
-
-        [YamlIgnore] private PhonemizerResponse phonemizerResponse;
-        [YamlIgnore] private long notesTimestamp;
-        [YamlIgnore] private long phonemesTimestamp;
-
-        [YamlIgnore] public bool PhonemesUpToDate => notesTimestamp == phonemesTimestamp;
 
         public override string DisplayName => name;
         public override int Duration { get => duration; set => duration = value; }
@@ -74,35 +67,12 @@ namespace OpenUtau.Core.Ustx {
         /// start to its end, cutting the line where it crosses them. False when the line lies wholly
         /// outside the part, where values would have no effect.
         /// </summary>
-        public bool ClipToPart(ref int x0, ref double y0, ref int x1, ref double y1) {
-            int start = 0;
-            int end = Duration;
-            if (Math.Max(x0, x1) < start || Math.Min(x0, x1) > end) {
-                return false;
-            }
-            (int ax, double ay, int bx, double by) = (x0, y0, x1, y1);
-            double At(int x) => ax == bx ? ay : ay + (by - ay) * (x - ax) / (bx - ax);
-            if (x0 < start) {
-                (x0, y0) = (start, At(start));
-            } else if (x0 > end) {
-                (x0, y0) = (end, At(end));
-            }
-            if (x1 < start) {
-                (x1, y1) = (start, At(start));
-            } else if (x1 > end) {
-                (x1, y1) = (end, At(end));
-            }
-            return true;
-        }
+        public bool ClipToPart(ref int x0, ref double y0, ref int x1, ref double y1) =>
+            Doc.PartDoc.ClipToSpan(Duration, ref x0, ref y0, ref x1, ref y1);
 
         /// <summary>Whether a tick of the part lies within it.</summary>
         public bool ContainsTick(int x) => 0 <= x && x <= Duration;
 
-        public int GetMinDurTickForNoteEdit(UProject project, int noteEnd) {
-            project.timeAxis.TickPosToBarBeat(position + noteEnd - 1, out int bar, out int beat, out int remainingTicks);
-            return project.timeAxis.BarBeatToTickPos(bar + 2, 0) - position;
-        }
-        
         public override int GetMaxPosiTick(UProject project) {
             int maxStartTick = position + (notes.FirstOrDefault()?.position ?? Duration);
             project.timeAxis.TickPosToBarBeat(maxStartTick, out int bar, out int beat, out int remainingTicks);
@@ -135,17 +105,11 @@ namespace OpenUtau.Core.Ustx {
             curves.RemoveAll(curve => curve.descriptor == null);
         }
 
-        [YamlIgnore] internal long phraseGeneration;
-        [YamlIgnore] internal long phraseAppliedGeneration;
-        [YamlIgnore] internal readonly Pipeline.PhraseBuildGate phraseGate = new Pipeline.PhraseBuildGate();
-
         /// <summary>
-        /// Drops the phonemizers made for notes' phonemizer overrides, so the next validate makes new ones.
+        /// Links the notes (Prev, Next, Extends), validates them, and validates the phonemes the part
+        /// already holds. Only this mutable copy changes: phonemizing and phrase building are the
+        /// work graph's, from the document (<c>DocValidationPipeline</c>).
         /// </summary>
-        internal void ResetOverridePhonemizers() {
-            Execution.AppSession.Current.WorkGraph.ResetOverridePhonemizers(Id);
-        }
-
         public override void Validate(ValidateOptions options, UProject project, UTrack track) {
             UNote lastNote = null;
             foreach (UNote note in notes) {
@@ -167,97 +131,6 @@ namespace OpenUtau.Core.Ustx {
             }
             foreach (UNote note in notes) {
                 note.Validate(options, project, track, this);
-            }
-            if (!options.SkipPhonemizer) {
-                var noteIndexes = new List<int>();
-                var groups = new List<Phonemizer.Note[]>();
-                var notePhonemizerOverrides = new List<string?>();
-
-                int noteIndex = 0;
-                foreach (var note in notes) {
-                    if (note.OverlapError || note.Extends != null) {
-                        noteIndex++;
-                        continue;
-                    }
-                    var group = new List<UNote>() { note };
-                    var next = note.Next;
-                    while (next != null && next.Extends == note) {
-                        group.Add(next);
-                        next = next.Next;
-                    }
-                    groups.Add(group.Select(e => e.ToPhonemizerNote(track, this)).ToArray());
-                    noteIndexes.Add(noteIndex);
-                    notePhonemizerOverrides.Add(string.IsNullOrEmpty(note.PhonemizerOverride) ? null : note.PhonemizerOverride);
-                    noteIndex++;
-                }
-
-                var request = new PhonemizerRequest() {
-                    singer = track.Singer,
-                    part = this,
-                    timestamp = DateTime.Now.ToFileTimeUtc(),
-                    noteIndexes = noteIndexes.ToArray(),
-                    notes = groups.ToArray(),
-                    trackPhonemizer = track.Phonemizer,
-                    notePhonemizerOverrides = notePhonemizerOverrides.ToArray(),
-                    timeAxis = project.timeAxis.Clone(),
-                };
-                notesTimestamp = request.timestamp;
-                Execution.AppSession.Current.WorkGraph.SchedulePhonemize(request, ApplyPhonemizerResponse);
-            }
-            lock (this) {
-                if (phonemizerResponse != null) {
-                    var resp = phonemizerResponse;
-                    if (resp.timestamp == notesTimestamp) {
-                        phonemes.Clear();
-                        foreach (var note in notes) {
-                            note.phonemizerExpressions.Clear();
-                        }
-
-                        // Duplicate indexes only matter per note; a set keeps this linear
-                        // instead of rescanning every phoneme added so far.
-                        var seenIndexes = new HashSet<(UNote, int)>();
-                        for (int i = 0; i < resp.phonemes.Length; ++i) {
-                            var indexes = new List<int>();
-                            var note = notes.ElementAtOrDefault(resp.noteIndexes[i]);
-                            for (int j = 0; j < resp.phonemes[i].Length; ++j) {
-                                var phoneme = new UPhoneme() {
-                                    rawPosition = resp.phonemes[i][j].position - position,
-                                    rawPhoneme = resp.phonemes[i][j].phoneme,
-                                    index = resp.phonemes[i][j].index ?? j,
-                                    Parent = note,
-                                    ErrorException = resp.phonemes[i][j].error
-                                };
-                                // Check for duplicate indexes
-                                if (!seenIndexes.Add((phoneme.Parent, phoneme.index))) {
-                                    try {
-                                        throw new ArgumentException("Duplicate phoneme index.");
-                                    } catch (Exception e) {
-                                        DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));
-                                        continue;
-                                    }
-                                }
-                                phonemes.Add(phoneme);
-                                indexes.Add(phoneme.index);
-                                if (resp.phonemes[i][j].expressions != null && resp.phonemes[i][j].expressions.Any()) {
-                                    resp.phonemes[i][j].expressions.ForEach(exp => {
-                                        if (track.TryGetExpDescriptor(project, exp.abbr, out var descriptor)) {
-                                            if (descriptor.type != UExpressionType.Curve && descriptor.min <= exp.value && exp.value <= descriptor.max) {
-                                                note.phonemizerExpressions.Add(new UExpression(descriptor) {
-                                                    index = phoneme.index,
-                                                    value = exp.value
-                                                });
-                                            }
-                                        }
-                                    });
-                                }
-                            }
-                            indexes.Sort();
-                            note.phonemeIndexes = indexes.ToArray();
-                        }
-                        phonemesTimestamp = resp.timestamp;
-                    }
-                    phonemizerResponse = null;
-                }
             }
             if (!options.SkipPhoneme) {
                 UPhoneme lastPhoneme = null;
@@ -321,110 +194,6 @@ namespace OpenUtau.Core.Ustx {
                     phoneme.Validate(options, project, track, this, note);
                 }
             }
-        // Snapshot on the UI thread; the heavy phrase build runs off-thread
-        // and fills renderPhrases when it lands.
-            if (!PhonemesUpToDate) {
-                ClearLivePhrases();
-                return;
-            }
-            long generation = phraseGeneration = Execution.AppSession.Current.NextPhraseGeneration();
-            var source = Pipeline.PhraseSource.FromPart(project, track, this, generation);
-            if (source == null) {
-                ClearLivePhrases();
-                return;
-            }
-            Pipeline.DocumentSnapshotStore.Inst.SetPart(this, source);
-            phraseGate.MarkPending(generation);
-            if (Execution.AppSession.Current.WorkGraph.SchedulePhraseBuild(source, ApplyPhraseBuildOnUi)) {
-                return;
-            }
-            // No background DocWorker (headless unit tests): build inline.
-            try {
-                ApplyPhraseSourceResult(source, source.BuildPhrases());
-            } catch (Exception e) {
-                Log.Error(e, "Failed to build phrase source {part}", Id);
-                ApplyPhraseSourceResult(source, null);
-            }
-        }
-
-        private void ClearLivePhrases() {
-            long gen = Execution.AppSession.Current.NextPhraseGeneration();
-            lock (this) {
-                phraseGeneration = gen;
-                phraseAppliedGeneration = gen;
-                renderPhrases.Clear();
-                Execution.AppSession.Current.WorkGraph.ClearRenderPhrases(Id);
-            }
-            phraseGate.MarkCompleted(gen);
-        }
-
-        private void ApplyPhraseBuildOnUi(Pipeline.PhraseSource source, RenderPhrase[]? phrases) {
-            if (DocManager.Inst.Project?.parts.Contains(this) != true) {
-                phraseGate.MarkCompleted(source.Generation);
-                return;
-            }
-            ApplyPhraseSourceResult(source, phrases);
-        }
-
-        internal void ApplyPhraseSourceResult(Pipeline.PhraseSource source, RenderPhrase[]? phrases) {
-            bool applied;
-            lock (this) {
-                applied = source.Generation > phraseAppliedGeneration;
-                if (applied) {
-                    phraseAppliedGeneration = source.Generation;
-                    renderPhrases.Clear();
-                    if (phrases != null) {
-                        renderPhrases.AddRange(phrases);
-                        Execution.AppSession.Current.WorkGraph.PublishRenderPhrases(
-                            Id, System.Collections.Immutable.ImmutableArray.Create(phrases));
-                    } else {
-                        Execution.AppSession.Current.WorkGraph.ClearRenderPhrases(Id, cancelPending: false);
-                    }
-                }
-            }
-            if (!applied) {
-                return;
-            }
-            phraseGate.MarkCompleted(source.Generation);
-            if (DocManager.Inst.MainScheduler != null) {
-                RenderView.Inst.InvalidateAll();
-            }
-        }
-
-        /// <summary>
-        /// Bounded wait for the latest phrase-source build to land. Must not
-        /// be called while holding the project lock.
-        /// </summary>
-        internal bool WaitPhraseSource(TimeSpan timeout) {
-            return phraseGate.WaitFor(phraseGeneration, timeout);
-        }
-
-        internal void SetPhonemizerResponse(PhonemizerResponse response) {
-            lock (this) {
-                phonemizerResponse = response;
-            }
-        }
-
-        private static void ApplyPhonemizerResponse(PhonemizerResponse response) {
-            if (DocManager.Inst.Project.parts.Contains(response.part)) {
-                response.part.SetPhonemizerResponse(response);
-            }
-            DocManager.Inst.Project.Validate(new ValidateOptions {
-                SkipTiming = true,
-                Part = response.part,
-                SkipPhonemizer = true,
-            });
-            DocManager.Inst.ExecuteCmd(new PhonemizedNotification(response.part));
-        }
-
-        internal RenderPartRequest GetRenderRequest() {
-            lock (this) {
-                return new RenderPartRequest() {
-                    part = this,
-                    trackNo = trackNo,
-                    phrases = renderPhrases.ToArray(),
-                };
-            }
         }
 
         public override UPart Clone() {
@@ -480,10 +249,6 @@ namespace OpenUtau.Core.Ustx {
             return project.timeAxis.MsBetweenTickPos(position - skip, position);
         }
 
-        public double GetTrimMs(UProject project) {
-            return project.timeAxis.MsBetweenTickPos(End, End + trim);
-        }
-
         public override int GetMinDurTick(UProject project) {
             return project.resolution;
         }
@@ -499,40 +264,20 @@ namespace OpenUtau.Core.Ustx {
                 skip = skip,
                 trim = trim,
             };
-            part.Load(DocManager.Inst.Project);
-            return part;
-        }
-
-        /// <summary>
-        /// Builds a part on the same timeline but backed by in-memory samples instead of the
-        /// file on disk. Audio to notes uses it to run a stem separator first and hand the
-        /// vocals-only audio to the recognizer without touching the project's audio.
-        /// The audio length comes from the samples, not from the source part: a separator may
-        /// return a different length or sample rate than the file it was given.
-        /// </summary>
-        public static UWavePart FromSamples(UWavePart source, UProject project, float[] samples, int channels, int sampleRate) {
-            var part = new UWavePart() {
-                position = source.position,
-                _filePath = source._filePath,
-                relativePath = source.relativePath,
-                skip = source.skip,
-                trim = source.trim,
-                fadein = source.fadein,
-                fadeout = source.fadeout,
-                channels = Math.Max(1, channels),
-                sampleRate = sampleRate > 0 ? sampleRate : 44100,
-                Samples = samples,
-                Peaks = Task.FromResult<Format.WavePeaks>(null),
-            };
-            if (part.sampleRate > 0) {
-                part.fileDurationMs = samples.Length / (double)part.channels / part.sampleRate * 1000;
-            }
-            part.UpdateDuration(project);
+            part.Load(DocManager.Inst.ProjectDoc);
             return part;
         }
 
         private readonly object loadLockObj = new object();
         public void Load(UProject project) {
+            Load(project.timeAxis, project.resolution);
+        }
+
+        public void Load(Doc.ProjectDoc doc) {
+            Load(doc.TimeAxis.CloneTimeAxis(), doc.Resolution);
+        }
+
+        private void Load(TimeAxis timeAxis, int resolution) {
             try {
                 using (var waveStream = Format.Wave.OpenFile(FilePath)) {
                     fileDurationMs = waveStream.TotalTime.TotalMilliseconds;
@@ -551,7 +296,7 @@ namespace OpenUtau.Core.Ustx {
                     return;
                 }
             }
-            UpdateDuration(project);
+            UpdateDuration(timeAxis, resolution);
             var key = new WorkGraph.WavePartKey(FilePath ?? string.Empty, skip, trim, fadein, fadeout, fileDurationMs);
             Peaks = Execution.AppSession.Current.Lanes.Io.RunAsync(() => {
                 var (data, samples) = WorkGraph.WaveLoadWorkUnit.Load(Id, FilePath, key);
@@ -567,13 +312,14 @@ namespace OpenUtau.Core.Ustx {
         }
 
         public override void Validate(ValidateOptions options, UProject project, UTrack track) {
-            UpdateDuration(project);
+            UpdateDuration(project.timeAxis, project.resolution);
         }
 
-        private void UpdateDuration(UProject project) {
-            double fileStartMs = project.timeAxis.TickPosToMsPos(position - skip);
-            int fileEnd = project.timeAxis.MsPosToTickPos(fileStartMs + fileDurationMs);
-            duration = fileEnd - trim - position;
+        private void UpdateDuration(TimeAxis timeAxis, int resolution) {
+            double fileStartMs = timeAxis.TickPosToMsPos(position - skip);
+            int fileEnd = timeAxis.MsPosToTickPos(fileStartMs + fileDurationMs);
+            int ticks = fileEnd - trim - position;
+            duration = ticks > 0 ? ticks : resolution;
         }
 
         public override void BeforeSave(UProject project, UTrack track) {
@@ -589,43 +335,6 @@ namespace OpenUtau.Core.Ustx {
                 }
             }
             Load(project);
-        }
-
-        /// <summary>
-        /// The wave part's placement and trimmed pcm (fades applied to a copy; the
-        /// document's <see cref="Samples"/> is never mutated). Used by the slot-based
-        /// transport (playback and export).
-        /// </summary>
-        public (double offsetMs, double estimatedLengthMs, int channels, float[] pcm) GetTrimmedSamples(UProject project) {
-            double offsetMs = project.timeAxis.TickPosToMsPos(position);
-            double estimatedLengthMs = project.timeAxis.TickPosToMsPos(End) - offsetMs;
-            int skipCount = (int)(GetSkipMs(project) * sampleRate / 1000) * channels;
-            int trimCount = (int)(GetTrimMs(project) * sampleRate / 1000) * channels;
-            int remainingCount = Samples.Length - skipCount - trimCount;
-            if (remainingCount <= 0) {
-                return (offsetMs, estimatedLengthMs, channels, new float[0]);
-            }
-            float[] trimmedSamples = new float[remainingCount];
-            Array.Copy(Samples, skipCount, trimmedSamples, 0, remainingCount);
-
-            int fadeinFrames = (int)(project.timeAxis.MsBetweenTickPos(position, position + fadein) * sampleRate / 1000);
-            for (int i = 0; i < fadeinFrames && i * channels < remainingCount; i++) {
-                float gain = (float)i / fadeinFrames;
-                for (int j = 0; j < channels; j++) {
-                    trimmedSamples[i * channels + j] *= gain;
-                }
-            }
-            int fadeoutFrames = (int)(project.timeAxis.MsBetweenTickPos(End - fadeout, End) * sampleRate / 1000);
-            for (int i = 0; i < fadeoutFrames && i * channels < remainingCount; i++) {
-                float gain = (float)i / fadeoutFrames;
-                for (int j = 0; j < channels; j++) {
-                    int targetIdx = remainingCount - 1 - (i * channels + (channels - 1 - j));
-                    if (targetIdx >= 0) {
-                        trimmedSamples[targetIdx] *= gain;
-                    }
-                }
-            }
-            return (offsetMs, estimatedLengthMs, channels, trimmedSamples);
         }
 
     }

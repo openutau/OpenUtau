@@ -67,14 +67,18 @@ namespace OpenUtau.Core {
             for (int i = 0; i < phonemes.Count; i++) {
                 phonemes[i].Validate(new ValidateOptions(), project, track, part, uNotes[i]);
             }
-            return phonemes;
+            return part.phonemes;
         }
 
         static (int, int)[] Run(int start, int count) =>
             Enumerable.Range(0, count).Select(i => (start + i * 480, 480)).ToArray();
 
-        static bool Merge(List<UPhoneme> phonemes, int gapAfter) =>
-            new EnunuRenderer().ShouldMergePhrases(null, null, phonemes[gapAfter], phonemes[gapAfter + 1]);
+        static bool Merge(List<UPhoneme> phonemes, int gapAfter) {
+            var part = new UVoicePart();
+            part.phonemes.AddRange(phonemes);
+            var snap = OpenUtau.Core.WorkGraph.LivePhonemeSnapshot.FromPart(part);
+            return new EnunuRenderer().ShouldMergePhrases(null, snap.Phonemes[gapAfter], snap.Phonemes[gapAfter + 1]);
+        }
 
         [Fact]
         public void LongPhrasesSplitAtLongRest() {

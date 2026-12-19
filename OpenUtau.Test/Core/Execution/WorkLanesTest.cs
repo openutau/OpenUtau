@@ -230,22 +230,24 @@ namespace OpenUtau.Core.Execution.Tests {
             await using var sessionB = ProjectSession.CreateForTest();
 
             Assert.NotEqual(sessionA.Id, sessionB.Id);
-            Assert.NotSame(sessionA.Snapshots, sessionB.Snapshots);
+            Assert.NotSame(sessionA.DocStore, sessionB.DocStore);
+            Assert.NotSame(sessionA.WorkGraph, sessionB.WorkGraph);
             Assert.NotSame(sessionA.RenderView, sessionB.RenderView);
 
-            var part = new UVoicePart();
-            sessionA.Snapshots.SetPart(part, null);
-            Assert.True(sessionA.Snapshots.TryGetPart(part.Id, out _));
-            Assert.False(sessionB.Snapshots.TryGetPart(part.Id, out _));
+            var partId = Guid.NewGuid();
+            sessionA.WorkGraph.TryPublishRenderPhrases(partId, 1, System.Collections.Immutable.ImmutableArray<Render.RenderPhrase>.Empty);
+            Assert.True(sessionA.WorkGraph.TryGetRenderPhrases(partId, out _));
+            Assert.False(sessionB.WorkGraph.TryGetRenderPhrases(partId, out _));
 
             long observed = 0;
             sessionA.StateChanged += _ => throw new InvalidOperationException("bad listener");
             sessionA.StateChanged += v => observed = v;
 
+            long before = sessionA.StateVersion;
             long version = sessionA.NotifyStateChanged();
-            Assert.Equal(1, version);
-            Assert.Equal(1, sessionA.StateVersion);
-            Assert.Equal(1, observed);
+            Assert.Equal(before + 1, version);
+            Assert.Equal(before + 1, sessionA.StateVersion);
+            Assert.Equal(before + 1, observed);
             Assert.Equal(0, sessionB.StateVersion);
         }
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
+using OpenUtau.Core;
 using OpenUtau.Core.SignalChain.Effects;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
@@ -79,16 +80,20 @@ namespace OpenUtau.App.ViewModels {
 
         public Func<Task<string?>>? AskForName;
 
-        private readonly UTrack track;
+        private readonly Guid? trackId;
         // The track's MixFx when the dialog opened, restored on Cancel.
-        private readonly UMixFx? original;
+        private readonly Core.Doc.MixFxDoc? original;
         private bool suspendBindings;
 
         public MixFxViewModel() : this(null) { }
 
-        public MixFxViewModel(UTrack? track) {
-            this.track = track!;
-            TrackName = track?.TrackName ?? "Preview";
+        public MixFxViewModel(Guid? trackId) {
+            this.trackId = trackId;
+            Core.Doc.TrackDoc? trackDoc = null;
+            if (trackId is Guid id && DocManager.Inst.ProjectDoc.TryGetTrack(id, out var td)) {
+                trackDoc = td;
+            }
+            TrackName = trackDoc?.TrackName ?? "Preview";
 
             EqPresets = FxPresets.EqPresetNames
                 .Select(k => new PresetOption(k, PrettyLabel(k)))
@@ -110,11 +115,11 @@ namespace OpenUtau.App.ViewModels {
             }
 
             // Seed dialog state from track's existing FX, or sensible defaults.
-            original = track?.MixFx;
-            var fx = track?.MixFx ?? new UMixFx();
+            original = trackDoc?.MixFx;
+            var fx = original ?? Core.Doc.MixFxDoc.CreateDefault();
             suspendBindings = true;
             try {
-                Enabled = track?.MixFx?.Enabled ?? false;
+                Enabled = original?.Enabled ?? false;
                 EqEnabled = fx.EqEnabled;
                 CompEnabled = fx.CompEnabled;
                 ReverbEnabled = fx.ReverbEnabled;
@@ -159,8 +164,12 @@ namespace OpenUtau.App.ViewModels {
             // snapshot.  Swapping the reference (rather than mutating it)
             // means the audio thread never sees a half-updated set.
             Changed.Subscribe(_ => {
-                if (track != null) {
-                    track.MixFx = BuildUMixFx();
+                if (trackId is Guid id) {
+                    var mixFxDoc = BuildMixFxDoc();
+                    DocManager.Inst.ApplyTransientDocEdit(
+                        doc => Core.Doc.ProjectDocReducers.UpdateTrack(doc, id,
+                            t => t with { MixFx = mixFxDoc }),
+                        notify: false);
                 }
             });
 
@@ -321,17 +330,47 @@ namespace OpenUtau.App.ViewModels {
             };
         }
 
+        public Core.Doc.MixFxDoc BuildMixFxDoc() {
+            return new Core.Doc.MixFxDoc(
+                Enabled: Enabled,
+                EqEnabled: EqEnabled,
+                CompEnabled: CompEnabled,
+                ReverbEnabled: ReverbEnabled,
+                EqPreset: SelectedEq?.Key ?? FxPresets.Off,
+                CompPreset: SelectedComp?.Key ?? FxPresets.Off,
+                ReverbPreset: SelectedReverb?.Key ?? FxPresets.Off,
+                EqLowDb: EqLowDb, EqMidFreq: EqMidFreq, EqMidDb: EqMidDb, EqHighDb: EqHighDb,
+                CompThresholdDb: CompThresholdDb, CompRatio: CompRatio, CompMakeupDb: CompMakeupDb,
+                ReverbSize: ReverbSize, ReverbDamp: ReverbDamp, ReverbWet: ReverbWet,
+                ReverbPreDelayMs: ReverbPreDelayMs);
+        }
+
         /// <summary>Undo the live preview: put back the track's MixFx from when the dialog opened.</summary>
         public void Revert() {
-            if (track != null) {
-                track.MixFx = original!;
+            if (trackId is Guid id) {
+                DocManager.Inst.ApplyTransientDocEdit(
+                    doc => Core.Doc.ProjectDocReducers.UpdateTrack(doc, id,
+                        t => t with { MixFx = original }),
+                    notify: false);
             }
         }
 
-        /// <summary>Commit dialog state back to the track + Preferences.  Called on OK.</summary>
+        /// <summary>
+        /// Commit dialog state back to the track + Preferences.  Called on OK.  The whole session
+        /// of live edits becomes one undo step, from the rack as it was when the dialog opened.
+        /// </summary>
         public void Apply() {
-            if (track != null) {
-                track.MixFx = BuildUMixFx();
+            if (trackId is Guid id) {
+                var mixFxDoc = BuildMixFxDoc();
+                DocManager.Inst.ApplyTransientDocEdit(
+                    doc => Core.Doc.ProjectDocReducers.UpdateTrack(doc, id,
+                        t => t with { MixFx = mixFxDoc }),
+                    notify: false);
+                DocManager.Inst.RecordPreviewedEdit(
+                    doc => Core.Doc.ProjectDocReducers.UpdateTrack(doc, id,
+                        t => Equals(t.MixFx, original) ? t : t with { MixFx = original }),
+                    new SetTrackMixFxCommand(id, mixFxDoc),
+                    "command.track.mixfx");
             }
             Preferences.Default.MixFxApplyOnExportMixdown = ApplyOnExportMixdown;
             Preferences.Save();

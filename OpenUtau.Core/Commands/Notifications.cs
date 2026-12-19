@@ -7,8 +7,6 @@ namespace OpenUtau.Core {
     public class UNotification : UCommand {
         public UProject project;
         public UPart part;
-        public override void Execute() { }
-        public override void Unexecute() { }
         public override string ToString() => "Notification";
     }
 
@@ -92,9 +90,9 @@ namespace OpenUtau.Core {
 
     public class LoadPartNotification : UNotification {
         public readonly int tick;
-        public LoadPartNotification(UPart part, UProject project, int tick) {
-            this.part = part;
-            this.project = project;
+        public readonly Guid PartId;
+        public LoadPartNotification(Guid partId, int tick) {
+            PartId = partId;
             this.tick = tick;
         }
         public override string ToString() => "Load part";
@@ -120,9 +118,9 @@ namespace OpenUtau.Core {
     }
 
     public class PhonemizedNotification : UNotification {
-        public readonly UVoicePart part;
-        public PhonemizedNotification(UVoicePart part) {
-            this.part = part;
+        public Guid PartId { get; }
+        public PhonemizedNotification(Guid partId) {
+            PartId = partId;
         }
         public override string ToString() => "Phonemized";
     }
@@ -192,22 +190,22 @@ namespace OpenUtau.Core {
 
     // Notification to update the phrase blocks in PartControl, optional RenderPhrase for exact update.
     public class PhraseRenderStateNotification : UNotification {
-        public UVoicePart Part { get; }
+        public Guid PartId { get; }
         public RenderPhrase? Phrase { get; }
         public int StartTick { get; }
         public int EndTick { get; }
         public bool Rendered { get; }
         public override bool Silent => true;
 
-        public PhraseRenderStateNotification(UVoicePart part, int startTick, int endTick, bool rendered) {
-            Part = part;
+        public PhraseRenderStateNotification(Guid partId, int startTick, int endTick, bool rendered) {
+            PartId = partId;
             StartTick = startTick;
             EndTick = endTick;
             Rendered = rendered;
         }
 
-        public PhraseRenderStateNotification(UVoicePart part, RenderPhrase phrase, bool rendered) {
-            Part = part;
+        public PhraseRenderStateNotification(Guid partId, RenderPhrase phrase, bool rendered) {
+            PartId = partId;
             Phrase = phrase;
             StartTick = phrase.position;
             EndTick = phrase.end;
@@ -215,19 +213,19 @@ namespace OpenUtau.Core {
         }
 
         public override string ToString() => Rendered
-            ? $"Phrase Status | {Part.DisplayName} {StartTick}-{EndTick} Rendered"
-            : $"Phrase Status | {Part.DisplayName} {StartTick}-{EndTick} Unrendered";
+            ? $"Phrase Status | {PartId} {StartTick}-{EndTick} Rendered"
+            : $"Phrase Status | {PartId} {StartTick}-{EndTick} Unrendered";
     }
 
     public class RebuildPhraseBlocksNotification : UNotification {
-        public UVoicePart Part { get; }
+        public Guid PartId { get; }
         public override bool Silent => true;
 
-        public RebuildPhraseBlocksNotification(UVoicePart part) {
-            Part = part;
+        public RebuildPhraseBlocksNotification(Guid partId) {
+            PartId = partId;
         }
 
-        public override string ToString() => $"Rebuild phrase blocks | {Part.DisplayName}";
+        public override string ToString() => $"Rebuild phrase blocks | {PartId}";
     }
 
     /// <summary>
@@ -346,19 +344,30 @@ namespace OpenUtau.Core {
     }
 
     public class FocusNoteNotification : UNotification {
-        public readonly UNote note;
+        public readonly UNote? note;
+        public Guid PartId { get; }
+        public Guid NoteId { get; }
         public FocusNoteNotification(UPart part, UNote note) {
             this.part = part;
             this.note = note;
+            PartId = part.Id;
+            NoteId = note.Id;
         }
-        public override string ToString() => $"Focus note {note.lyric} at {note.position}.";
+        public FocusNoteNotification(Guid partId, Guid noteId) {
+            PartId = partId;
+            NoteId = noteId;
+        }
+        public override string ToString() => note != null
+            ? $"Focus note {note.lyric} at {note.position}."
+            : $"Focus note {NoteId} in part {PartId}.";
     }
 
     public class PreRenderNotification : UNotification {
+        public Guid? PartId { get; }
         public readonly int focusTick;
 
-        public PreRenderNotification(UPart part = null, int focusTick = -1) {
-            this.part = part;
+        public PreRenderNotification(Guid? partId = null, int focusTick = -1) {
+            PartId = partId;
             this.focusTick = focusTick;
         }
 
@@ -366,27 +375,30 @@ namespace OpenUtau.Core {
     }
 
     public class PartRenderedNotification : UNotification {
-        public PartRenderedNotification(UVoicePart part) {
-            this.part = part;
+        public Guid PartId { get; }
+        public PartRenderedNotification(Guid partId) {
+            PartId = partId;
         }
         public override string ToString() => "Part rendered.";
     }
 
     public class RealCurvesUpdatedNotification : UNotification {
+        public Guid PartId { get; }
         public readonly IReadOnlyList<RealCurveUpdate> updates;
         public override bool Silent => true;
-        public RealCurvesUpdatedNotification(UVoicePart part, IReadOnlyList<RealCurveUpdate> updates) {
-            this.part = part;
+        public RealCurvesUpdatedNotification(Guid partId, IReadOnlyList<RealCurveUpdate> updates) {
+            PartId = partId;
             this.updates = updates;
         }
         public override string ToString() => "Real curves updated.";
     }
 
     public class RealCurveCoverageNotification : UNotification {
+        public Guid PartId { get; }
         public readonly IReadOnlyList<(int start, int end)> ranges;
         public override bool Silent => true;
-        public RealCurveCoverageNotification(UVoicePart part, IReadOnlyList<(int start, int end)> ranges) {
-            this.part = part;
+        public RealCurveCoverageNotification(Guid partId, IReadOnlyList<(int start, int end)> ranges) {
+            PartId = partId;
             this.ranges = ranges;
         }
         public override string ToString() => "Real curve coverage.";

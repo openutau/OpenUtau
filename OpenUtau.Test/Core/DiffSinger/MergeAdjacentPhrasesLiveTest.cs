@@ -63,7 +63,7 @@ namespace OpenUtau.Core.Pipeline {
         }
 
         static int CountPhrases((UProject Project, UTrack Track, UVoicePart Part) fixture) {
-            var source = PhraseSource.FromPart(fixture.Project, fixture.Track, fixture.Part, generation: 1);
+            var source = OpenUtau.Core.Doc.MutableProjectBridge.BuildPhraseSource(fixture.Project, fixture.Track, fixture.Part, generation: 1);
             Assert.True(source != null, "Phrase source should not be empty.");
             return source!.BuildPhrases().Length;
         }

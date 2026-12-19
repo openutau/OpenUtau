@@ -16,9 +16,11 @@ using ReactiveUI.SourceGenerators;
 
 namespace OpenUtau.App.ViewModels {
     public class PhonemeMouseoverEvent {
-        public readonly UPhoneme? mouseoverPhoneme;
-        public PhonemeMouseoverEvent(UPhoneme? mouseoverPhoneme) {
-            this.mouseoverPhoneme = mouseoverPhoneme;
+        public Guid? NoteId { get; }
+        public int PhonemeIndex { get; }
+        public PhonemeMouseoverEvent(Guid? noteId, int phonemeIndex) {
+            NoteId = noteId;
+            PhonemeIndex = phonemeIndex;
         }
     }
 
@@ -139,73 +141,87 @@ namespace OpenUtau.App.ViewModels {
                 NotesViewModel.ClearPhraseCache();
             });
             PitEaseInOutCommand = ReactiveCommand.Create<PitchPointHitInfo>(info => {
-                if (NotesViewModel.Part == null) { return; }
+                if (NotesViewModel.PartId is not Guid partId || info.NoteId == Guid.Empty) { return; }
                 DocManager.Inst.StartUndoGroup("command.pitch.editpoint");
-                DocManager.Inst.ExecuteCmd(new ChangePitchPointShapeCommand(NotesViewModel.Part, info.Note.pitch.data[info.Index], PitchPointShape.io));
+                DocManager.Inst.ExecuteCmd(new ChangePitchPointShapeCommand(partId, info.NoteId, info.Index, PitchPointShape.io));
                 DocManager.Inst.EndUndoGroup();
             });
             PitLinearCommand = ReactiveCommand.Create<PitchPointHitInfo>(info => {
-                if (NotesViewModel.Part == null) { return; }
+                if (NotesViewModel.PartId is not Guid partId || info.NoteId == Guid.Empty) { return; }
                 DocManager.Inst.StartUndoGroup("command.pitch.editpoint");
-                DocManager.Inst.ExecuteCmd(new ChangePitchPointShapeCommand(NotesViewModel.Part, info.Note.pitch.data[info.Index], PitchPointShape.l));
+                DocManager.Inst.ExecuteCmd(new ChangePitchPointShapeCommand(partId, info.NoteId, info.Index, PitchPointShape.l));
                 DocManager.Inst.EndUndoGroup();
             });
             PitEaseInCommand = ReactiveCommand.Create<PitchPointHitInfo>(info => {
-                if (NotesViewModel.Part == null) { return; }
+                if (NotesViewModel.PartId is not Guid partId || info.NoteId == Guid.Empty) { return; }
                 DocManager.Inst.StartUndoGroup("command.pitch.editpoint");
-                DocManager.Inst.ExecuteCmd(new ChangePitchPointShapeCommand(NotesViewModel.Part, info.Note.pitch.data[info.Index], PitchPointShape.i));
+                DocManager.Inst.ExecuteCmd(new ChangePitchPointShapeCommand(partId, info.NoteId, info.Index, PitchPointShape.i));
                 DocManager.Inst.EndUndoGroup();
             });
             PitEaseOutCommand = ReactiveCommand.Create<PitchPointHitInfo>(info => {
-                if (NotesViewModel.Part == null) { return; }
+                if (NotesViewModel.PartId is not Guid partId || info.NoteId == Guid.Empty) { return; }
                 DocManager.Inst.StartUndoGroup("command.pitch.editpoint");
-                DocManager.Inst.ExecuteCmd(new ChangePitchPointShapeCommand(NotesViewModel.Part, info.Note.pitch.data[info.Index], PitchPointShape.o));
+                DocManager.Inst.ExecuteCmd(new ChangePitchPointShapeCommand(partId, info.NoteId, info.Index, PitchPointShape.o));
                 DocManager.Inst.EndUndoGroup();
             });
             PitSplineCommand = ReactiveCommand.Create<PitchPointHitInfo>(info => {
-                if (NotesViewModel.Part == null) { return; }
+                if (NotesViewModel.PartId is not Guid partId || info.NoteId == Guid.Empty) { return; }
                 DocManager.Inst.StartUndoGroup("command.pitch.editpoint");
-                DocManager.Inst.ExecuteCmd(new ChangePitchPointShapeCommand(NotesViewModel.Part, info.Note.pitch.data[info.Index], PitchPointShape.sp));
+                DocManager.Inst.ExecuteCmd(new ChangePitchPointShapeCommand(partId, info.NoteId, info.Index, PitchPointShape.sp));
                 DocManager.Inst.EndUndoGroup();
             });
             PitSnapCommand = ReactiveCommand.Create<PitchPointHitInfo>(info => {
-                if (NotesViewModel.Part == null) { return; }
+                if (NotesViewModel.PartId is not Guid partId || info.NoteId == Guid.Empty) { return; }
+                float px = 0, py = 0;
+                if (info.NoteDoc != null && info.NoteDoc.Pitch.Data.Length > 0) {
+                    px = info.NoteDoc.Pitch.Data[0].X;
+                    py = info.NoteDoc.Pitch.Data[0].Y;
+                }
                 DocManager.Inst.StartUndoGroup("command.pitch.editpoint");
-                DocManager.Inst.ExecuteCmd(new SnapPitchPointCommand(NotesViewModel.Part, info.Note));
+                DocManager.Inst.ExecuteCmd(new SnapPitchPointCommand(partId, info.NoteId, px, py));
                 DocManager.Inst.EndUndoGroup();
             });
             PitDelCommand = ReactiveCommand.Create<PitchPointHitInfo>(info => {
-                if (NotesViewModel.Part == null) { return; }
+                if (NotesViewModel.PartId is not Guid partId || info.NoteId == Guid.Empty) { return; }
                 DocManager.Inst.StartUndoGroup("command.pitch.delete");
-                DocManager.Inst.ExecuteCmd(new DeletePitchPointCommand(NotesViewModel.Part, info.Note, info.Index));
+                DocManager.Inst.ExecuteCmd(new DeletePitchPointCommand(partId, info.NoteId, info.Index));
                 DocManager.Inst.EndUndoGroup();
             });
             PitAddCommand = ReactiveCommand.Create<PitchPointHitInfo>(info => {
-                if (NotesViewModel.Part == null) { return; }
+                if (NotesViewModel.PartId is not Guid partId || info.NoteId == Guid.Empty) { return; }
                 DocManager.Inst.StartUndoGroup("command.pitch.add");
-                DocManager.Inst.ExecuteCmd(new AddPitchPointCommand(NotesViewModel.Part, info.Note, new PitchPoint(info.X, info.Y, NotePresets.Default.DefaultPitchShape), info.Index + 1));
+                DocManager.Inst.ExecuteCmd(new AddPitchPointCommand(partId, info.NoteId, new PitchPoint(info.X, info.Y, NotePresets.Default.DefaultPitchShape), info.Index + 1));
                 DocManager.Inst.EndUndoGroup();
             });
 
             legacyPluginCommand = ReactiveCommand.Create<Classic.Plugin>(async plugin => {
-                if (NotesViewModel.Part == null || NotesViewModel.Part.notes.Count == 0) {
+                if (NotesViewModel.PartId is not Guid partId ||
+                    !DocManager.Inst.ProjectDoc.TryGetVoicePart(partId, out var partDoc) ||
+                    partDoc.Notes.Length == 0) {
                     return;
                 }
                 DocManager.Inst.ExecuteCmd(new LoadingNotification(typeof(PianoRoll), true, "legacy plugin"));
-                
+
                 try {
-                    var part = NotesViewModel.Part;
+                    var exportedProject = DocManager.Inst.ExportMutableProject();
+                    var part = exportedProject.parts.FirstOrDefault(p => p.Id == partId) as UVoicePart;
+                    if (part == null || part.notes.Count == 0) {
+                        return;
+                    }
                     UNote? first;
                     UNote? last;
                     if (NotesViewModel.Selection.IsEmpty) {
                         first = part.notes.First();
                         last = part.notes.Last();
                     } else {
-                        first = NotesViewModel.Selection.FirstOrDefault();
-                        last = NotesViewModel.Selection.LastOrDefault();
+                        var firstId = NotesViewModel.Selection.FirstDocOrDefault()?.Id;
+                        var lastId = NotesViewModel.Selection.LastDocOrDefault()?.Id;
+                        first = part.notes.FirstOrDefault(n => n.Id == firstId) ?? part.notes.First();
+                        last = part.notes.FirstOrDefault(n => n.Id == lastId) ?? part.notes.Last();
                     }
                     var runner = PluginRunner.from(PathManager.Inst, DocManager.Inst);
-                    await runner.Execute(NotesViewModel.Project, part, first, last, plugin);
+                    await runner.Execute(exportedProject, part, first, last, plugin,
+                        Ust.CollectPhonemes(DocManager.Inst.ProjectDoc, partId));
 
                 } catch (Exception e) {
                     DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));
@@ -275,14 +291,18 @@ namespace OpenUtau.App.ViewModels {
         public void Redo() => DocManager.Inst.Redo();
         public void Cut() {
             if (CurveViewModel.IsSelected(NotesViewModel.PrimaryKey)) {
-                CurveViewModel.Cut(NotesViewModel.Part!);
+                if (NotesViewModel.PartId is Guid partId) {
+                    CurveViewModel.Cut(partId);
+                }
             } else {
                 NotesViewModel.CutNotes();
             }
         }
         public void Copy() {
             if (CurveViewModel.IsSelected(NotesViewModel.PrimaryKey)) {
-                CurveViewModel.Copy(NotesViewModel.Part!);
+                if (NotesViewModel.PartId is Guid partId) {
+                    CurveViewModel.Copy(partId);
+                }
             } else {
                 NotesViewModel.CopyNotes();
             }
@@ -290,19 +310,19 @@ namespace OpenUtau.App.ViewModels {
         public void Paste() {
             if (DocManager.Inst.NotesClipboard != null && DocManager.Inst.NotesClipboard.Count > 0) {
                 NotesViewModel.PasteNotes();
-            } else if (DocManager.Inst.CurvesClipboard != null && NotesViewModel.Part != null) {
-                var track = NotesViewModel.Project.tracks[NotesViewModel.Part.trackNo];
-                if (track.TryGetExpDescriptor(NotesViewModel.Project, NotesViewModel.PrimaryKey, out var descriptor)) {
-                    CurveViewModel.Paste(NotesViewModel.Part, descriptor);
-                }
+            } else if (DocManager.Inst.CurvesClipboard != null &&
+                NotesViewModel.PartId is Guid partId &&
+                DocManager.Inst.ProjectDoc.TryGetVoicePart(partId, out var partDoc) &&
+                DocManager.Inst.ProjectDoc.TryGetTrackExpression(partDoc.TrackNo, NotesViewModel.PrimaryKey, out var descriptor)) {
+                CurveViewModel.Paste(partId, descriptor);
             }
         }
         public void PastePlain() => NotesViewModel.PastePlainNotes();
         public void Delete() => NotesViewModel.DeleteSelectedNotes();
         public void SelectAll() => NotesViewModel.SelectAllNotes();
 
-        public void MouseoverPhoneme(UPhoneme? phoneme) {
-            MessageBus.Current.SendMessage(new PhonemeMouseoverEvent(phoneme));
+        public void MouseoverPhoneme(Core.WorkGraph.PhonemeDoc? phoneme) {
+            MessageBus.Current.SendMessage(new PhonemeMouseoverEvent(phoneme?.NoteId, phoneme?.PhonemeIndex ?? -1));
         }
 
         #region ICmdSubscriber

@@ -460,7 +460,7 @@
             <CheckBox IsChecked="{Binding RememberVsqx}" Grid.Column="0" Grid.Row="2" VerticalAlignment="Center"/>
             <TextBlock Text=" .vsqx" Grid.Column="1" Grid.Row="2" VerticalAlignment="Center"/>
           </Grid>
-          <Grid IsVisible="{OnPlatform Default=false, Linux=True}" Margin="0,10,0,0">
+          <Grid IsVisible="{Binding CanWayland}" Margin="0,10,0,0">
             <TextBlock Text="{DynamicResource prefs.advanced.wayland}" HorizontalAlignment="Left"/>
             <ToggleSwitch IsChecked="{Binding Wayland}"/>
           </Grid>

@@ -140,6 +140,11 @@
           </Panel>
           <Separator Margin="0"/>
           <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.warningcolor}"/>
+            <ColorPicker Color="{Binding WarningColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Separator Margin="0"/>
+          <Panel>
             <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.whitekeycolorleft}"/>
             <ColorPicker Color="{Binding WhiteKeyColorLeft}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
           </Panel>

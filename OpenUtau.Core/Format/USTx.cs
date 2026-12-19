@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -94,6 +95,40 @@ namespace OpenUtau.Core.Format {
                 DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));
             }
         }
+
+        private static readonly Lazy<ImmutableArray<KeyValuePair<string, Doc.ExpressionDescriptorDoc>>> defaultExpressionDocs =
+            new Lazy<ImmutableArray<KeyValuePair<string, Doc.ExpressionDescriptorDoc>>>(() => {
+                var temp = new UProject();
+                AddDefaultExpressions(temp);
+                return temp.expressions
+                    .Select(kv => new KeyValuePair<string, Doc.ExpressionDescriptorDoc>(
+                        kv.Key, Doc.MutableProjectBridge.FromMutable(kv.Value)))
+                    .ToImmutableArray();
+            });
+
+        public static ImmutableArray<KeyValuePair<string, Doc.ExpressionDescriptorDoc>> MergeDefaultExpressions(
+                IReadOnlyList<Doc.ExpressionDescriptorDoc> descriptors) {
+            var map = new Dictionary<string, Doc.ExpressionDescriptorDoc>(descriptors.Count + 32);
+            var order = new List<string>(descriptors.Count + 32);
+            for (int i = 0; i < descriptors.Count; i++) {
+                var d = descriptors[i];
+                if (!map.ContainsKey(d.Abbr)) {
+                    order.Add(d.Abbr);
+                }
+                map[d.Abbr] = d;
+            }
+            foreach (var kv in defaultExpressionDocs.Value) {
+                if (!map.ContainsKey(kv.Key)) {
+                    order.Add(kv.Key);
+                    map[kv.Key] = kv.Value;
+                }
+            }
+            var builder = ImmutableArray.CreateBuilder<KeyValuePair<string, Doc.ExpressionDescriptorDoc>>(order.Count);
+            for (int i = 0; i < order.Count; i++) {
+                builder.Add(new KeyValuePair<string, Doc.ExpressionDescriptorDoc>(order[i], map[order[i]]));
+            }
+            return builder.MoveToImmutable();
+        }
         private static bool ValidateExpression(UProject project, string flag, string abbr) {
             if (project.expressions.Any(e => e.Value.flag == flag && e.Value.abbr != abbr)) {
                 var oldExp = project.expressions.First(e => e.Value.flag == flag && e.Value.abbr != abbr);
@@ -126,17 +161,7 @@ namespace OpenUtau.Core.Format {
         /// or corrupts existing files.
         /// </summary>
         public static void Save(string filePath, Doc.ProjectDoc doc) {
-            var snapshot = Doc.MutableProjectBridge.ToMutable(doc);
-            snapshot.ustxVersion = kUstxVersion;
-            string? projectDir = Path.GetDirectoryName(string.IsNullOrEmpty(snapshot.FilePath) ? filePath : snapshot.FilePath);
-            if (!string.IsNullOrEmpty(projectDir) && snapshot.waveParts != null) {
-                foreach (var wp in snapshot.waveParts) {
-                    if (!string.IsNullOrEmpty(wp.FilePath)) {
-                        wp.relativePath = Path.GetRelativePath(projectDir, wp.FilePath);
-                    }
-                }
-            }
-            string yaml = Yaml.DefaultSerializer.Serialize(snapshot);
+            string yaml = Serialize(doc, filePath);
             string normalizedPath = Path.GetFullPath(filePath);
             var pathLock = savePathLocks.GetOrAdd(normalizedPath, static _ => new object());
             lock (pathLock) {
@@ -153,6 +178,24 @@ namespace OpenUtau.Core.Format {
                     throw;
                 }
             }
+        }
+
+        /// <summary>
+        /// The <c>.ustx</c> YAML of <paramref name="doc"/>, with wave paths relative to the project's
+        /// folder, or to <paramref name="filePath"/>'s when the project has no file yet.
+        /// </summary>
+        public static string Serialize(Doc.ProjectDoc doc, string filePath) {
+            var snapshot = Doc.MutableProjectBridge.ToMutable(doc);
+            snapshot.ustxVersion = kUstxVersion;
+            string? projectDir = Path.GetDirectoryName(string.IsNullOrEmpty(snapshot.FilePath) ? filePath : snapshot.FilePath);
+            if (!string.IsNullOrEmpty(projectDir) && snapshot.waveParts != null) {
+                foreach (var wp in snapshot.waveParts) {
+                    if (!string.IsNullOrEmpty(wp.FilePath)) {
+                        wp.relativePath = Path.GetRelativePath(projectDir, wp.FilePath);
+                    }
+                }
+            }
+            return Yaml.DefaultSerializer.Serialize(snapshot);
         }
 
         public sealed class SaveProjectWorkUnit : Execution.IWorkUnit<(string FilePath, Doc.ProjectDoc Doc)> {

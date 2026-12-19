@@ -2,7 +2,7 @@ using System;
 using System.Linq;
 using Avalonia;
 using Avalonia.Media;
-using OpenUtau.Core;
+using OpenUtau.Core.Doc;
 
 namespace OpenUtau.App.Controls {
     /// <summary>
@@ -31,6 +31,7 @@ namespace OpenUtau.App.Controls {
         // inputs. It is in device pixels; x = 0 is column cacheStart.
         private int cacheStart;
         private int cacheEnd;
+        private TimeAxisDoc? cacheTimeAxis;
         private object? cacheKey;
         private double cacheOrigin;
         private double cachePixelsPerTick;
@@ -45,14 +46,15 @@ namespace OpenUtau.App.Controls {
         /// </summary>
         /// <param name="key">Anything else the audio depends on, compared with Equals.</param>
         /// <param name="lanes">Bands stacked top to bottom in device pixels, one per lane of audio.</param>
-        public void Update(TimeAxis timeAxis, object key, double origin, double pixelsPerTick,
+        public void Update(TimeAxisDoc timeAxis, object key, double origin, double pixelsPerTick,
                 (double y, double height)[] lanes, int visibleStart, int visibleEnd,
                 int minColumn, int maxColumn, Fill fill) {
             if (pixelsPerTick != cachePixelsPerTick) {
                 // Zooming rebuilds every frame, so build only what is visible; the
                 // first scroll afterwards builds the margins.
                 Build(timeAxis, key, origin, pixelsPerTick, lanes, visibleStart, visibleEnd, fill);
-            } else if (!cacheValid || geometry == null || !Equals(key, cacheKey) || origin != cacheOrigin ||
+            } else if (!cacheValid || geometry == null || !ReferenceEquals(timeAxis, cacheTimeAxis) ||
+                !Equals(key, cacheKey) || origin != cacheOrigin ||
                 !lanes.SequenceEqual(cacheLanes) || visibleStart < cacheStart || visibleEnd > cacheEnd) {
                 // Half a view of margin on each side, so scrolling rarely rebuilds.
                 int margin = (visibleEnd - visibleStart) / 2;
@@ -79,8 +81,9 @@ namespace OpenUtau.App.Controls {
             }
         }
 
-        private void Build(TimeAxis timeAxis, object key, double origin, double pixelsPerTick,
+        private void Build(TimeAxisDoc timeAxis, object key, double origin, double pixelsPerTick,
                 (double y, double height)[] lanes, int start, int end, Fill fill) {
+            cacheTimeAxis = timeAxis;
             cacheKey = key;
             cacheOrigin = origin;
             cachePixelsPerTick = pixelsPerTick;

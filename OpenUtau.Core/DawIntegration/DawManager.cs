@@ -355,7 +355,7 @@ namespace OpenUtau.Core.DawIntegration {
         /// The project being synced. Defaults to the open document; injectable so tests can drive
         /// a hand-built project without standing up <see cref="DocManager"/>'s UI thread.
         /// </summary>
-        public Func<UProject> ProjectSource { get; set; } = () => DocManager.Inst.Project;
+        public Func<UProject> ProjectSource { get; set; } = () => DocManager.Inst.ExportMutableProject();
 
         public DawTransportOptions TransportOptions { get; set; } = DawTransportOptions.Default;
 
@@ -436,8 +436,8 @@ namespace OpenUtau.Core.DawIntegration {
         /// so tests can observe what is published.
         /// </summary>
         public Action<UCommand> PublishCommand { get; set; } = cmd => {
-            if (DocManager.Inst.MainScheduler != null) {
-                DocManager.Inst.ExecuteCmd(cmd);
+            if (DocManager.Inst.HasUiHost) {
+                DocManager.Inst.Post(cmd);
             }
         };
 
@@ -676,15 +676,10 @@ namespace OpenUtau.Core.DawIntegration {
         }
 
         /// <summary>
-        /// Runs work on the document thread. <see cref="DocManager.MainScheduler"/> is null until
-        /// the UI calls <c>Initialize</c>, which is the case in tests; then the work runs inline.
+        /// Runs work on the UI/document lane (inline in headless tests).
         /// </summary>
         private Task<T> OnDocumentThreadAsync<T>(Func<T> work) {
-            var docScheduler = DocManager.Inst.MainScheduler;
-            if (docScheduler == null) {
-                return Task.FromResult(work());
-            }
-            return Task.Factory.StartNew(work, CancellationToken.None, TaskCreationOptions.None, docScheduler);
+            return Execution.AppSession.Current.Lanes.Ui.RunAsync(work).AsTask();
         }
 
         private void Subscribe() {
@@ -769,7 +764,7 @@ namespace OpenUtau.Core.DawIntegration {
             // it serialized its init baseline at, to catch edits it would otherwise miss. This
             // stream is only subscribed while some connection is live, so an edit made during
             // the very first handshake is not counted; it reaches the plugin with the next edit.
-            if (cmd is not UNotification || cmd is LoadProjectNotification) {
+            if (cmd is not UNotification || cmd is LoadProjectNotification || cmd is ValidateProjectNotification) {
                 Interlocked.Increment(ref documentEdits);
             }
             if (cmd is SaveProjectNotification || cmd is LoadProjectNotification) {
@@ -800,6 +795,11 @@ namespace OpenUtau.Core.DawIntegration {
                     // Saving for the first time is what turns an unsaved project syncable, and
                     // the file name is what the plugins' info windows show.
                     scheduler.Touch(DawSyncKind.ProjectInfo, now);
+                    break;
+                case ValidateProjectNotification:
+                    scheduler.Touch(DawSyncKind.Tracks, now);
+                    scheduler.Touch(DawSyncKind.Ustx, now);
+                    scheduler.Touch(DawSyncKind.PartLayout, now);
                     break;
                 case UNotification:
                     // Transient UI state — play position, selection, progress. Not project data.
@@ -1014,7 +1014,7 @@ namespace OpenUtau.Core.DawIntegration {
         /// tests can observe it.
         /// </summary>
         public Func<bool> MarkTrackIdsUnsaved { get; set; } = () => {
-            if (DocManager.Inst.MainScheduler == null || DocManager.Inst.Recovered) {
+            if (!DocManager.Inst.HasUiHost || DocManager.Inst.Recovered) {
                 return false;
             }
             DocManager.Inst.Recovered = true;
@@ -1071,7 +1071,9 @@ namespace OpenUtau.Core.DawIntegration {
                     await OnDocumentThreadAsync(() => {
                         // Skipped if a save or another project came in between: the file read
                         // may predate the save, and a save clears the mark it would set again.
-                        if (ReferenceEquals(ProjectSource(), project) && project.FilePath == filePath
+                        // The source builds a new UProject per call, so compare which project it is.
+                        var current = ProjectSource();
+                        if (current.Id == project.Id && current.FilePath == filePath
                             && Interlocked.Read(ref documentSaves) == saves
                             && MarkTrackIdsUnsaved()) {
                             PublishCommand(new DawTrackIdsUnsavedNotification());

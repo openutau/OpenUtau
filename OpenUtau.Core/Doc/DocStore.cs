@@ -37,6 +37,22 @@ namespace OpenUtau.Core.Doc {
         public long Version => Current.Version;
 
         /// <summary>
+        /// Returns the current published <see cref="ProjectDoc"/> if it corresponds to
+        /// <paramref name="project"/> (active in <see cref="DocManager"/> with matching id).
+        /// </summary>
+        public bool TryGetForProject(UProject? project, out ProjectDoc doc) {
+            if (project != null) {
+                var currentDoc = Doc;
+                if (currentDoc.Id == project.Id) {
+                    doc = currentDoc;
+                    return true;
+                }
+            }
+            doc = null!;
+            return false;
+        }
+
+        /// <summary>
         /// Publishes a new immutable <see cref="ProjectDoc"/> snapshot, bumps the session's
         /// monotonic <see cref="ProjectSession.StateVersion"/>, and notifies subscribers.
         /// </summary>
@@ -47,17 +63,6 @@ namespace OpenUtau.Core.Doc {
             Volatile.Write(ref current, published);
             session.EmitStateChanged(version);
             return published;
-        }
-
-        /// <summary>
-        /// Incrementally projects a mutable <see cref="UProject"/> against the previous
-        /// snapshot (reusing unchanged subtrees) and publishes it.
-        /// </summary>
-        public PublishedDoc PublishFromMutable(UProject project) {
-            ArgumentNullException.ThrowIfNull(project);
-            var prev = Volatile.Read(ref current);
-            var nextDoc = MutableProjectBridge.FromMutable(project, prev.Doc);
-            return Publish(nextDoc);
         }
     }
 }
