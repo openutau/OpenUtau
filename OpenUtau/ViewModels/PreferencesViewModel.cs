@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -42,7 +42,6 @@ namespace OpenUtau.App.ViewModels {
 
         private static string getDisplayName(string value) {
             string key = value switch {
-                "Auto" => "prefs.rendering.onnxrunner.auto",
                 "DirectML" => "prefs.rendering.onnxrunner.directml",
                 "CUDA" => "prefs.rendering.onnxrunner.cuda",
                 "CPU" => "prefs.rendering.onnxrunner.cpu",
@@ -255,7 +254,7 @@ namespace OpenUtau.App.ViewModels {
                         : null))
                 .ToList();
             string selectedRunner = string.IsNullOrEmpty(Preferences.Default.OnnxRunner)
-                ? (OS.IsWindows() ? "Auto" : runnerValues[0])
+                ? (OS.IsWindows() ? "CUDA" : runnerValues[0])
                 : Preferences.Default.OnnxRunner;
             OnnxRunner = OnnxRunnerOptions.FirstOrDefault(option => option.Value == selectedRunner)
                 ?? OnnxRunnerOptions[0];
@@ -327,8 +326,7 @@ namespace OpenUtau.App.ViewModels {
                 .Select(n => n > SafeMaxThreadCount)
                 .ToProperty(this, vm => vm.HighThreads, out highThreads);
             this.WhenAnyValue(vm => vm.OnnxRunner)
-                .Select(runner => runner?.Value == "Auto"
-                    || runner?.Value == "DirectML"
+                .Select(runner => runner?.Value == "DirectML"
                     || runner?.Value == "CUDA"
                     || runner?.Value == "WebGPU")
                 .ToProperty(this, vm => vm.ShowOnnxGpu, out showOnnxGpu);

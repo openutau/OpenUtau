@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -123,7 +123,7 @@ namespace OpenUtau.Core.Util {
                     if (Default.DefaultRenderer == "Classic") Default.DefaultRenderer = Renderers.CLASSIC;
                     if (!Renderers.getRendererOptions().Contains(Default.DefaultRenderer)) Default.DefaultRenderer = string.Empty;
 #if ONNXRUNTIME_CUDA
-                    if (!new[] { "Auto", "CUDA", "CPU" }.Contains(Default.OnnxRunner)) Default.OnnxRunner = "Auto";
+                    if (!new[] { "CUDA", "CPU" }.Contains(Default.OnnxRunner)) Default.OnnxRunner = string.Empty;
 #else
                     if (!Onnx.getRunnerOptions().Contains(Default.OnnxRunner)) Default.OnnxRunner = string.Empty;
 #endif
@@ -199,7 +199,7 @@ namespace OpenUtau.Core.Util {
             public int NumRenderThreads = 2;
             public string DefaultRenderer = string.Empty;
             public int WorldlineR = 0;
-            public string OnnxRunner = "Auto";
+            public string OnnxRunner = string.Empty;
             public int OnnxGpu = 0;
             public float MergePhrasesSec = 0;
             /// <summary>
