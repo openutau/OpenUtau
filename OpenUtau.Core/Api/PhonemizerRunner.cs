@@ -89,6 +89,10 @@ namespace OpenUtau.Api {
                     setupTrack = tracks[request.trackNo];
                 }
             }
+            if (setupTrack != null) {
+                // The track's phonemizer is the one phonemizing it.
+                setupTrack.Phonemizer = trackPhonemizer;
+            }
             try {
                 foreach (var p in phonemizers) {
                     p.SetUpException = null;

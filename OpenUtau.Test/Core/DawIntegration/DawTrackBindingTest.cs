@@ -84,6 +84,24 @@ namespace OpenUtau.Core.DawIntegration {
         }
 
         [Fact]
+        public void SerializedProjectKeepsTrackPhonemizerAndVoiceColors() {
+            // Built from the document, as ExportMutableProject builds it: no phonemizer is loaded on its tracks.
+            var doc = Doc.MutableProjectBridge.FromMutable(project);
+            doc = doc with {
+                Tracks = doc.Tracks.SetItem(0, doc.Tracks[0] with {
+                    PhonemizerName = "OpenUtau.Plugin.Builtin.JapaneseVCVPhonemizer",
+                    VoiceColorNames = System.Collections.Immutable.ImmutableArray.Create("soft", "power"),
+                }),
+            };
+            var exported = Doc.MutableProjectBridge.ToMutable(doc);
+
+            var reloaded = Yaml.DefaultDeserializer.Deserialize<UProject>(DawUstx.Serialize(exported));
+
+            Assert.Equal("OpenUtau.Plugin.Builtin.JapaneseVCVPhonemizer", reloaded.tracks[0].phonemizer);
+            Assert.Equal(new[] { "soft", "power" }, reloaded.tracks[0].VoiceColorNames);
+        }
+
+        [Fact]
         public async Task TracksCarryTheirIds() {
             var connected = await ConnectAsync();
 

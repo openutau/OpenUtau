@@ -282,9 +282,11 @@ namespace OpenUtau.Classic {
             return float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
         }
 
-        public static void SavePart(UProject project, UVoicePart part, string filePath) {
+        /// <param name="phonemes">The notes' phoneme data from <see cref="CollectPhonemes"/>; null reads <c>part.phonemes</c>.</param>
+        public static void SavePart(UProject project, UVoicePart part, string filePath,
+                IReadOnlyDictionary<Guid, UstPhonemeInfo>? phonemes = null) {
             var track = project.tracks[part.trackNo];
-            var ustNotes = NotesToUstNotes(project, track, part, part.notes);
+            var ustNotes = NotesToUstNotes(project, track, part, part.notes, phonemes);
             using (var writer = new StreamWriter(filePath, false, ShiftJIS)) {
                 WriteHeader(project, part, writer);
                 for (var i = 0; i < ustNotes.Count; i++) {
@@ -295,7 +297,8 @@ namespace OpenUtau.Classic {
             }
         }
 
-        static List<UstNote> NotesToUstNotes(UProject project, UTrack track, UVoicePart part, IEnumerable<UNote> notes) {
+        static List<UstNote> NotesToUstNotes(UProject project, UTrack track, UVoicePart part, IEnumerable<UNote> notes,
+                IReadOnlyDictionary<Guid, UstPhonemeInfo>? phonemes) {
             var ustNotes = new List<UstNote>();
             var position = 0;
             foreach (var note in notes) {
@@ -310,7 +313,7 @@ namespace OpenUtau.Classic {
                         noteNum = 60,
                     });
                 }
-                ustNotes.Add(new UstNote(project, track, part, note));
+                ustNotes.Add(new UstNote(project, track, part, note, phonemes));
                 position = note.End;
             }
             // Insert tempo changes.
@@ -343,8 +346,17 @@ namespace OpenUtau.Classic {
             return ustNotes;
         }
 
-        public static List<UNote> WritePlugin(UProject project, UVoicePart part, UNote first, UNote last, string filePath, string encoding = "shift_jis") {
-            var prev = first.Prev;
+        /// <param name="phonemes">The notes' phoneme data from <see cref="CollectPhonemes"/>; null reads <c>part.phonemes</c>.</param>
+        public static List<UNote> WritePlugin(UProject project, UVoicePart part, UNote first, UNote last, string filePath, string encoding = "shift_jis",
+                IReadOnlyDictionary<Guid, UstPhonemeInfo>? phonemes = null) {
+            // Neighbours from the part's sorted notes: Prev and Next are only set on a validated part.
+            var ordered = part.notes.ToList();
+            int firstIndex = ordered.IndexOf(first);
+            int lastIndex = ordered.IndexOf(last);
+            if (firstIndex < 0 || lastIndex < firstIndex) {
+                throw new ArgumentException("The first and last notes must be notes of the part, in order.");
+            }
+            var prev = firstIndex > 0 ? ordered[firstIndex - 1] : null;
             if (prev == null) {
                 if (first.position > 0) {
                     prev = UNote.Create();
@@ -358,7 +370,7 @@ namespace OpenUtau.Classic {
                 prev.lyric = "R";
                 prev.tone = 60;
             }
-            var next = last.Next;
+            var next = lastIndex + 1 < ordered.Count ? ordered[lastIndex + 1] : null;
             if (next != null && next.position > last.End) {
                 next = UNote.Create();
                 next.duration = next.position - last.End;
@@ -372,14 +384,13 @@ namespace OpenUtau.Classic {
                 var position = 0;
                 if (prev != null) {
                     writer.WriteLine($"[#PREV]");
-                    WriteNoteBody(project, track, part, prev, writer);
+                    WriteNoteBody(project, track, part, prev, writer, phonemes);
                     position = prev.End;
                 }
-                var note = first;
-                while (note != last.Next) {
+                for (int i = firstIndex; i <= lastIndex; i++) {
+                    var note = ordered[i];
                     if (note.position < position) {
                         //Ignore current note if it is overlapped with previous note
-                        note = note.Next;
                         continue;
                     }
                     if (note.position > position) {
@@ -391,17 +402,16 @@ namespace OpenUtau.Classic {
                         spacer.lyric = "R";
                         spacer.tone = 60;
                         sequence.Add(spacer);
-                        WriteNoteBody(project, track, part, spacer, writer);
+                        WriteNoteBody(project, track, part, spacer, writer, phonemes);
                     }
                     writer.WriteLine($"[#{sequence.Count:D4}]");
-                    WriteNoteBody(project, track, part, note, writer, forPlugin: true);
+                    WriteNoteBody(project, track, part, note, writer, phonemes, forPlugin: true);
                     position = note.End;
                     sequence.Add(note);
-                    note = note.Next;
                 }
                 if (next != null) {
                     writer.WriteLine($"[#NEXT]");
-                    WriteNoteBody(project, track, part, next, writer);
+                    WriteNoteBody(project, track, part, next, writer, phonemes);
                 }
             }
             return sequence;
@@ -426,9 +436,53 @@ namespace OpenUtau.Classic {
             writer.WriteLine("[#TRACKEND]");
         }
 
-        static void WriteNoteBody(UProject project, UTrack track, UVoicePart part, UNote note, StreamWriter writer, bool forPlugin = false) {
-            var ustNote = new UstNote(project, track, part, note);
+        static void WriteNoteBody(UProject project, UTrack track, UVoicePart part, UNote note, StreamWriter writer,
+                IReadOnlyDictionary<Guid, UstPhonemeInfo>? phonemes, bool forPlugin = false) {
+            var ustNote = new UstNote(project, track, part, note, phonemes);
             ustNote.Write(writer, forPlugin);
+        }
+
+        /// <summary>
+        /// What each note of a voice part takes into a UST from its first phoneme — velocity,
+        /// intensity, modulation, resampler flags, the oto's file and alias — read from the phonemes
+        /// the work graph holds for the part. Notes without phonemes yet are left out.
+        /// </summary>
+        public static IReadOnlyDictionary<Guid, UstPhonemeInfo> CollectPhonemes(Core.Doc.ProjectDoc doc, Guid partId) {
+            var result = new Dictionary<Guid, UstPhonemeInfo>();
+            var workGraph = Core.Execution.AppSession.Current.WorkGraph;
+            if (!doc.TryGetVoicePart(partId, out var part) ||
+                doc.GetTrackByNo(part.TrackNo) is not { } track ||
+                !workGraph.TryGetLivePhonemes(partId, out var live)) {
+                return result;
+            }
+            var layout = workGraph.GetOrBuildNoteLayout(doc, partId);
+            // The project's expressions, with the track's own replacing theirs, as for rendering.
+            var flagExpressions = new List<Core.Doc.ExpressionDescriptorDoc>();
+            var trackAbbrs = new HashSet<string>(track.TrackExpressions.Select(e => e.Abbr));
+            foreach (var kv in doc.Expressions) {
+                if (!trackAbbrs.Contains(kv.Value.Abbr)) {
+                    flagExpressions.Add(kv.Value);
+                }
+            }
+            flagExpressions.AddRange(track.TrackExpressions);
+            var singer = string.IsNullOrEmpty(track.SingerId) ? null : SingerManager.Inst.GetSinger(track.SingerId);
+            foreach (var phoneme in live.Phonemes) {
+                if (result.ContainsKey(phoneme.NoteId)) {
+                    continue;
+                }
+                float Exp(string abbr) => phoneme.GetExpression(doc, track, part, layout, abbr).Value;
+                string? fileName = null;
+                string? alias = null;
+                if (phoneme.Oto != null && !string.IsNullOrEmpty(phoneme.Oto.File) && singer != null) {
+                    fileName = Path.GetRelativePath(singer.Location, phoneme.Oto.File);
+                    alias = phoneme.Oto.Alias;
+                }
+                result[phoneme.NoteId] = new UstPhonemeInfo(
+                    (int)Exp(Ustx.VEL), (int)Exp(Ustx.VOL), (int)Exp(Ustx.MOD),
+                    UstNote.FlagsToString(UPhoneme.BuildResamplerFlags(flagExpressions, Exp)),
+                    fileName, alias);
+            }
+            return result;
         }
 
         public static (List<UNote>, List<UNote>) ParsePlugin(

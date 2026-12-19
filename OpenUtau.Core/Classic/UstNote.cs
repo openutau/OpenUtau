@@ -8,6 +8,10 @@ using OpenUtau.Core.Format;
 using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.Classic {
+    /// <summary>What a UST note takes from the first phoneme of its note.</summary>
+    public sealed record UstPhonemeInfo(
+        int Velocity, int Intensity, int Modulation, string Flags, string? FileName, string? Alias);
+
     class UstNote {
         public string lyric;
         public int position;
@@ -26,11 +30,31 @@ namespace OpenUtau.Classic {
 
         public UstNote() { }
 
-        public UstNote(UProject project, UTrack track, UVoicePart part, UNote note) {
+        /// <param name="phonemes">
+        /// The phoneme data of the part's notes by note id, from <see cref="Ust.CollectPhonemes"/>.
+        /// Null reads the part's own validated phonemes instead.
+        /// </param>
+        public UstNote(UProject project, UTrack track, UVoicePart part, UNote note,
+                IReadOnlyDictionary<Guid, UstPhonemeInfo>? phonemes = null) {
             lyric = note.lyric;
             position = note.position;
             duration = note.duration;
             noteNum = note.tone;
+            if (phonemes != null) {
+                if (phonemes.TryGetValue(note.Id, out var info)) {
+                    velocity = info.Velocity;
+                    intensity = info.Intensity;
+                    modulation = info.Modulation;
+                    flags = info.Flags;
+                    if (info.FileName != null) {
+                        filename = info.FileName;
+                        alias = info.Alias;
+                    }
+                }
+                pitch = note.pitch.Clone();
+                vibrato = note.vibrato.Clone();
+                return;
+            }
             var phoneme = part.phonemes.FirstOrDefault(p => p.Parent == note);
             if (phoneme != null) {
                 velocity = (int)phoneme.GetExpression(project, track, Ustx.VEL).Item1;
@@ -142,7 +166,7 @@ namespace OpenUtau.Classic {
             }
         }
 
-        string FlagsToString(Tuple<string, int?, string>[] flags) {
+        internal static string FlagsToString(Tuple<string, int?, string>[] flags) {
             var builder = new StringBuilder();
             foreach (var flag in flags) {
                 builder.Append(flag.Item1);

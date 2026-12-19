@@ -94,8 +94,12 @@ namespace OpenUtau.Core.Ustx {
                 }
             }
         }
-        [YamlIgnore] public Phonemizer Phonemizer { get; set; } = PhonemizerFactory.Get(typeof(DefaultPhonemizer)).Create();
-        [YamlIgnore] public string PhonemizerTag => Phonemizer.Tag;
+        /// <summary>
+        /// The loaded phonemizer, set by <see cref="AfterLoad"/>. Null on a track built from the
+        /// document, where <see cref="phonemizer"/> names the phonemizer.
+        /// </summary>
+        [YamlIgnore] public Phonemizer? Phonemizer { get; set; }
+        [YamlIgnore] public string? PhonemizerTag => Phonemizer?.Tag;
         [YamlIgnore] public int TrackNo { set; get; }
         public string TrackName { get; set; } = "New Track";
         public string TrackColor { get; set; } = "Blue";
@@ -215,7 +219,7 @@ namespace OpenUtau.Core.Ustx {
 
         public void BeforeSave() {
             singer = Singer?.Id;
-            phonemizer = Phonemizer.Id;
+            phonemizer = Phonemizer?.Id ?? phonemizer;
             if (Singer != null && Singer.Found && VoiceColorExp != null && VoiceColorExp.options.Length > 0) {
                 VoiceColorNames = VoiceColorExp.options.ToArray();
             } else {

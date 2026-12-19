@@ -116,8 +116,8 @@ CacheDir={cacheDir}
 Mode2=True
 [#PREV]
 Length=10
-Lyric=R
-NoteNum=60
+Lyric=a
+NoteNum=0
 PreUtterance=
 [#0000]
 Length=20
@@ -244,6 +244,24 @@ PreUtterance=
         public async Task ExecuteTest(ExecuteArgument given, Action<StreamWriter, string> when, Action<ReplaceNoteEventArgs> then, Action<PluginErrorEventArgs> error) {
             await new PluginRunner(PathManager.Inst, then, error)
                 .Execute(given.Project, given.Part, given.First, given.Last, new PluginStub(when));
+        }
+
+        [Fact]
+        public void WritePluginTakesPhonemeDataFromTheDocument() {
+            var given = ExecuteTestData.BasicUProject();
+            var phonemes = new Dictionary<Guid, UstPhonemeInfo> {
+                [given.First.Id] = new UstPhonemeInfo(11, 22, 33, "g5", null, null),
+            };
+            var file = Path.Combine(PathManager.Inst.CachePath, $"{Guid.NewGuid():N}.tmp");
+            try {
+                Ust.WritePlugin(given.Project, given.Part, given.First, given.Last, file, phonemes: phonemes);
+                var text = File.ReadAllText(file, Encoding.GetEncoding("shift_jis")).Replace("\r\n", "\n");
+                Assert.Contains("Lyric=ka\nNoteNum=0\nPreUtterance=\nVelocity=11\nIntensity=22\nModulation=33\nFlags=g5\n", text);
+                // The part's own phonemes are not read: they are only set on a validated part.
+                Assert.DoesNotContain("Velocity=40", text);
+            } finally {
+                File.Delete(file);
+            }
         }
 
         [Fact]
