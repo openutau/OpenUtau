@@ -135,7 +135,20 @@ namespace OpenUtau.Core {
         public List<UPart>? PartsClipboard { get; set; }
         public List<UNote>? NotesClipboard { get; set; }
         public CurveSelection? CurvesClipboard { get; set; }
+        /// <summary>
+        /// The batch edits the note menu offers on top of the in-tree ones: those from the plugin
+        /// folder, and those a package declared in its manifest.
+        /// </summary>
         public List<Type> ExternalBatchEditTypes { get; private set; } = new List<Type>();
+
+        const string kBuiltinAssembly = "OpenUtau.Plugin.Builtin.dll";
+        readonly List<Type> pluginFolderBatchEdits = new List<Type>();
+
+        /// <summary>
+        /// Batch edits per installed package, so <see cref="ClearPackagePlugins"/> can take one away
+        /// without reloading the rest.
+        /// </summary>
+        readonly Dictionary<string, List<Type>> packageBatchEdits = new Dictionary<string, List<Type>>(StringComparer.Ordinal);
 
         public void Initialize(Thread mainThread, Action<Action>? postToUi = null) {
             AppDomain.CurrentDomain.UnhandledException += new UnhandledExceptionEventHandler((sender, args) => {
@@ -164,49 +177,21 @@ namespace OpenUtau.Core {
         }
 
         public void SearchAllPlugins() {
-            const string kBuiltin = "OpenUtau.Plugin.Builtin.dll";
             var stopWatch = Stopwatch.StartNew();
             var files = new List<string>();
             try {
-                files.Add(Path.Combine(Path.GetDirectoryName(AppContext.BaseDirectory), kBuiltin));
+                files.Add(Path.Combine(Path.GetDirectoryName(AppContext.BaseDirectory), kBuiltinAssembly));
                 Directory.CreateDirectory(PathManager.Inst.PluginsPath);
-                string oldBuiltin = Path.Combine(PathManager.Inst.PluginsPath, kBuiltin);
+                string oldBuiltin = Path.Combine(PathManager.Inst.PluginsPath, kBuiltinAssembly);
                 if (File.Exists(oldBuiltin)) {
                     File.Delete(oldBuiltin);
                 }
-                // Packages may ship plugin assemblies too, and then installing a package is enough:
-                // the same scan, the same menu, the same rules. See PluginSources.
-                foreach (var directory in PluginSources.Directories(
-                             PathManager.Inst.PluginsPath, PathManager.Inst.DependencyPath)) {
-                    files.AddRange(PluginSources.Assemblies(directory));
-                }
+                files.AddRange(PluginFiles(PathManager.Inst.PluginsPath));
             } catch (Exception e) {
                 Log.Error(e, "Failed to search plugins.");
             }
             foreach (var file in files) {
-                Assembly assembly;
-                try {
-                    if (!LibraryLoader.IsManagedAssembly(file)) {
-                        Log.Information($"Skipping {file}");
-                        continue;
-                    }
-                    assembly = Assembly.LoadFile(file);
-                    foreach (var type in assembly.GetExportedTypes()) {
-                        if (!type.IsAbstract && type.IsSubclassOf(typeof(Phonemizer))) {
-                            PhonemizerFactory.Get(type);
-                        }
-                        if (Path.GetFileName(file) != kBuiltin
-                            && typeof(BatchEdit).IsAssignableFrom(type)
-                            && !type.IsInterface
-                            && !type.IsAbstract
-                            && type.GetConstructor(Type.EmptyTypes) != null) {
-                            ExternalBatchEditTypes.Add(type);
-                        }
-                    }
-                } catch (Exception e) {
-                    Log.Warning(e, $"Failed to load {file}.");
-                    continue;
-                }
+                LoadPluginAssembly(file);
             }
             foreach (var type in GetType().Assembly.GetExportedTypes()) {
                 if (!type.IsAbstract && type.IsSubclassOf(typeof(Phonemizer))) {
@@ -221,6 +206,83 @@ namespace OpenUtau.Core {
             PhonemizerFactory.BuildList();
             stopWatch.Stop();
             Log.Information($"Search all plugins: {stopWatch.Elapsed}");
+        }
+
+        /// <summary>
+        /// Registers what one plugin assembly exports, the same way whether it sits in the plugin
+        /// folder or arrives through a package entry point.
+        /// </summary>
+        /// <param name="file">The assembly to load.</param>
+        /// <param name="packageId">
+        /// The package that ships the assembly, when it comes from an entry point instead of the
+        /// plugin folder. Package batch edits are remembered per package.
+        /// </param>
+        public void LoadPluginAssembly(string file, string? packageId = null) {
+            try {
+                var isBuiltin = Path.GetFileName(file) == kBuiltinAssembly;
+                var contents = PluginDll.Inspect(file, isBuiltin);
+                if (contents.PhonemizerTypes.Count == 0 && contents.BatchEditTypes.Count == 0) {
+                    Log.Information($"Skipping {file}");
+                    return;
+                }
+                foreach (var type in contents.PhonemizerTypes) {
+                    PhonemizerFactory.Get(type);
+                }
+                if (contents.BatchEditTypes.Count > 0) {
+                    if (packageId == null) {
+                        pluginFolderBatchEdits.AddRange(contents.BatchEditTypes);
+                    } else {
+                        if (!packageBatchEdits.TryGetValue(packageId, out var types)) {
+                            types = new List<Type>();
+                            packageBatchEdits[packageId] = types;
+                        }
+                        types.AddRange(contents.BatchEditTypes);
+                    }
+                    RebuildExternalBatchEditTypes();
+                }
+            } catch (Exception e) {
+                Log.Warning(e, $"Failed to load {file}.");
+            }
+        }
+
+        /// <summary>
+        /// Forgets the batch edits of installed packages, before their entry points are loaded again.
+        /// Called at the same point as <see cref="CustomTheme.ClearPackageThemes"/>, so uninstalling
+        /// a package also takes its menu items away. Phonemizers of a package are not forgotten,
+        /// because a loaded assembly cannot be unloaded anyway.
+        /// </summary>
+        public void ClearPackagePlugins() {
+            if (packageBatchEdits.Count == 0) {
+                return;
+            }
+            packageBatchEdits.Clear();
+            RebuildExternalBatchEditTypes();
+        }
+
+        void RebuildExternalBatchEditTypes() {
+            var types = new List<Type>(pluginFolderBatchEdits);
+            foreach (var typesOfPackage in packageBatchEdits.Values) {
+                types.AddRange(typesOfPackage);
+            }
+            ExternalBatchEditTypes = types;
+        }
+
+        /// <summary>
+        /// The assemblies under a plugin folder, depth first, skipping any folder that declares itself
+        /// a plugin root with a plugin.txt.
+        /// </summary>
+        static IEnumerable<string> PluginFiles(string root) {
+            if (File.Exists(Path.Combine(root, "plugin.txt"))) {
+                yield break;
+            }
+            foreach (var file in Directory.EnumerateFiles(root, "*.dll", SearchOption.TopDirectoryOnly)) {
+                yield return file;
+            }
+            foreach (var directory in Directory.EnumerateDirectories(root, "*", SearchOption.TopDirectoryOnly)) {
+                foreach (var file in PluginFiles(directory)) {
+                    yield return file;
+                }
+            }
         }
 
         /// <summary>
