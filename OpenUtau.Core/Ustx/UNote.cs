@@ -274,19 +274,6 @@ namespace OpenUtau.Core.Ustx {
             };
         }
     }
-    public class ChangeNotePhonemizerCommand : NoteCommand {
-        public readonly string? newOverride;
-        public readonly UNote _note;
-
-        public ChangeNotePhonemizerCommand(UVoicePart part, UNote note, string? newOverride) : base(part, note) {
-            this._note = note;
-            this.newOverride = newOverride;
-        }
-        public override string ToString() => "Change note phonemizer";
-        public override Doc.ProjectDoc Reduce(Doc.ProjectDoc doc) =>
-            Doc.ProjectDocReducers.UpdateNote(doc, Part.Id, _note.Id,
-                n => n.PhonemizerOverride == newOverride ? n : n with { PhonemizerOverride = newOverride });
-    }
     public class UVibrato {
         // Vibrato percentage of note length.
         float _length;
