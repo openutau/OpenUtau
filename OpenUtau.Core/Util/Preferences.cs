@@ -183,7 +183,7 @@ namespace OpenUtau.Core.Util {
             public int PlaybackDeviceNumber;
             public int? PlaybackDeviceIndex;
             public string MidiDevice = string.Empty;
-            public int MidiStepInterval = 300;
+            public int MidiStepInterval = 250;
             public bool ShowPrefs = true;
             public bool ShowTips = true;
             public string ThemeName = "Light";

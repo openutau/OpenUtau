@@ -1,10 +1,11 @@
 ﻿using System;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using NAudio.Midi;
 using OpenUtau.Core;
-using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Util;
 using ReactiveUI;
 using ReactiveUI.Primitives;
@@ -16,7 +17,7 @@ namespace OpenUtau.App.ViewModels {
     public partial class MidiInViewModel : ViewModelBase, ICmdSubscriber {
         private static MidiIn? midiIn;
         private NotesViewModel notesViewModel;
-        private UVoicePart? part => notesViewModel.Part;
+        private VoicePartDoc? part => notesViewModel.PartId is Guid id && DocManager.Inst.ProjectDoc.TryGetVoicePart(id, out var vp) ? vp : null;
 
         [Reactive] public partial bool RecReady { get; set; } = false;
         [Reactive] public partial int MidiDeviceNum { get; set; } = -1;
@@ -24,7 +25,8 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial int ExpandIntervalMs { get; set; } = Preferences.Default.MidiStepInterval;
 
         private int activeTone = 0;
-        private UNote? recordingNote;
+        private Guid? recordingNoteId;
+        private NoteDoc? recordingNote => part?.Notes.FirstOrDefault(n => n.Id == recordingNoteId);
         private CancellationTokenSource? _noteExpandCts;
         private bool viewUpdating = true;
 
@@ -178,20 +180,20 @@ namespace OpenUtau.App.ViewModels {
             if (!RecReady) return;
 
             var playhead = DocManager.Inst.playPosTick;
-            if (playhead < part.position || part.End <= playhead) {
+            if (playhead < part.Position || part.End <= playhead) {
                 DocManager.Inst.ExecuteCmd(new ToastNotification("Pianoroll", "Playhead is not within the range of the part.", "pianoroll.midi.outofrange"));
                 return;
             }
-            playhead = playhead - part.position;
-            var project = DocManager.Inst.Project;
+            playhead = playhead - part.Position;
+            var project = DocManager.Inst.ProjectDoc;
             var SnapDiv = notesViewModel.SnapDiv;
-            int snapUnit = project.resolution * 4 / SnapDiv;
+            int snapUnit = project.Resolution * 4 / SnapDiv;
 
             if (PlaybackManager.Inst.PlayingMaster) {
                 // MIDI Recording
                 int snappedTick = (int)Math.Round((double)playhead / snapUnit) * snapUnit;
-                UNote note = project.CreateNote(tone, snappedTick, snapUnit);
-                recordingNote = note;
+                NoteDoc note = NoteDoc.CreateDefault(tone, snappedTick, snapUnit);
+                recordingNoteId = note.Id;
 
                 // Extend note while holding the key
                 _noteExpandCts?.Cancel();
@@ -206,13 +208,11 @@ namespace OpenUtau.App.ViewModels {
                                 StopRecording();
                                 return;
                             }
-                            playhead = DocManager.Inst.playPosTick - part.position;
+                            playhead = DocManager.Inst.playPosTick - part.Position;
                             snappedTick = (int)Math.Round((double)playhead / snapUnit) * snapUnit;
-                            DocManager.Inst.PostOnUIThread(() => {
-                                if (recordingNote != null && recordingNote.End < snappedTick) {
-                                    DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(part, recordingNote, snappedTick - recordingNote.End));
-                                }
-                            });
+                            if (recordingNote != null && recordingNote.End < snappedTick) {
+                                DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(part.Id, recordingNote.Id, snappedTick - recordingNote.End));
+                            }
                         }
                     } catch (TaskCanceledException) {
                         // Do nothing when the key is released
@@ -220,16 +220,14 @@ namespace OpenUtau.App.ViewModels {
                 }, token);
 
                 // Create new note
-                DocManager.Inst.PostOnUIThread(() => {
-                    DocManager.Inst.StartUndoGroup("command.note.add");
-                    DocManager.Inst.ExecuteCmd(new AddNoteCommand(part, note));
-                    DocManager.Inst.ExecuteCmd(new SetPlayPosTickNotification(note.End + part.position));
-                });
+                DocManager.Inst.StartUndoGroup("command.note.add");
+                DocManager.Inst.ExecuteCmd(new AddNoteCommand(part.Id, note));
+                DocManager.Inst.ExecuteCmd(new SetPlayPosTickNotification(note.End + part.Position));
             } else {
                 // Step Input
                 int snappedTick = (int)Math.Floor((double)playhead / snapUnit) * snapUnit;
-                UNote note = project.CreateNote(tone, snappedTick, snapUnit);
-                recordingNote = note;
+                NoteDoc note = NoteDoc.CreateDefault(tone, snappedTick, snapUnit);
+                recordingNoteId = note.Id;
 
                 // Extend note while holding the key
                 _noteExpandCts?.Cancel();
@@ -240,12 +238,10 @@ namespace OpenUtau.App.ViewModels {
                     try {
                         while (!token.IsCancellationRequested) {
                             await Task.Delay(ExpandIntervalMs, token);
-                            DocManager.Inst.PostOnUIThread(() => {
-                                if (recordingNote != null) {
-                                    DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(part, recordingNote, snapUnit));
-                                    DocManager.Inst.ExecuteCmd(new SetPlayPosTickNotification(note.End + part.position));
-                                }
-                            });
+                            if (recordingNote != null) {
+                                DocManager.Inst.ExecuteCmd(new SetPlayPosTickNotification(recordingNote.End + snapUnit + part.Position));
+                                DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(part.Id, recordingNote.Id, snapUnit));
+                            }
                         }
                     } catch (TaskCanceledException) {
                         // Do nothing when the key is released
@@ -253,11 +249,9 @@ namespace OpenUtau.App.ViewModels {
                 }, token);
 
                 // Create new note
-                DocManager.Inst.PostOnUIThread(() => {
-                    DocManager.Inst.StartUndoGroup("command.note.add");
-                    DocManager.Inst.ExecuteCmd(new AddNoteCommand(part, note));
-                    DocManager.Inst.ExecuteCmd(new SetPlayPosTickNotification(note.End + part.position));
-                });
+                DocManager.Inst.StartUndoGroup("command.note.add");
+                DocManager.Inst.ExecuteCmd(new AddNoteCommand(part.Id, note));
+                DocManager.Inst.ExecuteCmd(new SetPlayPosTickNotification(note.End + part.Position));
             }
         }
 
@@ -266,11 +260,11 @@ namespace OpenUtau.App.ViewModels {
             PlaybackManager.Inst.EndTone(MusicMath.ToneToFreq(tone));
             activeTone = 0;
 
-            if (_noteExpandCts != null && recordingNote != null && recordingNote.tone == tone) {
+            if (_noteExpandCts != null && recordingNote != null && recordingNote.Tone == tone) {
                 _noteExpandCts.Cancel();
                 _noteExpandCts = null;
-                DocManager.Inst.PostOnUIThread(DocManager.Inst.EndUndoGroup);
-                recordingNote = null;
+                DocManager.Inst.EndUndoGroup();
+                recordingNoteId = null;
             }
         }
 
