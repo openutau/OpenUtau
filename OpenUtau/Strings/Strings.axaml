@@ -1126,6 +1126,9 @@ General
   <system:String x:Key="tracks.selectrenderer">Select Renderer</system:String>
   <system:String x:Key="tracks.selectsinger">Select Singer</system:String>
   <system:String x:Key="tracks.singerdefault">(Singer default) </system:String>
+  <system:String x:Key="tracks.prephonemizer">Phonemizer First</system:String>
+  <system:String x:Key="tracks.prephonemizer.none">(None)</system:String>
+  <system:String x:Key="tracks.prephonemizer.tip">Run this phonemizer first; the track's phonemizer reads its syllables</system:String>
   <system:String x:Key="tracks.solo">Solo</system:String>
   <system:String x:Key="tracks.solo.add">Solo additionally (which not removes solo from other tracks)</system:String>
   <system:String x:Key="tracks.solo.only">Solo this only (which removes solo from other tracks)</system:String>

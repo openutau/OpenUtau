@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
@@ -291,6 +291,11 @@ namespace OpenUtau.Core.Doc {
         string TrackColor,
         string? SingerId,
         string? PhonemizerName,
+        /// <summary>
+        /// Optional first-stage phonemizer, run before <paramref name="PhonemizerName"/>.
+        /// Persisted on <see cref="Ustx.UTrack.prePhonemizer"/>; null means a single stage.
+        /// </summary>
+        string? PrePhonemizerName,
         RenderSettingsDoc RendererSettings,
         bool Mute,
         bool Solo,
@@ -310,6 +315,7 @@ namespace OpenUtau.Core.Doc {
                 TrackColor: "Blue",
                 SingerId: null,
                 PhonemizerName: typeof(DefaultPhonemizer).FullName,
+                PrePhonemizerName: null,
                 RendererSettings: RenderSettingsDoc.Empty,
                 Mute: false,
                 Solo: false,
