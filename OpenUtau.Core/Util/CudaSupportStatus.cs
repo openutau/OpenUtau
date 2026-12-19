@@ -33,11 +33,9 @@ namespace OpenUtau.Core.Util {
         public IReadOnlyList<CudaSupportIssue> Issues { get; }
         public bool IsAvailable => Issues.Count == 0;
         public IReadOnlyList<CudaDeviceCapabilities> SupportedDevices => Devices
-            .Where(device => CudaGpuDetector.IsComputeCapabilitySupported(
+            .Where(device => CudaGpuDetector.IsSupportedWindowsComputeCapability(
                 device.ComputeCapabilityMajor,
-                device.ComputeCapabilityMinor,
-                CudaGpuDetector.WindowsMinComputeCapabilityMajor,
-                CudaGpuDetector.WindowsMinComputeCapabilityMinor))
+                device.ComputeCapabilityMinor))
             .ToArray();
 
         internal CudaSupportStatus(
@@ -95,10 +93,12 @@ namespace OpenUtau.Core.Util {
                     CudaUnavailableReason.DriverUnavailable,
                     "NVIDIA driver API could not be queried."));
             } else if (!CudaGpuDetector.IsCudaVersionSupported(
-                driverVersion.Value, 12, 8)) {
+                driverVersion.Value,
+                CudaGpuDetector.WindowsMinCudaRuntimeMajor,
+                CudaGpuDetector.WindowsMinCudaRuntimeMinor)) {
                 issues.Add(new CudaSupportIssue(
                     CudaUnavailableReason.DriverTooOld,
-                    $"NVIDIA driver supports CUDA {FormatCudaVersion(driverVersion.Value)}; CUDA 12.8 or newer is required."));
+                    $"NVIDIA driver supports CUDA {FormatCudaVersion(driverVersion.Value)}; CUDA {CudaGpuDetector.WindowsMinCudaRuntimeMajor}.{CudaGpuDetector.WindowsMinCudaRuntimeMinor} or newer is required."));
             }
             if (missingRuntimeLibraries.Count > 0) {
                 issues.Add(new CudaSupportIssue(
@@ -109,31 +109,33 @@ namespace OpenUtau.Core.Util {
                 issues.Add(new CudaSupportIssue(
                     CudaUnavailableReason.RuntimeUnavailable,
                     "CUDA runtime version could not be queried."));
-            } else if (!CudaGpuDetector.IsCudaVersionSupported(runtimeVersion.Value, 12, 8)) {
+            } else if (!CudaGpuDetector.IsCudaVersionSupported(
+                runtimeVersion.Value,
+                CudaGpuDetector.WindowsMinCudaRuntimeMajor,
+                CudaGpuDetector.WindowsMinCudaRuntimeMinor)) {
                 issues.Add(new CudaSupportIssue(
                     CudaUnavailableReason.RuntimeTooOld,
-                    $"CUDA runtime {FormatCudaVersion(runtimeVersion.Value)} is installed; CUDA 12.8 or newer is required."));
+                    $"CUDA runtime {FormatCudaVersion(runtimeVersion.Value)} is installed; CUDA {CudaGpuDetector.WindowsMinCudaRuntimeMajor}.{CudaGpuDetector.WindowsMinCudaRuntimeMinor} or newer is required."));
             }
             if (!cuDnnVersion.HasValue) {
                 issues.Add(new CudaSupportIssue(
                     CudaUnavailableReason.CuDnnUnavailable,
-                    "cuDNN 9 could not be loaded."));
-            } else if (GetCuDnnMajorVersion(cuDnnVersion.Value) < 9) {
+                    $"cuDNN {CudaGpuDetector.WindowsMinCuDnnMajor} could not be loaded."));
+            } else if (GetCuDnnMajorVersion(cuDnnVersion.Value) < CudaGpuDetector.WindowsMinCuDnnMajor) {
                 issues.Add(new CudaSupportIssue(
                     CudaUnavailableReason.CuDnnTooOld,
-                    $"cuDNN {GetCuDnnMajorVersion(cuDnnVersion.Value)} is installed; cuDNN 9 or newer is required."));
+                    $"cuDNN {GetCuDnnMajorVersion(cuDnnVersion.Value)} is installed; cuDNN {CudaGpuDetector.WindowsMinCuDnnMajor} or newer is required."));
             }
             if (devices.Count == 0) {
                 issues.Add(new CudaSupportIssue(
                     CudaUnavailableReason.NoNvidiaDevices,
                     "No NVIDIA CUDA device was found."));
-            } else if (!devices.Any(device => CudaGpuDetector.IsComputeCapabilitySupported(
+            } else if (!devices.Any(device => CudaGpuDetector.IsSupportedWindowsComputeCapability(
                 device.ComputeCapabilityMajor,
-                device.ComputeCapabilityMinor,
-                6, 0))) {
+                device.ComputeCapabilityMinor))) {
                 issues.Add(new CudaSupportIssue(
                     CudaUnavailableReason.NoSupportedDevices,
-                    "No GPU with compute capability 6.0 or newer was found."));
+                    $"No GPU with compute capability {CudaGpuDetector.WindowsMinComputeCapabilityMajor}.{CudaGpuDetector.WindowsMinComputeCapabilityMinor} within the supported kernel range (up to compute capability {CudaGpuDetector.WindowsMaxComputeCapabilityMajor}.x) was found."));
             }
             return new CudaSupportStatus(driverVersion, runtimeVersion, cuDnnVersion, devices, issues);
         }

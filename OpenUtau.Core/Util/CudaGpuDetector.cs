@@ -35,11 +35,22 @@ namespace OpenUtau.Core.Util {
         [DllImport("libcuda.so", EntryPoint = "cuDeviceGetName")]
         private static extern int cuDeviceGetNameLinux(byte[] name, int len, int dev);
 
+        // The CUDA build runs against the CUDA 11.8 / cuDNN 8 generation (ORT 1.15.1);
+        // other builds keep the CUDA 12.8 / cuDNN 9 names (unused there, compiled for
+        // symmetry with the Linux probe).
+#if ONNXRUNTIME_CUDA
+        [DllImport("cudart64_110.dll", EntryPoint = "cudaRuntimeGetVersion")]
+#else
         [DllImport("cudart64_12.dll", EntryPoint = "cudaRuntimeGetVersion")]
+#endif
         private static extern int cudaRuntimeGetVersionWindows(out int version);
 
         // cuDNN
+#if ONNXRUNTIME_CUDA
+        [DllImport("cudnn64_8.dll", EntryPoint = "cudnnGetVersion", SetLastError = true)]
+#else
         [DllImport("cudnn64_9.dll", EntryPoint = "cudnnGetVersion", SetLastError = true)]
+#endif
         private static extern long cudnnGetVersionWindows();
 
         [DllImport("libcudnn.so", EntryPoint = "cudnnGetVersion", SetLastError = true)]
@@ -61,14 +72,37 @@ namespace OpenUtau.Core.Util {
 
         private static long CuDnnGetVersion() => OS.IsWindows() ? cudnnGetVersionWindows() : cudnnGetVersionLinux();
 
-        internal const int WindowsMinComputeCapabilityMajor = 6;
-        internal const int WindowsMinComputeCapabilityMinor = 0;
-        private static readonly string[] WindowsRuntimeLibraries = {
+        // CUDA build (ORT 1.15.1): kernels ship for sm_52/60/61/70/75/80, so anything
+        // with compute capability 5.2..8.x works and newer GPUs (Hopper/Blackwell)
+        // must fall back to CPU - accepting them would end in
+        // cudaErrorNoKernelImageForDevice mid-render.
+#if ONNXRUNTIME_CUDA
+        internal const int WindowsMinCudaRuntimeMajor = 11;
+        internal const int WindowsMinCudaRuntimeMinor = 0;
+        internal const int WindowsMinComputeCapabilityMajor = 5;
+        internal const int WindowsMinComputeCapabilityMinor = 2;
+        internal const int WindowsMaxComputeCapabilityMajor = 8;
+        internal const int WindowsMinCuDnnMajor = 8;
+        internal static readonly string[] WindowsRuntimeLibraries = {
+            "cudart64_110.dll",
+            "cublas64_11.dll",
+            "cublasLt64_11.dll",
+            "cufft64_10.dll",
+        };
+#else
+        internal const int WindowsMinCudaRuntimeMajor = 12;
+        internal const int WindowsMinCudaRuntimeMinor = 8;
+        internal const int WindowsMinComputeCapabilityMajor = 7;
+        internal const int WindowsMinComputeCapabilityMinor = 5;
+        internal const int WindowsMaxComputeCapabilityMajor = int.MaxValue;
+        internal const int WindowsMinCuDnnMajor = 9;
+        internal static readonly string[] WindowsRuntimeLibraries = {
             "cudart64_12.dll",
             "cublas64_12.dll",
             "cublasLt64_12.dll",
             "cufft64_11.dll",
         };
+#endif
 
         public static bool IsDriverVersionSupported(int version, int minMajor, int minMinor) {
             return IsCudaVersionSupported(version, minMajor, minMinor);
@@ -82,6 +116,16 @@ namespace OpenUtau.Core.Util {
 
         public static bool IsComputeCapabilitySupported(int major, int minor, int minMajor, int minMinor) {
             return major > minMajor || (major == minMajor && minor >= minMinor);
+        }
+
+        /// <summary>Whether the shipped CUDA kernels can run on this compute capability:
+        /// at or above the minimum, and not beyond the highest kernel architecture
+        /// (a Pascal-only build launching on Blackwell would fail mid-render with
+        /// cudaErrorNoKernelImageForDevice instead of a clean CPU fallback).</summary>
+        internal static bool IsSupportedWindowsComputeCapability(int major, int minor) {
+            return IsComputeCapabilitySupported(
+                major, minor, WindowsMinComputeCapabilityMajor, WindowsMinComputeCapabilityMinor)
+                && major <= WindowsMaxComputeCapabilityMajor;
         }
 
         public static bool IsCudaRuntimeAvailable() {

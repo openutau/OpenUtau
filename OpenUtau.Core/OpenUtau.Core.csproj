@@ -63,11 +63,15 @@
          package never had a 1.23.1/1.23.2, so the former "1.23.2" silently
          resolved upward to 1.24.x through NU1603. -->
     <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.23.0" Condition="'$(OnnxRuntimeProvider)' != 'CUDA'" />
-    <!-- The CUDA build uses ORT 1.23.0, which ships CUDA 12.8 kernels covering
-         compute capability 6.0 (Pascal: sm_60 cubins also run on sm_61) through
-         12.0 (Blackwell) in one package, so a single CUDA build serves old and
-         new GPUs. Maxwell (5.x) is not covered by CUDA 12.8. -->
-    <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu.Windows" Version="1.23.0" Condition="'$(OnnxRuntimeProvider)' == 'CUDA'" />
+    <!-- The CUDA build uses ORT 1.15.1, the last line whose official package ships
+         kernels for Pascal: its fatbin carries sm_52/60/61/70/75/80, covering
+         Maxwell through Ada (sm_80 cubins run on sm_86/8.9) in ONE artifact.
+         Official CUDA 12.x packages (1.21+) only carry sm_75/86/89 with no PTX,
+         which breaks Pascal at inference time (cudaErrorNoKernelImageForDevice,
+         reproduced on a GTX 1060). Kernel coverage is enforced by the detector,
+         including an upper bound (compute major <= 8) so newer GPUs fall back to
+         CPU instead of failing mid-render. -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu" Version="1.15.1" Condition="'$(OnnxRuntimeProvider)' == 'CUDA'" />
   </ItemGroup>
   <ItemGroup Condition="'$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Linux)))' == 'true'">
     <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu.Linux" Version="1.24.4" Condition="'$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64'" />
