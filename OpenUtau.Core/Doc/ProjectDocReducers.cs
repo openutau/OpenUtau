@@ -609,33 +609,6 @@ namespace OpenUtau.Core.Doc {
 
         // --- Curves ---
 
-        public static ProjectDoc SetCurve(ProjectDoc doc, Guid partId, CurveDoc curve) {
-            ArgumentNullException.ThrowIfNull(doc);
-            ArgumentNullException.ThrowIfNull(curve);
-            return UpdateVoicePart(doc, partId, vp => {
-                for (int i = 0; i < vp.Curves.Length; i++) {
-                    if (vp.Curves[i].Abbr == curve.Abbr) {
-                        return ReferenceEquals(vp.Curves[i], curve)
-                            ? vp
-                            : vp with { Curves = vp.Curves.SetItem(i, curve) };
-                    }
-                }
-                return vp with { Curves = vp.Curves.Add(curve) };
-            });
-        }
-
-        public static ProjectDoc ClearCurve(ProjectDoc doc, Guid partId, string abbr) {
-            ArgumentNullException.ThrowIfNull(doc);
-            return UpdateVoicePart(doc, partId, vp => {
-                for (int i = 0; i < vp.Curves.Length; i++) {
-                    if (vp.Curves[i].Abbr == abbr) {
-                        return vp with { Curves = vp.Curves.RemoveAt(i) };
-                    }
-                }
-                return vp;
-            });
-        }
-
         // --- Helpers ---
 
         private static ProjectDoc UpdatePart(ProjectDoc doc, Guid partId, Func<PartDoc, PartDoc> transform) {

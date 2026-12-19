@@ -73,11 +73,6 @@ namespace OpenUtau.Core.Ustx {
         /// <summary>Whether a tick of the part lies within it.</summary>
         public bool ContainsTick(int x) => 0 <= x && x <= Duration;
 
-        public int GetMinDurTickForNoteEdit(UProject project, int noteEnd) {
-            project.timeAxis.TickPosToBarBeat(position + noteEnd - 1, out int bar, out int beat, out int remainingTicks);
-            return project.timeAxis.BarBeatToTickPos(bar + 2, 0) - position;
-        }
-        
         public override int GetMaxPosiTick(UProject project) {
             int maxStartTick = position + (notes.FirstOrDefault()?.position ?? Duration);
             project.timeAxis.TickPosToBarBeat(maxStartTick, out int bar, out int beat, out int remainingTicks);
@@ -252,10 +247,6 @@ namespace OpenUtau.Core.Ustx {
 
         public double GetSkipMs(UProject project) {
             return project.timeAxis.MsBetweenTickPos(position - skip, position);
-        }
-
-        public double GetTrimMs(UProject project) {
-            return project.timeAxis.MsBetweenTickPos(End, End + trim);
         }
 
         public override int GetMinDurTick(UProject project) {

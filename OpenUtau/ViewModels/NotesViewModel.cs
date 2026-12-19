@@ -706,18 +706,10 @@ namespace OpenUtau.App.ViewModels {
             IsDiffSinger = renderer != null && renderer.SingerType == USingerType.DiffSinger;
         }
 
-        private void DeselectNote(UNote note) {
-            if (Selection.Remove(note)) {
-                MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
-            }
-        }
-
         public void DeselectNotes() {
             Selection.SelectNone();
             MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
         }
-
-        public void ToggleSelectNote(UNote note) => ToggleSelectNote(note.Id);
 
         public void ToggleSelectNote(Guid noteId) {
             /// <summary>
@@ -735,14 +727,6 @@ namespace OpenUtau.App.ViewModels {
                 SelectNote(noteId, false);
             }
         }
-
-        public void SelectNote(UNote note) {
-            /// <summary>
-            /// Select a note and deselect all the other notes.
-            /// </summary>
-            SelectNote(note.Id, true);
-        }
-        public void SelectNote(UNote note, bool deselectExisting) => SelectNote(note.Id, deselectExisting);
 
         public void SelectNote(Guid noteId, bool deselectExisting = true) {
             if (PartId == null) {
@@ -802,8 +786,6 @@ namespace OpenUtau.App.ViewModels {
             Selection.SelectAll();
             MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
         }
-
-        public void SelectNotesUntil(UNote note) => SelectNotesUntil(note.Id);
 
         public void SelectNotesUntil(Guid noteId) {
             var partDoc = CurrentPartDoc;
@@ -1125,8 +1107,6 @@ namespace OpenUtau.App.ViewModels {
                 }
             }
         }
-
-        public void ToggleVibrato(UNote note) => ToggleVibrato(note.Id);
 
         public void ToggleVibrato(Guid noteId) {
             var partDoc = CurrentPartDoc;

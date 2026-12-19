@@ -192,31 +192,6 @@ namespace OpenUtau.Core.Ustx {
             }
         }
 
-        public bool ValidateVoiceColor(out string[] oldColors, out string[] newColors) {
-            bool discrepancy = false;
-            oldColors = VoiceColorNames.ToArray();
-            newColors = new string[0];
-
-            if (Singer != null && Singer.Found && VoiceColorExp != null && VoiceColorExp.options.Length > 0) {
-                newColors = VoiceColorExp.options.ToArray();
-
-                if (VoiceColorNames.Length > 1) {
-                    if (VoiceColorNames.Length != VoiceColorExp.options.Length) {
-                        discrepancy = true;
-                    } else {
-                        for (int i = 0; i < VoiceColorNames.Length; i++) {
-                            if (VoiceColorNames[i] != VoiceColorExp.options[i]) {
-                                discrepancy = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-                VoiceColorNames = VoiceColorExp.options.ToArray();
-            }
-            return discrepancy;
-        }
-
         public void BeforeSave() {
             singer = Singer?.Id;
             phonemizer = Phonemizer?.Id ?? phonemizer;

@@ -74,30 +74,10 @@ namespace OpenUtau.Core.Doc {
             }
         }
 
-        public bool SoloTrackExist {
-            get {
-                for (int i = 0; i < Tracks.Length; i++) {
-                    if (Tracks[i].Solo) {
-                        return true;
-                    }
-                }
-                return false;
-            }
-        }
-
         // Self-validating lazy lookup caches: reused across `with` expressions
         // and incremental edits whenever Tracks/Parts didn't change.
         private volatile IndexCache<TrackDoc>? tracksIndex;
         private volatile IndexCache<PartDoc>? partsIndex;
-
-        internal void CarryIndexCachesFrom(ProjectDoc previous, bool tracksSame, bool partsSame) {
-            if (tracksSame) {
-                tracksIndex = previous.tracksIndex;
-            }
-            if (partsSame) {
-                partsIndex = previous.partsIndex;
-            }
-        }
 
         public bool TryGetTrack(Guid id, [NotNullWhen(true)] out TrackDoc? track) {
             var cache = tracksIndex;
@@ -448,11 +428,6 @@ namespace OpenUtau.Core.Doc {
             int maxStartTick = Position + (Notes.Length > 0 ? Notes[0].Position : Duration);
             doc.TimeAxis.TickPosToBarBeat(maxStartTick, out int bar, out int beat, out _);
             return doc.TimeAxis.BarBeatToTickPos(bar, beat - 1);
-        }
-
-        public int GetMinDurTickForNoteEdit(ProjectDoc doc, int noteEnd) {
-            doc.TimeAxis.TickPosToBarBeat(Position + noteEnd - 1, out int bar, out _, out _);
-            return doc.TimeAxis.BarBeatToTickPos(bar + 2, 0) - Position;
         }
 
         public NoteDoc? FindNote(Guid noteId) {

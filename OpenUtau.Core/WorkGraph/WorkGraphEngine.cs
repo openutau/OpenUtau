@@ -153,14 +153,6 @@ namespace OpenUtau.Core.WorkGraph {
             return created;
         }
 
-        internal void ResetOverridePhonemizers(Guid partId) {
-            foreach (var key in overridePhonemizers.Keys) {
-                if (key.PartId == partId) {
-                    overridePhonemizers.TryRemove(key, out _);
-                }
-            }
-        }
-
         private Phonemizer? GetOrCreateOverridePhonemizer(Guid partId, string name) {
             ThreadGuard.AssertDocWorker();
             if (overridePhonemizers.TryGetValue((partId, name), out var existing)) {
@@ -271,13 +263,6 @@ namespace OpenUtau.Core.WorkGraph {
 
         public bool TryGetLivePhonemes(Guid partId, [NotNullWhen(true)] out LivePhonemeSnapshot? snapshot) {
             return livePhonemes.TryGetValue(partId, out snapshot);
-        }
-
-        public LivePhonemeSnapshot GetLivePhonemes(UVoicePart part) {
-            ArgumentNullException.ThrowIfNull(part);
-            return livePhonemes.TryGetValue(part.Id, out var snapshot)
-                ? snapshot
-                : LivePhonemeSnapshot.FromPart(part);
         }
 
         // --- Unified DocWorker Phonemize -> Phrase Build ---
@@ -440,15 +425,6 @@ namespace OpenUtau.Core.WorkGraph {
         }
 
         // --- Lock-Free / Fast Read Accessors ---
-
-        public bool TryGetNoteLayout(Guid partId, [NotNullWhen(true)] out PartNoteLayout? layout) =>
-            layoutCache.TryGetLatest(partId, out layout);
-
-        public bool TryGetPhonemes(Guid partId, [NotNullWhen(true)] out PartPhonemeData? phonemes) =>
-            phonemeCache.TryGetLatest(partId, out phonemes);
-
-        public bool TryGetRenderData(Guid partId, [NotNullWhen(true)] out PartRenderData? renderData) =>
-            phraseCache.TryGetLatest(partId, out renderData);
 
         public bool TryGetPhrasePcm(ulong phraseHash, [NotNullWhen(true)] out PhrasePcmData? pcm) =>
             pcmCache.TryGet(phraseHash, out pcm);

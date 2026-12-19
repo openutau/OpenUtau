@@ -52,8 +52,6 @@ namespace OpenUtau.Core.Ustx {
         [YamlIgnore] public UNote? Extends { get; set; }
         [YamlIgnore] public int ExtendedDuration { get; set; }
         [YamlIgnore] public int ExtendedEnd => position + ExtendedDuration;
-        [YamlIgnore] public int LeftBound => position;
-        [YamlIgnore] public int RightBound => position + duration;
         [YamlIgnore] public bool Error { get; set; } = false;
         [YamlIgnore] public bool OverlapError { get; set; } = false;
         [YamlIgnore] public List<UExpression> phonemizerExpressions = new List<UExpression>();
@@ -171,15 +169,6 @@ namespace OpenUtau.Core.Ustx {
             };
         }
 
-        public UPhonemeOverride GetPhonemeOverride(int index) {
-            var result = phonemeOverrides.Find(o => o.index == index);
-            if (result == null) {
-                result = new UPhonemeOverride { index = index };
-                phonemeOverrides.Add(result);
-            }
-            return result;
-        }
-
         public List<Tuple<float, bool>> GetExpression(UProject project, UTrack track, string abbr) {
             track.TryGetExpDescriptor(project, abbr, out var descriptor);
             var list = new List<Tuple<float, bool>>();
@@ -201,30 +190,6 @@ namespace OpenUtau.Core.Ustx {
                 }
             }
             return list;
-        }
-
-        /// <summary>
-        /// Returns value if phoneme has expression, null otherwise.
-        /// </summary>
-        public float?[] GetExpressionNoteHas(UProject project, UTrack track, string abbr) {
-            var list = new List<float?>();
-
-            if (phonemeIndexes != null && phonemeIndexes.Length > 0) {
-                int indexes = phonemeIndexes.LastOrDefault() + 1;
-                UExpression? phonemeExp = null;
-
-                for (int i = 0; i < indexes; i++) {
-                    if (phonemeIndexes.Contains(i)) {
-                        phonemeExp = phonemeExpressions.FirstOrDefault(exp => exp.descriptor?.abbr == abbr && exp.index == i);
-                    }
-                    if (phonemeExp != null) {
-                        list.Add(phonemeExp.value);
-                    } else {
-                        list.Add(null);
-                    }
-                }
-            }
-            return list.ToArray();
         }
 
         public void SetExpression(UProject project, UTrack track, string abbr, float?[] values) {
@@ -435,9 +400,6 @@ namespace OpenUtau.Core.Ustx {
                 note.tone - 3.5f);
         }
 
-        public float ToneToDepth(UNote note, float tone) {
-            return (tone - (note.tone - 3f)) * 50f;
-        }
     }
 
     public enum PitchPointShape {

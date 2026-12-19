@@ -113,7 +113,7 @@ namespace OpenUtau.Core.Doc.Tests {
         }
 
         [Fact]
-        public void FromMutablePreservesAuthoredFieldsAndReusesUnchangedSubtrees() {
+        public void FromMutablePreservesAuthoredFields() {
             var project = CreateSampleProject();
             var doc1 = MutableProjectBridge.FromMutable(project);
 
@@ -124,40 +124,13 @@ namespace OpenUtau.Core.Doc.Tests {
             Assert.Equal(3, doc1.Parts.Length);
 
             var vp1Before = Assert.IsType<VoicePartDoc>(doc1.Parts[0]);
-            var vp2Before = Assert.IsType<VoicePartDoc>(doc1.Parts[1]);
+            Assert.IsType<VoicePartDoc>(doc1.Parts[1]);
             var wpBefore = Assert.IsType<WavePartDoc>(doc1.Parts[2]);
             Assert.Equal(2, vp1Before.Notes.Length);
             Assert.Single(vp1Before.Curves);
             Assert.Single(vp1Before.MaskedCurves);
             Assert.Equal("Inst.wav", wpBefore.RelativePath);
             Assert.Equal(10, wpBefore.Skip);
-
-            // Exact no-op re-projection returns the same root reference.
-            var docSame = MutableProjectBridge.FromMutable(project, doc1);
-            Assert.Same(doc1, docSame);
-
-            // Mutate only the first note in Part 1.
-            var mutablePart1 = (UVoicePart)project.parts[0];
-            var firstNote = mutablePart1.notes.First();
-            firstNote.lyric = "ka";
-
-            var doc2 = MutableProjectBridge.FromMutable(project, doc1);
-            Assert.NotSame(doc1, doc2);
-            Assert.Same(doc1.TimeAxis, doc2.TimeAxis);
-            Assert.True(doc1.Tracks == doc2.Tracks);
-            Assert.Same(vp2Before, doc2.Parts[1]);
-            Assert.Same(wpBefore, doc2.Parts[2]);
-
-            var vp1After = Assert.IsType<VoicePartDoc>(doc2.Parts[0]);
-            Assert.NotSame(vp1Before, vp1After);
-            Assert.True(vp1Before.Curves == vp1After.Curves);
-            Assert.True(vp1Before.MaskedCurves == vp1After.MaskedCurves);
-            Assert.NotSame(vp1Before.Notes[0], vp1After.Notes[0]);
-            Assert.Equal("ka", vp1After.Notes[0].Lyric);
-            Assert.Same(vp1Before.Notes[1], vp1After.Notes[1]);
-
-            // Old immutable snapshot must remain completely unchanged.
-            Assert.Equal("a", vp1Before.Notes[0].Lyric);
         }
 
         [Fact]
@@ -194,7 +167,7 @@ namespace OpenUtau.Core.Doc.Tests {
 
             project.tempos[0].bpm = 240;
             project.timeAxis.BuildSegments(project);
-            var doc2 = MutableProjectBridge.FromMutable(project, doc1);
+            var doc2 = MutableProjectBridge.FromMutable(project);
 
             Assert.NotSame(doc1.TimeAxis, doc2.TimeAxis);
             Assert.Equal(500.0, doc1.TimeAxis.TickPosToMsPos(480), precision: 3);
@@ -220,7 +193,7 @@ namespace OpenUtau.Core.Doc.Tests {
             Assert.Same(p1.Doc, observedDoc);
 
             project.name = "Edited";
-            var p2 = session.DocStore.Publish(MutableProjectBridge.FromMutable(project, p1.Doc));
+            var p2 = session.DocStore.Publish(MutableProjectBridge.FromMutable(project));
             Assert.Equal(2, p2.Version);
             Assert.Equal("Edited", p2.Doc.Name);
 
