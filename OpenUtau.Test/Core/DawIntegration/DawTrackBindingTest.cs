@@ -389,6 +389,18 @@ namespace OpenUtau.Core.DawIntegration {
         }
 
         [Fact]
+        public async Task UnsavedIdsAreMarkedWhenEachReadBuildsANewProject() {
+            // As in the app, where every read exports a fresh UProject from the document.
+            SaveWithoutIds();
+            var doc = Doc.MutableProjectBridge.FromMutable(project);
+            manager.ProjectSource = () => Doc.MutableProjectBridge.ToMutable(doc);
+
+            await ConnectAsync();
+
+            Assert.True(marks >= 1);
+        }
+
+        [Fact]
         public async Task AProjectWithoutAFileOnDiskCountsAsUnsaved() {
             await ConnectAsync();
 
