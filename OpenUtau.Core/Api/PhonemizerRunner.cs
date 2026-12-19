@@ -171,6 +171,26 @@ namespace OpenUtau.Api {
                     }
                     result.Insert(0, phonemizerResult.phonemes);
                 }
+                try {
+                    var autoAlts = new OpenUtau.Classic.AutoAltsSelector();
+                    OpenUtau.Core.Doc.VoicePartDoc? partDoc = null;
+                    if (request.doc.TryGetPart(request.partId, out var rawPartDoc) && rawPartDoc is OpenUtau.Core.Doc.VoicePartDoc vpd) {
+                        partDoc = vpd;
+                    }
+                    var part = setupProject?.parts.OfType<UVoicePart>()
+                        .FirstOrDefault(p => p.trackNo == request.trackNo);
+                    autoAlts.ApplyToResult(
+                        request.singer,
+                        notes,
+                        result,
+                        trackPhonemizer?.GetParentAlternate(),
+                        setupProject,
+                        setupTrack,
+                        part,
+                        partDoc);
+                } catch (Exception e) {
+                    Log.Error(e, "auto alt selection failed.");
+                }
             } finally {
                 foreach (var p in phonemizers) {
                     try {

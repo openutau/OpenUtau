@@ -74,6 +74,12 @@ namespace OpenUtau.Api {
             public override string ToString() => $"\"{lyric}\" pos:{position}";
         }
 
+        /// <summary>
+        /// Sentinel value for the ALT expression representing automatic alternate selection.
+        /// Values are ordered: Auto (-1) &lt; 0 (base alias) &lt; 1..max (numbered alternates).
+        /// </summary>
+        public const int AutoAlternate = -1;
+
         public struct PhonemeAttributes {
             /// <summary>
             /// Index of phoneme.
@@ -88,7 +94,7 @@ namespace OpenUtau.Api {
             /// </summary>
             public int? toneShift;
             /// <summary>
-            /// Alternate index. The number suffix of duplicate aliases.
+            /// Alternate index. Null or <see cref="AutoAlternate"/> (-1) for auto, 0 for base alias, or the number suffix of duplicate aliases.
             /// </summary>
             public int? alternate;
             /// <summary>
@@ -295,8 +301,9 @@ namespace OpenUtau.Api {
         public int? GetParentAlternate() {
             if (project != null && track != null) {
                 if (track.TryGetExpDescriptor(project, Core.Format.Ustx.ALT, out var trackAlt)) {
-                    if (trackAlt.CustomDefaultValue != 0) {
-                        return (int)trackAlt.CustomDefaultValue;
+                    int val = (int)trackAlt.CustomDefaultValue;
+                    if (val >= 0) {
+                        return val;
                     }
                 }
             }
