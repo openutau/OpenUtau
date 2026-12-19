@@ -27,7 +27,7 @@ namespace OpenUtau.Core {
 
 #if ONNXRUNTIME_CUDA
 #if ONNXRUNTIME_CUDA_LEGACY
-        private static bool cudaAvailable = CudaGpuDetector.IsCudaAvailable(11, 8) && CudaGpuDetector.IsCuDnnAvailable() && CudaGpuDetector.IsCudaRuntimeAvailable();
+        private static bool cudaAvailable = CudaGpuDetector.IsCudaAvailable(11, 0) && CudaGpuDetector.IsCuDnnAvailable() && CudaGpuDetector.IsCudaRuntimeAvailable();
 #else
         private static bool cudaAvailable = OS.IsWindows()
             ? CudaGpuDetector.IsCudaAvailable(12, 8) && CudaGpuDetector.IsCuDnnAvailable() && CudaGpuDetector.IsCudaRuntimeAvailable()

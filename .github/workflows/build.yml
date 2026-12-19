@@ -146,14 +146,14 @@ jobs:
 
       # Test
       - name: Test
-        run: dotnet run --project OpenUtau.Test/OpenUtau.Test.csproj
+        run: dotnet run --project OpenUtau.Test/OpenUtau.Test.csproj -p:OnnxRuntimeProvider=${{ matrix.arch.onnx_provider || 'DirectML' }}
 
       # Build
       - name: Restore
         run: dotnet restore OpenUtau -r ${{ matrix.arch.rid }} -p:OnnxRuntimeProvider=${{ matrix.arch.onnx_provider || 'DirectML' }}
 
       - name: Build (Windows and Linux)
-        run: dotnet publish OpenUtau -c Release -r ${{ matrix.arch.rid }} --self-contained true -p:OnnxRuntimeProvider=${{ matrix.arch.onnx_provider || 'DirectML' }} -o bin/${{ matrix.arch.name }}/
+        run: dotnet publish OpenUtau -c Release -r ${{ matrix.arch.rid }} --self-contained true --no-restore -p:OnnxRuntimeProvider=${{ matrix.arch.onnx_provider || 'DirectML' }} -o bin/${{ matrix.arch.name }}/
         if: ${{ matrix.arch.os != 'osx' }}
 
       - name: Build (MacOS)
@@ -380,7 +380,7 @@ jobs:
             If you encountered issues, see [FAQ](https://github.com/stakira/OpenUtau/wiki/FAQ)
 
             ## Windows CUDA builds
-            `OpenUtau-win-x64-cuda` uses CUDA 12.8 and cuDNN 9 and requires compute capability 7.5 or newer. `OpenUtau-win-x64-cuda-legacy` uses CUDA 11.8 and cuDNN 8 and supports Pascal GPUs such as the GTX 1060. Each build checks the driver, CUDA runtime, cuDNN and GPU architecture at startup, selects CUDA by default when they match, and otherwise uses CPU. The runner can still be changed in Preferences. Choose the build matching your GPU and installed CUDA runtime. Other users should use the regular `win-x64` build.
+            `OpenUtau-win-x64-cuda` uses CUDA 12.8 and cuDNN 9 and requires compute capability 7.5 or newer. `OpenUtau-win-x64-cuda-legacy` uses CUDA 11.8 and cuDNN 8 and supports Maxwell 5.2 or newer GPUs, including the GTX 900 series. Each build checks the driver, CUDA runtime, cuDNN and GPU architecture at startup, selects CUDA by default when they match, and otherwise uses CPU. The runner can still be changed in Preferences. Choose the build matching your GPU and installed CUDA runtime. Other users should use the regular `win-x64` build.
 
             ## macOS says "This app is damaged"
             Open a terminal and run `xattr -rc /Applications/OpenUtau.app`. Try opening OpenUtau again.

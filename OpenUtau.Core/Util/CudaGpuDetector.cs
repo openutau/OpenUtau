@@ -71,8 +71,9 @@ namespace OpenUtau.Core.Util {
 
 #if ONNXRUNTIME_CUDA_LEGACY
         private const int WindowsMinCudaRuntimeMajor = 11;
-        private const int WindowsMinComputeCapabilityMajor = 6;
-        private const int WindowsMinComputeCapabilityMinor = 0;
+        private const int WindowsMinCudaRuntimeMinor = 0;
+        private const int WindowsMinComputeCapabilityMajor = 5;
+        private const int WindowsMinComputeCapabilityMinor = 2;
         private static readonly string[] WindowsRuntimeLibraries = {
             "cudart64_110.dll",
             "cublas64_11.dll",
@@ -81,6 +82,7 @@ namespace OpenUtau.Core.Util {
         };
 #else
         private const int WindowsMinCudaRuntimeMajor = 12;
+        private const int WindowsMinCudaRuntimeMinor = 8;
 #if WINDOWS && ONNXRUNTIME_CUDA
         private const int WindowsMinComputeCapabilityMajor = 7;
         private const int WindowsMinComputeCapabilityMinor = 5;
@@ -95,7 +97,12 @@ namespace OpenUtau.Core.Util {
             "cufft64_11.dll",
         };
 #endif
-        private const int WindowsMinCudaRuntimeMinor = 8;
+
+        internal static (int Major, int Minor) WindowsComputeCapabilityMinimum =>
+            (WindowsMinComputeCapabilityMajor, WindowsMinComputeCapabilityMinor);
+
+        internal static (int Major, int Minor) WindowsCudaRuntimeMinimum =>
+            (WindowsMinCudaRuntimeMajor, WindowsMinCudaRuntimeMinor);
 
         public static bool IsDriverVersionSupported(int version, int minMajor, int minMinor) {
             return IsCudaVersionSupported(version, minMajor, minMinor);
@@ -115,6 +122,11 @@ namespace OpenUtau.Core.Util {
             return major > minMajor || (major == minMajor && minor >= minMinor);
         }
 
+        internal static bool IsSupportedWindowsComputeCapability(int major, int minor) {
+            return IsComputeCapabilitySupported(
+                major, minor, WindowsMinComputeCapabilityMajor, WindowsMinComputeCapabilityMinor);
+        }
+
         private static bool IsCudaDeviceSupported(int device) {
             if (!OS.IsWindows()) {
                 return true;
@@ -125,8 +137,7 @@ namespace OpenUtau.Core.Util {
                     device, res);
                 return false;
             }
-            bool supported = IsComputeCapabilitySupported(
-                major, minor, WindowsMinComputeCapabilityMajor, WindowsMinComputeCapabilityMinor);
+            bool supported = IsSupportedWindowsComputeCapability(major, minor);
             Log.Information("[CUDA DETECTOR] Device {Device} compute capability {Major}.{Minor}: {Supported}.",
                 device, major, minor, supported ? "supported" : "not supported by this build");
             return supported;

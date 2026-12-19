@@ -1,10 +1,12 @@
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using Xunit;
 
 namespace OpenUtau.Core.Util {
     public class CudaGpuDetectorTest {
         [Theory]
-        [InlineData(11080, 11, 8, true)]
+        [InlineData(11000, 11, 0, true)]
+        [InlineData(11080, 11, 0, true)]
         [InlineData(12000, 11, 8, true)]
         [InlineData(11070, 11, 8, false)]
         [InlineData(12080, 12, 8, true)]
@@ -42,6 +44,37 @@ namespace OpenUtau.Core.Util {
             int major, int minor, int minMajor, int minMinor, bool expected) {
             Assert.Equal(expected, CudaGpuDetector.IsComputeCapabilitySupported(
                 major, minor, minMajor, minMinor));
+        }
+
+#if ONNXRUNTIME_CUDA
+        [Fact]
+        public void BuildUsesExpectedWindowsCudaRequirements() {
+#if ONNXRUNTIME_CUDA_LEGACY
+            Assert.Equal((11, 0), CudaGpuDetector.WindowsCudaRuntimeMinimum);
+            Assert.Equal((5, 2), CudaGpuDetector.WindowsComputeCapabilityMinimum);
+            Assert.True(CudaGpuDetector.IsSupportedWindowsComputeCapability(5, 2));
+            Assert.False(CudaGpuDetector.IsSupportedWindowsComputeCapability(5, 0));
+#elif ONNXRUNTIME_CUDA
+            Assert.Equal((12, 8), CudaGpuDetector.WindowsCudaRuntimeMinimum);
+            Assert.Equal((7, 5), CudaGpuDetector.WindowsComputeCapabilityMinimum);
+            Assert.False(CudaGpuDetector.IsSupportedWindowsComputeCapability(6, 1));
+            Assert.True(CudaGpuDetector.IsSupportedWindowsComputeCapability(7, 5));
+#endif
+        }
+#endif
+
+        [Fact]
+        public void UpdaterRidMatchesCudaVariant() {
+            if (!OS.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64) {
+                return;
+            }
+#if ONNXRUNTIME_CUDA_LEGACY
+            Assert.Equal("win-x64-cuda-legacy", OS.GetUpdaterRid());
+#elif ONNXRUNTIME_CUDA
+            Assert.Equal("win-x64-cuda", OS.GetUpdaterRid());
+#else
+            Assert.Equal("win-x64", OS.GetUpdaterRid());
+#endif
         }
 
         static List<GpuInfo> Devices(params int[] ids) {
