@@ -29,6 +29,23 @@ namespace OpenUtau.Core {
             OS.IsLinux() && CudaGpuDetector.IsCudaAvailable() && CudaGpuDetector.IsCuDnnAvailable());
         private static readonly Lazy<Dictionary<int, OrtEpDevice>> devices = new(initializeDevices);
 
+        /// <summary>Whether a CUDA execution provider can be used right now. Windows CUDA
+        /// builds read the startup detection cached in OnnxCoreLoader; Linux keeps the
+        /// upstream direct probe for Gpu.Linux.</summary>
+        private static bool CudaAvailable {
+            get {
+                if (OS.IsWindows()) {
+#if ONNXRUNTIME_CUDA
+                    OnnxCoreLoader.EnsureInitialized();
+                    return OnnxCoreLoader.CudaStatus.IsAvailable;
+#else
+                    return false;
+#endif
+                }
+                return linuxCudaAvailable.Value;
+            }
+        }
+
         private static Dictionary<int, OrtEpDevice> initializeDevices() {
             var env = OrtEnv.Instance();
             var ortDevices = env.GetEpDevices();
@@ -156,8 +173,13 @@ namespace OpenUtau.Core {
 
         public static List<string> getRunnerOptions() {
             if (OS.IsWindows()) {
-                OnnxCoreLoader.EnsureInitialized();
-                return new List<string> { "Auto", "DirectML", "CUDA", "CPU" };
+#if ONNXRUNTIME_CUDA
+                // CUDA is listed even while unavailable: the preferences UI disables it
+                // and shows the detection summary as the reason.
+                return new List<string> { "Auto", "CUDA", "CPU" };
+#else
+                return new List<string> { "DirectML", "CPU" };
+#endif
             } else if (OS.IsMacOS()) {
                 var options = new List<string> { "CPU" };
                 if (IsWebGpuAvailable()) {
@@ -241,15 +263,16 @@ namespace OpenUtau.Core {
         /// <summary>The runner the preference resolves to, always one of <see cref="getRunnerOptions"/>.</summary>
         private static string getRunner() {
             string runner = Preferences.Default.OnnxRunner;
+#if ONNXRUNTIME_CUDA
             if (OS.IsWindows()) {
-                OnnxCoreLoader.EnsureInitialized();
                 if (runner == "CPU") {
                     return "CPU";
                 }
-                return OnnxCoreLoader.ActiveCore == OnnxCoreKind.CUDA
-                    ? "CUDA"
-                    : "DirectML";
+                // "Auto", empty and "CUDA" all resolve to CUDA while the environment
+                // supports it, and to CPU otherwise (the startup log carries the reason).
+                return CudaAvailable ? "CUDA" : "CPU";
             }
+#endif
 
             List<string> runnerOptions = getRunnerOptions();
             if (String.IsNullOrEmpty(runner) || runner == "Auto") {

@@ -42,15 +42,5 @@ namespace OpenUtau.Core.Util {
             Assert.Contains(status.Issues, issue => issue.Reason == CudaUnavailableReason.RuntimeLibraryMissing);
             Assert.Contains("cudart64_12.dll", status.GetSummary());
         }
-
-        [Theory]
-        [InlineData("Auto", true, OnnxCoreKind.CUDA)]
-        [InlineData("Auto", false, OnnxCoreKind.DirectML)]
-        [InlineData("CUDA", false, OnnxCoreKind.DirectML)]
-        [InlineData("DirectML", true, OnnxCoreKind.DirectML)]
-        [InlineData("CPU", true, OnnxCoreKind.DirectML)]
-        public void ResolvesRequestedCore(string runner, bool cudaAvailable, OnnxCoreKind expected) {
-            Assert.Equal(expected, OnnxCoreLoader.ResolveCore(runner, cudaAvailable));
-        }
     }
 }

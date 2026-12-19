@@ -905,7 +905,6 @@ Warning: this option removes custom presets.</system:String>
   <system:String x:Key="prefs.rendering.onnxrunner.directml">DirectML</system:String>
   <system:String x:Key="prefs.rendering.onnxrunner.cuda">CUDA</system:String>
   <system:String x:Key="prefs.rendering.onnxrunner.cpu">CPU</system:String>
-  <system:String x:Key="prefs.rendering.onnxrunner.restart">Restart OpenUtau to switch between DirectML and CUDA.</system:String>
   <system:String x:Key="prefs.rendering.phasecomp">Phase Compensation</system:String>
   <system:String x:Key="prefs.rendering.prerender">Pre-render</system:String>
   <system:String x:Key="prefs.rendering.resampler">Resampler</system:String>

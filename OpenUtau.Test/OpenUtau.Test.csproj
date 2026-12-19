@@ -9,6 +9,9 @@
     <SatelliteResourceLanguages>none</SatelliteResourceLanguages>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(OnnxRuntimeProvider)' == 'CUDA'">
+    <DefineConstants>$(DefineConstants);ONNXRUNTIME_CUDA</DefineConstants>
+  </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Avalonia.Headless.XUnit" Version="12.2.2" />

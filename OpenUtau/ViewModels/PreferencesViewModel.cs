@@ -131,11 +131,8 @@ namespace OpenUtau.App.ViewModels {
         public List<GpuInfo> OnnxGpuOptions { get; set; }
         [Reactive] public partial GpuInfo OnnxGpu { get; set; }
         public bool ShowOnnxGpu => showOnnxGpu.Value;
-        public bool ShowOnnxCudaStatus => OS.IsWindows();
+        public bool ShowOnnxCudaStatus => OS.IsWindows() && OnnxCoreLoader.IsCudaBuild;
         public string OnnxCudaStatus => OnnxCoreLoader.CudaStatus.GetSummary();
-        public bool OnnxCoreRestartRequired => OS.IsWindows()
-            && OnnxRunner != null
-            && OnnxCoreLoader.IsRestartRequired(OnnxRunner.Value);
 
         public List<string> MergePhrasesSecs { get; } = new List<string> { "Auto", "2.5", "5", "7.5", "10" };
         [Reactive] public partial int MergePhrasesSecIndex { get; set; }
@@ -335,8 +332,6 @@ namespace OpenUtau.App.ViewModels {
                     || runner?.Value == "CUDA"
                     || runner?.Value == "WebGPU")
                 .ToProperty(this, vm => vm.ShowOnnxGpu, out showOnnxGpu);
-            this.WhenAnyValue(vm => vm.OnnxRunner)
-                .Subscribe(_ => this.RaisePropertyChanged(nameof(OnnxCoreRestartRequired)));
             this.WhenAnyValue(vm => vm.ThemeName)
                 .Select(themeName => themeName != "Light" && themeName != "Dark" && !Colors.CustomTheme.IsPackageTheme(themeName))
                 .ToProperty(this, vm => vm.ThemeEditable, out themeEditable);
@@ -538,10 +533,7 @@ namespace OpenUtau.App.ViewModels {
             PersistOn(this.WhenAnyValue(vm => vm.DefaultRenderer),
                 index => Preferences.Default.DefaultRenderer = index);
             PersistOn(this.WhenAnyValue(vm => vm.OnnxRunner).OfType<OnnxRunnerOption>(),
-                option => {
-                    Preferences.Default.OnnxRunner = option.Value;
-                    this.RaisePropertyChanged(nameof(OnnxCoreRestartRequired));
-                });
+                option => Preferences.Default.OnnxRunner = option.Value);
             PersistOn(this.WhenAnyValue(vm => vm.OnnxGpu),
                 gpu => Preferences.Default.OnnxGpu = gpu.deviceId);
             this.WhenAnyValue(vm => vm.MergePhrasesSecIndex)

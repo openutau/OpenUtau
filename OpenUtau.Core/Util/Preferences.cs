@@ -122,13 +122,11 @@ namespace OpenUtau.Core.Util {
                     if (!new[] { "stable", "beta", "alpha" }.Contains(Default.Channel)) Default.Channel = "stable";
                     if (Default.DefaultRenderer == "Classic") Default.DefaultRenderer = Renderers.CLASSIC;
                     if (!Renderers.getRendererOptions().Contains(Default.DefaultRenderer)) Default.DefaultRenderer = string.Empty;
-                    if (OS.IsWindows()) {
-                        if (!new[] { "Auto", "DirectML", "CUDA", "CPU" }.Contains(Default.OnnxRunner)) {
-                            Default.OnnxRunner = "Auto";
-                        }
-                    } else if (!Onnx.getRunnerOptions().Contains(Default.OnnxRunner)) {
-                        Default.OnnxRunner = string.Empty;
-                    }
+#if ONNXRUNTIME_CUDA
+                    if (!new[] { "Auto", "CUDA", "CPU" }.Contains(Default.OnnxRunner)) Default.OnnxRunner = "Auto";
+#else
+                    if (!Onnx.getRunnerOptions().Contains(Default.OnnxRunner)) Default.OnnxRunner = string.Empty;
+#endif
                     if (OS.IsWindows()) Default.WinePath = string.Empty;
                     if (Default.Theme != null) {
                         Default.ThemeName = Default.Theme switch {

@@ -277,8 +277,6 @@
               </ControlTheme>
             </ComboBox.ItemContainerTheme>
           </ComboBox>
-          <TextBlock Text="{DynamicResource prefs.rendering.onnxrunner.restart}"
-                     IsVisible="{Binding OnnxCoreRestartRequired}" FontSize="11" TextWrapping="Wrap"/>
           <TextBlock Text="{Binding OnnxCudaStatus}" IsVisible="{Binding ShowOnnxCudaStatus}"
                      FontSize="11" TextWrapping="Wrap"/>
           <StackPanel IsVisible="{Binding ShowOnnxGpu}">

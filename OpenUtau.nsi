@@ -70,11 +70,6 @@ Section "MainSection" SEC01
   Delete "$INSTDIR\DirectML.dll"
   SetOverwrite ifnewer
   File "${BUILD_DIR}\*"
-!if "${ARCH}" == "x64"
-  SetOutPath "$INSTDIR\cuda12"
-  File "${BUILD_DIR}\cuda12\*"
-  SetOutPath "$INSTDIR"
-!endif
 SectionEnd
 
 Section -AdditionalIcons
