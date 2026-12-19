@@ -259,6 +259,18 @@ namespace OpenUtau.Core.WorkGraph.Tests {
             Assert.NotNull(renderReload);
             Assert.Equal(2, phonemizer.CallCount);
             Assert.Equal(3, phraseBuilder.CallCount);
+
+            // 5. Changing the project's expression definitions (a default, an option) feeds both
+            // phonemizer notes and phrases, so it invalidates both.
+            var docExp = doc1 with {
+                Expressions = doc1.Expressions.Add(new System.Collections.Generic.KeyValuePair<string, ExpressionDescriptorDoc>(
+                    "test", ExpressionDescriptorDoc.CreateNumerical("test", "test", 0, 100, 50))),
+            };
+            var pubExp = session.DocStore.Publish(docExp);
+            var renderExp = await session.WorkGraph.SchedulePartAsync(pubExp, part1.Id, phonemizer, phraseBuilder, reloadedSinger, ct);
+            Assert.NotNull(renderExp);
+            Assert.Equal(3, phonemizer.CallCount);
+            Assert.Equal(4, phraseBuilder.CallCount);
         }
 
         [Fact]

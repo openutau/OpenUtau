@@ -310,9 +310,9 @@ namespace OpenUtau.Core.WorkGraph {
 
             // Fast-path cache check before touching DocWorker:
             // if both phoneme and phrase caches already hit for this exact input tuple, return immediately.
-            var phonemeKey = new PhonemeKey(layout, track.PhonemizerName, singer);
+            var phonemeKey = new PhonemeKey(layout, track.PhonemizerName, singer, doc, track);
             if (phonemeCache.TryGet(partId, phonemeKey, out var cachedPhonemes)) {
-                var phraseKey = new PhraseKey(cachedPhonemes, voicePart, track, doc.TimeAxis, singer);
+                var phraseKey = new PhraseKey(cachedPhonemes, voicePart, track, doc.TimeAxis, singer, doc);
                 if (phraseCache.TryGet(partId, phraseKey, out var cachedRender)) {
                     if (published.Version >= session.DocStore.Current.Version) {
                         phonemeCache.SetLatest(partId, cachedPhonemes);
@@ -335,7 +335,7 @@ namespace OpenUtau.Core.WorkGraph {
                 }
 
                 // Phrase & Graph (runs immediately on the same DocWorker thread; zero tearing).
-                var phraseKey = new PhraseKey(phonemes, voicePart, track, doc.TimeAxis, singer);
+                var phraseKey = new PhraseKey(phonemes, voicePart, track, doc.TimeAxis, singer, doc);
                 if (!phraseCache.TryGet(partId, phraseKey, out var renderData)) {
                     renderData = await session.Lanes.RunAsync(phraseBuildWorkUnit, new PhraseBuildInput(voicePart, layout, phonemes, track, doc.TimeAxis, singer), token);
                     token.ThrowIfCancellationRequested();
@@ -348,7 +348,7 @@ namespace OpenUtau.Core.WorkGraph {
 
             await (ct.CanBeCanceled ? task.WaitAsync(ct) : task).ConfigureAwait(false);
             if (result == null && phonemeCache.TryGet(partId, phonemeKey, out var cachedPhonemesAfter)) {
-                var phraseKey = new PhraseKey(cachedPhonemesAfter, voicePart, track, doc.TimeAxis, singer);
+                var phraseKey = new PhraseKey(cachedPhonemesAfter, voicePart, track, doc.TimeAxis, singer, doc);
                 phraseCache.TryGet(partId, phraseKey, out result);
             }
             return result;
