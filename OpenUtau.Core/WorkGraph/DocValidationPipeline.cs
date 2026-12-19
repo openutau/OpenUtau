@@ -162,7 +162,7 @@ namespace OpenUtau.Core.WorkGraph {
             ApplyPhraseSourceResult(workGraph, source, phrases);
         }
 
-        private static void ApplyPhraseSourceResult(WorkGraphEngine workGraph, PhraseSource source, RenderPhrase[]? phrases) {
+        internal static void ApplyPhraseSourceResult(WorkGraphEngine workGraph, PhraseSource source, RenderPhrase[]? phrases) {
             ImmutableArray<RenderPhrase>? array = phrases != null
                 ? ImmutableArray.Create(phrases)
                 : null;

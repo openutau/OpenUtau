@@ -95,8 +95,8 @@ namespace OpenUtau.Core.Ustx {
             }
         }
         /// <summary>
-        /// The loaded phonemizer, set by <see cref="AfterLoad"/>. Null on a track built from the
-        /// document, where <see cref="phonemizer"/> names the phonemizer.
+        /// The phonemizer instance, set only on the track handed to <see cref="Phonemizer.SetUp"/>.
+        /// Elsewhere <see cref="phonemizer"/> names the track's phonemizer.
         /// </summary>
         [YamlIgnore] public Phonemizer? Phonemizer { get; set; }
         [YamlIgnore] public string? PhonemizerTag => Phonemizer?.Tag;
@@ -228,17 +228,11 @@ namespace OpenUtau.Core.Ustx {
         }
 
         public void AfterLoad(UProject project) {
-            if (Phonemizer == null || !string.IsNullOrEmpty(phonemizer)) {
-                try {
-                    var factory = PhonemizerFactory.Get(phonemizer);
-                    Phonemizer = factory?.Create();
-                    phonemizer = null;
-                } catch (Exception e) {
-                    Log.Error(e, $"Failed to load phonemizer {phonemizer}");
-                }
-            }
+            // Only the name is kept: the work graph makes the track's phonemizer on its own lane.
+            // A phonemizer that isn't installed falls back to the default, as it always has.
             if (Phonemizer == null) {
-                Phonemizer = PhonemizerFactory.Get(typeof(DefaultPhonemizer)).Create();
+                phonemizer = PhonemizerFactory.Get(phonemizer)?.Id
+                    ?? PhonemizerFactory.Get(typeof(DefaultPhonemizer)).Id;
             }
             if (Singer == null && !string.IsNullOrEmpty(singer)) {
                 Singer = SingerManager.Inst.GetSinger(singer);

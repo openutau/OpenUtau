@@ -122,7 +122,7 @@ namespace OpenUtau.Core.Pipeline {
                 if (!DocManager.Inst.ProjectDoc.TryGetPart(part.Id, out _)) {
                     return;
                 }
-                part.ApplyPhraseSourceResult(s, phrases);
+                WorkGraph.DocValidationPipeline.ApplyPhraseSourceResult(Execution.AppSession.Current.WorkGraph, s, phrases);
             });
         }
 
