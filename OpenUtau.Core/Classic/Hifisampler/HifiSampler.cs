@@ -416,7 +416,13 @@ namespace OpenUtau.Classic.Hifisampler {
         HifiVocoder(DsVocoderConfig config, string modelPath) {
             Config = config;
             // Per-note runs are short; without spinning they got slower with little CPU saved.
-            session = Onnx.getInferenceSession(modelPath, allowSpinning: true);
+// Session creation on the DirectML EP natively kills the process on some
+            // driver combinations (reproduced: DXGI_ERROR_UNSUPPORTED then fail-fast
+            // with no dialog), so these per-note sessions stay on CPU when the runner
+            // is DirectML - the same policy as Vogen and RMVPE. The CUDA build keeps
+            // GPU inference.
+            var choice = Onnx.IsDmlRunner() ? OnnxRunnerChoice.CPU : OnnxRunnerChoice.Default;
+            session = Onnx.getInferenceSession(modelPath, choice, allowSpinning: true);
             isCpuRunner = Onnx.IsCpuRunner();
         }
 

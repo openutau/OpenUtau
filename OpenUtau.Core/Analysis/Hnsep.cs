@@ -43,7 +43,11 @@ public sealed class Hnsep {
 
     public Hnsep(string modelPath, HnsepConfig config) {
         this.config = config;
-        session = Onnx.getInferenceSession(modelPath);
+// Session creation on the DirectML EP natively kills the process on some driver
+        // combinations, so when the runner is DirectML this model stays on CPU - the
+        // same policy as Vogen and RMVPE. The CUDA build keeps GPU inference.
+        var choice = Onnx.IsDmlRunner() ? OnnxRunnerChoice.CPU : OnnxRunnerChoice.Default;
+        session = Onnx.getInferenceSession(modelPath, choice);
         isCpuRunner = Onnx.IsCpuRunner();
         window = PeriodicHann(config.n_fft);
     }
