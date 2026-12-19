@@ -264,7 +264,21 @@
             <ToggleSwitch IsChecked="{Binding ClearCacheOnQuit}" />
           </Grid>
           <TextBlock Text="{DynamicResource prefs.rendering.onnxrunner}" Margin="0,10,0,0"/>
-          <ComboBox ItemsSource="{Binding OnnxRunnerOptions}" SelectedItem="{Binding OnnxRunner}"/>
+          <ComboBox ItemsSource="{Binding OnnxRunnerOptions}" SelectedItem="{Binding OnnxRunner}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding DisplayName}" ToolTip.Tip="{Binding DisabledReason}"/>
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+            <ComboBox.ItemContainerTheme>
+              <ControlTheme TargetType="ComboBoxItem">
+                <Setter Property="IsEnabled" Value="{ReflectionBinding IsEnabled}"/>
+                <Setter Property="ToolTip.Tip" Value="{ReflectionBinding DisabledReason}"/>
+              </ControlTheme>
+            </ComboBox.ItemContainerTheme>
+          </ComboBox>
+          <TextBlock Text="{Binding OnnxCudaStatus}" IsVisible="{Binding ShowOnnxCudaStatus}"
+                     FontSize="11" TextWrapping="Wrap"/>
           <StackPanel IsVisible="{Binding ShowOnnxGpu}">
             <TextBlock Text="{DynamicResource prefs.rendering.onnxgpu}" Margin="0,10,0,0"/>
             <ComboBox ItemsSource="{Binding OnnxGpuOptions}" SelectedItem="{Binding OnnxGpu}"/>

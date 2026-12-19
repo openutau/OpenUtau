@@ -145,14 +145,14 @@ jobs:
 
       # Test
       - name: Test
-        run: dotnet run --project OpenUtau.Test/OpenUtau.Test.csproj
+        run: dotnet run --project OpenUtau.Test/OpenUtau.Test.csproj -p:OnnxRuntimeProvider=${{ matrix.arch.onnx_provider || 'DirectML' }}
 
       # Build
       - name: Restore
         run: dotnet restore OpenUtau -r ${{ matrix.arch.rid }} -p:OnnxRuntimeProvider=${{ matrix.arch.onnx_provider || 'DirectML' }}
 
       - name: Build (Windows and Linux)
-        run: dotnet publish OpenUtau -c Release -r ${{ matrix.arch.rid }} --self-contained true -p:OnnxRuntimeProvider=${{ matrix.arch.onnx_provider || 'DirectML' }} -o bin/${{ matrix.arch.name }}/
+        run: dotnet publish OpenUtau -c Release -r ${{ matrix.arch.rid }} --self-contained true --no-restore -p:OnnxRuntimeProvider=${{ matrix.arch.onnx_provider || 'DirectML' }} -o bin/${{ matrix.arch.name }}/
         if: ${{ matrix.arch.os != 'osx' }}
 
       - name: Build (MacOS)
@@ -371,7 +371,7 @@ jobs:
             If you encountered issues, see [FAQ](https://github.com/stakira/OpenUtau/wiki/FAQ)
 
             ## Windows CUDA build
-            `OpenUtau-win-x64-cuda` runs neural network inference on NVIDIA GPUs through CUDA instead of DirectML. It requires an NVIDIA driver with CUDA 12.8 support, the CUDA Toolkit 12.8 or newer (its runtime DLLs must be on PATH) and cuDNN 9. Other users should keep using the regular `win-x64` build.
+            `OpenUtau-win-x64-cuda` runs neural network inference on NVIDIA GPUs through CUDA. Its ONNX Runtime (1.15.1) ships CUDA 11.8 kernels covering compute capability 5.2 (Maxwell, e.g. the GTX 900 series) through 8.9 (Ada), so a single CUDA download serves both older and newer GPUs - the same kernels were validated with real inference on a GTX 1060. The build checks the NVIDIA driver, the CUDA 11.8 runtime, cuDNN 8 and the GPU architecture at startup, selecting CUDA by default when they all match and falling back to CPU otherwise (GPUs beyond Ada, e.g. RTX 50 Blackwell, are not covered by these kernels and use CPU). The CUDA and cuDNN runtime DLLs are not included and must be installed separately. The runner can also be changed in Preferences. Other users should use the regular `win-x64` build, whose DirectML backend works on any DirectX 12 GPU.
 
             ## macOS says "This app is damaged"
             Open a terminal and run `xattr -rc /Applications/OpenUtau.app`. Try opening OpenUtau again.
