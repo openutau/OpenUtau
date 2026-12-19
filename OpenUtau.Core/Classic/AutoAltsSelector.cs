@@ -117,7 +117,7 @@ namespace OpenUtau.Classic {
 
         private List<AltCandidate> GetCandidates(string cleanAlias, USinger singer, int tone, string color) {
             var list = new List<AltCandidate>();
-            string baseAlias = cleanAlias.ToLower();
+            string baseAlias = cleanAlias;
 
             for (int alt = 0; alt < 25; alt++) {
                 if (TryGetMappedOtoAnyFormat(singer, baseAlias, alt, tone, color, out var oto)) {
@@ -283,7 +283,7 @@ namespace OpenUtau.Classic {
                     isManualArr[i] = isManual;
 
                     if (isManual) {
-                        if (TryGetMappedOtoAnyFormat(singer, cleanAliases[i].ToLower(), effectiveAlt!.Value, shiftTone, color, out var manualOto)) {
+                        if (TryGetMappedOtoAnyFormat(singer, cleanAliases[i], effectiveAlt!.Value, shiftTone, color, out var manualOto)) {
                             string norm = Path.GetFileNameWithoutExtension(manualOto.File ?? "").ToLower()
                                 .Replace("-", "").Trim().Replace(" ", "_");
                             while (norm.Contains("__")) norm = norm.Replace("__", "_");
