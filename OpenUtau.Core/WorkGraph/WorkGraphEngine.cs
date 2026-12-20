@@ -6,6 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Serilog;
 using OpenUtau.Api;
 using OpenUtau.Core.Doc;
 using OpenUtau.Core.Execution;
@@ -424,6 +425,32 @@ namespace OpenUtau.Core.WorkGraph {
             return result;
         }
 
+        private readonly ConcurrentDictionary<Guid, Task> waveLoads = new ConcurrentDictionary<Guid, Task>();
+
+        /// <summary>
+        /// Starts loading a wave part's audio unless it is loaded or loading. Every validate asks for this,
+        /// so a part gets its audio however it came into the document: loaded, imported, added or undone.
+        /// </summary>
+        internal void EnsureWaveLoaded(WavePartDoc part) {
+            if (waveCache.TryGetLatest(part.Id, out var latest) && latest.Key.FilePath == part.FilePath) {
+                return;
+            }
+            if (waveLoads.TryGetValue(part.Id, out var running) && !running.IsCompleted) {
+                return;
+            }
+            waveLoads[part.Id] = LoadAsync();
+
+            async Task LoadAsync() {
+                try {
+                    await ScheduleWaveLoadAsync(session.DocStore.Current, part.Id).ConfigureAwait(false);
+                } catch (OperationCanceledException) {
+                    // The project was closed.
+                } catch (Exception e) {
+                    Log.Error(e, $"Failed to load wave part {part.FilePath}");
+                }
+            }
+        }
+
         // --- Lock-Free / Fast Read Accessors ---
 
         public bool TryGetPhrasePcm(ulong phraseHash, [NotNullWhen(true)] out PhrasePcmData? pcm) =>
@@ -537,6 +564,7 @@ namespace OpenUtau.Core.WorkGraph {
             phonemizeCoalescer.CancelAll();
             phraseBuildCoalescer.CancelAll();
             waveCoalescer.CancelAll();
+            waveLoads.Clear();
             trackPhonemizers.Clear();
             overridePhonemizers.Clear();
             lock (liveRenderLock) {
@@ -563,6 +591,7 @@ namespace OpenUtau.Core.WorkGraph {
             phonemizeCoalescer.CancelAll();
             phraseBuildCoalescer.CancelAll();
             waveCoalescer.CancelAll();
+            waveLoads.Clear();
             trackPhonemizers.Clear();
             overridePhonemizers.Clear();
             lock (liveRenderLock) {

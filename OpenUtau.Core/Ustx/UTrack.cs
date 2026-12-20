@@ -15,50 +15,6 @@ namespace OpenUtau.Core.Ustx {
 
         [YamlIgnore] public IRenderer Renderer { get; set; }
         [YamlIgnore] public IResampler Resampler { get; set; }
-        [YamlIgnore] public IWavtool Wavtool { get; set; }
-
-        public void Validate(UTrack track) {
-            if (track.Singer == null || !track.Singer.Found) {
-                renderer = null;
-                resampler = null;
-                wavtool = null;
-            }
-            if (Render.SineRenderer.IsFallbackActive(track)) {
-                Renderer = Render.SineRenderer.RendererFor(track);
-                Resampler = null;
-                Wavtool = null;
-                return;
-            }
-            if (string.IsNullOrEmpty(renderer)) {
-                renderer = Renderers.GetDefaultRenderer(track.Singer.SingerType);
-            }
-            if (renderer != Renderer?.ToString()) {
-                Renderer = Renderers.GetOrCreate(renderer);
-            }
-            if (renderer == Renderers.CLASSIC) {
-                if (string.IsNullOrEmpty(resampler)) {
-                    if (!Util.Preferences.Default.DefaultResamplers.TryGetValue(renderer, out resampler)) {
-                        resampler = null;
-                    }
-                }
-                if (string.IsNullOrEmpty(resampler) || resampler != Resampler?.ToString()) {
-                    Resampler = ToolsManager.Inst.GetResampler(resampler);
-                    resampler = Resampler.ToString();
-                }
-                if (string.IsNullOrEmpty(wavtool)) {
-                    if (!Util.Preferences.Default.DefaultWavtools.TryGetValue(renderer, out wavtool)) {
-                        wavtool = null;
-                    }
-                }
-                if (string.IsNullOrEmpty(wavtool) || wavtool != Wavtool?.ToString()) {
-                    Wavtool = ToolsManager.Inst.GetWavtool(wavtool);
-                    wavtool = Wavtool.ToString();
-                }
-            } else {
-                wavtool = null;
-                Wavtool = null;
-            }
-        }
 
         public URenderSettings Clone() {
             return new URenderSettings {
@@ -158,75 +114,6 @@ namespace OpenUtau.Core.Ustx {
             }
             VoiceColorExp = null;
             VoiceColor2Exp = null;
-        }
-
-        public void Validate(ValidateOptions options, UProject project) {
-            if (Singer != null && Singer.Found) {
-                Singer.EnsureLoaded();
-            }
-            if (RendererSettings == null) {
-                RendererSettings = new URenderSettings();
-            }
-            RendererSettings.Validate(this);
-            if (project.expressions.TryGetValue(Format.Ustx.CLR, out var descriptor)) {
-                if (VoiceColorExp == null && Singer != null && Singer.Found && Singer.Loaded) {
-                    var colors = Singer.Subbanks.Select(subbank => subbank.Color).ToHashSet();
-                    if (colors.Count > 0) {
-                        VoiceColorExp = descriptor.Clone();
-                        VoiceColorExp.options = colors.OrderBy(c => c).ToArray();
-                        VoiceColorExp.max = VoiceColorExp.options.Length - 1;
-                        VoiceColorExp.CustomDefaultValue = Math.Clamp(VoiceColorExp.CustomDefaultValue, VoiceColorExp.min, VoiceColorExp.max);
-                    }
-                }
-            }
-            if (project.expressions.TryGetValue(Format.Ustx.CLRY, out var descriptor2)) {
-                if (VoiceColor2Exp == null && Singer != null && Singer.Found && Singer.Loaded) {
-                    var colors = Singer.Subbanks.Select(subbank => subbank.Color).ToHashSet();
-                    if (colors.Count > 0) {
-                        VoiceColor2Exp = descriptor2.Clone();
-                        VoiceColor2Exp.options = colors.OrderBy(c => c).ToArray();
-                        VoiceColor2Exp.max = VoiceColor2Exp.options.Length - 1;
-                        VoiceColor2Exp.CustomDefaultValue = Math.Clamp(VoiceColor2Exp.CustomDefaultValue, VoiceColor2Exp.min, VoiceColor2Exp.max);
-                    }
-                }
-            }
-        }
-
-        public void BeforeSave() {
-            singer = Singer?.Id;
-            phonemizer = Phonemizer?.Id ?? phonemizer;
-            if (Singer != null && Singer.Found && VoiceColorExp != null && VoiceColorExp.options.Length > 0) {
-                VoiceColorNames = VoiceColorExp.options.ToArray();
-            } else {
-                VoiceColorNames = new string[] { "" };
-            }
-        }
-
-        public void AfterLoad(UProject project) {
-            // Only the name is kept: the work graph makes the track's phonemizer on its own lane.
-            // A phonemizer that isn't installed falls back to the default, as it always has.
-            if (Phonemizer == null) {
-                phonemizer = PhonemizerFactory.Get(phonemizer)?.Id
-                    ?? PhonemizerFactory.Get(typeof(DefaultPhonemizer)).Id;
-            }
-            if (Singer == null && !string.IsNullOrEmpty(singer)) {
-                Singer = SingerManager.Inst.GetSinger(singer);
-                if (Singer == null) {
-                    Singer = USinger.CreateMissing(singer);
-                }
-            }
-            if (RendererSettings == null) {
-                RendererSettings = new URenderSettings();
-            }
-            if (Singer != null && Singer.Found) {
-                if (string.IsNullOrEmpty(RendererSettings.renderer)) {
-                    RendererSettings.renderer = Renderers.GetDefaultRenderer(Singer.SingerType);
-                }
-            }
-            TrackNo = project.tracks.IndexOf(this);
-            if (!Solo && Mute) {
-                Muted = true;
-            }
         }
     }
 }

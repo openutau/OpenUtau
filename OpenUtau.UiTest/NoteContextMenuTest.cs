@@ -8,9 +8,11 @@ using Avalonia.Input;
 using Avalonia.VisualTree;
 using OpenUtau.App.Controls;
 using OpenUtau.App.ViewModels;
+using OpenUtau.App.Views;
 using OpenUtau.Core;
 using OpenUtau.Core.Doc;
 using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Util;
 using Xunit;
 
 namespace OpenUtau.UiTest {
@@ -20,7 +22,7 @@ namespace OpenUtau.UiTest {
         static void WithPianoRoll(Action<Window, PianoRollViewModel, Control, VoicePartDoc> test) => HeadlessUi.Run(() => {
             MainWindowTest.InitCore();
             var document = DocManager.Inst;
-            document.ExecuteCmd(new LoadProjectNotification(Core.Format.Ustx.Create()));
+            document.ExecuteCmd(new LoadProjectNotification(OpenUtau.Core.Doc.MutableProjectBridge.FromMutable(Core.Format.Ustx.Create())));
             var model = new PianoRollViewModel { PlaybackViewModel = new PlaybackViewModel() };
             var pianoRoll = new PianoRoll(model);
             var window = new Window { Width = 1280, Height = 800, Content = pianoRoll };
@@ -56,7 +58,7 @@ namespace OpenUtau.UiTest {
             } finally {
                 window.Close();
                 // Leave no unsaved edits behind for later tests, which share DocManager.
-                document.ExecuteCmd(new LoadProjectNotification(Core.Format.Ustx.Create()));
+                document.ExecuteCmd(new LoadProjectNotification(OpenUtau.Core.Doc.MutableProjectBridge.FromMutable(Core.Format.Ustx.Create())));
             }
         });
 
@@ -82,6 +84,123 @@ namespace OpenUtau.UiTest {
 
             Assert.True(panel.IsNoteSelected);
             Assert.Equal("a", panel.Lyric);
+        });
+
+        // Runs a test that changes the note presets, then puts the presets back.
+        static void WithPresets(Action test) {
+            var presets = NotePresets.Default;
+            var (portamentos, vibratos) = (presets.PortamentoPresets.ToArray(), presets.VibratoPresets.ToArray());
+            try {
+                presets.PortamentoPresets.Add(new NotePresets.PortamentoPreset("test", 60, -20));
+                presets.VibratoPresets.Add(new NotePresets.VibratoPreset("test", 50, 150, 40, 10, 10, 0, 0, 0));
+                test();
+            } finally {
+                presets.PortamentoPresets.Clear();
+                presets.PortamentoPresets.AddRange(portamentos);
+                presets.VibratoPresets.Clear();
+                presets.VibratoPresets.AddRange(vibratos);
+                NotePresets.Save();
+            }
+        }
+
+        static ComboBox PresetBox(Visual root, object presets) =>
+            root.GetVisualDescendants().OfType<ComboBox>().Single(c => c.ItemsSource == presets);
+
+        // Picks the last preset in the combo box, removes it, and checks that it is gone from the box.
+        static void PickAndRemove(ComboBox box, Action remove) {
+            int count = box.ItemCount;
+            box.SelectedIndex = count - 1;
+            HeadlessUi.Flush();
+            Assert.Equal("test", box.SelectedItem?.ToString());
+            remove();
+            HeadlessUi.Flush();
+            Assert.Equal(count - 1, box.ItemCount);
+            Assert.Null(box.SelectedItem);
+            Assert.DoesNotContain("test", box.Items.Select(item => item!.ToString()));
+        }
+
+        [Fact]
+        public void PresetsApplyAndCanBeRemovedInNoteProperties() => WithPresets(() => WithPianoRoll((window, model, canvas, part) => {
+            var control = window.GetVisualDescendants().OfType<NotePropertiesControl>().Single();
+            foreach (var expander in control.GetVisualDescendants().OfType<Expander>()) {
+                expander.IsExpanded = true;
+            }
+            var panel = (NotePropertiesViewModel)control.DataContext!;
+            model.NotesViewModel.SelectNote(part.Notes[0].Id);
+            HeadlessUi.Flush();
+
+            PickAndRemove(PresetBox(control, panel.PortamentoPresets!), () => {
+                Assert.Equal(60, panel.PortamentoLength);
+                panel.RemoveAppliedPortamentoPreset();
+            });
+            PickAndRemove(PresetBox(control, panel.VibratoPresets!), () => {
+                Assert.Equal(40, panel.VibratoDepth);
+                panel.RemoveAppliedVibratoPreset();
+            });
+
+            Assert.DoesNotContain(NotePresets.Default.PortamentoPresets, p => p.Name == "test");
+            Assert.DoesNotContain(NotePresets.Default.VibratoPresets, p => p.Name == "test");
+            // Removing a preset leaves the note it was applied to alone.
+            Assert.True(DocManager.Inst.ProjectDoc.TryGetVoicePart(part.Id, out var edited));
+            Assert.Equal(new[] { -20f, 40f }, edited!.Notes[0].Pitch.Data.Select(p => p.X));
+            Assert.Equal(40, edited.Notes[0].Vibrato.Depth);
+        }));
+
+        [Fact]
+        public void PresetsCanBeSavedAndRemovedInNoteDefaults() => WithPresets(() => HeadlessUi.Run(() => {
+            MainWindowTest.InitCore();
+            var dialog = new NoteDefaultsDialog();
+            var (portamento, vibrato) = (NotePresets.Default.DefaultPortamento, NotePresets.Default.DefaultVibrato);
+            var (length, start) = (portamento.PortamentoLength, portamento.PortamentoStart);
+            try {
+                dialog.Show();
+                HeadlessUi.Flush();
+                var model = (NoteDefaultsViewModel)dialog.DataContext!;
+                var portamentos = PresetBox(dialog, model.PortamentoPresets!);
+                PickAndRemove(portamentos, model.RemoveAppliedPortamentoPreset);
+                PickAndRemove(PresetBox(dialog, model.VibratoPresets!), model.RemoveAppliedVibratoPreset);
+
+                model.SavePortamentoPreset("test");
+                HeadlessUi.Flush();
+                PickAndRemove(portamentos, model.RemoveAppliedPortamentoPreset);
+            } finally {
+                (portamento.PortamentoLength, portamento.PortamentoStart) = (length, start);
+                (vibrato.VibratoLength, vibrato.VibratoPeriod, vibrato.VibratoDepth) = (75, 175, 25);
+                dialog.Close();
+            }
+        }));
+
+        [Fact]
+        public void PickingAnotherToolFinishesAPendingPitchCurve() => WithPianoRoll((window, model, canvas, part) => {
+            var notesVm = model.NotesViewModel;
+            Point At(int tick, double tone) => canvas.TranslatePoint(
+                notesVm.TickToneToPoint(tick, tone) + new Point(0, notesVm.TrackHeight / 2), window)!.Value;
+            CurveDoc? Pitch() => DocManager.Inst.ProjectDoc.TryGetVoicePart(part.Id, out var p) ? p!.FindCurve(Core.Format.Ustx.PITD) : null;
+            int tool = model.ToolIndex;
+            try {
+                model.ToolIndex = 8; // Sine wave: the drag places it, then moving the mouse adjusts it until a click.
+                window.MouseMove(At(60, 61));
+                window.MouseDown(At(60, 61), MouseButton.Left);
+                window.MouseMove(At(420, 61));
+                window.MouseUp(At(420, 61), MouseButton.Left);
+                HeadlessUi.Flush();
+                Assert.True(DocManager.Inst.HasOpenUndoGroup);
+
+                model.ToolIndex = 0;
+                HeadlessUi.Flush();
+
+                Assert.False(DocManager.Inst.HasOpenUndoGroup);
+                var drawn = Pitch();
+                Assert.NotNull(drawn);
+                // The mouse is the new tool's: it no longer changes the curve.
+                window.MouseMove(At(300, 64));
+                window.MouseDown(At(300, 64), MouseButton.Left);
+                window.MouseUp(At(300, 64), MouseButton.Left);
+                HeadlessUi.Flush();
+                Assert.Equal(drawn, Pitch());
+            } finally {
+                model.ToolIndex = tool;
+            }
         });
 
         [Fact]

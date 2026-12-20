@@ -5,8 +5,6 @@ using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.Core {
     public class UNotification : UCommand {
-        public UProject project;
-        public UPart part;
         public override string ToString() => "Notification";
     }
 
@@ -99,8 +97,9 @@ namespace OpenUtau.Core {
     }
 
     public class LoadProjectNotification : UNotification {
-        public LoadProjectNotification(UProject project) {
-            this.project = project;
+        public readonly Doc.ProjectDoc Project;
+        public LoadProjectNotification(Doc.ProjectDoc project) {
+            Project = project;
         }
         public override string ToString() => "Load project";
     }
@@ -344,22 +343,13 @@ namespace OpenUtau.Core {
     }
 
     public class FocusNoteNotification : UNotification {
-        public readonly UNote? note;
         public Guid PartId { get; }
         public Guid NoteId { get; }
-        public FocusNoteNotification(UPart part, UNote note) {
-            this.part = part;
-            this.note = note;
-            PartId = part.Id;
-            NoteId = note.Id;
-        }
         public FocusNoteNotification(Guid partId, Guid noteId) {
             PartId = partId;
             NoteId = noteId;
         }
-        public override string ToString() => note != null
-            ? $"Focus note {note.lyric} at {note.position}."
-            : $"Focus note {NoteId} in part {PartId}.";
+        public override string ToString() => $"Focus note {NoteId} in part {PartId}.";
     }
 
     public class PreRenderNotification : UNotification {

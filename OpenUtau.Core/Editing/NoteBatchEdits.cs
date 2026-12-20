@@ -616,7 +616,7 @@ namespace OpenUtau.Core.Editing {
                 return;
             }
             var track = doc.GetTrackByNo(part.TrackNo);
-            var renderer = BatchEditHelpers.ResolveRenderer(track);
+            var renderer = Renderers.ResolveRenderer(track);
             if (track == null || renderer == null || !renderer.SupportsRenderPitch) {
                 if (showUnsupportedError) {
                     var e = new MessageCustomizableException(
@@ -1029,7 +1029,7 @@ namespace OpenUtau.Core.Editing {
                 return;
             }
             var track = doc.GetTrackByNo(part.TrackNo);
-            var renderer = BatchEditHelpers.ResolveRenderer(track);
+            var renderer = Renderers.ResolveRenderer(track);
             if (renderer == null || !renderer.SupportsRealCurve) {
                 docManager.Post(new ErrorMessageNotification("Not supported"));
                 return;
