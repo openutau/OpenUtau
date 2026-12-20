@@ -173,6 +173,21 @@ namespace OpenUtau.Core.Format {
             string yaml = Serialize(doc, filePath);
             byte[] utf8Bytes = Encoding.UTF8.GetBytes(yaml);
             byte[] sha256 = Doc.ProjectWalFormat.ComputeSha256(utf8Bytes);
+            WriteAtomic(filePath, utf8Bytes);
+            return (utf8Bytes, sha256);
+        }
+
+        /// <summary>
+        /// Writes <paramref name="doc"/> as <paramref name="dialect"/>, so a release that only reads
+        /// that dialect can open the file, and returns what the export had to drop to get there.
+        /// </summary>
+        public static IReadOnlyList<string> SaveCompatible(string filePath, Doc.ProjectDoc doc, UstxDialect dialect) {
+            string yaml = Serialize(doc, filePath, dialect, out var dropped);
+            WriteAtomic(filePath, Encoding.UTF8.GetBytes(yaml));
+            return dropped;
+        }
+
+        private static void WriteAtomic(string filePath, byte[] utf8Bytes) {
             string normalizedPath = Path.GetFullPath(filePath);
             var pathLock = savePathLocks.GetOrAdd(normalizedPath, static _ => new object());
             lock (pathLock) {
@@ -189,7 +204,6 @@ namespace OpenUtau.Core.Format {
                     throw;
                 }
             }
-            return (utf8Bytes, sha256);
         }
 
         /// <summary>
@@ -199,6 +213,23 @@ namespace OpenUtau.Core.Format {
         public static string Serialize(Doc.ProjectDoc doc, string filePath) {
             var snapshot = Doc.MutableProjectBridge.ToMutable(doc);
             snapshot.ustxVersion = kUstxVersion;
+            MakeWavePathsRelative(snapshot, filePath);
+            return Yaml.DefaultSerializer.Serialize(snapshot);
+        }
+
+        /// <summary>
+        /// The <c>.ustx</c> YAML of <paramref name="doc"/> rewritten as <paramref name="dialect"/>,
+        /// plus the list of what had to be dropped because that dialect cannot hold it.
+        /// </summary>
+        public static string Serialize(Doc.ProjectDoc doc, string filePath, UstxDialect dialect, out IReadOnlyList<string> dropped) {
+            var snapshot = Doc.MutableProjectBridge.ToMutable(doc);
+            snapshot.ustxVersion = dialect.Version;
+            dropped = UstxCompat.Downgrade(snapshot, dialect);
+            MakeWavePathsRelative(snapshot, filePath);
+            return Yaml.DefaultSerializer.Serialize(snapshot);
+        }
+
+        private static void MakeWavePathsRelative(UProject snapshot, string filePath) {
             string? projectDir = Path.GetDirectoryName(string.IsNullOrEmpty(snapshot.FilePath) ? filePath : snapshot.FilePath);
             if (snapshot.waveParts != null) {
                 foreach (var wp in snapshot.waveParts) {
@@ -209,7 +240,6 @@ namespace OpenUtau.Core.Format {
                     }
                 }
             }
-            return Yaml.DefaultSerializer.Serialize(snapshot);
         }
 
         public sealed class SaveProjectWorkUnit : Execution.IWorkUnit<(string FilePath, Doc.ProjectDoc Doc)> {
