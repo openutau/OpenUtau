@@ -84,6 +84,24 @@ namespace OpenUtau.Core.DawIntegration {
         }
 
         [Fact]
+        public void SerializedProjectKeepsTrackPhonemizerAndVoiceColors() {
+            // Built from the document, as ExportMutableProject builds it: no phonemizer is loaded on its tracks.
+            var doc = Doc.MutableProjectBridge.FromMutable(project);
+            doc = doc with {
+                Tracks = doc.Tracks.SetItem(0, doc.Tracks[0] with {
+                    PhonemizerName = "OpenUtau.Plugin.Builtin.JapaneseVCVPhonemizer",
+                    VoiceColorNames = System.Collections.Immutable.ImmutableArray.Create("soft", "power"),
+                }),
+            };
+            var exported = Doc.MutableProjectBridge.ToMutable(doc);
+
+            var reloaded = Yaml.DefaultDeserializer.Deserialize<UProject>(DawUstx.Serialize(exported));
+
+            Assert.Equal("OpenUtau.Plugin.Builtin.JapaneseVCVPhonemizer", reloaded.tracks[0].phonemizer);
+            Assert.Equal(new[] { "soft", "power" }, reloaded.tracks[0].VoiceColorNames);
+        }
+
+        [Fact]
         public async Task TracksCarryTheirIds() {
             var connected = await ConnectAsync();
 
@@ -226,9 +244,8 @@ namespace OpenUtau.Core.DawIntegration {
         }
 
         /// <summary>A document edit, as far as the command stream is concerned.</summary>
-        private sealed class FakeEdit : UCommand {
-            public override void Execute() { }
-            public override void Unexecute() { }
+        private sealed class FakeEdit : DocEditCommand {
+            public override Doc.ProjectDoc Reduce(Doc.ProjectDoc doc) => doc;
             public override string ToString() => "fake edit";
         }
 
@@ -365,6 +382,18 @@ namespace OpenUtau.Core.DawIntegration {
         public async Task IdsMissingFromTheSavedFileMarkTheProjectModifiedOnceSent() {
             // As after opening a project saved before track ids existed: every open makes new ids.
             SaveWithoutIds();
+
+            await ConnectAsync();
+
+            Assert.True(marks >= 1);
+        }
+
+        [Fact]
+        public async Task UnsavedIdsAreMarkedWhenEachReadBuildsANewProject() {
+            // As in the app, where every read exports a fresh UProject from the document.
+            SaveWithoutIds();
+            var doc = Doc.MutableProjectBridge.FromMutable(project);
+            manager.ProjectSource = () => Doc.MutableProjectBridge.ToMutable(doc);
 
             await ConnectAsync();
 

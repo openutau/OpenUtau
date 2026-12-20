@@ -40,10 +40,10 @@ namespace OpenUtau.Classic {
         public USingerType SingerType => USingerType.Classic;
 
         public bool SupportsRenderPitch => false;
-        public bool SupportsExpression(UExpressionDescriptor descriptor) {
-            return descriptor.isFlag
-                || !string.IsNullOrEmpty(descriptor.flag)
-                || supportedExp.Contains(descriptor.abbr);
+        public bool SupportsExpression(Core.Doc.ExpressionDescriptorDoc descriptor) {
+            return descriptor.IsFlag
+                || !string.IsNullOrEmpty(descriptor.Flag)
+                || supportedExp.Contains(descriptor.Abbr);
         }
 
         public RenderResult Layout(RenderPhrase phrase) {
@@ -55,7 +55,9 @@ namespace OpenUtau.Classic {
         }
 
         public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender, RenderPhraseEvents? renderEvents = null) {
-            if (phrase.wavtool == SharpWavtool.nameConvergence || phrase.wavtool == SharpWavtool.nameSimple) {
+            if (phrase.wavtool == SharpWavtool.nameConvergence ||
+                phrase.wavtool == SharpWavtool.nameSimple ||
+                phrase.wavtool == SharpWavtoolCoalesce.nameCoalesce) {
                 return RenderInternal(phrase, progress, trackNo, cancellation, isPreRender);
             } else {
                 return RenderExternal(phrase, progress, trackNo, cancellation, isPreRender);
@@ -80,7 +82,7 @@ namespace OpenUtau.Classic {
                                 item.resampler.DoResamplerReturnsFile(item, Log.Logger);
                             }
                             if (!File.Exists(item.outputFile)) {
-                                DocManager.Inst.Project.timeAxis.TickPosToBarBeat(item.phrase.position + item.phone.position, out int bar, out int beat, out int tick);
+                                item.phrase.timeAxis.TickPosToBarBeat(item.phrase.position + item.phone.position, out int bar, out int beat, out int tick);
                                 throw new InvalidDataException($"{item.resampler} failed to resample \"{item.phone.phoneme}\" at {bar}:{beat}.{string.Format("{0:000}", tick)}");
                             }
                         }
@@ -91,7 +93,7 @@ namespace OpenUtau.Classic {
                     progress.Complete(1, $"Track {trackNo + 1}: {item.resampler} \"{item.phone.phoneme}\"");
                 });
                 var result = Layout(phrase);
-                var wavtool = new SharpWavtool(phrase.wavtool == SharpWavtool.nameConvergence);
+                var wavtool = ToolsManager.Inst.GetWavtool(phrase.wavtool);
                 result.samples = wavtool.Concatenate(resamplerItems, string.Empty, cancellation);
                 if (result.samples != null) {
                     Renderers.ApplyDynamics(phrase, result);
@@ -139,12 +141,12 @@ namespace OpenUtau.Classic {
             return null;
         }
 
-        public UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
-            var manifest = renderSettings.Resampler.Manifest;
+        public Core.Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
+            var manifest = renderSettings.Resampler?.Manifest;
             if (manifest == null) {
-                return new UExpressionDescriptor[] { };
+                return Array.Empty<Core.Doc.ExpressionDescriptorDoc>();
             }
-            return manifest.expressions.Values.ToArray();
+            return manifest.expressions.Values.Select(d => Core.Doc.MutableProjectBridge.FromMutable(d)).ToArray();
         }
 
         public override string ToString() => Renderers.CLASSIC;

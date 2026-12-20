@@ -422,17 +422,17 @@ namespace OpenUtau.Core.ExpressionGraph {
         };
 
         /// <summary>Whether a graph can drive a per-phoneme expression on a renderer.</summary>
-        public static bool CanDrivePhonemeExpression(Ustx.UExpressionDescriptor descriptor, Render.IRenderer? renderer) =>
-            descriptor.type == Ustx.UExpressionType.Numerical && !TimingExpressions.Contains(descriptor.abbr)
-                && (!string.IsNullOrEmpty(descriptor.flag) || renderer == null || renderer.SupportsExpression(descriptor));
+        public static bool CanDrivePhonemeExpression(Doc.ExpressionDescriptorDoc descriptor, Render.IRenderer? renderer) =>
+            descriptor.Type == Ustx.UExpressionType.Numerical && !TimingExpressions.Contains(descriptor.Abbr)
+                && (!string.IsNullOrEmpty(descriptor.Flag) || renderer == null || renderer.SupportsExpression(descriptor));
 
         /// <summary>Whether a graph can drive a curve on a renderer. PITD is driven through the pitch output.</summary>
-        public static bool CanDriveCurve(Ustx.UExpressionDescriptor descriptor, Render.IRenderer? renderer) =>
-            descriptor.type == Ustx.UExpressionType.Curve && descriptor.abbr != Format.Ustx.PITD
+        public static bool CanDriveCurve(Doc.ExpressionDescriptorDoc descriptor, Render.IRenderer? renderer) =>
+            descriptor.Type == Ustx.UExpressionType.Curve && descriptor.Abbr != Format.Ustx.PITD
                 && (renderer == null || renderer.SupportsExpression(descriptor));
 
         /// <summary>The expressions a node's "abbr" parameter can name, for a graph targeting a renderer.</summary>
-        public static IEnumerable<Ustx.UExpressionDescriptor> ExpressionChoices(Ustx.UProject project, string? type, string? renderer) {
+        public static IEnumerable<Doc.ExpressionDescriptorDoc> ExpressionChoices(Doc.ProjectDoc doc, string? type, string? renderer) {
             Render.IRenderer? instance = null;
             if (!string.IsNullOrEmpty(renderer)) {
                 try {
@@ -441,14 +441,14 @@ namespace OpenUtau.Core.ExpressionGraph {
                     instance = null;
                 }
             }
-            var all = project.expressions.Values;
+            var all = doc.Expressions.Select(kv => kv.Value);
             return type switch {
-                CurveInput => all.Where(d => d.type == Ustx.UExpressionType.Curve),
-                MaskedCurveInput => all.Where(d => d.type == Ustx.UExpressionType.MaskedCurve),
+                CurveInput => all.Where(d => d.Type == Ustx.UExpressionType.Curve),
+                MaskedCurveInput => all.Where(d => d.Type == Ustx.UExpressionType.MaskedCurve),
                 CurveOutput => all.Where(d => CanDriveCurve(d, instance)),
-                PhonemeInput => all.Where(d => d.type == Ustx.UExpressionType.Numerical),
+                PhonemeInput => all.Where(d => d.Type == Ustx.UExpressionType.Numerical),
                 PhonemeOutput => all.Where(d => CanDrivePhonemeExpression(d, instance)),
-                _ => Enumerable.Empty<Ustx.UExpressionDescriptor>(),
+                _ => Enumerable.Empty<Doc.ExpressionDescriptorDoc>(),
             };
         }
 

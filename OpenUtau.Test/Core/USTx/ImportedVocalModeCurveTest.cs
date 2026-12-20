@@ -1,18 +1,16 @@
 using OpenUtau.Core.DiffSinger;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Format;
+using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
 using Xunit;
 
 namespace OpenUtau.Test.Core.USTx {
     public class ImportedVocalModeCurveTest {
-        static UCurve Curve(string name, string abbr) =>
-            new UCurve(new UExpressionDescriptor(name, abbr, 0, 200, 100) { type = UExpressionType.Curve });
+        static readonly IRenderer DiffSinger = new DiffSingerRenderer();
 
-        static UTrack DiffSingerTrack() {
-            var track = new UTrack();
-            track.RendererSettings.Renderer = new DiffSingerRenderer();
-            return track;
-        }
+        static ExpressionDescriptorDoc Curve(string name, string abbr) =>
+            ExpressionDescriptorDoc.CreateCurve(name, abbr, 0, 200, 100);
 
         /// <summary>
         /// Regression: a DiffSinger project with a velocity curve (velc) asked to remap "velocity (curve)" onto a
@@ -20,21 +18,21 @@ namespace OpenUtau.Test.Core.USTx {
         /// </summary>
         [Fact]
         public void CurveTheRendererSupportsIsNotAnImportedMode() {
-            Assert.False(DiffSingerTrack().IsImportedVocalModeCurve(Curve("velocity (curve)", "velc")));
+            Assert.False(TrackDoc.IsImportedVocalModeCurve(Curve("velocity (curve)", "velc"), DiffSinger));
         }
 
         [Theory]
         [InlineData("energy (curve)", "ene")]
         [InlineData("pitch expressiveness (curve)", "pexp")]
         public void OtherDiffSingerCurvesAreNotImportedModes(string name, string abbr) {
-            Assert.False(DiffSingerTrack().IsImportedVocalModeCurve(Curve(name, abbr)));
+            Assert.False(TrackDoc.IsImportedVocalModeCurve(Curve(name, abbr), DiffSinger));
         }
 
         [Theory]
         [InlineData("Power", "pwr")]
         [InlineData("Clear", "clear")]   // SVP import registers modes as lowercase names; "clear" is not a cl01-style curve
         public void CurveTheRendererDoesNotKnowIsAnImportedMode(string name, string abbr) {
-            Assert.True(DiffSingerTrack().IsImportedVocalModeCurve(Curve(name, abbr)));
+            Assert.True(TrackDoc.IsImportedVocalModeCurve(Curve(name, abbr), DiffSinger));
         }
 
         [Theory]
@@ -42,7 +40,7 @@ namespace OpenUtau.Test.Core.USTx {
         [InlineData(Ustx.GRWC)]
         public void ClassicDefaultCurvesAreNotImportedModes(string abbr) {
             // Default project curves for other renderers, left on a track that switched to a DiffSinger singer.
-            Assert.False(DiffSingerTrack().IsImportedVocalModeCurve(Curve(abbr, abbr)));
+            Assert.False(TrackDoc.IsImportedVocalModeCurve(Curve(abbr, abbr), DiffSinger));
         }
 
         [Theory]
@@ -51,16 +49,15 @@ namespace OpenUtau.Test.Core.USTx {
         [InlineData("cl01")]
         [InlineData("opec")]
         public void OwnExpressionsAreNeverImportedModes(string abbr) {
-            Assert.False(DiffSingerTrack().IsImportedVocalModeCurve(Curve(abbr, abbr)));
+            Assert.False(TrackDoc.IsImportedVocalModeCurve(Curve(abbr, abbr), DiffSinger));
         }
 
         [Fact]
         public void WithoutARendererTheFixedListStillApplies() {
-            var track = new UTrack();
-            Assert.False(track.IsImportedVocalModeCurve(Curve("dynamics (curve)", Ustx.DYN)));
-            Assert.True(track.IsImportedVocalModeCurve(Curve("Power", "pwr")));
-            Assert.False(track.IsImportedVocalModeCurve(new UCurve()));
-            Assert.False(track.IsImportedVocalModeCurve(null!));
+            Assert.False(TrackDoc.IsImportedVocalModeCurve(Curve("dynamics (curve)", Ustx.DYN), null));
+            Assert.True(TrackDoc.IsImportedVocalModeCurve(Curve("Power", "pwr"), null));
+            Assert.False(TrackDoc.IsImportedVocalModeCurve(Curve("", ""), null));
+            Assert.False(TrackDoc.IsImportedVocalModeCurve(null, null));
         }
     }
 }

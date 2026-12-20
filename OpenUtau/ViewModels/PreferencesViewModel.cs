@@ -26,6 +26,276 @@ namespace OpenUtau.App.ViewModels {
         }
     }
 
+    public partial class OnnxWorkloadRowViewModel : ViewModelBase {
+        private readonly string? displayNameKey;
+        private readonly string fallbackName;
+        private readonly bool defaultToCpu;
+        private readonly Func<string, IReadOnlyList<GpuInfo>> getDevicesForRunner;
+        private readonly OnnxWorkloadRowViewModel? defaultRow;
+        private readonly Action? onChanged;
+
+        private string savedRunner;
+        private int savedDeviceId;
+        private bool isSyncing;
+
+        public bool IsDefault { get; }
+        public string? WorkloadId { get; }
+        public IReadOnlyList<string> RunnerOptions { get; }
+
+        [Reactive] public partial string DisplayName { get; set; }
+        [Reactive] public partial string ToggleTooltip { get; set; }
+        [Reactive] public partial bool IsOverrideEnabled { get; set; }
+        [Reactive] public partial string SelectedRunner { get; set; }
+        [Reactive] public partial IReadOnlyList<GpuInfo> DeviceOptions { get; set; }
+        [Reactive] public partial GpuInfo? SelectedDevice { get; set; }
+
+        public bool IsControlsEnabled => IsDefault || IsOverrideEnabled;
+        public bool IsDeviceSelectable =>
+            IsControlsEnabled
+            && Onnx.BackendSupportsDeviceSelection(SelectedRunner)
+            && DeviceOptions.Count > 0;
+        public string? SelectedDeviceTooltip => SelectedDevice?.ToString();
+
+        private OnnxWorkloadRowViewModel(
+            bool isDefault,
+            string? workloadId,
+            string? displayNameKey,
+            string fallbackName,
+            bool defaultToCpu,
+            IReadOnlyList<string> runnerOptions,
+            Func<string, IReadOnlyList<GpuInfo>> getDevicesForRunner,
+            OnnxWorkloadRowViewModel? defaultRow,
+            Action? onChanged) {
+            IsDefault = isDefault;
+            WorkloadId = workloadId;
+            this.displayNameKey = displayNameKey;
+            this.fallbackName = fallbackName;
+            this.defaultToCpu = defaultToCpu;
+            RunnerOptions = runnerOptions;
+            this.getDevicesForRunner = getDevicesForRunner;
+            this.defaultRow = defaultRow;
+            this.onChanged = onChanged;
+
+            DisplayName = ResolveLocalizedName();
+            ToggleTooltip = ResolveToggleTooltip();
+            DeviceOptions = Array.Empty<GpuInfo>();
+            SelectedRunner = runnerOptions.Count > 0 ? runnerOptions[0] : Onnx.CpuRunner;
+
+            isSyncing = true;
+            if (isDefault) {
+                string initialRunner = string.IsNullOrEmpty(Preferences.Default.OnnxRunner)
+                    ? SelectedRunner
+                    : Preferences.Default.OnnxRunner;
+                if (!runnerOptions.Contains(initialRunner)) {
+                    initialRunner = SelectedRunner;
+                }
+                savedRunner = initialRunner;
+                savedDeviceId = Preferences.Default.OnnxGpu;
+                SelectedRunner = savedRunner;
+                RefreshDevices(savedRunner, savedDeviceId);
+            } else {
+                var workloads = Preferences.Default.OnnxWorkloads;
+                if (workloadId != null && workloads != null && workloads.TryGetValue(workloadId, out var existing) && existing != null) {
+                    savedRunner = !string.IsNullOrEmpty(existing.Runner)
+                        ? existing.Runner
+                        : (defaultToCpu ? Onnx.CpuRunner : defaultRow!.SelectedRunner);
+                    savedDeviceId = existing.DeviceId;
+                    IsOverrideEnabled = existing.Enabled;
+                    if (existing.Enabled) {
+                        ShowSavedTarget();
+                    } else {
+                        ApplyOffState(defaultRow!);
+                    }
+                } else {
+                    savedRunner = defaultToCpu ? Onnx.CpuRunner : defaultRow!.SelectedRunner;
+                    savedDeviceId = defaultToCpu ? 0 : (defaultRow!.SelectedDevice?.deviceId ?? 0);
+                    IsOverrideEnabled = false;
+                    ApplyOffState(defaultRow!);
+                }
+            }
+            isSyncing = false;
+
+            this.WhenAnyValue(vm => vm.IsOverrideEnabled)
+                .Skip(1)
+                .Subscribe(enabled => {
+                    if (isSyncing || IsDefault || WorkloadId == null || this.defaultRow == null) {
+                        return;
+                    }
+                    if (enabled) {
+                        bool hasSaved = Preferences.Default.OnnxWorkloads != null
+                            && Preferences.Default.OnnxWorkloads.ContainsKey(WorkloadId);
+                        if (!hasSaved && !this.defaultToCpu) {
+                            savedRunner = this.defaultRow.SelectedRunner;
+                            savedDeviceId = this.defaultRow.SelectedDevice?.deviceId ?? 0;
+                        }
+                        isSyncing = true;
+                        ShowSavedTarget();
+                        if (SelectedDevice != null) {
+                            savedDeviceId = SelectedDevice.deviceId;
+                        }
+                        isSyncing = false;
+                        Persist();
+                    } else {
+                        Persist();
+                        ApplyOffState(this.defaultRow);
+                    }
+                    NotifyControlStateChanged();
+                    this.onChanged?.Invoke();
+                });
+
+            this.WhenAnyValue(vm => vm.SelectedRunner)
+                .Skip(1)
+                .Subscribe(runner => {
+                    if (isSyncing || string.IsNullOrEmpty(runner)) {
+                        return;
+                    }
+                    savedRunner = runner;
+                    isSyncing = true;
+                    RefreshDevices(runner, savedDeviceId);
+                    if (SelectedDevice != null) {
+                        savedDeviceId = SelectedDevice.deviceId;
+                    }
+                    isSyncing = false;
+                    NotifyControlStateChanged();
+                    Persist();
+                    this.onChanged?.Invoke();
+                });
+
+            this.WhenAnyValue(vm => vm.SelectedDevice)
+                .Skip(1)
+                .Subscribe(device => {
+                    this.RaisePropertyChanged(nameof(SelectedDeviceTooltip));
+                    if (isSyncing || device == null) {
+                        return;
+                    }
+                    savedDeviceId = device.deviceId;
+                    Persist();
+                    this.onChanged?.Invoke();
+                });
+        }
+
+        public static OnnxWorkloadRowViewModel CreateDefault(
+            IReadOnlyList<string> runnerOptions,
+            Func<string, IReadOnlyList<GpuInfo>> getDevicesForRunner,
+            Action? onChanged) {
+            return new OnnxWorkloadRowViewModel(
+                isDefault: true,
+                workloadId: null,
+                displayNameKey: "prefs.rendering.onnx.default",
+                fallbackName: "Default",
+                defaultToCpu: false,
+                runnerOptions: runnerOptions,
+                getDevicesForRunner: getDevicesForRunner,
+                defaultRow: null,
+                onChanged: onChanged);
+        }
+
+        public static OnnxWorkloadRowViewModel CreateWorkload(
+            OnnxWorkloadDescriptor descriptor,
+            IReadOnlyList<string> runnerOptions,
+            Func<string, IReadOnlyList<GpuInfo>> getDevicesForRunner,
+            OnnxWorkloadRowViewModel defaultRow,
+            Action? onChanged) {
+            return new OnnxWorkloadRowViewModel(
+                isDefault: false,
+                workloadId: descriptor.Id,
+                displayNameKey: descriptor.DisplayNameKey,
+                fallbackName: descriptor.FallbackName,
+                defaultToCpu: descriptor.DefaultToCpu,
+                runnerOptions: runnerOptions,
+                getDevicesForRunner: getDevicesForRunner,
+                defaultRow: defaultRow,
+                onChanged: onChanged);
+        }
+
+        public void SyncFromDefault(OnnxWorkloadRowViewModel source) {
+            if (IsDefault || IsOverrideEnabled || defaultToCpu) {
+                return;
+            }
+            ApplyOffState(source);
+        }
+
+        /// <summary>Shows the saved override. A saved runner that isn't available now shows as CPU, which is
+        /// what it runs on, and stays saved until the user picks another one.</summary>
+        private void ShowSavedTarget() {
+            SelectedRunner = RunnerOptions.Contains(savedRunner) ? savedRunner : Onnx.CpuRunner;
+            RefreshDevices(SelectedRunner, savedDeviceId);
+        }
+
+        private void ApplyOffState(OnnxWorkloadRowViewModel source) {
+            bool prevSyncing = isSyncing;
+            isSyncing = true;
+            if (defaultToCpu) {
+                SelectedRunner = Onnx.CpuRunner;
+                RefreshDevices(Onnx.CpuRunner, 0);
+            } else {
+                SelectedRunner = source.SelectedRunner;
+                RefreshDevices(source.SelectedRunner, source.SelectedDevice?.deviceId ?? 0);
+            }
+            isSyncing = prevSyncing;
+            NotifyControlStateChanged();
+        }
+
+        public void RefreshLocalizedText() {
+            DisplayName = ResolveLocalizedName();
+            ToggleTooltip = ResolveToggleTooltip();
+        }
+
+        private string ResolveLocalizedName() {
+            if (!string.IsNullOrEmpty(displayNameKey)
+                && ThemeManager.TryGetString(displayNameKey, out var localized)
+                && !string.IsNullOrEmpty(localized)) {
+                return localized;
+            }
+            return fallbackName;
+        }
+
+        private string ResolveToggleTooltip() {
+            string key = defaultToCpu
+                ? "prefs.rendering.onnx.defaultcpu.tip"
+                : "prefs.rendering.onnx.override.tip";
+            if (ThemeManager.TryGetString(key, out var localized) && !string.IsNullOrEmpty(localized)) {
+                return localized;
+            }
+            return defaultToCpu
+                ? "Defaults to CPU when off. Turn on to override."
+                : "Override Default backend and device";
+        }
+
+        private void RefreshDevices(string runner, int preferredDeviceId) {
+            if (!Onnx.BackendSupportsDeviceSelection(runner)) {
+                DeviceOptions = Array.Empty<GpuInfo>();
+                SelectedDevice = null;
+                return;
+            }
+            var devices = getDevicesForRunner(runner);
+            DeviceOptions = devices;
+            SelectedDevice = devices.Count > 0
+                ? devices.FirstOrDefault(d => d.deviceId == preferredDeviceId) ?? devices[0]
+                : null;
+        }
+
+        private void NotifyControlStateChanged() {
+            this.RaisePropertyChanged(nameof(IsControlsEnabled));
+            this.RaisePropertyChanged(nameof(IsDeviceSelectable));
+            this.RaisePropertyChanged(nameof(SelectedDeviceTooltip));
+        }
+
+        private void Persist() {
+            if (IsDefault) {
+                Preferences.Default.OnnxRunner = savedRunner;
+                Preferences.Default.OnnxGpu = savedDeviceId;
+            } else if (WorkloadId != null) {
+                Preferences.Default.SetOnnxWorkload(WorkloadId, new Preferences.OnnxWorkloadConfig {
+                    Enabled = IsOverrideEnabled,
+                    Runner = savedRunner,
+                    DeviceId = savedDeviceId,
+                });
+            }
+            Preferences.Save();
+        }
+    }
+
     public partial class PreferencesViewModel : ViewModelBase {
         // General
         private CultureInfo? language;
@@ -95,11 +365,10 @@ namespace OpenUtau.App.ViewModels {
         }
         [Reactive] public partial bool SkipRenderingMutedTracks { get; set; }
         [Reactive] public partial bool ClearCacheOnQuit { get; set; }
-        public List<string> OnnxRunnerOptions { get; set; }
-        [Reactive] public partial string OnnxRunner { get; set; }
-        public List<GpuInfo> OnnxGpuOptions { get; set; }
-        [Reactive] public partial GpuInfo OnnxGpu { get; set; }
-        public bool ShowOnnxGpu => showOnnxGpu.Value;
+        /// <summary>An ONNX setting changed since the app started. Static, so the notice survives reopening the dialog.</summary>
+        public static bool OnnxRestartPending { get; set; }
+        public List<OnnxWorkloadRowViewModel> OnnxWorkloadRows { get; }
+        [Reactive] public partial bool OnnxSettingsChanged { get; set; }
 
         public List<string> MergePhrasesSecs { get; } = new List<string> { "Auto", "2.5", "5", "7.5", "10" };
         [Reactive] public partial int MergePhrasesSecIndex { get; set; }
@@ -154,11 +423,11 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial bool RememberUst { get; set; }
         [Reactive] public partial bool RememberVsqx { get; set; }
         [Reactive] public partial bool Wayland { get; set; }
+        public bool CanWayland { get; set; }
         public string WinePath => Preferences.Default.WinePath;
         [Reactive] public partial bool DefaultSnapCurve { get; set; }
 
         private readonly ObservableAsPropertyHelper<bool> highThreads;
-        private readonly ObservableAsPropertyHelper<bool> showOnnxGpu;
         private readonly ObservableAsPropertyHelper<bool> themeEditable;
 
         // WhenAnyValue emits the current value immediately on subscribe, not just on
@@ -211,16 +480,43 @@ namespace OpenUtau.App.ViewModels {
             DefaultRenderer = String.IsNullOrEmpty(Preferences.Default.DefaultRenderer) ?
                DefaultRendererOptions[0] : Preferences.Default.DefaultRenderer;
             NumRenderThreads = Preferences.Default.NumRenderThreads;
-            OnnxRunnerOptions = Onnx.getRunnerOptions();
-            OnnxRunner = String.IsNullOrEmpty(Preferences.Default.OnnxRunner) ?
-               OnnxRunnerOptions[0] : Preferences.Default.OnnxRunner;
-            if (!OnnxRunnerOptions.Contains(OnnxRunner)) {
-                OnnxRunner = OnnxRunnerOptions[0];
+            OnnxSettingsChanged = OnnxRestartPending;
+            var runnerOptions = Onnx.getRunnerOptions();
+            var devicesByRunner = new Dictionary<string, IReadOnlyList<GpuInfo>>(StringComparer.Ordinal);
+            IReadOnlyList<GpuInfo> GetCachedDevices(string runner) {
+                if (!devicesByRunner.TryGetValue(runner, out var list)) {
+                    list = Onnx.GetDevices(runner);
+                    devicesByRunner[runner] = list;
+                }
+                return list;
             }
-            OnnxGpuOptions = Onnx.getGpuInfo();
-            OnnxGpu = OnnxGpuOptions.Count > 0
-                ? OnnxGpuOptions.FirstOrDefault(x => x.deviceId == Preferences.Default.OnnxGpu, OnnxGpuOptions[0])
-                : new GpuInfo();
+            var workloadRows = new List<OnnxWorkloadRowViewModel>();
+            OnnxWorkloadRowViewModel? defaultOnnxRow = null;
+            void MarkOnnxChanged() {
+                OnnxRestartPending = true;
+                OnnxSettingsChanged = true;
+            }
+            defaultOnnxRow = OnnxWorkloadRowViewModel.CreateDefault(
+                runnerOptions,
+                GetCachedDevices,
+                () => {
+                    MarkOnnxChanged();
+                    foreach (var row in workloadRows) {
+                        row.SyncFromDefault(defaultOnnxRow!);
+                    }
+                });
+            workloadRows.Add(defaultOnnxRow);
+            var registeredRows = OnnxWorkloadRegistry.GetAll()
+                .Select(desc => OnnxWorkloadRowViewModel.CreateWorkload(
+                    desc,
+                    runnerOptions,
+                    GetCachedDevices,
+                    defaultOnnxRow,
+                    MarkOnnxChanged))
+                .OrderBy(r => r.DisplayName, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(r => r.WorkloadId, StringComparer.Ordinal);
+            workloadRows.AddRange(registeredRows);
+            OnnxWorkloadRows = workloadRows;
             MergePhrasesSecIndex = Math.Max(0, MergePhrasesSecs.IndexOf(
                 Preferences.Default.MergePhrasesSec == 0
                     ? "Auto"
@@ -271,6 +567,7 @@ namespace OpenUtau.App.ViewModels {
             DefaultSnapCurve = Preferences.Default.DefaultSnapCurve;
             ClearCacheOnQuit = Preferences.Default.ClearCacheOnQuit;
             Wayland = Preferences.Default.UseWayland;
+            CanWayland = Preferences.CheckForWayland();
 
             MessageBus.Current.Listen<ThemeEditorStateChangedEvent>()
                 .Subscribe(_ => this.RaisePropertyChanged(nameof(IsThemeEditorOpen)));
@@ -283,9 +580,6 @@ namespace OpenUtau.App.ViewModels {
             this.WhenAnyValue(vm => vm.NumRenderThreads)
                 .Select(n => n > SafeMaxThreadCount)
                 .ToProperty(this, vm => vm.HighThreads, out highThreads);
-            this.WhenAnyValue(vm => vm.OnnxRunner)
-                .Select(runner => runner == "DirectML" || runner == "CUDA" || runner == "WebGPU")
-                .ToProperty(this, vm => vm.ShowOnnxGpu, out showOnnxGpu);
             this.WhenAnyValue(vm => vm.ThemeName)
                 .Select(themeName => themeName != "Light" && themeName != "Dark" && !Colors.CustomTheme.IsPackageTheme(themeName))
                 .ToProperty(this, vm => vm.ThemeEditable, out themeEditable);
@@ -339,6 +633,9 @@ namespace OpenUtau.App.ViewModels {
                     Preferences.Default.Language = lang?.Name ?? string.Empty;
                     Preferences.Save();
                     App.SetLanguage(Preferences.Default.Language);
+                    foreach (var row in OnnxWorkloadRows) {
+                        row.RefreshLocalizedText();
+                    }
                 });
             this.WhenAnyValue(vm => vm.SortingOrder)
                 .Skip(1)
@@ -486,10 +783,6 @@ namespace OpenUtau.App.ViewModels {
                 });
             PersistOn(this.WhenAnyValue(vm => vm.DefaultRenderer),
                 index => Preferences.Default.DefaultRenderer = index);
-            PersistOn(this.WhenAnyValue(vm => vm.OnnxRunner),
-                index => Preferences.Default.OnnxRunner = index);
-            PersistOn(this.WhenAnyValue(vm => vm.OnnxGpu),
-                gpu => Preferences.Default.OnnxGpu = gpu.deviceId);
             this.WhenAnyValue(vm => vm.MergePhrasesSecIndex)
                 .Skip(1)
                 .Subscribe(index => {

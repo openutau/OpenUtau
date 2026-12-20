@@ -37,8 +37,6 @@ namespace OpenUtau.Classic {
                         output.WriteLine(Path.GetFileName(file) + ":" + entry.Key);
                         using (var reader = new StreamReader(entry.OpenEntryStream(), encoding)) {
                             var project = Ust.Load(reader, entry.Key);
-                            project.AfterLoad();
-                            project.ValidateFull();
                             Assert.Single(project.parts);
                             var part = project.parts[0] as UVoicePart;
                             Assert.True(part.notes.Count > 0);
@@ -72,8 +70,6 @@ PBY=-20.7,
                 stream.Seek(0, SeekOrigin.Begin);
                 using (var reader = new StreamReader(stream)) {
                     var project = Ust.Load(reader, "test.ust");
-                    project.AfterLoad();
-                    project.ValidateFull();
                     Assert.Single(project.parts);
                     var part = project.parts[0] as UVoicePart;
                     Assert.Single(part.notes);

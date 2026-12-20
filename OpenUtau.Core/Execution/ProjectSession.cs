@@ -4,7 +4,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using OpenUtau.Core.WorkGraph;
 using OpenUtau.Core.Doc;
-using OpenUtau.Core.Pipeline;
 using OpenUtau.Core.Render;
 using Serilog;
 
@@ -26,7 +25,6 @@ namespace OpenUtau.Core.Execution {
         public DocStore DocStore { get; }
         public WorkGraphEngine WorkGraph { get; }
         public SingerSnapshotStore Singers { get; }
-        public DocumentSnapshotStore Snapshots { get; }
         public RenderView RenderView { get; }
 
         /// <summary>
@@ -47,7 +45,6 @@ namespace OpenUtau.Core.Execution {
             DocStore = new DocStore(this);
             WorkGraph = new WorkGraphEngine(this);
             Singers = new SingerSnapshotStore();
-            Snapshots = new DocumentSnapshotStore();
             RenderView = new RenderView();
         }
 

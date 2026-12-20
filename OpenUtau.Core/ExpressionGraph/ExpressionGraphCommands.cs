@@ -1,69 +1,44 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Globalization;
 using System.Linq;
-using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Doc;
 
 namespace OpenUtau.Core.ExpressionGraph {
     /// <summary>
-    /// A copy of everything about expression graphs a project stores: the library, the default graph of each
-    /// renderer and each track's override. Never changed once captured.
+    /// An immutable snapshot of everything about expression graphs a project stores:
+    /// the library, the default graph of each renderer, and each track's override.
     /// </summary>
     public sealed class ExpressionGraphState {
-        public readonly IReadOnlyList<UExpressionGraph> Graphs;
-        public readonly IReadOnlyDictionary<string, string> Defaults;
-        public readonly IReadOnlyList<string?> TrackOverrides;
+        public readonly ImmutableArray<ExpressionGraphDoc> Graphs;
+        public readonly ImmutableDictionary<string, string> Defaults;
+        public readonly ImmutableArray<string?> TrackOverrides;
 
-        public ExpressionGraphState(IEnumerable<UExpressionGraph> graphs, IReadOnlyDictionary<string, string> defaults,
+        public ExpressionGraphState(
+                IEnumerable<ExpressionGraphDoc> graphs,
+                IReadOnlyDictionary<string, string> defaults,
                 IEnumerable<string?> trackOverrides) {
-            Graphs = graphs.Select(g => g.Clone()).ToList();
-            Defaults = new Dictionary<string, string>(defaults);
-            TrackOverrides = trackOverrides.ToList();
+            Graphs = graphs is ImmutableArray<ExpressionGraphDoc> arr ? arr : graphs.ToImmutableArray();
+            Defaults = defaults is ImmutableDictionary<string, string> dict ? dict : defaults.ToImmutableDictionary();
+            TrackOverrides = trackOverrides is ImmutableArray<string?> ov ? ov : trackOverrides.ToImmutableArray();
         }
 
-        public static ExpressionGraphState Capture(UProject project) => new ExpressionGraphState(
-            project.expressionGraphs ?? new List<UExpressionGraph>(),
-            project.defaultExpressionGraphs ?? new Dictionary<string, string>(),
-            project.tracks.Select(t => t.ExpressionGraph));
-
-        /// <summary>Puts copies into the project; an empty library is stored as none.</summary>
-        public void ApplyTo(UProject project) {
-            project.expressionGraphs = Graphs.Count > 0 ? Graphs.Select(g => g.Clone()).ToList() : null;
-            project.defaultExpressionGraphs = Defaults.Count > 0 ? new Dictionary<string, string>(Defaults) : null;
-            for (int i = 0; i < project.tracks.Count && i < TrackOverrides.Count; ++i) {
-                project.tracks[i].ExpressionGraph = TrackOverrides[i];
-            }
-        }
-
-        /// <summary>Whether the two differ only in where nodes sit on the canvas, which doesn't change any render.</summary>
-        public bool SameExceptLayout(ExpressionGraphState other) {
-            string Content(ExpressionGraphState state) => Yaml.DefaultSerializer.Serialize(new {
-                graphs = state.Graphs.Select(g => {
-                    var copy = g.Clone();
-                    copy.nodes.ForEach(n => { n.x = 0; n.y = 0; });
-                    return copy;
-                }).ToList(),
-                defaults = state.Defaults,
-                overrides = state.TrackOverrides,
-            });
-            return Content(this) == Content(other);
-        }
+        public static ExpressionGraphState Capture(ProjectDoc doc) => new ExpressionGraphState(
+            doc.ExpressionGraphs,
+            doc.DefaultExpressionGraphs,
+            doc.Tracks.Select(t => t.ExpressionGraph));
     }
 
     /// <summary>
     /// Replaces the project's expression graphs with a new state, undoably. Every graph edit goes through it:
-    /// the editor builds the new state from a copy and executes this.
+    /// the editor builds the new state from a draft and executes this.
     /// </summary>
-    public class SetExpressionGraphsCommand : UCommand {
-        readonly UProject project;
-        readonly ExpressionGraphState before;
+    public class SetExpressionGraphsCommand : DocEditCommand {
         readonly ExpressionGraphState after;
-        readonly bool layoutOnly;
 
-        public SetExpressionGraphsCommand(UProject project, ExpressionGraphState after) {
-            this.project = project;
-            before = ExpressionGraphState.Capture(project);
+        public SetExpressionGraphsCommand(ExpressionGraphState after) {
             this.after = after;
-            layoutOnly = before.SameExceptLayout(after);
         }
 
         public override ValidateOptions ValidateOptions => new ValidateOptions {
@@ -71,29 +46,52 @@ namespace OpenUtau.Core.ExpressionGraph {
             SkipPhonemizer = true,
             SkipPhoneme = true,
         };
-        // Moving nodes doesn't change any render.
-        public override Pipeline.ImpactSet Impact => layoutOnly ? Pipeline.ImpactSet.None : Pipeline.ImpactSet.All;
         public override string ToString() => "Edit expression graphs";
-        public override void Execute() => after.ApplyTo(project);
-        public override void Unexecute() => before.ApplyTo(project);
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            var tracks = doc.Tracks;
+            var tracksBuilder = ImmutableArray.CreateBuilder<TrackDoc>(tracks.Length);
+            bool tracksChanged = false;
+            for (int i = 0; i < tracks.Length; i++) {
+                var t = tracks[i];
+                if (i < after.TrackOverrides.Length && t.ExpressionGraph != after.TrackOverrides[i]) {
+                    tracksBuilder.Add(t with { ExpressionGraph = after.TrackOverrides[i] });
+                    tracksChanged = true;
+                } else {
+                    tracksBuilder.Add(t);
+                }
+            }
+            return doc with {
+                ExpressionGraphs = after.Graphs,
+                DefaultExpressionGraphs = after.Defaults,
+                Tracks = tracksChanged ? tracksBuilder.MoveToImmutable() : tracks,
+            };
+        }
     }
 
     /// <summary>Edits that build a new state from the project's current one.</summary>
     public static class ExpressionGraphEdits {
-        /// <summary>A mutable copy of the project's graphs, defaults and overrides.</summary>
+        /// <summary>A mutable working draft of the project's graphs, defaults and overrides.</summary>
         public sealed class Draft {
-            public readonly List<UExpressionGraph> Graphs;
+            public readonly List<ExpressionGraphDoc> Graphs;
             public readonly Dictionary<string, string> Defaults;
             public readonly List<string?> TrackOverrides;
 
-            public Draft(UProject project) {
-                var state = ExpressionGraphState.Capture(project);
-                Graphs = state.Graphs.Select(g => g.Clone()).ToList();
-                Defaults = new Dictionary<string, string>(state.Defaults);
-                TrackOverrides = state.TrackOverrides.ToList();
+            public Draft(ProjectDoc doc) {
+                Graphs = doc.ExpressionGraphs.ToList();
+                Defaults = new Dictionary<string, string>(doc.DefaultExpressionGraphs);
+                TrackOverrides = doc.Tracks.Select(t => t.ExpressionGraph).ToList();
             }
 
-            public UExpressionGraph? Find(string id) => Graphs.FirstOrDefault(g => g.id == id);
+            public ExpressionGraphDoc? Find(string id) => Graphs.FirstOrDefault(g => g.Id == id);
+
+            public void Update(string id, Func<ExpressionGraphDoc, ExpressionGraphDoc> transform) {
+                for (int i = 0; i < Graphs.Count; i++) {
+                    if (Graphs[i].Id == id) {
+                        Graphs[i] = transform(Graphs[i]);
+                        return;
+                    }
+                }
+            }
 
             public ExpressionGraphState ToState() => new ExpressionGraphState(Graphs, Defaults, TrackOverrides);
 
@@ -104,7 +102,7 @@ namespace OpenUtau.Core.ExpressionGraph {
                     baseId = "graph";
                 }
                 var id = baseId;
-                for (int i = 2; Graphs.Any(g => g.id == id); ++i) {
+                for (int i = 2; Graphs.Any(g => g.Id == id); ++i) {
                     id = $"{baseId}_{i}";
                 }
                 return id;
@@ -112,7 +110,7 @@ namespace OpenUtau.Core.ExpressionGraph {
 
             /// <summary>Removes a graph and every reference to it.</summary>
             public void Remove(string id) {
-                Graphs.RemoveAll(g => g.id == id);
+                Graphs.RemoveAll(g => g.Id == id);
                 foreach (var key in Defaults.Where(kv => kv.Value == id).Select(kv => kv.Key).ToList()) {
                     Defaults.Remove(key);
                 }
@@ -124,78 +122,150 @@ namespace OpenUtau.Core.ExpressionGraph {
             }
         }
 
-        /// <summary>Applies an edit to a copy of the project's graphs and executes it as one undoable step.</summary>
-        public static void Apply(UProject project, Action<Draft> edit, DocManager? docManager = null) {
+        /// <summary>Applies an edit to a draft of the project's graphs and executes it as one undoable step.</summary>
+        public static void Apply(ProjectDoc doc, Action<Draft> edit, DocManager? docManager = null) {
             docManager ??= DocManager.Inst;
-            var draft = new Draft(project);
+            var draft = new Draft(doc);
             edit(draft);
             docManager.StartUndoGroup("command.expressiongraph.edit");
-            docManager.ExecuteCmd(new SetExpressionGraphsCommand(project, draft.ToState()));
+            docManager.ExecuteCmd(new SetExpressionGraphsCommand(draft.ToState()));
             docManager.EndUndoGroup();
         }
 
         /// <summary>
         /// Links an output into a node's input port, replacing any link already into that port.
-        /// Returns false, changing nothing, if the link would close a cycle or the port doesn't exist.
+        /// Returns false (with <paramref name="updated"/> equal to <paramref name="graph"/>) if the link
+        /// would close a cycle or the port doesn't exist.
         /// </summary>
-        public static bool TryLink(UExpressionGraph graph, int from, int to, string port, string? fromPort = null) {
-            var target = graph.nodes.FirstOrDefault(n => n.id == to);
-            var source = graph.nodes.FirstOrDefault(n => n.id == from);
+        public static bool TryLink(
+                ExpressionGraphDoc graph, int from, int to, string port,
+                string? fromPort, out ExpressionGraphDoc updated) {
+            var target = graph.Nodes.FirstOrDefault(n => n.Id == to);
+            var source = graph.Nodes.FirstOrDefault(n => n.Id == from);
             if (target == null || source == null
-                    || !GraphNodeTypes.TryGet(target.type, out var targetType) || !targetType.Ports.Contains(port)
-                    || !GraphNodeTypes.TryGet(source.type, out var sourceType) || sourceType.OutputIndex(fromPort) < 0
+                    || !GraphNodeTypes.TryGet(target.Type, out var targetType) || !targetType.Ports.Contains(port)
+                    || !GraphNodeTypes.TryGet(source.Type, out var sourceType) || sourceType.OutputIndex(fromPort) < 0
                     || ExpressionGraphProgram.WouldCreateCycle(graph, from, to)) {
+                updated = graph;
                 return false;
             }
-            graph.links.RemoveAll(l => l.to == to && l.toPort == port);
+            var links = ImmutableArray.CreateBuilder<GraphLinkDoc>(graph.Links.Length + 1);
+            for (int i = 0; i < graph.Links.Length; i++) {
+                var l = graph.Links[i];
+                if (l.To != to || l.ToPort != port) {
+                    links.Add(l);
+                }
+            }
             // The only output of a node needs no name.
-            graph.links.Add(new UGraphLink {
-                from = from,
-                fromPort = sourceType.Outputs.Length > 1 ? fromPort ?? sourceType.Outputs[0] : null,
-                to = to,
-                toPort = port,
-            });
+            links.Add(new GraphLinkDoc(
+                From: from,
+                FromPort: sourceType.Outputs.Length > 1 ? fromPort ?? sourceType.Outputs[0] : null,
+                To: to,
+                ToPort: port));
+            updated = graph with { Links = links.ToImmutable() };
             return true;
         }
 
+        public static ExpressionGraphDoc TryLink(
+                ExpressionGraphDoc graph, int from, int to, string port, string? fromPort = null) {
+            TryLink(graph, from, to, port, fromPort, out var updated);
+            return updated;
+        }
+
+        /// <summary>Removes every link entering the given node/port.</summary>
+        public static ExpressionGraphDoc RemoveLinksTo(ExpressionGraphDoc graph, int to, string? toPort) {
+            var links = ImmutableArray.CreateBuilder<GraphLinkDoc>(graph.Links.Length);
+            bool changed = false;
+            for (int i = 0; i < graph.Links.Length; i++) {
+                var l = graph.Links[i];
+                if (l.To == to && l.ToPort == toPort) {
+                    changed = true;
+                } else {
+                    links.Add(l);
+                }
+            }
+            return changed ? graph with { Links = links.ToImmutable() } : graph;
+        }
+
         /// <summary>Removes a node and its links.</summary>
-        public static void RemoveNode(UExpressionGraph graph, int id) {
-            graph.nodes.RemoveAll(n => n.id == id);
-            graph.links.RemoveAll(l => l.from == id || l.to == id);
+        public static ExpressionGraphDoc RemoveNode(ExpressionGraphDoc graph, int id) {
+            var nodes = graph.Nodes.Where(n => n.Id != id).ToImmutableArray();
+            var links = graph.Links.Where(l => l.From != id && l.To != id).ToImmutableArray();
+            return graph with { Nodes = nodes, Links = links };
+        }
+
+        /// <summary>Sets or removes (when <paramref name="value"/> is null) a parameter on a node.</summary>
+        public static ExpressionGraphDoc SetNodeParam(ExpressionGraphDoc graph, int nodeId, string key, string? value) {
+            for (int i = 0; i < graph.Nodes.Length; i++) {
+                var node = graph.Nodes[i];
+                if (node.Id == nodeId) {
+                    var nextParams = value == null
+                        ? node.Parameters.Remove(key)
+                        : node.Parameters.SetItem(key, value);
+                    return graph with { Nodes = graph.Nodes.SetItem(i, node with { Parameters = nextParams }) };
+                }
+            }
+            return graph;
+        }
+
+        public static ExpressionGraphDoc SetNodeParam(ExpressionGraphDoc graph, int nodeId, string key, float value) =>
+            SetNodeParam(graph, nodeId, key, value.ToString(CultureInfo.InvariantCulture));
+
+        /// <summary>Moves a set of nodes to new coordinates.</summary>
+        public static ExpressionGraphDoc MoveNodes(ExpressionGraphDoc graph, IEnumerable<(int id, float x, float y)> moves) {
+            var map = new Dictionary<int, (float x, float y)>();
+            foreach (var (id, x, y) in moves) {
+                map[id] = (x, y);
+            }
+            if (map.Count == 0) {
+                return graph;
+            }
+            var nodes = ImmutableArray.CreateBuilder<GraphNodeDoc>(graph.Nodes.Length);
+            bool changed = false;
+            for (int i = 0; i < graph.Nodes.Length; i++) {
+                var n = graph.Nodes[i];
+                if (map.TryGetValue(n.Id, out var pos) && (n.X != pos.x || n.Y != pos.y)) {
+                    nodes.Add(n with { X = pos.x, Y = pos.y });
+                    changed = true;
+                } else {
+                    nodes.Add(n);
+                }
+            }
+            return changed ? graph with { Nodes = nodes.ToImmutable() } : graph;
         }
 
         /// <summary>A copy of some nodes and the links among them, to paste with <see cref="PasteNodes"/>.</summary>
-        public static UExpressionGraph CopyNodes(UExpressionGraph graph, IEnumerable<int> ids) {
+        public static ExpressionGraphDoc CopyNodes(ExpressionGraphDoc graph, IEnumerable<int> ids) {
             var copied = new HashSet<int>(ids);
-            return new UExpressionGraph {
-                renderer = graph.renderer,
-                nodes = graph.nodes.Where(n => copied.Contains(n.id)).Select(n => n.Clone()).ToList(),
-                links = graph.links.Where(l => copied.Contains(l.from) && copied.Contains(l.to)).Select(l => l.Clone()).ToList(),
-            };
+            return new ExpressionGraphDoc(
+                Id: string.Empty,
+                Name: null,
+                Renderer: graph.Renderer,
+                PreferredPitchCurve: null,
+                Nodes: graph.Nodes.Where(n => copied.Contains(n.Id)).ToImmutableArray(),
+                Links: graph.Links.Where(l => copied.Contains(l.From) && copied.Contains(l.To)).ToImmutableArray());
         }
 
         /// <summary>
-        /// Adds copied nodes under new ids, moved by (dx, dy), with the links among them. Returns the new ids.
+        /// Adds copied nodes under new ids, moved by (dx, dy), with the links among them.
         /// </summary>
-        public static List<int> PasteNodes(UExpressionGraph graph, UExpressionGraph copied, float dx, float dy) {
-            int next = graph.nodes.Count == 0 ? 1 : graph.nodes.Max(n => n.id) + 1;
+        public static ExpressionGraphDoc PasteNodes(
+                ExpressionGraphDoc graph, ExpressionGraphDoc copied, float dx, float dy, out List<int> pastedIds) {
+            int next = graph.Nodes.Length == 0 ? 1 : graph.Nodes.Max(n => n.Id) + 1;
             var ids = new Dictionary<int, int>();
-            foreach (var node in copied.nodes) {
-                var copy = node.Clone();
-                copy.id = ids[node.id] = next++;
-                copy.x += dx;
-                copy.y += dy;
-                graph.nodes.Add(copy);
+            var nodes = graph.Nodes.ToBuilder();
+            foreach (var node in copied.Nodes) {
+                int newId = ids[node.Id] = next++;
+                nodes.Add(node with { Id = newId, X = node.X + dx, Y = node.Y + dy });
             }
-            foreach (var link in copied.links) {
-                if (ids.TryGetValue(link.from, out int from) && ids.TryGetValue(link.to, out int to)) {
-                    var copy = link.Clone();
-                    copy.from = from;
-                    copy.to = to;
-                    graph.links.Add(copy);
+            var links = graph.Links.ToBuilder();
+            foreach (var link in copied.Links) {
+                if (ids.TryGetValue(link.From, out int from) && ids.TryGetValue(link.To, out int to)) {
+                    links.Add(link with { From = from, To = to });
                 }
             }
-            return ids.Values.ToList();
+            pastedIds = ids.Values.ToList();
+            return graph with { Nodes = nodes.ToImmutable(), Links = links.ToImmutable() };
         }
 
         /// <summary>
@@ -204,7 +274,7 @@ namespace OpenUtau.Core.ExpressionGraph {
         /// (RPIT) where stored, else the notes, plus PITD; for any other, today's pitch: pitch bends, vibrato,
         /// MOD+ and PITD added up.
         /// </summary>
-        public static UExpressionGraph CreateDefault(string id, string name, string renderer) {
+        public static ExpressionGraphDoc CreateDefault(string id, string name, string renderer) {
             Render.IRenderer? instance = null;
             try {
                 instance = Render.Renderers.GetOrCreate(renderer);
@@ -214,62 +284,62 @@ namespace OpenUtau.Core.ExpressionGraph {
             return CreateDefault(id, name, renderer, instance?.SupportsRenderPitch == true);
         }
 
-        internal static UExpressionGraph CreateDefault(string id, string name, string renderer, bool rendersPitch) {
-            var graph = new UExpressionGraph {
-                id = id,
-                name = name,
-                renderer = renderer,
-                preferredPitchCurve = Format.Ustx.PITO,
-            };
-            UGraphNode Pitch(string source, float x, float y) {
-                var node = AddNode(graph, GraphNodeTypes.PitchInput, x, y);
-                node.Set("source", source);
-                return node;
+        internal static ExpressionGraphDoc CreateDefault(string id, string name, string renderer, bool rendersPitch) {
+            var graph = new ExpressionGraphDoc(
+                Id: id,
+                Name: name,
+                Renderer: renderer,
+                PreferredPitchCurve: Format.Ustx.PITO,
+                Nodes: ImmutableArray<GraphNodeDoc>.Empty,
+                Links: ImmutableArray<GraphLinkDoc>.Empty);
+            int Pitch(string source, float x, float y) {
+                graph = AddNode(graph, GraphNodeTypes.PitchInput, x, y, out int nodeId);
+                graph = SetNodeParam(graph, nodeId, "source", source);
+                return nodeId;
             }
-            UGraphNode Curve(string type, string abbr, float x, float y) {
-                var node = AddNode(graph, type, x, y);
-                node.Set("abbr", abbr);
-                return node;
+            int Curve(string type, string abbr, float x, float y) {
+                graph = AddNode(graph, type, x, y, out int nodeId);
+                graph = SetNodeParam(graph, nodeId, "abbr", abbr);
+                return nodeId;
             }
-            UGraphNode Add(UGraphNode a, UGraphNode b, float x, float y) {
-                var node = AddNode(graph, GraphNodeTypes.Add, x, y);
-                TryLink(graph, a.id, node.id, "a");
-                TryLink(graph, b.id, node.id, "b");
-                return node;
+            int Add(int a, int b, float x, float y) {
+                graph = AddNode(graph, GraphNodeTypes.Add, x, y, out int nodeId);
+                graph = TryLink(graph, a, nodeId, "a");
+                graph = TryLink(graph, b, nodeId, "b");
+                return nodeId;
             }
-            UGraphNode underneath;
+            int underneath;
             if (rendersPitch) {
-                var notes = Pitch("notes", 20, 40);
-                var rendered = Curve(GraphNodeTypes.MaskedCurveInput, Format.Ustx.RPIT, 160, 40);
-                TryLink(graph, notes.id, rendered.id, "fallback");
+                int notes = Pitch("notes", 20, 40);
+                int rendered = Curve(GraphNodeTypes.MaskedCurveInput, Format.Ustx.RPIT, 160, 40);
+                graph = TryLink(graph, notes, rendered, "fallback");
                 underneath = Add(rendered, Curve(GraphNodeTypes.CurveInput, Format.Ustx.PITD, 160, 160), 390, 100);
             } else {
-                var sum = Add(Pitch("pitch_bend", 20, 20), Pitch("vibrato", 20, 110), 160, 60);
+                int sum = Add(Pitch("pitch_bend", 20, 20), Pitch("vibrato", 20, 110), 160, 60);
                 sum = Add(sum, Pitch("mod_plus", 20, 200), 270, 130);
                 underneath = Add(sum, Curve(GraphNodeTypes.CurveInput, Format.Ustx.PITD, 20, 290), 380, 200);
             }
-            var overrides = Curve(GraphNodeTypes.MaskedCurveInput, Format.Ustx.PITO, 500, 100);
-            TryLink(graph, underneath.id, overrides.id, "fallback");
-            var output = AddNode(graph, GraphNodeTypes.PitchOutput, 740, 100);
-            TryLink(graph, overrides.id, output.id, GraphNodeTypes.Value, GraphNodeTypes.Value);
+            int overrides = Curve(GraphNodeTypes.MaskedCurveInput, Format.Ustx.PITO, 500, 100);
+            graph = TryLink(graph, underneath, overrides, "fallback");
+            graph = AddNode(graph, GraphNodeTypes.PitchOutput, 740, 100, out int outputId);
+            graph = TryLink(graph, overrides, outputId, GraphNodeTypes.Value, GraphNodeTypes.Value);
             return graph;
         }
 
-        /// <summary>Adds a node of a type with its parameters' defaults, returning it.</summary>
-        public static UGraphNode AddNode(UExpressionGraph graph, string type, float x, float y) {
-            var node = new UGraphNode {
-                id = graph.nodes.Count == 0 ? 1 : graph.nodes.Max(n => n.id) + 1,
-                type = type,
-                x = x,
-                y = y,
-            };
+        /// <summary>Adds a node of a type with its parameters' defaults.</summary>
+        public static ExpressionGraphDoc AddNode(ExpressionGraphDoc graph, string type, float x, float y, out int nodeId) {
+            nodeId = graph.Nodes.Length == 0 ? 1 : graph.Nodes.Max(n => n.Id) + 1;
+            var paramBuilder = ImmutableDictionary.CreateBuilder<string, string>();
             foreach (var parameter in GraphNodeTypes.ParametersOf(type)) {
                 if (parameter.Default != null) {
-                    node.Set(parameter.Name, parameter.Default);
+                    paramBuilder[parameter.Name] = parameter.Default;
                 }
             }
-            graph.nodes.Add(node);
-            return node;
+            var node = new GraphNodeDoc(nodeId, type, paramBuilder.ToImmutable(), x, y);
+            return graph with { Nodes = graph.Nodes.Add(node) };
         }
+
+        public static ExpressionGraphDoc AddNode(ExpressionGraphDoc graph, string type, float x, float y) =>
+            AddNode(graph, type, x, y, out _);
     }
 }

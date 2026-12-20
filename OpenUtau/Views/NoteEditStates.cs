@@ -9,6 +9,7 @@ using OpenUtau.App.Controls;
 using OpenUtau.App.ViewModels;
 using OpenUtau.Classic;
 using OpenUtau.Core;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Format;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
@@ -149,7 +150,7 @@ namespace OpenUtau.App.Views {
     }
 
     class NoteMoveEditState : NoteEditState {
-        public UNote note;
+        public Guid noteId;
         private double xOffset;
         private bool duplicated = true;
         private bool playTone;
@@ -162,29 +163,34 @@ namespace OpenUtau.App.Views {
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UNote note,
+            Guid noteId,
             bool duplicate = false) : base(control, vm, valueTip) {
-            this.note = note;
+            this.noteId = noteId;
             this.playTone = vm.NotesViewModel.PlayTone;
             if (duplicate) {
                 this.duplicated = false;
                 commandNameKeyLocal = "command.note.duplicate";
             }
             var notesVm = vm.NotesViewModel;
-            if (!notesVm.Selection.Contains(note)) {
-                notesVm.SelectNote(note);
+            if (!notesVm.Selection.Contains(noteId)) {
+                notesVm.SelectNote(noteId);
             }
         }
         public override void Begin(IPointer pointer, Point point) {
             base.Begin(pointer, point);
             var notesVm = vm.NotesViewModel;
-            xOffset = point.X - notesVm.TickToneToPoint(note.position, 0).X;
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVm.PartId is not Guid partId || !doc.TryGetVoicePart(partId, out var partDoc) ||
+                partDoc.FindNote(noteId) is not { } noteDoc) {
+                return;
+            }
+            xOffset = point.X - notesVm.TickToneToPoint(noteDoc.Position, 0).X;
             if (playTone) {
                 if (PlaybackManager.Inst.PlayingMaster) {
                     PlaybackManager.Inst.StopPlayback();
                 }
-                activeTone = note.tone;
-                PlaybackManager.Inst.PlayTone(MusicMath.ToneToFreq(note.tone));
+                activeTone = noteDoc.Tone;
+                PlaybackManager.Inst.PlayTone(MusicMath.ToneToFreq(noteDoc.Tone));
             }
         }
         public override void Update(IPointer pointer, Point point) {
@@ -192,40 +198,40 @@ namespace OpenUtau.App.Views {
             if (Math.Abs(delta.X) + Math.Abs(delta.Y) < 4) {
                 return;
             }
-            var project = DocManager.Inst.Project;
+            var doc = DocManager.Inst.ProjectDoc;
             var notesVm = vm.NotesViewModel;
-            var part = notesVm.Part;
-            if (part == null) {
+            if (notesVm.PartId is not Guid partId || !doc.TryGetVoicePart(partId, out var partDoc) ||
+                partDoc.FindNote(noteId) is not { } noteDoc) {
                 return;
             }
 
-            int deltaTone = notesVm.PointToTone(point) - note.tone;
+            int deltaTone = notesVm.PointToTone(point) - noteDoc.Tone;
             int minDeltaTone;
             int maxDeltaTone;
-            var notes = notesVm.Selection.ToList();
-            if (notes.Count > 0) {
-                minDeltaTone = -notes.Select(p => p.tone).Min();
-                maxDeltaTone = ViewConstants.MaxTone - 1 - notes.Select(p => p.tone).Max();
+            var selectedDocs = notesVm.Selection.ToDocList();
+            if (selectedDocs.Count > 0) {
+                minDeltaTone = -selectedDocs.Min(p => p.Tone);
+                maxDeltaTone = ViewConstants.MaxTone - 1 - selectedDocs.Max(p => p.Tone);
             } else {
-                minDeltaTone = -note.tone;
-                maxDeltaTone = ViewConstants.MaxTone - 1 - note.tone;
+                minDeltaTone = -noteDoc.Tone;
+                maxDeltaTone = ViewConstants.MaxTone - 1 - noteDoc.Tone;
             }
             deltaTone = Math.Clamp(deltaTone, minDeltaTone, maxDeltaTone);
 
-            int snapUnit = project.resolution * 4 / notesVm.SnapDiv;
+            int snapUnit = doc.Resolution * 4 / notesVm.SnapDiv;
             int newPos = notesVm.PointToTick(point - new Point(xOffset, 0));
             if (notesVm.IsSnapOn) {
                 newPos = (int)Math.Floor((double)newPos / snapUnit) * snapUnit;
             }
-            int deltaTick = newPos - note.position;
+            int deltaTick = newPos - noteDoc.Position;
             int minDeltaTick;
             int maxDeltaTick;
-            if (notes.Count > 0) {
-                minDeltaTick = -notes.Select(n => n.position).Min();
-                maxDeltaTick = part.Duration - notes.Select(n => n.End).Max();
+            if (selectedDocs.Count > 0) {
+                minDeltaTick = -selectedDocs.Min(n => n.Position);
+                maxDeltaTick = partDoc.Duration - selectedDocs.Max(n => n.End);
             } else {
-                minDeltaTick = -note.position;
-                maxDeltaTick = part.Duration - note.End;
+                minDeltaTick = -noteDoc.Position;
+                maxDeltaTick = partDoc.Duration - noteDoc.End;
             }
             deltaTick = Math.Clamp(deltaTick, minDeltaTick, maxDeltaTick);
 
@@ -242,20 +248,36 @@ namespace OpenUtau.App.Views {
                 return;
             }
 
+            List<Guid> targetIds;
             if (!duplicated) {
-                notes.Remove(note);
-                note = note.Clone();
-                notes = notes.Select(note => note.Clone()).ToList();
-                notes.Add(note);
-                DocManager.Inst.ExecuteCmd(new AddNoteCommand(part, notes));
-                notesVm.Selection.Select(notes);
+                var clones = new List<NoteDoc>(Math.Max(1, selectedDocs.Count));
+                Guid clonedLeadId = Guid.NewGuid();
+                for (int i = 0; i < selectedDocs.Count; i++) {
+                    var n = selectedDocs[i];
+                    if (n.Id == noteId) {
+                        clones.Add(n with { Id = clonedLeadId });
+                    } else {
+                        clones.Add(n with { Id = Guid.NewGuid() });
+                    }
+                }
+                if (selectedDocs.All(n => n.Id != noteId)) {
+                    clones.Add(noteDoc with { Id = clonedLeadId });
+                }
+                noteId = clonedLeadId;
+                targetIds = clones.Select(n => n.Id).ToList();
+                DocManager.Inst.ExecuteCmd(new AddNoteCommand(partId, clones));
+                notesVm.Selection.SelectIds(targetIds);
                 MessageBus.Current.SendMessage(new NotesSelectionEvent(notesVm.Selection));
                 duplicated = true;
-            }
-            if (notes.Count == 0) {
-                DocManager.Inst.ExecuteCmd(new MoveNoteCommand(part, note, deltaTick, deltaTone));
             } else {
-                DocManager.Inst.ExecuteCmd(new MoveNoteCommand(part, notes, deltaTick, deltaTone));
+                targetIds = selectedDocs.Count > 0
+                    ? selectedDocs.Select(n => n.Id).ToList()
+                    : new List<Guid> { noteId };
+            }
+            if (targetIds.Count == 1) {
+                DocManager.Inst.ExecuteCmd(new MoveNoteCommand(partId, targetIds[0], deltaTick, deltaTone));
+            } else {
+                DocManager.Inst.ExecuteCmd(new MoveNoteCommand(partId, targetIds, deltaTick, deltaTone));
             }
         }
         public override void End(IPointer pointer, Point point) {
@@ -267,7 +289,7 @@ namespace OpenUtau.App.Views {
     }
 
     class NoteDrawEditState : NoteEditState {
-        private UNote? note;
+        private Guid? noteId;
         private bool playTone;
         private int activeTone;
         protected override string? commandNameKey => "command.note.add";
@@ -281,30 +303,34 @@ namespace OpenUtau.App.Views {
         }
         public override void Begin(IPointer pointer, Point point) {
             base.Begin(pointer, point);
-            note = vm.NotesViewModel.MaybeAddNote(point, false);
-            if (note != null && playTone) {
+            var added = vm.NotesViewModel.MaybeAddNote(point, false);
+            noteId = added?.Id;
+            var doc = DocManager.Inst.ProjectDoc;
+            if (noteId is not Guid id || vm.NotesViewModel.PartId is not Guid partId ||
+                !doc.TryGetVoicePart(partId, out var partDoc) || partDoc.FindNote(id) is not { } noteDoc) {
+                return;
+            }
+            if (playTone) {
                 if (PlaybackManager.Inst.PlayingMaster) {
                     // Stop playback if playing project
                     PlaybackManager.Inst.StopPlayback();
                 }
-                activeTone = note.tone;
-                PlaybackManager.Inst.PlayTone(MusicMath.ToneToFreq(note.tone));
+                activeTone = noteDoc.Tone;
+                PlaybackManager.Inst.PlayTone(MusicMath.ToneToFreq(noteDoc.Tone));
             }
-            if (note != null) {
-                var prev = vm.NotesViewModel.Part!.notes.FirstOrDefault(n => n.position < note.position && note.position < n.End);
-                if (prev != null) {
-                    DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(vm.NotesViewModel.Part, prev, note.position - prev.End));
+            for (int i = 0; i < partDoc.Notes.Length; i++) {
+                var prev = partDoc.Notes[i];
+                if (prev.Position < noteDoc.Position && noteDoc.Position < prev.End) {
+                    DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(partId, prev.Id, noteDoc.Position - prev.End));
+                    break;
                 }
             }
         }
         public override void Update(IPointer pointer, Point point) {
-            if (note == null) {
-                return;
-            }
-            var project = DocManager.Inst.Project;
             var notesVm = vm.NotesViewModel;
-            var part = notesVm.Part;
-            if (part == null) {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (noteId is not Guid id || notesVm.PartId is not Guid partId ||
+                !doc.TryGetVoicePart(partId, out var partDoc) || partDoc.FindNote(id) is not { } noteDoc) {
                 return;
             }
             int tone = notesVm.PointToTone(point);
@@ -314,18 +340,19 @@ namespace OpenUtau.App.Views {
                 PlaybackManager.Inst.PlayTone(MusicMath.ToneToFreq(tone));
                 activeTone = tone;
             }
-            int deltaTone = tone - note.tone;
-            int snapUnit = project.resolution * 4 / notesVm.SnapDiv;
+            int deltaTone = tone - noteDoc.Tone;
+            int snapUnit = doc.Resolution * 4 / notesVm.SnapDiv;
             int newEnd = notesVm.PointToTick(point);
             if (notesVm.IsSnapOn) {
                 newEnd = (int)Math.Floor((double)newEnd / snapUnit + 1) * snapUnit;
             }
-            int deltaDuration = newEnd - note.End;
+            int deltaDuration = newEnd - noteDoc.End;
             int minNoteTicks = notesVm.IsSnapOn ? snapUnit : 15;
             if (deltaDuration < 0) {
-                int maxNegDelta = note.duration - minNoteTicks;
-                if (notesVm.Selection.Count > 0) {
-                    maxNegDelta = notesVm.Selection.Min(n => n.duration - minNoteTicks);
+                int maxNegDelta = noteDoc.Duration - minNoteTicks;
+                var selDocs = notesVm.Selection.ToDocList();
+                if (selDocs.Count > 0) {
+                    maxNegDelta = selDocs.Min(n => n.Duration - minNoteTicks);
                 }
                 if (notesVm.IsSnapOn && snapUnit > 0) {
                     maxNegDelta = (int)Math.Floor((double)maxNegDelta / snapUnit) * snapUnit;
@@ -333,17 +360,18 @@ namespace OpenUtau.App.Views {
                 deltaDuration = Math.Max(deltaDuration, -maxNegDelta);
             }
             if (deltaTone != 0) {
-                DocManager.Inst.ExecuteCmd(new MoveNoteCommand(part, note, 0, deltaTone));
+                DocManager.Inst.ExecuteCmd(new MoveNoteCommand(partId, id, 0, deltaTone));
             }
+            int updatedDuration = noteDoc.Duration + deltaDuration;
             if (deltaDuration != 0) {
-                DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(part, note, deltaDuration));
-                if (NotePresets.Default.AutoVibratoToggle && note.duration >= NotePresets.Default.AutoVibratoNoteDuration) {
-                    DocManager.Inst.ExecuteCmd(new VibratoLengthCommand(part, note, NotePresets.Default.DefaultVibrato.VibratoLength));
+                DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(partId, id, deltaDuration));
+                if (NotePresets.Default.AutoVibratoToggle && updatedDuration >= NotePresets.Default.AutoVibratoNoteDuration) {
+                    DocManager.Inst.ExecuteCmd(new VibratoLengthCommand(partId, id, NotePresets.Default.DefaultVibrato.VibratoLength));
                 } else {
-                    DocManager.Inst.ExecuteCmd(new VibratoLengthCommand(part, note, 0));
+                    DocManager.Inst.ExecuteCmd(new VibratoLengthCommand(partId, id, 0));
                 }
             }
-            valueTip.UpdateValueTip(note.duration.ToString());
+            valueTip.UpdateValueTip(updatedDuration.ToString());
         }
         public override void End(IPointer pointer, Point point) {
             base.End(pointer, point);
@@ -354,8 +382,8 @@ namespace OpenUtau.App.Views {
     }
 
     class NoteResizeEditState : NoteEditState {
-        public readonly UNote note;
-        public readonly UNote? neighborNote;
+        public readonly Guid noteId;
+        public readonly Guid? neighborNoteId;
         public readonly int neighborNoteLength;
         public readonly bool fromStart;
         public bool resizeNeighbor;
@@ -365,26 +393,36 @@ namespace OpenUtau.App.Views {
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UNote note,
+            Guid noteId,
             bool fromStart = false) : base(control, vm, valueTip) {
-            this.note = note;
+            this.noteId = noteId;
             var notesVm = vm.NotesViewModel;
-            if (!notesVm.Selection.Contains(note)) {
+            if (!notesVm.Selection.Contains(noteId)) {
                 notesVm.DeselectNotes();
             }
-            neighborNote = fromStart ? note.Prev : note.Next;
-            neighborNoteLength = neighborNote?.duration ?? 0;
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVm.PartId is Guid partId && doc.TryGetVoicePart(partId, out var partDoc)) {
+                var layout = Core.Execution.AppSession.Current.WorkGraph.GetOrBuildNoteLayout(doc, partId);
+                if (layout != null && layout.TryGetEntry(noteId, out var entry)) {
+                    int neighborIdx = fromStart ? entry.PrevIndex : entry.NextIndex;
+                    if (neighborIdx >= 0 && neighborIdx < partDoc.Notes.Length) {
+                        neighborNoteId = partDoc.Notes[neighborIdx].Id;
+                        neighborNoteLength = partDoc.Notes[neighborIdx].Duration;
+                    }
+                }
+            }
             this.fromStart = fromStart;
         }
         public override void Update(IPointer pointer, Point point) {
-            var project = DocManager.Inst.Project;
             var notesVm = vm.NotesViewModel;
-            var part = notesVm.Part;
+            var doc = DocManager.Inst.ProjectDoc;
             this.resizeNeighbor = altHeld;
-            if (part == null) {
+            if (notesVm.PartId is not Guid partId || !doc.TryGetVoicePart(partId, out var partDoc) ||
+                partDoc.FindNote(noteId) is not { } noteDoc) {
                 return;
             }
-            int snapUnit = project.resolution * 4 / notesVm.SnapDiv;
+            NoteDoc? neighborDoc = neighborNoteId is Guid nid ? partDoc.FindNote(nid) : null;
+            int snapUnit = doc.Resolution * 4 / notesVm.SnapDiv;
             int newTick = notesVm.PointToTick(point);
             if (notesVm.IsSnapOn) {
                 newTick = fromStart
@@ -393,13 +431,14 @@ namespace OpenUtau.App.Views {
             }
 
             int deltaDuration = fromStart
-                ? note.position - newTick
-                : newTick - note.End;
+                ? noteDoc.Position - newTick
+                : newTick - noteDoc.End;
             int minNoteTicks = notesVm.IsSnapOn ? snapUnit : 15;
+            var selectedDocs = notesVm.Selection.ToDocList();
             if (deltaDuration < 0) {
-                int maxNegDelta = note.duration - minNoteTicks;
-                if (notesVm.Selection.Count > 0) {
-                    maxNegDelta = notesVm.Selection.Min(n => n.duration - minNoteTicks);
+                int maxNegDelta = noteDoc.Duration - minNoteTicks;
+                if (selectedDocs.Count > 0) {
+                    maxNegDelta = selectedDocs.Min(n => n.Duration - minNoteTicks);
                 }
                 if (notesVm.IsSnapOn && snapUnit > 0) {
                     maxNegDelta = (int)Math.Floor((double)maxNegDelta / snapUnit) * snapUnit;
@@ -407,88 +446,94 @@ namespace OpenUtau.App.Views {
                 deltaDuration = Math.Max(deltaDuration, -maxNegDelta);
             }
 
-            var adjacent = neighborNote != null && ((!fromStart && neighborNote.position == note.End) || (fromStart && neighborNote.End == note.position));
-            if (deltaDuration > 0 && neighborNote != null) {
-                if (!fromStart && neighborNote.position < note.End + deltaDuration) adjacent = true;
-                if (fromStart && note.position - deltaDuration < neighborNote.End) adjacent = true;
+            var adjacent = neighborDoc != null && ((!fromStart && neighborDoc.Position == noteDoc.End) || (fromStart && neighborDoc.End == noteDoc.Position));
+            if (deltaDuration > 0 && neighborDoc != null) {
+                if (!fromStart && neighborDoc.Position < noteDoc.End + deltaDuration) adjacent = true;
+                if (fromStart && noteDoc.Position - deltaDuration < neighborDoc.End) adjacent = true;
             }
-            var resizeNeighbor = notesVm.Selection.Count <= 1
-                && neighborNote != null
-                && (this.resizeNeighbor || deltaDuration > 0 || neighborNote.duration < neighborNoteLength)
+            var resizeNeighbor = selectedDocs.Count <= 1
+                && neighborDoc != null
+                && (this.resizeNeighbor || deltaDuration > 0 || neighborDoc.Duration < neighborNoteLength)
                 && adjacent;
-            if (resizeNeighbor && neighborNote != null) {
-                var maxDelta = Math.Max(0, neighborNote.duration - minNoteTicks);
+            if (resizeNeighbor && neighborDoc != null) {
+                var maxDelta = Math.Max(0, neighborDoc.Duration - minNoteTicks);
                 deltaDuration = Math.Min(deltaDuration, maxDelta);
             }
             // Prevent note from moving past part start (position < 0)
             if (fromStart) {
-                deltaDuration = Math.Min(deltaDuration, note.position);
+                deltaDuration = Math.Min(deltaDuration, noteDoc.Position);
             }
             if (deltaDuration == 0) {
-                valueTip.UpdateValueTip(note.duration.ToString());
+                valueTip.UpdateValueTip(noteDoc.Duration.ToString());
                 return;
             }
             // Resize neighbor note
-            if (resizeNeighbor && neighborNote != null) {
+            if (resizeNeighbor && neighborDoc != null) {
                 int cutDuration = deltaDuration;
                 if (!this.resizeNeighbor && deltaDuration < 0) {
-                    cutDuration = Math.Max(deltaDuration, neighborNote.duration - neighborNoteLength);
+                    cutDuration = Math.Max(deltaDuration, neighborDoc.Duration - neighborNoteLength);
                 }
-                if (!fromStart && neighborNote.position != note.End) {
-                    cutDuration = note.End + deltaDuration - neighborNote.position;
-                } else if (fromStart && neighborNote.End != note.position) {
-                    cutDuration = neighborNote.End - (note.position - deltaDuration);
+                if (!fromStart && neighborDoc.Position != noteDoc.End) {
+                    cutDuration = noteDoc.End + deltaDuration - neighborDoc.Position;
+                } else if (fromStart && neighborDoc.End != noteDoc.Position) {
+                    cutDuration = neighborDoc.End - (noteDoc.Position - deltaDuration);
                 }
                 if (!fromStart) {
-                    DocManager.Inst.ExecuteCmd(new MoveNoteCommand(part, neighborNote, cutDuration, 0));
+                    DocManager.Inst.ExecuteCmd(new MoveNoteCommand(partId, neighborDoc.Id, cutDuration, 0));
                 }
-                DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(part, neighborNote, -cutDuration));
+                DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(partId, neighborDoc.Id, -cutDuration));
             }
             // Resize current note
-            if (notesVm.Selection.Count <= 1) {
+            if (selectedDocs.Count <= 1) {
                 if (fromStart) {
-                    DocManager.Inst.ExecuteCmd(new MoveNoteCommand(part, note, -deltaDuration, 0));
+                    DocManager.Inst.ExecuteCmd(new MoveNoteCommand(partId, noteId, -deltaDuration, 0));
                 }
-                DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(part, note, deltaDuration));
+                DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(partId, noteId, deltaDuration));
             } else {
+                var ids = selectedDocs.Select(n => n.Id).ToList();
                 if (fromStart) {
-                    DocManager.Inst.ExecuteCmd(new MoveNoteCommand(part, notesVm.Selection.ToList(), -deltaDuration, 0));
+                    DocManager.Inst.ExecuteCmd(new MoveNoteCommand(partId, ids, -deltaDuration, 0));
                 }
-                DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(part, notesVm.Selection.ToList(), deltaDuration));
+                DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(partId, ids, deltaDuration));
             }
-            valueTip.UpdateValueTip(note.duration.ToString());
+            valueTip.UpdateValueTip((noteDoc.Duration + deltaDuration).ToString());
         }
     }
 
     class NoteSplitEditState : NoteEditState {
-        public readonly UNote note;
-        private UNote? newNote;
+        public readonly Guid noteId;
+        private Guid? newNoteId;
         private int oldDur;
         private float oldVibLength;
         private float oldVibFadeIn;
         private float oldVibFadeOut;
         private float oldVibShift;
+        private float vibPeriod;
         private float oldVibLengthTicks => oldVibLength * oldDur / 100;
         private float oldVibFadeInTicks => oldVibFadeIn * oldVibLengthTicks / 100;
         private float oldVibFadeOutTicks => oldVibFadeOut * oldVibLengthTicks / 100;
-        private float vibPeriod => note.vibrato.period;
         protected override string? commandNameKey => "command.note.split";
 
         public NoteSplitEditState(
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UNote note) : base(control, vm, valueTip) {
-            this.note = note;
+            Guid noteId) : base(control, vm, valueTip) {
+            this.noteId = noteId;
             var notesVm = vm.NotesViewModel;
-            if (!notesVm.Selection.Contains(note)) {
+            if (!notesVm.Selection.Contains(noteId)) {
                 notesVm.DeselectNotes();
             }
-            oldDur = note.duration;
-            oldVibLength = note.vibrato.length;
-            oldVibFadeIn = note.vibrato.@in;
-            oldVibFadeOut = note.vibrato.@out;
-            oldVibShift = note.vibrato.shift;
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVm.PartId is Guid partId && doc.TryGetVoicePart(partId, out var partDoc) &&
+                partDoc.FindNote(noteId) is { } noteDoc) {
+                oldDur = noteDoc.Duration;
+                oldVibLength = noteDoc.Vibrato.Length;
+                oldVibFadeIn = noteDoc.Vibrato.In;
+                oldVibFadeOut = noteDoc.Vibrato.Out;
+                oldVibShift = noteDoc.Vibrato.Shift;
+                vibPeriod = noteDoc.Vibrato.Period;
+            }
         }
 
         public override void Begin(IPointer pointer, Point point) {
@@ -508,7 +553,7 @@ namespace OpenUtau.App.Views {
             DocManager.Inst.StartUndoGroup(commandNameKey);
             BeginSplit(point);
             UpdateSplit(point);
-            return newNote != null;
+            return newNoteId != null;
         }
 
         /// <summary>Moves the cut of an ongoing keyboard split to the given point.</summary>
@@ -523,49 +568,51 @@ namespace OpenUtau.App.Views {
 
         private void BeginSplit(Point point) {
             var notesVm = vm.NotesViewModel;
-            var project = DocManager.Inst.Project;
-            var part = notesVm.Part;
-            if (project == null || part == null || note == null) {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVm.PartId is not Guid partId || !doc.TryGetVoicePart(partId, out var partDoc) ||
+                partDoc.FindNote(noteId) is not { } noteDoc) {
                 return;
             }
-            int snapUnit = project.resolution * 4 / notesVm.SnapDiv;
-            if (note.duration <= snapUnit) {
+            int snapUnit = doc.Resolution * 4 / notesVm.SnapDiv;
+            if (noteDoc.Duration <= snapUnit) {
                 return;
             }
-            // Nothing to split when no split point is valid (e.g. snapping is on and the
-            // note is shorter than two snap units): Update() would build an invalid range.
             int minNoteTicks = notesVm.IsSnapOn ? snapUnit : 15;
             int maxLeftNoteTicks = notesVm.IsSnapOn && snapUnit > 0
-                ? (note.duration - 1) / snapUnit * snapUnit
-                : note.duration - 15;
+                ? (noteDoc.Duration - 1) / snapUnit * snapUnit
+                : noteDoc.Duration - 15;
             if (maxLeftNoteTicks < minNoteTicks) {
                 return;
             }
-            newNote = notesVm.MaybeAddNote(point, false);
-            if (newNote == null) {
+            var added = notesVm.MaybeAddNote(point, false);
+            if (added == null) {
                 return;
             }
-            foreach (var exp in note.phonemeExpressions.OrderBy(exp => exp.index)) {
-                DocManager.Inst.ExecuteCmd(new SetNoteExpressionCommand(project, project.tracks[part.trackNo], part, newNote, exp.abbr, new float?[] { exp.value }));
+            newNoteId = added.Id;
+            foreach (var exp in noteDoc.PhonemeExpressions.OrderBy(exp => exp.Index)) {
+                DocManager.Inst.ExecuteCmd(new SetNoteExpressionCommand(partId, newNoteId.Value, exp.Abbr, new float?[] { exp.Value }));
             }
-            DocManager.Inst.ExecuteCmd(new ChangeNoteLyricCommand(part, newNote, NotePresets.Default.SplittedLyric));
+            DocManager.Inst.ExecuteCmd(new ChangeNoteLyricCommand(partId, newNoteId.Value, NotePresets.Default.SplittedLyric));
         }
 
         private void UpdateSplit(Point point) {
-            var project = DocManager.Inst.Project;
             var notesVm = vm.NotesViewModel;
-            if (notesVm.Part == null || newNote == null) {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVm.PartId is not Guid partId || newNoteId is not Guid addedId ||
+                !doc.TryGetVoicePart(partId, out var partDoc) ||
+                partDoc.FindNote(noteId) is not { } noteDoc ||
+                partDoc.FindNote(addedId) is not { } newNoteDoc) {
                 return;
             }
-            int snapUnit = project.resolution * 4 / notesVm.SnapDiv;
+            int snapUnit = doc.Resolution * 4 / notesVm.SnapDiv;
             int tick = notesVm.PointToTick(point);
             int roundedSnappedTick = (int)Math.Round((double)tick / snapUnit) * snapUnit;
             int deltaDuration = notesVm.IsSnapOn
-                ? roundedSnappedTick - note.End
-                : tick - note.End;
+                ? roundedSnappedTick - noteDoc.End
+                : tick - noteDoc.End;
             int minNoteTicks = notesVm.IsSnapOn ? snapUnit : 15;
 
-            int maxNegDelta = note.duration - minNoteTicks;
+            int maxNegDelta = noteDoc.Duration - minNoteTicks;
             if (notesVm.IsSnapOn && snapUnit > 0) {
                 maxNegDelta = (int)Math.Floor((double)maxNegDelta / snapUnit) * snapUnit;
             }
@@ -573,9 +620,7 @@ namespace OpenUtau.App.Views {
             int maxNoteTicks = (notesVm.IsSnapOn && snapUnit > 0)
                 ? (oldDur - 1) / snapUnit * snapUnit
                 : oldDur - 15;
-            int maxDelta = maxNoteTicks - note.duration;
-            // maxNegDelta is rounded down to the grid, so the bounds can cross; fall back to
-            // maxNoteTicks, the only valid split point, instead of letting Math.Clamp throw.
+            int maxDelta = maxNoteTicks - noteDoc.Duration;
             if (maxDelta < -maxNegDelta) {
                 maxNegDelta = -maxDelta;
             }
@@ -583,46 +628,76 @@ namespace OpenUtau.App.Views {
             deltaDuration = Math.Clamp(deltaDuration, -maxNegDelta, maxDelta);
 
             if (deltaDuration == 0) {
-                valueTip.UpdateValueTip(note.duration.ToString());
+                valueTip.UpdateValueTip(noteDoc.Duration.ToString());
                 return;
             }
-            if (note.duration + deltaDuration < oldDur) {
-                DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(notesVm.Part, newNote, -deltaDuration));
-                DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(notesVm.Part, note, deltaDuration));
-                if (note.duration > oldDur - 10) DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(notesVm.Part, note, oldDur - note.duration - 10));
-                if (note.duration + newNote.duration > oldDur) DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(notesVm.Part, newNote, -(note.duration + newNote.duration - oldDur))); ;
-                DocManager.Inst.ExecuteCmd(new MoveNoteCommand(notesVm.Part, newNote, note.End - newNote.position, 0));
-            }
-
-            if (oldVibLength > 0) {
-                DocManager.Inst.ExecuteCmd(new VibratoDepthCommand(notesVm.Part, newNote, note.vibrato.depth));
-                DocManager.Inst.ExecuteCmd(new VibratoPeriodCommand(notesVm.Part, newNote, note.vibrato.period));
-
-                if (oldVibLengthTicks > newNote.duration) {
-                    float newVibLengthTicks = oldVibLengthTicks - newNote.duration;
-                    //length correction
-                    DocManager.Inst.ExecuteCmd(new VibratoLengthCommand(notesVm.Part, newNote, 100));
-                    DocManager.Inst.ExecuteCmd(new VibratoLengthCommand(notesVm.Part, note, newVibLengthTicks * 100 / note.duration));
-                    //fade in/out correction
-                    DocManager.Inst.ExecuteCmd(new VibratoFadeInCommand(notesVm.Part, note, oldVibFadeInTicks * 100 / newVibLengthTicks));
-                    DocManager.Inst.ExecuteCmd(new VibratoFadeOutCommand(notesVm.Part, note, 0));
-                    DocManager.Inst.ExecuteCmd(new VibratoFadeInCommand(notesVm.Part, newNote, 0));
-                    DocManager.Inst.ExecuteCmd(new VibratoFadeOutCommand(notesVm.Part, newNote, oldVibFadeOutTicks * 100 / newNote.duration));
-                    //phase correction
-                    double newVibLengthMs = project.timeAxis.MsBetweenTickPos(newNote.position, newNote.position + newVibLengthTicks);
-                    float newVibShift = (float)(100 * (newVibLengthMs % vibPeriod / vibPeriod)) + oldVibShift;
-                    if (newVibShift > 100) newVibShift -= 100;
-                    DocManager.Inst.ExecuteCmd(new VibratoShiftCommand(notesVm.Part, newNote, newVibShift));
-                } else {
-                    DocManager.Inst.ExecuteCmd(new VibratoLengthCommand(notesVm.Part, note, 0));
-                    DocManager.Inst.ExecuteCmd(new VibratoLengthCommand(notesVm.Part, newNote, oldVibLengthTicks * 100 / newNote.duration));
-                    DocManager.Inst.ExecuteCmd(new VibratoFadeInCommand(notesVm.Part, newNote, oldVibFadeIn));
-                    DocManager.Inst.ExecuteCmd(new VibratoFadeOutCommand(notesVm.Part, newNote, oldVibFadeOut));
-                    DocManager.Inst.ExecuteCmd(new VibratoShiftCommand(notesVm.Part, newNote, oldVibShift));
+            if (noteDoc.Duration + deltaDuration < oldDur) {
+                DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(partId, addedId, -deltaDuration));
+                DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(partId, noteId, deltaDuration));
+                // Re-read fresh note durations after resize commands.
+                doc = DocManager.Inst.ProjectDoc;
+                if (doc.TryGetVoicePart(partId, out partDoc) &&
+                    partDoc.FindNote(noteId) is { } curNote &&
+                    partDoc.FindNote(addedId) is { } curNewNote) {
+                    noteDoc = curNote;
+                    newNoteDoc = curNewNote;
+                }
+                if (noteDoc.Duration > oldDur - 10) {
+                    DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(partId, noteId, oldDur - noteDoc.Duration - 10));
+                }
+                doc = DocManager.Inst.ProjectDoc;
+                if (doc.TryGetVoicePart(partId, out partDoc) &&
+                    partDoc.FindNote(noteId) is { } curNote2 &&
+                    partDoc.FindNote(addedId) is { } curNewNote2) {
+                    noteDoc = curNote2;
+                    newNoteDoc = curNewNote2;
+                }
+                if (noteDoc.Duration + newNoteDoc.Duration > oldDur) {
+                    DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(partId, addedId, -(noteDoc.Duration + newNoteDoc.Duration - oldDur)));
+                }
+                doc = DocManager.Inst.ProjectDoc;
+                if (doc.TryGetVoicePart(partId, out partDoc) &&
+                    partDoc.FindNote(noteId) is { } curNote3 &&
+                    partDoc.FindNote(addedId) is { } curNewNote3) {
+                    noteDoc = curNote3;
+                    newNoteDoc = curNewNote3;
+                }
+                DocManager.Inst.ExecuteCmd(new MoveNoteCommand(partId, addedId, noteDoc.End - newNoteDoc.Position, 0));
+                doc = DocManager.Inst.ProjectDoc;
+                if (doc.TryGetVoicePart(partId, out partDoc) &&
+                    partDoc.FindNote(noteId) is { } curNote4 &&
+                    partDoc.FindNote(addedId) is { } curNewNote4) {
+                    noteDoc = curNote4;
+                    newNoteDoc = curNewNote4;
                 }
             }
 
-            valueTip.UpdateValueTip(note.duration.ToString());
+            if (oldVibLength > 0) {
+                DocManager.Inst.ExecuteCmd(new VibratoDepthCommand(partId, addedId, noteDoc.Vibrato.Depth));
+                DocManager.Inst.ExecuteCmd(new VibratoPeriodCommand(partId, addedId, noteDoc.Vibrato.Period));
+
+                if (oldVibLengthTicks > newNoteDoc.Duration) {
+                    float newVibLengthTicks = oldVibLengthTicks - newNoteDoc.Duration;
+                    DocManager.Inst.ExecuteCmd(new VibratoLengthCommand(partId, addedId, 100));
+                    DocManager.Inst.ExecuteCmd(new VibratoLengthCommand(partId, noteId, newVibLengthTicks * 100 / noteDoc.Duration));
+                    DocManager.Inst.ExecuteCmd(new VibratoFadeInCommand(partId, noteId, oldVibFadeInTicks * 100 / newVibLengthTicks));
+                    DocManager.Inst.ExecuteCmd(new VibratoFadeOutCommand(partId, noteId, 0));
+                    DocManager.Inst.ExecuteCmd(new VibratoFadeInCommand(partId, addedId, 0));
+                    DocManager.Inst.ExecuteCmd(new VibratoFadeOutCommand(partId, addedId, oldVibFadeOutTicks * 100 / newNoteDoc.Duration));
+                    double newVibLengthMs = doc.TimeAxis.MsBetweenTickPos(newNoteDoc.Position, newNoteDoc.Position + newVibLengthTicks);
+                    float newVibShift = (float)(100 * (newVibLengthMs % vibPeriod / vibPeriod)) + oldVibShift;
+                    if (newVibShift > 100) newVibShift -= 100;
+                    DocManager.Inst.ExecuteCmd(new VibratoShiftCommand(partId, addedId, newVibShift));
+                } else {
+                    DocManager.Inst.ExecuteCmd(new VibratoLengthCommand(partId, noteId, 0));
+                    DocManager.Inst.ExecuteCmd(new VibratoLengthCommand(partId, addedId, oldVibLengthTicks * 100 / newNoteDoc.Duration));
+                    DocManager.Inst.ExecuteCmd(new VibratoFadeInCommand(partId, addedId, oldVibFadeIn));
+                    DocManager.Inst.ExecuteCmd(new VibratoFadeOutCommand(partId, addedId, oldVibFadeOut));
+                    DocManager.Inst.ExecuteCmd(new VibratoShiftCommand(partId, addedId, oldVibShift));
+                }
+            }
+
+            valueTip.UpdateValueTip(noteDoc.Duration.ToString());
         }
     }
 
@@ -642,8 +717,8 @@ namespace OpenUtau.App.Views {
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
             var noteHitInfo = notesVm.HitTest.HitTestNote(point);
-            if (noteHitInfo.hitBody && notesVm.Part != null) {
-                DocManager.Inst.ExecuteCmd(new RemoveNoteCommand(notesVm.Part, noteHitInfo.note));
+            if (noteHitInfo.hitBody && notesVm.PartId is Guid partId && noteHitInfo.NoteId != Guid.Empty) {
+                DocManager.Inst.ExecuteCmd(new RemoveNoteCommand(partId, noteHitInfo.NoteId));
             }
         }
     }
@@ -673,53 +748,52 @@ namespace OpenUtau.App.Views {
     }
 
     class PitchPointEditState : NoteEditState {
-        public readonly UNote note;
+        public readonly Guid noteId;
         private bool onPoint;
         private float x;
         private float y;
         private int index;
-        private PitchPoint pitchPoint;
         protected override string? commandNameKey => "command.pitch.editpoint";
 
         public PitchPointEditState(
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UNote note,
+            Guid noteId,
             int index, bool onPoint, float x, float y) : base(control, vm, valueTip) {
-            this.note = note;
+            this.noteId = noteId;
             this.index = index;
             this.onPoint = onPoint;
             this.x = x;
             this.y = y;
-            pitchPoint = note.pitch.data[index];
         }
         public override void Begin(IPointer pointer, Point point) {
             base.Begin(pointer, point);
-            if (!onPoint && vm.NotesViewModel.Part != null) {
-                pitchPoint = new PitchPoint(x, y, NotePresets.Default.DefaultPitchShape);
+            if (!onPoint && vm.NotesViewModel.PartId is Guid partId) {
+                var newPt = new PitchPoint(x, y, NotePresets.Default.DefaultPitchShape);
                 index++;
-                DocManager.Inst.ExecuteCmd(new AddPitchPointCommand(
-                    vm.NotesViewModel.Part, note, pitchPoint, index));
+                DocManager.Inst.ExecuteCmd(new AddPitchPointCommand(partId, noteId, newPt, index));
             }
         }
         public override void End(IPointer pointer, Point point) {
-            if (note.pitch.data.Count > 2) {
-                var notesVm = vm.NotesViewModel;
+            var notesVm = vm.NotesViewModel;
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVm.PartId is Guid partId && doc.TryGetVoicePart(partId, out var partDoc) &&
+                partDoc.FindNote(noteId) is { } noteDoc && noteDoc.Pitch.Data.Length > 2 &&
+                index > 0 && index < noteDoc.Pitch.Data.Length - 1) {
+                var pitchPoint = noteDoc.Pitch.Data[index];
+                var prev = noteDoc.Pitch.Data[index - 1];
+                var delta = notesVm.TickToneToSize(prev.X - pitchPoint.X, (prev.Y - pitchPoint.Y) * 0.1);
                 bool removed = false;
-                if (index > 0 && index < note.pitch.data.Count - 1 && notesVm.Part != null) {
-                    var prev = note.pitch.data[index - 1];
-                    var delta = notesVm.TickToneToSize(prev.X - pitchPoint.X, (prev.Y - pitchPoint.Y) * 0.1);
+                if (delta.Width * delta.Width + delta.Height * delta.Height < 64) {
+                    DocManager.Inst.ExecuteCmd(new DeletePitchPointCommand(partId, noteId, index));
+                    removed = true;
+                }
+                if (!removed) {
+                    var next = noteDoc.Pitch.Data[index + 1];
+                    delta = notesVm.TickToneToSize(next.X - pitchPoint.X, (next.Y - pitchPoint.Y) * 0.1);
                     if (delta.Width * delta.Width + delta.Height * delta.Height < 64) {
-                        DocManager.Inst.ExecuteCmd(new DeletePitchPointCommand(notesVm.Part, note, index));
-                        removed = true;
-                    }
-                    if (!removed) {
-                        var next = note.pitch.data[index + 1];
-                        delta = notesVm.TickToneToSize(next.X - pitchPoint.X, (next.Y - pitchPoint.Y) * 0.1);
-                        if (delta.Width * delta.Width + delta.Height * delta.Height < 64) {
-                            DocManager.Inst.ExecuteCmd(new DeletePitchPointCommand(notesVm.Part, note, index));
-                        }
+                        DocManager.Inst.ExecuteCmd(new DeletePitchPointCommand(partId, noteId, index));
                     }
                 }
             }
@@ -727,40 +801,124 @@ namespace OpenUtau.App.Views {
         }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            int partPos = notesVm.Part?.position ?? 0;
-            double x = notesVm.Project.timeAxis.TickPosToMsPos(notesVm.PointToTick(point) + partPos);
-            double deltaX = x - (note.PositionMs + pitchPoint.X);
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVm.PartId is not Guid partId || !doc.TryGetVoicePart(partId, out var partDoc) ||
+                partDoc.FindNote(noteId) is not { } noteDoc || index < 0 || index >= noteDoc.Pitch.Data.Length) {
+                return;
+            }
+            var pitchPoint = noteDoc.Pitch.Data[index];
+            double notePosMs = doc.TimeAxis.TickPosToMsPos(partDoc.Position + noteDoc.Position);
+            double x = doc.TimeAxis.TickPosToMsPos(notesVm.PointToTick(point) + partDoc.Position);
+            double deltaX = x - (notePosMs + pitchPoint.X);
             bool isFirst = index == 0;
-            bool isLast = index == note.pitch.data.Count - 1;
+            bool isLast = index == noteDoc.Pitch.Data.Length - 1;
             if (!isFirst) {
-                deltaX = Math.Max(deltaX, note.pitch.data[index - 1].X - pitchPoint.X);
+                deltaX = Math.Max(deltaX, noteDoc.Pitch.Data[index - 1].X - pitchPoint.X);
             }
             if (!isLast) {
-                deltaX = Math.Min(deltaX, note.pitch.data[index + 1].X - pitchPoint.X);
+                deltaX = Math.Min(deltaX, noteDoc.Pitch.Data[index + 1].X - pitchPoint.X);
             }
             double deltaY;
             if (isLast) {
                 deltaY = -pitchPoint.Y;
-            } else if (isFirst && note.pitch.snapFirst) {
-                var snapTo = note.Prev == null ? note : note.Prev.End == note.position ? note.Prev : note;
-                deltaY = (snapTo.AdjustedTone - note.AdjustedTone) * 10 - pitchPoint.Y;
+            } else if (isFirst && noteDoc.Pitch.SnapFirst) {
+                float snapTone = noteDoc.AdjustedTone;
+                var layout = Core.Execution.AppSession.Current.WorkGraph.GetOrBuildNoteLayout(doc, partDoc.Id);
+                if (layout != null && layout.TryGetEntry(noteId, out var entry) && entry.PrevIndex >= 0 && entry.PrevIndex < partDoc.Notes.Length) {
+                    var prevDoc = partDoc.Notes[entry.PrevIndex];
+                    if (prevDoc.End == noteDoc.Position) {
+                        snapTone = prevDoc.AdjustedTone;
+                    }
+                }
+                deltaY = (snapTone - noteDoc.AdjustedTone) * 10 - pitchPoint.Y;
             } else if (ctrlHeld) {
-                var snappedSemitone = Math.Round(notesVm.PointToToneDouble(point) - note.AdjustedTone, MidpointRounding.AwayFromZero);
+                var snappedSemitone = Math.Round(notesVm.PointToToneDouble(point) - noteDoc.AdjustedTone, MidpointRounding.AwayFromZero);
                 deltaY = snappedSemitone * 10 - pitchPoint.Y;
-            } else if (altShiftHeld && note.pitch.data.Count > 2 && !isLast) {
-                deltaY = note.pitch.data[index + 1].Y - pitchPoint.Y;
-            } else if (shiftHeld && note.pitch.data.Count > 2 && !isFirst) {
-                deltaY = note.pitch.data[index - 1].Y - pitchPoint.Y;
+            } else if (altShiftHeld && noteDoc.Pitch.Data.Length > 2 && !isLast) {
+                deltaY = noteDoc.Pitch.Data[index + 1].Y - pitchPoint.Y;
+            } else if (shiftHeld && noteDoc.Pitch.Data.Length > 2 && !isFirst) {
+                deltaY = noteDoc.Pitch.Data[index - 1].Y - pitchPoint.Y;
             } else {
-                deltaY = (notesVm.PointToToneDouble(point) - note.AdjustedTone) * 10 - pitchPoint.Y;
+                deltaY = (notesVm.PointToToneDouble(point) - noteDoc.AdjustedTone) * 10 - pitchPoint.Y;
             }
             if (deltaX == 0 && deltaY == 0) {
                 return;
             }
-            if (notesVm.Part != null) {
-                DocManager.Inst.ExecuteCmd(new MovePitchPointCommand(notesVm.Part, pitchPoint, (float)deltaX, (float)deltaY));
+            DocManager.Inst.ExecuteCmd(new MovePitchPointCommand(partId, noteId, index, (float)deltaX, (float)deltaY));
+            valueTip.UpdateValueTip($"{pitchPoint.X + deltaX:0.0}ms, {(pitchPoint.Y + deltaY) * 10:0}cent");
+        }
+    }
+
+    /// <summary>
+    /// UI-local stroke buffer for continuous curve drawing/resetting. Accumulates
+    /// pointer segments into a cloned <see cref="UCurve"/> preview at pointer rate
+    /// (zero document allocations or work-graph runs) and commits a single
+    /// <see cref="MergedSetCurveCommand"/> on pointer release.
+    /// </summary>
+    sealed class CurveStrokeBuffer {
+        private readonly Guid partId;
+        private readonly ExpressionDescriptorDoc descriptor;
+        private readonly string key;
+        private readonly List<int> xs;
+        private readonly List<int> ys;
+        private readonly NotesViewModel notesVm;
+        private readonly Control control;
+        private bool dirty;
+
+        public CurveStrokeBuffer(
+                NotesViewModel notesVm,
+                Control control,
+                Guid partId,
+                ExpressionDescriptorDoc descriptor,
+                string key) {
+            this.notesVm = notesVm;
+            this.control = control;
+            this.partId = partId;
+            this.descriptor = descriptor;
+            this.key = key;
+            IReadOnlyList<int>? realXs = null;
+            IReadOnlyList<int>? realYs = null;
+            if (DocManager.Inst.ProjectDoc.TryGetVoicePart(partId, out var partDoc) &&
+                partDoc.FindCurve(key) is { } existing) {
+                xs = existing.Xs.ToList();
+                ys = existing.Ys.ToList();
+                realXs = existing.RealXs.IsDefault ? null : existing.RealXs;
+                realYs = existing.RealYs.IsDefault ? null : existing.RealYs;
+            } else {
+                xs = new List<int>();
+                ys = new List<int>();
             }
-            valueTip.UpdateValueTip($"{pitchPoint.X:0.0}ms, {pitchPoint.Y * 10:0}cent");
+            notesVm.SetActiveCurvePreview(key, new NotesViewModel.CurvePreview(xs, ys, realXs, realYs));
+        }
+
+        public void AddSegment(int x, double y, int lastX, double lastY) {
+            if (!DocManager.Inst.ProjectDoc.TryGetVoicePart(partId, out var partDoc)) {
+                return;
+            }
+            int x0 = lastX;
+            double y0 = lastY;
+            int x1 = x;
+            double y1 = y;
+            if (!SetCurveCommand.ClipToDuration(partDoc.Duration, ref x0, ref y0, ref x1, ref y1)) {
+                return;
+            }
+            int clampedY0 = (int)Math.Clamp(Math.Round(y0), descriptor.Min, descriptor.Max);
+            int clampedY1 = (int)Math.Clamp(Math.Round(y1), descriptor.Min, descriptor.Max);
+            CurveDoc.ApplySegment(xs, ys, x1, clampedY1, x0, clampedY0, (int)descriptor.DefaultValue);
+            dirty = true;
+            control.InvalidateVisual();
+        }
+
+        public void Commit() {
+            notesVm.ClearActiveCurvePreview();
+            if (!dirty) {
+                control.InvalidateVisual();
+                return;
+            }
+            var (simplifiedXs, simplifiedYs) = CurveDoc.SimplifyToArrays(xs, ys, descriptor.Min, descriptor.Max);
+            DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(
+                partId, key,
+                simplifiedXs, simplifiedYs));
         }
     }
 
@@ -768,21 +926,25 @@ namespace OpenUtau.App.Views {
         public override bool UsesIntermediatePoints => true;
         private Point firstPoint;
         private Point lastPoint;
-        private UExpressionDescriptor? descriptor;
-        private UTrack track;
+        private ExpressionDescriptorDoc? descriptor;
+        private readonly USinger? singer;
         private double startValue = 0;
         private bool shiftWasHeld = false;
+        private CurveStrokeBuffer? strokeBuffer;
         protected override string? commandNameKey => "command.exp.edit";
 
         public ExpSetValueState(
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UExpressionDescriptor descriptor) : base(control, vm, valueTip) {
+            ExpressionDescriptorDoc descriptor) : base(control, vm, valueTip) {
             var notesVm = vm.NotesViewModel;
-            var project = notesVm.Project;
-            var part = notesVm.Part;
-            track = project.tracks[part!.trackNo];
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVm.PartId is Guid partId && doc.TryGetVoicePart(partId, out var partDoc) &&
+                doc.GetTrackByNo(partDoc.TrackNo) is { } trackDoc &&
+                !string.IsNullOrEmpty(trackDoc.SingerId)) {
+                singer = SingerManager.Inst.GetSinger(trackDoc.SingerId);
+            }
             this.descriptor = descriptor;
         }
         public override void Begin(IPointer pointer, Point point) {
@@ -790,38 +952,44 @@ namespace OpenUtau.App.Views {
             firstPoint = point;
             lastPoint = point;
             startValue = 0;
+            var notesVm = vm.NotesViewModel;
+            if (descriptor?.Type == UExpressionType.Curve && notesVm.PartId is Guid pid) {
+                strokeBuffer = new CurveStrokeBuffer(notesVm, control, pid, descriptor, notesVm.PrimaryKey);
+            }
         }
         public override void End(IPointer pointer, Point point) {
+            strokeBuffer?.Commit();
+            strokeBuffer = null;
             base.End(pointer, point);
         }
         public override void Update(IPointer pointer, Point point) {
             if (descriptor == null) {
                 return;
             }
-            if (descriptor.type == UExpressionType.MaskedCurve) {
+            if (descriptor.Type == UExpressionType.MaskedCurve) {
                 UpdateCurveExp(pointer, point, masked: true);
-            } else if (descriptor.type != UExpressionType.Curve) {
+            } else if (descriptor.Type != UExpressionType.Curve) {
                 UpdatePhonemeExp(pointer, point);
             } else {
                 UpdateCurveExp(pointer, point);
             }
-            bool typeOptions = descriptor.type == UExpressionType.Options;
-            double viewMax = descriptor.max + (typeOptions ? 1 : 0);
+            bool typeOptions = descriptor.Type == UExpressionType.Options;
+            double viewMax = descriptor.Max + (typeOptions ? 1 : 0);
             double displayValue;
             if (shiftHeld) {
                 displayValue = startValue;
             } else {
-                displayValue = descriptor.min + (viewMax - descriptor.min) * (1 - point.Y / control.Bounds.Height);
-                displayValue = Math.Max(descriptor.min, Math.Min(descriptor.max, displayValue));
+                displayValue = descriptor.Min + (viewMax - descriptor.Min) * (1 - point.Y / control.Bounds.Height);
+                displayValue = Math.Max(descriptor.Min, Math.Min(descriptor.Max, displayValue));
             }
             string valueTipText = string.Empty;
             if (typeOptions) {
                 int index = (int)displayValue;
-                if (index >= 0 && index < descriptor.options.Length) {
-                    var value = string.IsNullOrWhiteSpace(descriptor.options[index]) ? "(Default)" : descriptor.options[index];
-                    if (descriptor.abbr == Ustx.CLR && track.Singer is ClassicSinger singer) {
-                        var subbanks = singer.Subbanks
-                            .Where(bank => bank.Color == descriptor.options[index])
+                if (!descriptor.Options.IsDefault && index >= 0 && index < descriptor.Options.Length) {
+                    var value = string.IsNullOrWhiteSpace(descriptor.Options[index]) ? "(Default)" : descriptor.Options[index];
+                    if (descriptor.Abbr == Ustx.CLR && singer is ClassicSinger classicSinger) {
+                        var subbanks = classicSinger.Subbanks
+                            .Where(bank => bank.Color == descriptor.Options[index])
                             .OrderBy(bank => bank.toneSet.FirstOrDefault());
                         if (subbanks.Count() > 1) {
                             var low = string.IsNullOrWhiteSpace(subbanks.First().Prefix) ? subbanks.First().Suffix : subbanks.First().Prefix;
@@ -856,6 +1024,12 @@ namespace OpenUtau.App.Views {
                 return;
             }
             var notesVm = vm.NotesViewModel;
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVm.PartId is not Guid partId || !doc.TryGetVoicePart(partId, out var partDoc) ||
+                doc.GetTrackByNo(partDoc.TrackNo) is not { } trackDoc) {
+                return;
+            }
+            var layout = Core.Execution.AppSession.Current.WorkGraph.GetOrBuildNoteLayout(doc, partId);
             var p1 = lastPoint;
             var p2 = point;
             if (p1.X > p2.X) {
@@ -863,39 +1037,41 @@ namespace OpenUtau.App.Views {
             }
             string key = notesVm.PrimaryKey;
             var hits = notesVm.HitTest.HitTestExpRange(p1, p2);
-            double viewMax = descriptor.max + (descriptor.type == UExpressionType.Options ? 1 : 0);
+            double viewMax = descriptor.Max + (descriptor.Type == UExpressionType.Options ? 1 : 0);
             if (shiftHeld != shiftWasHeld) {
-                startValue = descriptor.min + (viewMax - descriptor.min) * (1 - point.Y / control.Bounds.Height);
-                startValue = Math.Max(descriptor.min, Math.Min(descriptor.max, startValue));
+                startValue = descriptor.Min + (viewMax - descriptor.Min) * (1 - point.Y / control.Bounds.Height);
+                startValue = Math.Max(descriptor.Min, Math.Min(descriptor.Max, startValue));
             }
             foreach (var hit in hits) {
-                if (Preferences.Default.LockUnselectedNotesExpressions && notesVm.Selection.Count > 0 && !notesVm.Selection.Contains(hit.phoneme.Parent)) {
+                if (hit.PhonemeDoc == null || hit.NoteDoc == null) {
                     continue;
                 }
-                var valuePoint = notesVm.TickToneToPoint(hit.note.position + hit.phoneme.position, 0);
+                if (Preferences.Default.LockUnselectedNotesExpressions && notesVm.Selection.Count > 0 && !notesVm.Selection.Contains(hit.PhonemeDoc.NoteId)) {
+                    continue;
+                }
+                var valuePoint = notesVm.TickToneToPoint(hit.NoteDoc.Position + hit.PhonemeDoc.Position, 0);
                 double y = Lerp(p1, p2, valuePoint.X);
-                double newValue = descriptor.min + (viewMax - descriptor.min) * (1 - y / control.Bounds.Height);
-                newValue = Math.Max(descriptor.min, Math.Min(descriptor.max, newValue));
+                double newValue = descriptor.Min + (viewMax - descriptor.Min) * (1 - y / control.Bounds.Height);
+                newValue = Math.Max(descriptor.Min, Math.Min(descriptor.Max, newValue));
 
-                float value = hit.phoneme.GetExpression(notesVm.Project, track, key).Item1;
+                float value = hit.PhonemeDoc.GetExpression(doc, trackDoc, partDoc, layout, key).Value;
                 double finalValue = shiftHeld ? startValue : newValue;
                 if ((int)finalValue == (int)value) {
                     continue;
                 }
-                if (notesVm.Part != null) {
-                    DocManager.Inst.ExecuteCmd(new SetPhonemeExpressionCommand(
-                        notesVm.Project, track, notesVm.Part, hit.phoneme, key, (int)finalValue));
-                }
+                Guid leadingNoteId = layout?.ResolveLeadingNote(partDoc, hit.PhonemeDoc.NoteId)?.Id ?? hit.PhonemeDoc.NoteId;
+                DocManager.Inst.ExecuteCmd(new SetPhonemeExpressionCommand(
+                    partId, leadingNoteId, hit.PhonemeDoc.PhonemeIndex, key, (int)finalValue));
             }
         }
         private void UpdateCurveExp(IPointer pointer, Point point, bool masked = false) {
             var notesVm = vm.NotesViewModel;
-            if (descriptor == null || notesVm.Part == null) {
+            if (descriptor == null || notesVm.CurrentPartDoc is not { } openPart) {
                 return;
             }
             // Masked curves keep fractional values; curves round to integers.
             double Value(Point p) {
-                double value = descriptor.min + (descriptor.max - descriptor.min) * (1 - p.Y / control.Bounds.Height);
+                double value = descriptor.Min + (descriptor.Max - descriptor.Min) * (1 - p.Y / control.Bounds.Height);
                 return masked ? value : Math.Round(value);
             }
             int lastX = notesVm.PointToTick(lastPoint);
@@ -918,9 +1094,11 @@ namespace OpenUtau.App.Views {
                 startValue = y;
             }
             if (masked) {
-                DocManager.Inst.ExecuteCmd(new SetMaskedCurveCommand(notesVm.Part, notesVm.PrimaryKey, lastX, (float)lastY, x, (float)y, withinPart: true));
-            } else {
-                DocManager.Inst.ExecuteCmd(new SetCurveCommand(notesVm.Project, notesVm.Part, notesVm.PrimaryKey, x, (int)y, lastX, (int)lastY, withinPart: true));
+                DocManager.Inst.ExecuteCmd(new SetMaskedCurveCommand(openPart, notesVm.PrimaryKey, lastX, (float)lastY, x, (float)y, withinPart: true));
+            } else if (strokeBuffer != null) {
+                strokeBuffer.AddSegment(x, y, lastX, lastY);
+            } else if (notesVm.PartId is Guid partId) {
+                DocManager.Inst.ExecuteCmd(new SetCurveCommand(partId, notesVm.PrimaryKey, x, (int)y, lastX, (int)lastY, withinPart: true));
             }
         }
     }
@@ -928,8 +1106,8 @@ namespace OpenUtau.App.Views {
     class ExpResetValueState : NoteEditState {
         public override bool UsesIntermediatePoints => true;
         private Point lastPoint;
-        private UExpressionDescriptor? descriptor;
-        private UTrack track;
+        private ExpressionDescriptorDoc? descriptor;
+        private CurveStrokeBuffer? strokeBuffer;
         public override MouseButton MouseButton => mouseButton;
         private MouseButton mouseButton;
         protected override string? commandNameKey => "command.exp.reset";
@@ -938,34 +1116,39 @@ namespace OpenUtau.App.Views {
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UExpressionDescriptor descriptor,
+            ExpressionDescriptorDoc descriptor,
             MouseButton mouseButton = MouseButton.Right) : base(control, vm, valueTip) {
-            var notesVm = vm.NotesViewModel;
-            var project = notesVm.Project;
-            var part = notesVm.Part;
-            track = project.tracks[part!.trackNo];
             this.descriptor = descriptor;
             this.mouseButton = mouseButton;
         }
         public override void Begin(IPointer pointer, Point point) {
             base.Begin(pointer, point);
             lastPoint = point;
+            var notesVm = vm.NotesViewModel;
+            if (descriptor?.Type == UExpressionType.Curve && notesVm.PartId is Guid pid) {
+                strokeBuffer = new CurveStrokeBuffer(notesVm, control, pid, descriptor, notesVm.PrimaryKey);
+            }
+        }
+        public override void End(IPointer pointer, Point point) {
+            strokeBuffer?.Commit();
+            strokeBuffer = null;
+            base.End(pointer, point);
         }
         public override void Update(IPointer pointer, Point point) {
             if (descriptor == null) {
                 return;
             }
-            if (descriptor.type == UExpressionType.MaskedCurve) {
+            if (descriptor.Type == UExpressionType.MaskedCurve) {
                 // Erasing removes the values: a masked curve has no default to reset to.
                 var notesVm = vm.NotesViewModel;
-                if (notesVm.Part != null) {
+                if (notesVm.PartId is Guid clearPartId) {
                     DocManager.Inst.ExecuteCmd(new ClearMaskedCurveCommand(
-                        notesVm.Part, notesVm.PrimaryKey, notesVm.PointToTick(lastPoint), notesVm.PointToTick(point)));
+                        clearPartId, notesVm.PrimaryKey, notesVm.PointToTick(lastPoint), notesVm.PointToTick(point)));
                 }
                 lastPoint = point;
                 return;
             }
-            if (descriptor.type != UExpressionType.Curve) {
+            if (descriptor.Type != UExpressionType.Curve) {
                 ResetPhonemeExp(pointer, point);
             } else {
                 ResetCurveExp(pointer, point);
@@ -974,6 +1157,13 @@ namespace OpenUtau.App.Views {
         }
         private void ResetPhonemeExp(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
+            var doc = DocManager.Inst.ProjectDoc;
+            if (descriptor == null || notesVm.PartId is not Guid partId ||
+                !doc.TryGetVoicePart(partId, out var partDoc) ||
+                doc.GetTrackByNo(partDoc.TrackNo) is not { } trackDoc) {
+                return;
+            }
+            var layout = Core.Execution.AppSession.Current.WorkGraph.GetOrBuildNoteLayout(doc, partId);
             var p1 = lastPoint;
             var p2 = point;
             if (p1.X > p2.X) {
@@ -981,28 +1171,33 @@ namespace OpenUtau.App.Views {
             }
             string key = notesVm.PrimaryKey;
             var hits = notesVm.HitTest.HitTestExpRange(p1, p2);
-            if (descriptor == null || notesVm.Part == null) {
-                return;
-            }
             foreach (var hit in hits) {
-                if (Preferences.Default.LockUnselectedNotesExpressions && notesVm.Selection.Count > 0 && !notesVm.Selection.Contains(hit.phoneme.Parent)) {
+                if (hit.PhonemeDoc == null) {
                     continue;
                 }
-                if (!hit.phoneme.GetExpression(notesVm.Project, track, key).Item2) {
+                if (Preferences.Default.LockUnselectedNotesExpressions && notesVm.Selection.Count > 0 && !notesVm.Selection.Contains(hit.PhonemeDoc.NoteId)) {
                     continue;
                 }
+                if (!hit.PhonemeDoc.GetExpression(doc, trackDoc, partDoc, layout, key).IsUserSet) {
+                    continue;
+                }
+                Guid leadingNoteId = layout?.ResolveLeadingNote(partDoc, hit.PhonemeDoc.NoteId)?.Id ?? hit.PhonemeDoc.NoteId;
                 DocManager.Inst.ExecuteCmd(new SetPhonemeExpressionCommand(
-                    notesVm.Project, track, notesVm.Part, hit.phoneme, key, null));
+                    partId, leadingNoteId, hit.PhonemeDoc.PhonemeIndex, key, null));
             }
         }
         private void ResetCurveExp(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
             int lastX = notesVm.PointToTick(lastPoint);
             int x = notesVm.PointToTick(point);
-            if (descriptor != null && notesVm.Part != null) {
-                DocManager.Inst.ExecuteCmd(new SetCurveCommand(
-                    notesVm.Project, notesVm.Part, notesVm.PrimaryKey,
-                    x, (int)descriptor.defaultValue, lastX, (int)descriptor.defaultValue, withinPart: true));
+            if (descriptor != null && notesVm.PartId is Guid partId) {
+                if (strokeBuffer != null) {
+                    strokeBuffer.AddSegment(x, descriptor.DefaultValue, lastX, descriptor.DefaultValue);
+                } else {
+                    DocManager.Inst.ExecuteCmd(new SetCurveCommand(
+                        partId, notesVm.PrimaryKey,
+                        x, (int)descriptor.DefaultValue, lastX, (int)descriptor.DefaultValue, withinPart: true));
+                }
             }
         }
     }
@@ -1010,21 +1205,21 @@ namespace OpenUtau.App.Views {
     class CurveSelectionState : NoteEditState {
         private int startTick;
         private int? endTick;
-        private UExpressionDescriptor? descriptor;
+        private ExpressionDescriptorDoc? descriptor;
         protected override bool ShowValueTip => false;
 
         public CurveSelectionState(
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UExpressionDescriptor descriptor) : base(control, vm, valueTip) {
+            ExpressionDescriptorDoc descriptor) : base(control, vm, valueTip) {
             this.descriptor = descriptor;
         }
         public override void Begin(IPointer pointer, Point point) {
             pointer.Capture(control);
             startPoint = point;
             var notesVm = vm.NotesViewModel;
-            int snapUnit = notesVm.Project.resolution * 4 / notesVm.SnapDiv;
+            int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / notesVm.SnapDiv;
             int tick = notesVm.PointToTick(point);
             if (Preferences.Default.DefaultSnapCurve) {
             if (notesVm.IsSnapOn) {
@@ -1038,10 +1233,11 @@ namespace OpenUtau.App.Views {
         }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            if (descriptor == null || notesVm.Part == null) {
+            if (descriptor == null || notesVm.PartId is not Guid partId ||
+                !DocManager.Inst.ProjectDoc.TryGetVoicePart(partId, out var partDoc)) {
                 return;
             }
-            int snapUnit = notesVm.Project.resolution * 4 / notesVm.SnapDiv;
+            int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / notesVm.SnapDiv;
             int tick = notesVm.PointToTick(point);
             if (notesVm.IsSnapOn) {
                 tick = (int)Math.Floor((double)tick / snapUnit) * snapUnit;
@@ -1054,17 +1250,16 @@ namespace OpenUtau.App.Views {
             }
             // Only the open part's ticks can be selected; the lanes show the track around it too.
             int minTick = Math.Max(0, Math.Min(tick, startTick));
-            int maxTick = Math.Min(notesVm.Part.Duration, Math.Max(tick, startTick));
+            int maxTick = Math.Min(partDoc.Duration, Math.Max(tick, startTick));
             if (minTick >= maxTick) {
                 vm.CurveViewModel.ClearSelect();
                 return;
             }
-            var curve = notesVm.Part.curves.FirstOrDefault(c => c.abbr == descriptor.abbr);
-            vm.CurveViewModel.Select(descriptor, minTick, maxTick, curve);
+            vm.CurveViewModel.Select(descriptor, minTick, maxTick, partDoc.FindCurve(descriptor.Abbr));
         }
     }
     abstract class CurveTransformState : NoteEditState {
-        protected readonly UExpressionDescriptor descriptor;
+        protected readonly ExpressionDescriptorDoc descriptor;
         protected CurveSelection? initialSelection;
         protected string abbr = string.Empty;
 
@@ -1081,14 +1276,14 @@ namespace OpenUtau.App.Views {
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UExpressionDescriptor descriptor) : base(control, vm, valueTip) {
+            ExpressionDescriptorDoc descriptor) : base(control, vm, valueTip) {
             this.descriptor = descriptor;
         }
 
         public override void Begin(IPointer pointer, Point point) {
             base.Begin(pointer, point);
 
-            abbr = descriptor.abbr;
+            abbr = descriptor.Abbr;
 
             if (!vm.CurveViewModel.TryGetSelection(abbr, out var selection)) {
                 initialSelection = null;
@@ -1097,39 +1292,42 @@ namespace OpenUtau.App.Views {
 
             initialSelection = selection;
 
-            var curve = vm.NotesViewModel.Part?.curves.FirstOrDefault(c => c.abbr == abbr);
-            baseXs = curve?.xs.ToArray() ?? Array.Empty<int>();
-            baseYs = curve?.ys.ToArray() ?? Array.Empty<int>();
+            CurveDoc? curveDoc = vm.NotesViewModel.PartId is Guid pid &&
+                DocManager.Inst.ProjectDoc.TryGetVoicePart(pid, out var partDoc)
+                ? partDoc.FindCurve(abbr)
+                : null;
+            baseXs = curveDoc != null ? curveDoc.Xs.ToArray() : Array.Empty<int>();
+            baseYs = curveDoc != null ? curveDoc.Ys.ToArray() : Array.Empty<int>();
 
             lastStartTick = initialSelection.StartPoint.x;
             lastEndTick = initialSelection.EndPoint.x;
         }
 
         public override void Update(IPointer pointer, Point point) {
-            if (!CanEdit(out var project, out var part, out var curve)) {
+            if (!CanEdit(out var partId, out var curveDoc)) {
                 return;
             }
 
-            var oldXs = curve.xs.ToArray();
-            var oldYs = curve.ys.ToArray();
+            var oldXs = curveDoc.Xs.ToArray();
+            var oldYs = curveDoc.Ys.ToArray();
             var (newXs, newYs) = BuildEditedCurve(point);
 
             if (!oldXs.SequenceEqual(newXs) || !oldYs.SequenceEqual(newYs)) {
                 DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(
-                    project,
-                    part,
+                    partId,
                     abbr,
-                    oldXs,
-                    oldYs,
                     newXs,
                     newYs));
 
                 // Keep the displayed selection in sync with the edited curve while dragging.
-                vm.CurveViewModel.Select(
-                    descriptor,
-                    lastStartTick,
-                    lastEndTick,
-                    curve);
+                if (DocManager.Inst.ProjectDoc.TryGetVoicePart(partId, out var partDoc) &&
+                    DocManager.Inst.ProjectDoc.TryGetTrackExpression(partDoc.TrackNo, abbr, out var descDoc)) {
+                    vm.CurveViewModel.Select(
+                        descDoc,
+                        lastStartTick,
+                        lastEndTick,
+                        partDoc.FindCurve(abbr));
+                }
             }
         }
 
@@ -1138,9 +1336,8 @@ namespace OpenUtau.App.Views {
             initialSelection = null;
         }
 
-        private bool CanEdit(out UProject project, out UVoicePart part, out UCurve curve) {
-            project = null!;
-            part = null!;
+        private bool CanEdit(out Guid partId, out CurveDoc curve) {
+            partId = Guid.Empty;
             curve = null!;
 
             if (initialSelection == null || !initialSelection.HasValue(abbr)) {
@@ -1148,17 +1345,16 @@ namespace OpenUtau.App.Views {
             }
 
             var notesVm = vm.NotesViewModel;
-            if (notesVm.Project == null || notesVm.Part == null) {
+            if (notesVm.PartId is not Guid pid || !DocManager.Inst.ProjectDoc.TryGetVoicePart(pid, out var partDoc)) {
                 return false;
             }
 
-            var targetCurve = notesVm.Part.curves.FirstOrDefault(c => c.abbr == abbr);
+            var targetCurve = partDoc.FindCurve(abbr);
             if (targetCurve == null) {
                 return false;
             }
 
-            project = notesVm.Project;
-            part = notesVm.Part;
+            partId = pid;
             curve = targetCurve;
             return true;
         }
@@ -1193,13 +1389,13 @@ namespace OpenUtau.App.Views {
             if (movedMaxTick < originalMinTick || originalMaxTick < movedMinTick) {
                 // The selection no longer overlaps its original range: clear the original range and
                 // overwrite the destination separately, leaving the curve in between untouched.
-                var (clearedXs, clearedYs) = UCurve.ReplaceRange(
+                var (clearedXs, clearedYs) = CurveDoc.ReplaceRange(
                     baseXs, baseYs, originalMinTick, originalMaxTick, Array.Empty<(int x, int y)>(), descriptor);
-                return UCurve.ReplaceRange(
+                return CurveDoc.ReplaceRange(
                     clearedXs, clearedYs, movedMinTick, movedMaxTick, points, descriptor);
             }
             // Clear both the original range and the destination range as one range.
-            return UCurve.ReplaceRange(
+            return CurveDoc.ReplaceRange(
                 baseXs, baseYs,
                 Math.Min(originalMinTick, movedMinTick), Math.Max(originalMaxTick, movedMaxTick),
                 points, descriptor);
@@ -1218,7 +1414,7 @@ namespace OpenUtau.App.Views {
 
             int tick = notesVm.PointToTick(point);
             if (notesVm.IsSnapOn) {
-                int snapUnit = notesVm.Project.resolution * 4 / notesVm.SnapDiv;
+                int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / notesVm.SnapDiv;
                 tick = (int)Math.Floor((double)tick / snapUnit) * snapUnit;
             }
 
@@ -1231,7 +1427,7 @@ namespace OpenUtau.App.Views {
             }
 
             return ClampY(Math.Round(
-                descriptor.min + (descriptor.max - descriptor.min) * (1 - point.Y / control.Bounds.Height)));
+                descriptor.Min + (descriptor.Max - descriptor.Min) * (1 - point.Y / control.Bounds.Height)));
         }
 
         protected int ClampTick(int tick) {
@@ -1239,7 +1435,7 @@ namespace OpenUtau.App.Views {
         }
 
         protected int ClampY(double y) {
-            return (int)Math.Round(Math.Clamp(y, descriptor.min, descriptor.max));
+            return (int)Math.Round(Math.Clamp(y, descriptor.Min, descriptor.Max));
         }
     }
 
@@ -1248,7 +1444,7 @@ namespace OpenUtau.App.Views {
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UExpressionDescriptor descriptor) : base(control, vm, valueTip, descriptor) {
+            ExpressionDescriptorDoc descriptor) : base(control, vm, valueTip, descriptor) {
         }
 
         protected override int TransformY(int x, int y, Point point) {
@@ -1265,7 +1461,7 @@ namespace OpenUtau.App.Views {
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UExpressionDescriptor descriptor) : base(control, vm, valueTip, descriptor) {
+            ExpressionDescriptorDoc descriptor) : base(control, vm, valueTip, descriptor) {
         }
 
         public override void Begin(IPointer pointer, Point point) {
@@ -1279,7 +1475,7 @@ namespace OpenUtau.App.Views {
             }
 
             int deltaY = PointToCurveValue(point) - PointToCurveValue(startPoint);
-            double range = descriptor.max - descriptor.min;
+            double range = descriptor.Max - descriptor.Min;
             if (range <= 0) {
                 return y;
             }
@@ -1314,7 +1510,7 @@ namespace OpenUtau.App.Views {
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UExpressionDescriptor descriptor) : base(control, vm, valueTip, descriptor) {
+            ExpressionDescriptorDoc descriptor) : base(control, vm, valueTip, descriptor) {
         }
 
         protected override int TransformX(int x, int y, Point point) {
@@ -1328,7 +1524,7 @@ namespace OpenUtau.App.Views {
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UExpressionDescriptor descriptor) : base(control, vm, valueTip, descriptor) {
+            ExpressionDescriptorDoc descriptor) : base(control, vm, valueTip, descriptor) {
         }
 
         protected override int TransformX(int x, int y, Point point) {
@@ -1361,134 +1557,159 @@ namespace OpenUtau.App.Views {
     }
 
     class VibratoChangeStartState : NoteEditState {
-        public readonly UNote note;
+        public readonly Guid noteId;
         protected override string? commandNameKey => "command.vibrato.edit";
 
         public VibratoChangeStartState(
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UNote note) : base(control, vm, valueTip) {
-            this.note = note;
+            Guid noteId) : base(control, vm, valueTip) {
+            this.noteId = noteId;
         }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            int tick = notesVm.PointToTick(point);
-            float newLength = 100f - 100f * (tick - note.position) / note.duration;
-            if (newLength != note.vibrato.length && notesVm.Part != null) {
-                DocManager.Inst.ExecuteCmd(new VibratoLengthCommand(notesVm.Part, note, newLength));
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVm.PartId is not Guid partId || !doc.TryGetVoicePart(partId, out var partDoc) ||
+                partDoc.FindNote(noteId) is not { } noteDoc) {
+                return;
             }
-            valueTip.UpdateValueTip($"{note.vibrato.length:0}%");
+            int tick = notesVm.PointToTick(point);
+            float newLength = 100f - 100f * (tick - noteDoc.Position) / noteDoc.Duration;
+            if (newLength != noteDoc.Vibrato.Length) {
+                DocManager.Inst.ExecuteCmd(new VibratoLengthCommand(partId, noteId, newLength));
+            }
+            float display = Math.Clamp(newLength, 0, 100);
+            valueTip.UpdateValueTip($"{display:0}%");
         }
     }
 
     class VibratoChangeInState : NoteEditState {
-        public readonly UNote note;
+        public readonly Guid noteId;
         protected override string? commandNameKey => "command.vibrato.edit";
 
         public VibratoChangeInState(
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UNote note) : base(control, vm, valueTip) {
-            this.note = note;
+            Guid noteId) : base(control, vm, valueTip) {
+            this.noteId = noteId;
         }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            int tick = notesVm.PointToTick(point);
-            float vibratoTick = note.vibrato.length / 100f * note.duration;
-            float startTick = note.position + note.duration - vibratoTick;
-            float newIn = (tick - startTick) / vibratoTick * 100f;
-            if (newIn != note.vibrato.@in && notesVm.Part != null) {
-                if (newIn + note.vibrato.@out > 100) {
-                    DocManager.Inst.ExecuteCmd(new VibratoFadeOutCommand(notesVm.Part, note, 100 - newIn));
-                }
-                DocManager.Inst.ExecuteCmd(new VibratoFadeInCommand(notesVm.Part, note, newIn));
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVm.PartId is not Guid partId || !doc.TryGetVoicePart(partId, out var partDoc) ||
+                partDoc.FindNote(noteId) is not { } noteDoc) {
+                return;
             }
-            valueTip.UpdateValueTip($"{note.vibrato.@in:0}%");
+            int tick = notesVm.PointToTick(point);
+            float vibratoTick = noteDoc.Vibrato.Length / 100f * noteDoc.Duration;
+            float startTick = noteDoc.Position + noteDoc.Duration - vibratoTick;
+            float newIn = (tick - startTick) / vibratoTick * 100f;
+            if (newIn != noteDoc.Vibrato.In) {
+                if (newIn + noteDoc.Vibrato.Out > 100) {
+                    DocManager.Inst.ExecuteCmd(new VibratoFadeOutCommand(partId, noteId, 100 - newIn));
+                }
+                DocManager.Inst.ExecuteCmd(new VibratoFadeInCommand(partId, noteId, newIn));
+            }
+            float display = Math.Clamp(newIn, 0, 100);
+            valueTip.UpdateValueTip($"{display:0}%");
         }
     }
 
     class VibratoChangeOutState : NoteEditState {
-        public readonly UNote note;
+        public readonly Guid noteId;
         protected override string? commandNameKey => "command.vibrato.edit";
 
         public VibratoChangeOutState(
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UNote note) : base(control, vm, valueTip) {
-            this.note = note;
+            Guid noteId) : base(control, vm, valueTip) {
+            this.noteId = noteId;
         }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            int tick = notesVm.PointToTick(point);
-            float vibratoTick = note.vibrato.length / 100f * note.duration;
-            float newOut = (note.position + note.duration - tick) / vibratoTick * 100f;
-            if (newOut != note.vibrato.@out && notesVm.Part != null) {
-                if (newOut + note.vibrato.@in > 100) {
-                    DocManager.Inst.ExecuteCmd(new VibratoFadeInCommand(notesVm.Part, note, 100 - newOut));
-                }
-                DocManager.Inst.ExecuteCmd(new VibratoFadeOutCommand(notesVm.Part, note, newOut));
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVm.PartId is not Guid partId || !doc.TryGetVoicePart(partId, out var partDoc) ||
+                partDoc.FindNote(noteId) is not { } noteDoc) {
+                return;
             }
-            valueTip.UpdateValueTip($"{note.vibrato.@out:0}%");
+            int tick = notesVm.PointToTick(point);
+            float vibratoTick = noteDoc.Vibrato.Length / 100f * noteDoc.Duration;
+            float newOut = (noteDoc.Position + noteDoc.Duration - tick) / vibratoTick * 100f;
+            if (newOut != noteDoc.Vibrato.Out) {
+                if (newOut + noteDoc.Vibrato.In > 100) {
+                    DocManager.Inst.ExecuteCmd(new VibratoFadeInCommand(partId, noteId, 100 - newOut));
+                }
+                DocManager.Inst.ExecuteCmd(new VibratoFadeOutCommand(partId, noteId, newOut));
+            }
+            float display = Math.Clamp(newOut, 0, 100);
+            valueTip.UpdateValueTip($"{display:0}%");
         }
     }
 
     class VibratoChangeDepthState : NoteEditState {
-        public readonly UNote note;
+        public readonly Guid noteId;
         protected override string? commandNameKey => "command.vibrato.edit";
 
         public VibratoChangeDepthState(
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UNote note) : base(control, vm, valueTip) {
-            this.note = note;
+            Guid noteId) : base(control, vm, valueTip) {
+            this.noteId = noteId;
         }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            float tone = (float)notesVm.PointToToneDouble(point) - 0.5f;
-            float newDepth = note.vibrato.ToneToDepth(note, tone);
-            if (newDepth != note.vibrato.depth && notesVm.Part != null) {
-                DocManager.Inst.ExecuteCmd(new VibratoDepthCommand(notesVm.Part, note, newDepth));
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVm.PartId is not Guid partId || !doc.TryGetVoicePart(partId, out var partDoc) ||
+                partDoc.FindNote(noteId) is not { } noteDoc) {
+                return;
             }
-            valueTip.UpdateValueTip($"{note.vibrato.depth:0.0}");
+            float tone = (float)notesVm.PointToToneDouble(point) - 0.5f;
+            float newDepth = (tone - (noteDoc.Tone - 3f)) * 50f;
+            if (newDepth != noteDoc.Vibrato.Depth) {
+                DocManager.Inst.ExecuteCmd(new VibratoDepthCommand(partId, noteId, newDepth));
+            }
+            float display = Math.Clamp(newDepth, 5, 200);
+            valueTip.UpdateValueTip($"{display:0.0}");
         }
     }
 
     class VibratoChangePeriodState : NoteEditState {
-        public readonly UNote note;
+        public readonly Guid noteId;
         protected override string? commandNameKey => "command.vibrato.edit";
 
         public VibratoChangePeriodState(
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UNote note) : base(control, vm, valueTip) {
-            this.note = note;
+            Guid noteId) : base(control, vm, valueTip) {
+            this.noteId = noteId;
         }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            var project = notesVm.Project;
-            int partPos = notesVm.Part?.position ?? 0;
-            float vibratoTick = note.vibrato.length / 100f * note.duration;
-            float startTick = note.position + note.duration - vibratoTick;
-            if (notesVm.Part == null) {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVm.PartId is not Guid partId || !doc.TryGetVoicePart(partId, out var partDoc) ||
+                partDoc.FindNote(noteId) is not { } noteDoc) {
                 return;
             }
-            double startMs = project.timeAxis.TickPosToMsPos(startTick + partPos);
-            double pointerMs = project.timeAxis.TickPosToMsPos(notesVm.PointToTick(point) + notesVm.Part.position);
-            float newPeriod = (float)((pointerMs - startMs) / (1 + note.vibrato.shift / 100f));
-            if (newPeriod != note.vibrato.period) {
-                DocManager.Inst.ExecuteCmd(new VibratoPeriodCommand(notesVm.Part, note, newPeriod));
+            float vibratoTick = noteDoc.Vibrato.Length / 100f * noteDoc.Duration;
+            float startTick = noteDoc.Position + noteDoc.Duration - vibratoTick;
+            double startMs = doc.TimeAxis.TickPosToMsPos(startTick + partDoc.Position);
+            double pointerMs = doc.TimeAxis.TickPosToMsPos(notesVm.PointToTick(point) + partDoc.Position);
+            float newPeriod = (float)((pointerMs - startMs) / (1 + noteDoc.Vibrato.Shift / 100f));
+            if (newPeriod != noteDoc.Vibrato.Period) {
+                DocManager.Inst.ExecuteCmd(new VibratoPeriodCommand(partId, noteId, newPeriod));
             }
-            valueTip.UpdateValueTip($"{note.vibrato.period:0.0}ms");
+            float display = Math.Clamp(newPeriod, 5, 500);
+            valueTip.UpdateValueTip($"{display:0.0}ms");
         }
     }
 
     class VibratoChangeShiftState : NoteEditState {
-        public readonly UNote note;
+        public readonly Guid noteId;
         public readonly Point hitPoint;
         public readonly float initialShift;
         protected override string? commandNameKey => "command.vibrato.edit";
@@ -1497,30 +1718,37 @@ namespace OpenUtau.App.Views {
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UNote note,
+            Guid noteId,
             Point hitPoint,
             float initialShift) : base(control, vm, valueTip) {
-            this.note = note;
+            this.noteId = noteId;
             this.hitPoint = hitPoint;
             this.initialShift = initialShift;
         }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            var project = notesVm.Project;
-            float periodTick = project.timeAxis.TicksBetweenMsPos(note.PositionMs, note.PositionMs + note.vibrato.period);
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVm.PartId is not Guid partId || !doc.TryGetVoicePart(partId, out var partDoc) ||
+                partDoc.FindNote(noteId) is not { } noteDoc) {
+                return;
+            }
+            double notePosMs = doc.TimeAxis.TickPosToMsPos(partDoc.Position + noteDoc.Position);
+            float periodTick = doc.TimeAxis.TicksBetweenMsPos(notePosMs, notePosMs + noteDoc.Vibrato.Period);
             float deltaTick = notesVm.PointToTick(point) - notesVm.PointToTick(hitPoint);
             float deltaShift = deltaTick / periodTick * 100f;
             float newShift = initialShift + deltaShift;
-            if (newShift != note.vibrato.shift && notesVm.Part != null) {
-                DocManager.Inst.ExecuteCmd(new VibratoShiftCommand(notesVm.Part, note, newShift));
+            if (newShift != noteDoc.Vibrato.Shift) {
+                DocManager.Inst.ExecuteCmd(new VibratoShiftCommand(partId, noteId, newShift));
             }
-            valueTip.UpdateValueTip($"{note.vibrato.shift:0}%");
+            float display = Math.Clamp(newShift, 0, 100);
+            valueTip.UpdateValueTip($"{display:0}%");
         }
     }
 
     class PhonemeMoveState : NoteEditState {
-        public readonly UNote leadingNote;
-        public readonly UPhoneme phoneme;
+        public readonly Guid partId;
+        public readonly Guid leadingNoteId;
+        public readonly Guid phonemeNoteId;
         public readonly int index;
         public int startOffset;
         protected override string? commandNameKey => "command.phoneme.edit";
@@ -1529,35 +1757,54 @@ namespace OpenUtau.App.Views {
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UNote leadingNote,
-            UPhoneme phoneme,
+            Guid partId,
+            Guid leadingNoteId,
+            Guid phonemeNoteId,
             int index) : base(control, vm, valueTip) {
-            this.leadingNote = leadingNote;
-            this.phoneme = phoneme;
+            this.partId = partId;
+            this.leadingNoteId = leadingNoteId;
+            this.phonemeNoteId = phonemeNoteId;
             this.index = index;
         }
         public override void Begin(IPointer pointer, Point point) {
             base.Begin(pointer, point);
-            startOffset = leadingNote.GetPhonemeOverride(index).offset ?? 0;
+            var doc = DocManager.Inst.ProjectDoc;
+            if (doc.TryGetVoicePart(partId, out var partDoc)) {
+                for (int i = 0; i < partDoc.Notes.Length; i++) {
+                    if (partDoc.Notes[i].Id == leadingNoteId) {
+                        var overrides = partDoc.Notes[i].PhonemeOverrides;
+                        for (int j = 0; j < overrides.Length; j++) {
+                            if (overrides[j].Index == index) {
+                                startOffset = overrides[j].Offset ?? 0;
+                                break;
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
         }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            int partPos = notesVm.Part?.position ?? 0;
-            int offset = startOffset + notesVm.PointToTick(point) - notesVm.PointToTick(startPoint);
-            if (notesVm.Part == null) {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (!doc.TryGetVoicePart(partId, out var partDoc)) {
                 return;
             }
-            DocManager.Inst.ExecuteCmd(new PhonemeOffsetCommand(
-                notesVm.Part, leadingNote, index, offset));
-            var project = notesVm.Project;
-            double offsetMs = project.timeAxis.TickPosToMsPos(phoneme.position + offset + partPos) - phoneme.PositionMs;
-            valueTip.UpdateValueTip($"{offsetMs:0.0}ms");
+            int partPos = partDoc.Position;
+            int offset = startOffset + notesVm.PointToTick(point) - notesVm.PointToTick(startPoint);
+            DocManager.Inst.ExecuteCmd(new PhonemeOffsetCommand(partId, leadingNoteId, index, offset));
+            if (Core.Execution.AppSession.Current.WorkGraph.TryGetLivePhonemes(partId, out var live) && live != null &&
+                live.TryGetPhoneme(phonemeNoteId, index, out var phoneme, out _, out _)) {
+                double offsetMs = doc.TimeAxis.TickPosToMsPos(phoneme.Position + offset + partPos) - phoneme.PositionMs;
+                valueTip.UpdateValueTip($"{offsetMs:0.0}ms");
+            }
         }
     }
 
     class PhonemeChangePreutterState : NoteEditState {
-        public readonly UNote leadingNote;
-        public readonly UPhoneme phoneme;
+        public readonly Guid partId;
+        public readonly Guid leadingNoteId;
+        public readonly Guid phonemeNoteId;
         public readonly int index;
         protected override string? commandNameKey => "command.phoneme.edit";
 
@@ -1565,87 +1812,112 @@ namespace OpenUtau.App.Views {
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UNote leadingNote,
-            UPhoneme phoneme,
+            Guid partId,
+            Guid leadingNoteId,
+            Guid phonemeNoteId,
             int index) : base(control, vm, valueTip) {
-            this.leadingNote = leadingNote;
-            this.phoneme = phoneme;
+            this.partId = partId;
+            this.leadingNoteId = leadingNoteId;
+            this.phonemeNoteId = phonemeNoteId;
             this.index = index;
         }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            var project = notesVm.Project;
-            double preutter = project.timeAxis.MsBetweenTickPos(notesVm.PointToTick(point), phoneme.position);
-            double preutterDelta = preutter - phoneme.autoPreutter;
-            if (notesVm.Part == null) {
+            var doc = DocManager.Inst.ProjectDoc;
+            var workGraph = Core.Execution.AppSession.Current.WorkGraph;
+            if (!workGraph.TryGetLivePhonemes(partId, out var live) || live == null ||
+                !live.TryGetPhoneme(phonemeNoteId, index, out var phoneme, out var prevPhoneme, out _)) {
                 return;
             }
-            DocManager.Inst.ExecuteCmd(new PhonemePreutterCommand(notesVm.Part, leadingNote, index, phoneme, (float)preutterDelta));
-            valueTip.UpdateValueTip($"{ThemeManager.GetString("pianoroll.tooltip.preutter")}: {phoneme.preutter:0.0}ms ({phoneme.preutterDelta ?? 0:+0.0;-0.0;0}ms)");
+            double preutter = doc.TimeAxis.MsBetweenTickPos(notesVm.PointToTick(point), phoneme.Position);
+            double preutterDelta = preutter - phoneme.AutoPreutter;
+            DocManager.Inst.ExecuteCmd(new PhonemePreutterCommand(partId, leadingNoteId, index, phoneme, prevPhoneme, (float)preutterDelta));
+            if (workGraph.TryGetLivePhonemes(partId, out live) && live != null &&
+                live.TryGetPhoneme(phonemeNoteId, index, out var updated, out _, out _)) {
+                valueTip.UpdateValueTip($"{ThemeManager.GetString("pianoroll.tooltip.preutter")}: {updated.Preutter:0.0}ms ({updated.PreutterDelta ?? 0:+0.0;-0.0;0}ms)");
+            }
         }
     }
 
     class PhonemeChangeAttackTimeState : NoteEditState {
-        public readonly UNote leadingNote;
-        public readonly UPhoneme phoneme;
+        public readonly Guid partId;
+        public readonly Guid leadingNoteId;
+        public readonly Guid phonemeNoteId;
         public readonly int index;
         public PhonemeChangeAttackTimeState(
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UNote leadingNote,
-            UPhoneme phoneme,
+            Guid partId,
+            Guid leadingNoteId,
+            Guid phonemeNoteId,
             int index) : base(control, vm, valueTip) {
-            this.leadingNote = leadingNote;
-            this.phoneme = phoneme;
+            this.partId = partId;
+            this.leadingNoteId = leadingNoteId;
+            this.phonemeNoteId = phonemeNoteId;
             this.index = index;
         }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            var project = notesVm.Project;
-            int partPos = notesVm.Part?.position ?? 0;
-            double p1x = phoneme.PositionMs + Math.Max(-phoneme.preutter + 5, -phoneme.preutter + phoneme.GetFadeIn());
-            double attackTimeDelta = project.timeAxis.TickPosToMsPos(notesVm.PointToTick(point) + partPos) - p1x;
-            if (notesVm.Part == null) {
+            var doc = DocManager.Inst.ProjectDoc;
+            var workGraph = Core.Execution.AppSession.Current.WorkGraph;
+            if (!doc.TryGetVoicePart(partId, out var partDoc) ||
+                !workGraph.TryGetLivePhonemes(partId, out var live) || live == null ||
+                !live.TryGetPhoneme(phonemeNoteId, index, out var phoneme, out _, out _)) {
                 return;
             }
-            DocManager.Inst.ExecuteCmd(new PhonemeAttackTimeCommand(notesVm.Part, leadingNote, index, phoneme, (float)attackTimeDelta));
-            valueTip.UpdateValueTip($"{ThemeManager.GetString("pianoroll.tooltip.attack")}: {phoneme.attackTimeDelta ?? 0:+0.0;-0.0;0}ms");
+            double p1x = phoneme.PositionMs + Math.Max(-phoneme.Preutter + 5, -phoneme.Preutter + phoneme.FadeIn);
+            double attackTimeDelta = doc.TimeAxis.TickPosToMsPos(notesVm.PointToTick(point) + partDoc.Position) - p1x;
+            DocManager.Inst.ExecuteCmd(new PhonemeAttackTimeCommand(partId, leadingNoteId, index, phoneme, (float)attackTimeDelta));
+            if (workGraph.TryGetLivePhonemes(partId, out live) && live != null &&
+                live.TryGetPhoneme(phonemeNoteId, index, out var updated, out _, out _)) {
+                valueTip.UpdateValueTip($"{ThemeManager.GetString("pianoroll.tooltip.attack")}: {updated.AttackTimeDelta ?? 0:+0.0;-0.0;0}ms");
+            }
         }
     }
 
     class PhonemeChangeReleaseTimeState : NoteEditState {
-        public readonly UNote leadingNote;
-        public readonly UPhoneme phoneme;
+        public readonly Guid partId;
+        public readonly Guid leadingNoteId;
+        public readonly Guid phonemeNoteId;
         public readonly int index;
         public PhonemeChangeReleaseTimeState(
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UNote leadingNote,
-            UPhoneme phoneme,
+            Guid partId,
+            Guid leadingNoteId,
+            Guid phonemeNoteId,
             int index) : base(control, vm, valueTip) {
-            this.leadingNote = leadingNote;
-            this.phoneme = phoneme;
+            this.partId = partId;
+            this.leadingNoteId = leadingNoteId;
+            this.phonemeNoteId = phonemeNoteId;
             this.index = index;
         }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            var project = notesVm.Project;
-            int partPos = notesVm.Part?.position ?? 0;
-            double p3x = phoneme.PositionMs + Math.Max(phoneme.envelope.data[2].X, phoneme.envelope.data[4].X - phoneme.GetFadeOut());
-            double releaseTimeDelta = p3x - project.timeAxis.TickPosToMsPos(notesVm.PointToTick(point) + partPos);
-            if (notesVm.Part == null) {
+            var doc = DocManager.Inst.ProjectDoc;
+            var workGraph = Core.Execution.AppSession.Current.WorkGraph;
+            if (!doc.TryGetVoicePart(partId, out var partDoc) ||
+                !workGraph.TryGetLivePhonemes(partId, out var live) || live == null ||
+                !live.TryGetPhoneme(phonemeNoteId, index, out var phoneme, out _, out _) ||
+                phoneme.Envelope.IsDefault || phoneme.Envelope.Length < 5) {
                 return;
             }
-            DocManager.Inst.ExecuteCmd(new PhonemeReleaseTimeCommand(notesVm.Part, leadingNote, index, phoneme, (float)releaseTimeDelta));
-            valueTip.UpdateValueTip($"{ThemeManager.GetString("pianoroll.tooltip.release")}: {phoneme.releaseTimeDelta ?? 0:+0.0;-0.0;0}ms");
+            double p3x = phoneme.PositionMs + Math.Max(phoneme.Envelope[2].X, phoneme.Envelope[4].X - phoneme.FadeOut);
+            double releaseTimeDelta = p3x - doc.TimeAxis.TickPosToMsPos(notesVm.PointToTick(point) + partDoc.Position);
+            DocManager.Inst.ExecuteCmd(new PhonemeReleaseTimeCommand(partId, leadingNoteId, index, phoneme, (float)releaseTimeDelta));
+            if (workGraph.TryGetLivePhonemes(partId, out live) && live != null &&
+                live.TryGetPhoneme(phonemeNoteId, index, out var updated, out _, out _)) {
+                valueTip.UpdateValueTip($"{ThemeManager.GetString("pianoroll.tooltip.release")}: {updated.ReleaseTimeDelta ?? 0:+0.0;-0.0;0}ms");
+            }
         }
     }
 
     class PhonemeChangeOverlapState : NoteEditState {
-        public readonly UNote leadingNote;
-        public readonly UPhoneme phoneme;
+        public readonly Guid partId;
+        public readonly Guid leadingNoteId;
+        public readonly Guid phonemeNoteId;
         public readonly int index;
         protected override string? commandNameKey => "command.phoneme.edit";
 
@@ -1653,24 +1925,30 @@ namespace OpenUtau.App.Views {
             Control control,
             PianoRollViewModel vm,
             IValueTip valueTip,
-            UNote leadingNote,
-            UPhoneme phoneme,
+            Guid partId,
+            Guid leadingNoteId,
+            Guid phonemeNoteId,
             int index) : base(control, vm, valueTip) {
-            this.leadingNote = leadingNote;
-            this.phoneme = phoneme;
+            this.partId = partId;
+            this.leadingNoteId = leadingNoteId;
+            this.phonemeNoteId = phonemeNoteId;
             this.index = index;
         }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            var project = notesVm.Project;
-            int partPos = notesVm.Part?.position ?? 0;
-            double overlap = - phoneme.preutter + phoneme.autoOverlap;
-            double overlapDelta = project.timeAxis.TickPosToMsPos(notesVm.PointToTick(point) - phoneme.position) - overlap;
-            if (notesVm.Part == null) {
+            var doc = DocManager.Inst.ProjectDoc;
+            var workGraph = Core.Execution.AppSession.Current.WorkGraph;
+            if (!workGraph.TryGetLivePhonemes(partId, out var live) || live == null ||
+                !live.TryGetPhoneme(phonemeNoteId, index, out var phoneme, out var prevPhoneme, out _)) {
                 return;
             }
-            DocManager.Inst.ExecuteCmd(new PhonemeOverlapCommand(notesVm.Part, leadingNote, index, phoneme, (float)overlapDelta));
-            valueTip.UpdateValueTip($"{ThemeManager.GetString("pianoroll.tooltip.overlap")}: {phoneme.overlap:0.0}ms ({phoneme.overlapDelta ?? 0:+0.0;-0.0;0}ms)");
+            double overlap = -phoneme.Preutter + phoneme.AutoOverlap;
+            double overlapDelta = doc.TimeAxis.TickPosToMsPos(notesVm.PointToTick(point) - phoneme.Position) - overlap;
+            DocManager.Inst.ExecuteCmd(new PhonemeOverlapCommand(partId, leadingNoteId, index, phoneme, prevPhoneme, (float)overlapDelta));
+            if (workGraph.TryGetLivePhonemes(partId, out live) && live != null &&
+                live.TryGetPhoneme(phonemeNoteId, index, out var updated, out _, out _)) {
+                valueTip.UpdateValueTip($"{ThemeManager.GetString("pianoroll.tooltip.overlap")}: {updated.Overlap:0.0}ms ({updated.OverlapDelta ?? 0:+0.0;-0.0;0}ms)");
+            }
         }
     }
 
@@ -1685,41 +1963,46 @@ namespace OpenUtau.App.Views {
             IValueTip valueTip) : base(control, vm, valueTip) { }
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
+            var doc = DocManager.Inst.ProjectDoc;
+            if (notesVm.PartId is not Guid partId || !doc.TryGetVoicePart(partId, out var partDoc)) {
+                return;
+            }
+            var workGraph = Core.Execution.AppSession.Current.WorkGraph;
+            var layout = workGraph.GetOrBuildNoteLayout(doc, partId);
+            Guid ResolveLeadingId(Guid noteId) => layout?.ResolveLeadingNote(partDoc, noteId)?.Id ?? noteId;
             var hitInfo = notesVm.HitTest.HitTestPhoneme(point);
-            if (hitInfo.hit && notesVm.Part != null) {
-                var phoneme = hitInfo.phoneme;
-                var parent = phoneme.Parent;
-                var leadingNote = parent.Extends ?? parent;
-                int index = phoneme.index;
+            if (hitInfo.hit && hitInfo.PhonemeDoc != null) {
+                var phoneme = hitInfo.PhonemeDoc;
+                var leadingNoteId = ResolveLeadingId(phoneme.NoteId);
+                int index = phoneme.PhonemeIndex;
+                workGraph.TryGetLivePhonemes(partId, out var live);
+                Core.WorkGraph.PhonemeDoc? prevPhoneme = null;
+                Core.WorkGraph.PhonemeDoc? nextPhoneme = null;
+                live?.TryGetPhoneme(phoneme.NoteId, phoneme.PhonemeIndex, out _, out prevPhoneme, out nextPhoneme);
                 if (hitInfo.hitPosition) {
-                    DocManager.Inst.ExecuteCmd(new PhonemeOffsetCommand(notesVm.Part, leadingNote, index, 0));
+                    DocManager.Inst.ExecuteCmd(new PhonemeOffsetCommand(partId, leadingNoteId, index, 0));
                 } else if (hitInfo.hitPreutter) {
-                    DocManager.Inst.ExecuteCmd(new PhonemePreutterCommand(notesVm.Part, leadingNote, index, phoneme, 0));
+                    DocManager.Inst.ExecuteCmd(new PhonemePreutterCommand(partId, leadingNoteId, index, phoneme, prevPhoneme, 0));
                 } else if (hitInfo.hitOverlap) {
-                    if (phoneme.Next == null) {
+                    if (nextPhoneme == null) {
                         return;
                     }
-                    phoneme = phoneme.Next;
-                    parent = phoneme.Parent;
-                    leadingNote = parent.Extends ?? parent;
-                    index = phoneme.index;
-                    DocManager.Inst.ExecuteCmd(new PhonemeOverlapCommand(notesVm.Part, leadingNote, index, phoneme, 0));
+                    var nextLeadingId = ResolveLeadingId(nextPhoneme.NoteId);
+                    DocManager.Inst.ExecuteCmd(new PhonemeOverlapCommand(partId, nextLeadingId, nextPhoneme.PhonemeIndex, nextPhoneme, phoneme, 0));
                 } else if (hitInfo.hitAttackTime) {
-                    DocManager.Inst.ExecuteCmd(new PhonemeAttackTimeCommand(notesVm.Part, leadingNote, index, phoneme, 0));
+                    DocManager.Inst.ExecuteCmd(new PhonemeAttackTimeCommand(partId, leadingNoteId, index, phoneme, 0));
                 } else if (hitInfo.hitReleaseTime) {
-                    DocManager.Inst.ExecuteCmd(new PhonemeReleaseTimeCommand(notesVm.Part, leadingNote, index, phoneme, 0));
+                    DocManager.Inst.ExecuteCmd(new PhonemeReleaseTimeCommand(partId, leadingNoteId, index, phoneme, 0));
                 }
                 return;
             }
             var aliasHitInfo = notesVm.HitTest.HitTestAlias(point);
-            if (aliasHitInfo.hit) {
-                var phoneme = aliasHitInfo.phoneme;
-                if (phoneme.rawPhoneme != phoneme.phoneme && notesVm.Part != null) {
-                    var note = phoneme.Parent;
-                    int index = phoneme.index;
+            if (aliasHitInfo.hit && aliasHitInfo.PhonemeDoc != null) {
+                var phoneme = aliasHitInfo.PhonemeDoc;
+                if (phoneme.RawPhoneme != phoneme.Phoneme) {
+                    var leadingNoteId = ResolveLeadingId(phoneme.NoteId);
                     DocManager.Inst.ExecuteCmd(
-                        new ChangePhonemeAliasCommand(
-                            notesVm.Part, note.Extends ?? note, index, null));
+                        new ChangePhonemeAliasCommand(partId, leadingNoteId, phoneme.PhonemeIndex, null));
                 }
             }
         }
@@ -1727,10 +2010,13 @@ namespace OpenUtau.App.Views {
 
     /// <summary>Where the pitch tools draw: PITD, or the pitch override (PITO) when the track's graph prefers it.</summary>
     static class PitchTarget {
-        public static bool DrawsOverride(NotesViewModel notesVm) =>
-            notesVm.Part != null && notesVm.Project.tracks.Count > notesVm.Part.trackNo
-            && Core.ExpressionGraph.ExpressionGraphProgram.PrefersPitchOverride(
-                notesVm.Project, notesVm.Project.tracks[notesVm.Part.trackNo]);
+        public static bool DrawsOverride(NotesViewModel notesVm) {
+            var doc = DocManager.Inst.ProjectDoc;
+            return notesVm.PartId is Guid partId
+                && doc.TryGetVoicePart(partId, out var partDoc)
+                && doc.GetTrackByNo(partDoc.TrackNo) is { } trackDoc
+                && Core.ExpressionGraph.ExpressionGraphProgram.PrefersPitchOverride(doc, trackDoc);
+        }
     }
 
     class DrawPitchState : NoteEditState {
@@ -1757,9 +2043,9 @@ namespace OpenUtau.App.Views {
         public override void Update(IPointer pointer, Point point) {
             if (drawsOverride) {
                 // The pitch itself, in cents, wherever it's drawn.
-                if (vm.NotesViewModel.Part != null) {
+                if (vm.NotesViewModel.CurrentPartDoc is { } openPart) {
                     DocManager.Inst.ExecuteCmd(new SetMaskedCurveCommand(
-                        vm.NotesViewModel.Part,
+                        openPart,
                         Core.Format.Ustx.PITO,
                         vm.NotesViewModel.PointToTick(lastPoint),
                         (float)(vm.NotesViewModel.PointToToneDouble(lastPoint) * 100),
@@ -1776,13 +2062,13 @@ namespace OpenUtau.App.Views {
             double? pitch = overwrite
                 ? vm.NotesViewModel.HitTest.SampleOverwritePitch(samplePoint)
                 : vm.NotesViewModel.HitTest.SamplePitch(samplePoint);
-            if (pitch == null || vm.NotesViewModel.Part == null) {
+            if (pitch == null || vm.NotesViewModel.PartId is not Guid partId) {
+                lastPitch = null;
                 return;
             }
             double tone = vm.NotesViewModel.PointToToneDouble(point);
             DocManager.Inst.ExecuteCmd(new SetCurveCommand(
-                vm.NotesViewModel.Project,
-                vm.NotesViewModel.Part,
+                partId,
                 Core.Format.Ustx.PITD,
                 vm.NotesViewModel.PointToTick(point),
                 (int)Math.Round(tone * 100 - pitch.Value),
@@ -1847,7 +2133,7 @@ namespace OpenUtau.App.Views {
 
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            if (notesVm.Part == null) {
+            if (notesVm.PartId == null) {
                 prevPoint = point;
                 return;
             }
@@ -1904,6 +2190,12 @@ namespace OpenUtau.App.Views {
         public void Apply() {
             ApplyCurve();
             curveApplied = true;
+        }
+
+        /// <summary>Called by PianoRoll to apply the curve as it is and end the edit, as when another tool is picked.</summary>
+        public void Finish() {
+            Apply();
+            Cancel(null);
         }
 
         /// <summary>Called by PianoRoll to hide the preview after finalization.</summary>
@@ -1973,7 +2265,7 @@ namespace OpenUtau.App.Views {
 
         private void UpdatePreview(Point start, Point end) {
             var notesVm = vm.NotesViewModel;
-            if (notesVm.Part == null) return;
+            if (notesVm.PartId == null) return;
 
             var pts = new Points();
             foreach (var (tick, tone) in ComputeSamples(start, end, 1)) {
@@ -1984,7 +2276,7 @@ namespace OpenUtau.App.Views {
 
         private void ApplyCurve() {
             var notesVm = vm.NotesViewModel;
-            if (notesVm.Part == null) return;
+            if (notesVm.CurrentPartDoc is not { } openPart) return;
 
             int startTick = notesVm.PointToTick(firstPoint);
             int endTick = notesVm.PointToTick(endPoint);
@@ -2006,7 +2298,7 @@ namespace OpenUtau.App.Views {
                     .Select(s => (s.tick, (float)(s.tone * 100)))
                     .ToList();
                 if (values.Count > 0) {
-                    DocManager.Inst.ExecuteCmd(new SetMaskedCurveValuesCommand(notesVm.Part, Core.Format.Ustx.PITO, values, withinPart: true));
+                    DocManager.Inst.ExecuteCmd(new SetMaskedCurveValuesCommand(openPart, Core.Format.Ustx.PITO, values, withinPart: true));
                 }
                 return;
             }
@@ -2025,47 +2317,50 @@ namespace OpenUtau.App.Views {
             // Compute boundary anchor points to avoid interpolation from far-away points
             var (startAnchor, endAnchor) = ComputeBoundaryAnchors(notesVm, startTick, endTick, curveSamples);
 
-            var part = notesVm.Part!;
-            var project = notesVm.Project;
+            if (notesVm.PartId is not Guid partId ||
+                !DocManager.Inst.ProjectDoc.TryGetVoicePart(partId, out var partDoc)) {
+                return;
+            }
+            bool ContainsTick(int t) => 0 <= t && t <= partDoc.Duration;
             if (overwrite) {
-                var curve = part.curves.FirstOrDefault(c => c.abbr == Core.Format.Ustx.PITD);
-                var oldXs = curve != null ? curve.xs.ToArray() : Array.Empty<int>();
-                var oldYs = curve != null ? curve.ys.ToArray() : Array.Empty<int>();
+                var curve = partDoc.FindCurve(Core.Format.Ustx.PITD);
+                var oldXs = curve != null ? curve.Xs.ToArray() : Array.Empty<int>();
+                var oldYs = curve != null ? curve.Ys.ToArray() : Array.Empty<int>();
                 var newXs = new List<int>();
                 var newYs = new List<int>();
                 for (int i = 0; i < oldXs.Length; i++) {
                     if (oldXs[i] < startTick) { newXs.Add(oldXs[i]); newYs.Add(oldYs[i]); }
                 }
                 // Insert start boundary anchor if there's a gap
-                if (startAnchor.HasValue && part.ContainsTick(startAnchor.Value.Item1)) {
+                if (startAnchor.HasValue && ContainsTick(startAnchor.Value.Item1)) {
                     var (ax, ay) = startAnchor.Value;
                     if (newXs.Count == 0 || newXs[newXs.Count - 1] < ax) {
                         newXs.Add(ax); newYs.Add(ay);
                     }
                 }
                 // The piano roll shows the track around the part, where the curve has no effect.
-                foreach (var (x, y) in curveSamples.Where(sample => part.ContainsTick(sample.Item1))) { newXs.Add(x); newYs.Add(y); }
+                foreach (var (x, y) in curveSamples.Where(sample => ContainsTick(sample.Item1))) { newXs.Add(x); newYs.Add(y); }
                 // Insert end boundary anchor if there's a gap
-                if (endAnchor.HasValue && part.ContainsTick(endAnchor.Value.Item1)) {
+                if (endAnchor.HasValue && ContainsTick(endAnchor.Value.Item1)) {
                     var (ax, ay) = endAnchor.Value;
                     newXs.Add(ax); newYs.Add(ay);
                 }
                 for (int i = 0; i < oldXs.Length; i++) {
                     if (oldXs[i] > endTick) { newXs.Add(oldXs[i]); newYs.Add(oldYs[i]); }
                 }
-                DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(project, part, Core.Format.Ustx.PITD, oldXs, oldYs, newXs.ToArray(), newYs.ToArray()));
+                DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(partId, Core.Format.Ustx.PITD, newXs.ToArray(), newYs.ToArray()));
             } else {
                 // Insert start boundary anchor if there's a gap
                 if (startAnchor.HasValue) {
                     var (ax, ay) = startAnchor.Value;
-                    DocManager.Inst.ExecuteCmd(new SetCurveCommand(project, part, Core.Format.Ustx.PITD, ax, ay, ax, ay, withinPart: true));
+                    DocManager.Inst.ExecuteCmd(new SetCurveCommand(partId, Core.Format.Ustx.PITD, ax, ay, ax, ay, withinPart: true));
                 }
                 foreach (var (x, y) in curveSamples)
-                    DocManager.Inst.ExecuteCmd(new SetCurveCommand(project, part, Core.Format.Ustx.PITD, x, y, x, y, withinPart: true));
+                    DocManager.Inst.ExecuteCmd(new SetCurveCommand(partId, Core.Format.Ustx.PITD, x, y, x, y, withinPart: true));
                 // Insert end boundary anchor if there's a gap
                 if (endAnchor.HasValue) {
                     var (ax, ay) = endAnchor.Value;
-                    DocManager.Inst.ExecuteCmd(new SetCurveCommand(project, part, Core.Format.Ustx.PITD, ax, ay, ax, ay, withinPart: true));
+                    DocManager.Inst.ExecuteCmd(new SetCurveCommand(partId, Core.Format.Ustx.PITD, ax, ay, ax, ay, withinPart: true));
                 }
             }
         }
@@ -2076,9 +2371,12 @@ namespace OpenUtau.App.Views {
         /// </summary>
         private ((int x, int y)? startAnchor, (int x, int y)? endAnchor) ComputeBoundaryAnchors(
                 NotesViewModel notesVm, int startTick, int endTick, List<(int x, int y)> samples) {
-            var curve = notesVm.Part?.curves.FirstOrDefault(c => c.abbr == Core.Format.Ustx.PITD);
-            int[] oldXs = curve != null ? curve.xs.ToArray() : Array.Empty<int>();
-            int[] oldYs = curve != null ? curve.ys.ToArray() : Array.Empty<int>();
+            CurveDoc? curve = notesVm.PartId is Guid pid &&
+                DocManager.Inst.ProjectDoc.TryGetVoicePart(pid, out var partDoc)
+                ? partDoc.FindCurve(Core.Format.Ustx.PITD)
+                : null;
+            int[] oldXs = curve != null ? curve.Xs.ToArray() : Array.Empty<int>();
+            int[] oldYs = curve != null ? curve.Ys.ToArray() : Array.Empty<int>();
 
             (int x, int y)? startAnchor = null;
             (int x, int y)? endAnchor = null;
@@ -2133,7 +2431,7 @@ namespace OpenUtau.App.Views {
         }
 
         private void ApplySinglePoint(NotesViewModel notesVm, Point point, Point lastPoint) {
-            var part = notesVm.Part;
+            var part = notesVm.CurrentPartDoc;
             if (part == null) return;
             if (drawsOverride) {
                 float cents = (float)(notesVm.PointToToneDouble(point) * 100);
@@ -2150,11 +2448,13 @@ namespace OpenUtau.App.Views {
             double tone = notesVm.PointToToneDouble(point);
             int y = (int)Math.Round(tone * 100 - pitch.Value);
             if (overwrite) {
+                if (notesVm.PartId is not Guid partId ||
+                    !DocManager.Inst.ProjectDoc.TryGetVoicePart(partId, out var partDoc)) return;
                 // The piano roll shows the track around the part, where the curve has no effect.
-                if (!part.ContainsTick(tick)) return;
-                var curve = part.curves.FirstOrDefault(c => c.abbr == Core.Format.Ustx.PITD);
-                var oldXs = curve != null ? curve.xs.ToArray() : Array.Empty<int>();
-                var oldYs = curve != null ? curve.ys.ToArray() : Array.Empty<int>();
+                if (tick < 0 || tick > partDoc.Duration) return;
+                var curve = partDoc.FindCurve(Core.Format.Ustx.PITD);
+                var oldXs = curve != null ? curve.Xs.ToArray() : Array.Empty<int>();
+                var oldYs = curve != null ? curve.Ys.ToArray() : Array.Empty<int>();
                 var newXs = new List<int>();
                 var newYs = new List<int>();
                 for (int i = 0; i < oldXs.Length; i++) {
@@ -2163,11 +2463,12 @@ namespace OpenUtau.App.Views {
                 newXs.Add(tick);
                 newYs.Add(y);
                 DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(
-                    notesVm.Project, part, Core.Format.Ustx.PITD,
-                    oldXs, oldYs, newXs.ToArray(), newYs.ToArray()));
+                    partId, Core.Format.Ustx.PITD,
+                    newXs.ToArray(), newYs.ToArray()));
             } else {
+                if (notesVm.PartId is not Guid partId) return;
                 DocManager.Inst.ExecuteCmd(new SetCurveCommand(
-                    notesVm.Project, part, Core.Format.Ustx.PITD,
+                    partId, Core.Format.Ustx.PITD,
                     notesVm.PointToTick(point), y,
                     notesVm.PointToTick(lastPoint), y, withinPart: true));
             }
@@ -2252,9 +2553,9 @@ namespace OpenUtau.App.Views {
         }
         /// <summary>Averages the pitch override's values under the brush with their neighbours that have values.</summary>
         private void SmoothenOverride(Point point) {
-            var part = vm.NotesViewModel.Part!;
-            var curve = part.maskedCurves.FirstOrDefault(c => c.abbr == Core.Format.Ustx.PITO);
-            if (curve == null) return;
+            var part = vm.NotesViewModel.CurrentPartDoc;
+            var curve = part?.FindMaskedCurve(Core.Format.Ustx.PITO);
+            if (part == null || curve == null) return;
             int center = (int)Math.Round(vm.NotesViewModel.PointToTick(point) / 5.0) * 5;
             var values = new List<(int x, float y)>();
             for (int tick = center - brushRadius * 5; tick <= center + brushRadius * 5; tick += 5) {
@@ -2273,22 +2574,23 @@ namespace OpenUtau.App.Views {
                 DocManager.Inst.ExecuteCmd(new SetMaskedCurveValuesCommand(part, Core.Format.Ustx.PITO, values, withinPart: true));
             }
         }
-        private double GetPitch(int tick, UCurve? curve = null) {
+        private double GetPitch(int tick, CurveDoc? curve = null) {
             var point = vm.NotesViewModel.TickToneToPoint(tick, 0);
             var pitch = overwrite
                 ? vm.NotesViewModel.HitTest.SampleOverwritePitch(point)
                 : vm.NotesViewModel.HitTest.SamplePitch(point);
             if (pitch == null) return 0;
             if (curve == null) return pitch.Value;
-            return pitch.Value + curve.Sample(tick);
+            return pitch.Value + curve.Sample(tick, 0);
         }
         public override void Update(IPointer pointer, Point point) {
-            if (vm.NotesViewModel.Part == null) return;
+            if (vm.NotesViewModel.PartId is not Guid partId ||
+                !DocManager.Inst.ProjectDoc.TryGetVoicePart(partId, out var partDoc)) return;
             if (drawsOverride) {
                 SmoothenOverride(point);
                 return;
             }
-            var curve = vm.NotesViewModel.Part.curves.FirstOrDefault(c => c.abbr == Core.Format.Ustx.PITD);
+            var curve = partDoc.FindCurve(Core.Format.Ustx.PITD);
             if (curve == null) return;
             double total = 0;
             List<(int tick, int pitch)> newPoints = new List<(int tick, int pitch)>();
@@ -2304,8 +2606,7 @@ namespace OpenUtau.App.Views {
             }
             foreach (var (tick, pitch) in newPoints)
                 DocManager.Inst.ExecuteCmd(new SetCurveCommand(
-                    vm.NotesViewModel.Project,
-                    vm.NotesViewModel.Part,
+                    partId,
                     Core.Format.Ustx.PITD,
                     tick, pitch,
                     tick, pitch, withinPart: true));
@@ -2332,13 +2633,13 @@ namespace OpenUtau.App.Views {
             lastPoint = point;
         }
         public override void Update(IPointer pointer, Point point) {
-            if (vm.NotesViewModel.Part == null) {
+            if (vm.NotesViewModel.PartId is not Guid partId) {
                 return;
             }
             if (drawsOverride) {
                 // The override has no value where it's erased: the graph's fallback shows through.
                 DocManager.Inst.ExecuteCmd(new ClearMaskedCurveCommand(
-                    vm.NotesViewModel.Part,
+                    partId,
                     Core.Format.Ustx.PITO,
                     vm.NotesViewModel.PointToTick(lastPoint),
                     vm.NotesViewModel.PointToTick(point)));
@@ -2346,8 +2647,7 @@ namespace OpenUtau.App.Views {
                 return;
             }
             DocManager.Inst.ExecuteCmd(new SetCurveCommand(
-                vm.NotesViewModel.Project,
-                vm.NotesViewModel.Part,
+                partId,
                 Core.Format.Ustx.PITD,
                 vm.NotesViewModel.PointToTick(point),
                 0,

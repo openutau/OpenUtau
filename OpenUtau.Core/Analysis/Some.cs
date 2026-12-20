@@ -15,10 +15,13 @@ class SomeConfig {
 public class SomeOptions {
 }
 
+[OnnxWorkload(WorkloadId, "SOME")]
 public class Some : MidiExtractor<SomeOptions> {
+    public const string WorkloadId = "some";
     private const string PackageId = "some";
 
     InferenceSession session;
+    readonly string sessionRunner;
     RunOptions? runOptions;
     SomeConfig config;
     bool disposed = false;
@@ -46,7 +49,7 @@ public class Some : MidiExtractor<SomeOptions> {
 
         config = Yaml.DefaultDeserializer.Deserialize<SomeConfig>(
             File.ReadAllText(yamlpath, System.Text.Encoding.UTF8));
-        session = Onnx.getInferenceSession(Path.Combine(location, config.model));
+        session = Onnx.getInferenceSession(Path.Combine(location, config.model), WorkloadId, out sessionRunner);
         runOptions = new RunOptions();
     }
 
@@ -56,7 +59,7 @@ public class Some : MidiExtractor<SomeOptions> {
             new DenseTensor<float>(samples, new int[] { samples.Length }, false)
                 .Reshape(new int[] { 1, samples.Length })));
         try {
-            using var dmlScope = Onnx.EnterDmlScope();
+            using var dmlScope = Onnx.EnterSessionScope(sessionRunner);
             using var outputs = session.Run(inputs, session.OutputNames, runOptions);
             float[] note_midi = outputs
                 .Where(o => o.Name == "note_midi")
@@ -97,7 +100,7 @@ public class Some : MidiExtractor<SomeOptions> {
         if (disposed) return;
         disposed = true;
         runOptions?.Dispose();
-        using var dmlScope = Onnx.EnterDmlScope();
+        using var dmlScope = Onnx.EnterSessionScope(sessionRunner);
         session.Dispose();
     }
 }

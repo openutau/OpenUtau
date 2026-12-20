@@ -12,6 +12,7 @@ using Serilog;
 namespace OpenUtau.Core.Util {
 
     public static class Preferences {
+        private static readonly object saveLock = new object();
         public static SerializablePreferences Default { get; private set; }
 
         static Preferences() {
@@ -19,12 +20,21 @@ namespace OpenUtau.Core.Util {
         }
 
         public static void Save() {
-            try {
-                File.WriteAllText(PathManager.Inst.PrefsFilePath,
-                    Json.Serialize(Default, Json.WriteIndentedOptions),
-                    Encoding.UTF8);
-            } catch (Exception e) {
-                Log.Error(e, "Failed to save prefs.");
+            lock (saveLock) {
+                string path = PathManager.Inst.PrefsFilePath;
+                string tmpPath = $"{path}.{Guid.NewGuid():N}.tmp";
+                try {
+                    string json = Json.Serialize(Default, Json.WriteIndentedOptions);
+                    File.WriteAllText(tmpPath, json, Encoding.UTF8);
+                    File.Move(tmpPath, path, overwrite: true);
+                } catch (Exception e) {
+                    Log.Error(e, "Failed to save prefs.");
+                    try {
+                        if (File.Exists(tmpPath)) {
+                            File.Delete(tmpPath);
+                        }
+                    } catch { }
+                }
             }
         }
 
@@ -110,6 +120,9 @@ namespace OpenUtau.Core.Util {
                         return;
                     }
 
+                    if (Default.UseWayland && !CheckForWayland()) {
+                        Default.UseWayland = false;
+                    }
                     if (!ValidString(new Action(() => CultureInfo.GetCultureInfo(Default.Language)))) Default.Language = string.Empty;
                     if (!ValidString(new Action(() => CultureInfo.GetCultureInfo(Default.SortingOrder)))) Default.SortingOrder = string.Empty;
                     if (Default.Beta) {
@@ -120,6 +133,7 @@ namespace OpenUtau.Core.Util {
                     if (Default.DefaultRenderer == "Classic") Default.DefaultRenderer = Renderers.CLASSIC;
                     if (!Renderers.getRendererOptions().Contains(Default.DefaultRenderer)) Default.DefaultRenderer = string.Empty;
                     if (!Onnx.getRunnerOptions().Contains(Default.OnnxRunner)) Default.OnnxRunner = string.Empty;
+                    Default.SanitizeOnnxWorkloads();
                     if (OS.IsWindows()) Default.WinePath = string.Empty;
                     if (Default.Theme != null) {
                         Default.ThemeName = Default.Theme switch {
@@ -165,6 +179,11 @@ namespace OpenUtau.Core.Util {
             }
         }
 
+        public static bool CheckForWayland() {
+            return Environment.GetEnvironmentVariable("WAYLAND_DISPLAY") != null
+                || Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") == "wayland";
+        }
+
         [Serializable]
         public class SerializablePreferences {
             public WindowSize MainWindowSize = new WindowSize();
@@ -189,6 +208,8 @@ namespace OpenUtau.Core.Util {
             public int WorldlineR = 0;
             public string OnnxRunner = string.Empty;
             public int OnnxGpu = 0;
+            /// <summary>Read from render threads: replace it with <see cref="SetOnnxWorkload"/>, never change it in place.</summary>
+            public Dictionary<string, OnnxWorkloadConfig> OnnxWorkloads = new Dictionary<string, OnnxWorkloadConfig>();
             public float MergePhrasesSec = 0;
             /// <summary>
             /// GAME MIDI extractor backend preference: "onnx" (default) or "ggml".
@@ -270,8 +291,7 @@ namespace OpenUtau.Core.Util {
             public bool RememberUst = true;
             public bool RememberVsqx = true;
             public string WinePath = string.Empty;
-            public bool UseWayland  = Environment.GetEnvironmentVariable("WAYLAND_DISPLAY") != null
-                                         || Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") == "wayland"; //Check for Wayland
+            public bool UseWayland = CheckForWayland();
             public bool DefaultSnapCurve = true;
             public string PhoneticAssistant = string.Empty;
             public string RecentOpenSingerDirectory = string.Empty;
@@ -344,6 +364,34 @@ namespace OpenUtau.Core.Util {
                     RealTimePitchMode = (int)LivePitchMode.Off;
                 }
             }
+
+            /// <summary>
+            /// Drops unusable entries. A runner that isn't available now is kept: it may be back at the next
+            /// launch, and <see cref="Onnx.ResolveTarget(string)"/> uses CPU until then.
+            /// </summary>
+            public void SanitizeOnnxWorkloads() {
+                var sanitized = new Dictionary<string, OnnxWorkloadConfig>();
+                foreach (var kvp in OnnxWorkloads ?? new Dictionary<string, OnnxWorkloadConfig>()) {
+                    if (!string.IsNullOrWhiteSpace(kvp.Key) && kvp.Value != null) {
+                        sanitized[kvp.Key.Trim()] = kvp.Value;
+                    }
+                }
+                OnnxWorkloads = sanitized;
+            }
+
+            public void SetOnnxWorkload(string workloadId, OnnxWorkloadConfig config) {
+                OnnxWorkloads = new Dictionary<string, OnnxWorkloadConfig>(
+                    OnnxWorkloads ?? new Dictionary<string, OnnxWorkloadConfig>()) {
+                    [workloadId] = config,
+                };
+            }
+        }
+
+        [Serializable]
+        public class OnnxWorkloadConfig {
+            public bool Enabled = false;
+            public string Runner = string.Empty;
+            public int DeviceId = 0;
         }
 
         /// <summary>

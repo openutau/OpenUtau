@@ -32,6 +32,10 @@
       <Setter Property="TextWrapping" Value="Wrap"/>
       <Setter Property="Margin" Value="4,0"/>
     </Style>
+    <Style Selector="TextBlock.restart.changed">
+      <Setter Property="Foreground" Value="Red"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+    </Style>
     <Style Selector="TextBox.no-input">
       <Setter Property="Focusable" Value="False"/>
       <Setter Property="IsReadOnly" Value="True"/>
@@ -52,6 +56,15 @@
       <Setter Property="OnContent" Value="{DynamicResource button.on}"/>
       <Setter Property="OffContent" Value="{DynamicResource button.off}"/>
       <Setter Property="HorizontalAlignment" Value="Right"/>
+    </Style>
+    <Style Selector="ToggleSwitch.compact">
+      <Setter Property="OnContent" Value=""/>
+      <Setter Property="OffContent" Value=""/>
+      <Setter Property="MinWidth" Value="0"/>
+      <Setter Property="MinHeight" Value="0"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
   </Window.Styles>
   <Grid Margin="{Binding $parent[Window].WindowDecorationMargin}" ColumnDefinitions="150,*">
@@ -263,13 +276,38 @@
             <TextBlock Text="{DynamicResource prefs.cache.clearonquit}" HorizontalAlignment="Left" />
             <ToggleSwitch IsChecked="{Binding ClearCacheOnQuit}" />
           </Grid>
-          <TextBlock Text="{DynamicResource prefs.rendering.onnxrunner}" Margin="0,10,0,0"/>
-          <ComboBox ItemsSource="{Binding OnnxRunnerOptions}" SelectedItem="{Binding OnnxRunner}"/>
-          <StackPanel IsVisible="{Binding ShowOnnxGpu}">
-            <TextBlock Text="{DynamicResource prefs.rendering.onnxgpu}" Margin="0,10,0,0"/>
-            <ComboBox ItemsSource="{Binding OnnxGpuOptions}" SelectedItem="{Binding OnnxGpu}"/>
-            <TextBlock Classes="restart"/>
-          </StackPanel>
+          <TextBlock Text="{DynamicResource prefs.rendering.onnxrunner}" FontWeight="SemiBold" Margin="0,12,0,0"/>
+          <TextBlock Classes="restart" Classes.changed="{Binding OnnxSettingsChanged}" Margin="0,0,0,4"/>
+          <ItemsControl ItemsSource="{Binding OnnxWorkloadRows}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Spacing="4"/>
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:OnnxWorkloadRowViewModel">
+                <Grid ColumnDefinitions="145,6,44,6,105,6,*">
+                  <TextBlock Grid.Column="0" Text="{Binding DisplayName}"
+                             TextTrimming="CharacterEllipsis"
+                             ToolTip.Tip="{Binding DisplayName}"/>
+                  <ToggleSwitch Grid.Column="2" Classes="compact"
+                                IsChecked="{Binding IsOverrideEnabled}"
+                                IsVisible="{Binding !IsDefault}"
+                                ToolTip.Tip="{Binding ToggleTooltip}"/>
+                  <ComboBox Grid.Column="4"
+                            ItemsSource="{Binding RunnerOptions}"
+                            SelectedItem="{Binding SelectedRunner}"
+                            IsEnabled="{Binding IsControlsEnabled}"/>
+                  <ComboBox Grid.Column="6"
+                            ItemsSource="{Binding DeviceOptions}"
+                            SelectedItem="{Binding SelectedDevice}"
+                            IsEnabled="{Binding IsDeviceSelectable}"
+                            PlaceholderText="—"
+                            ToolTip.Tip="{Binding SelectedDeviceTooltip}"/>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
           <TextBlock Text="{DynamicResource prefs.rendering.gamebackend}" Margin="0,10,0,0"/>
           <ComboBox ItemsSource="{Binding GameBackendOptions}" SelectedItem="{Binding GameBackend}"/>
           <TextBlock Text="{DynamicResource prefs.rendering.mergephrases}" Margin="0,10,0,0"/>
@@ -460,7 +498,7 @@
             <CheckBox IsChecked="{Binding RememberVsqx}" Grid.Column="0" Grid.Row="2" VerticalAlignment="Center"/>
             <TextBlock Text=" .vsqx" Grid.Column="1" Grid.Row="2" VerticalAlignment="Center"/>
           </Grid>
-          <Grid IsVisible="{OnPlatform Default=false, Linux=True}" Margin="0,10,0,0">
+          <Grid IsVisible="{Binding CanWayland}" Margin="0,10,0,0">
             <TextBlock Text="{DynamicResource prefs.advanced.wayland}" HorizontalAlignment="Left"/>
             <ToggleSwitch IsChecked="{Binding Wayland}"/>
           </Grid>

@@ -12,12 +12,16 @@ namespace OpenUtau.Core.ExpressionGraph {
     public class ExpressionGraphFileTest : IDisposable {
         const string Custom = "brx";
         readonly UProject previousProject;
+        readonly UProject targetProject;
         readonly List<UCommand> executed = new List<UCommand>();
 
         public ExpressionGraphFileTest() {
-            previousProject = DocManager.Inst.TakeProjectForTest(NewProject());
+            targetProject = NewProject();
+            previousProject = DocManager.Inst.TakeProjectForTest(targetProject);
             DocManager.Inst.CommandSink = cmd => {
-                cmd.Execute();
+                if (cmd is DocEditCommand docCmd) {
+                    OpenUtau.Test.Core.TestCommandRunner.Apply(targetProject, docCmd);
+                }
                 executed.Add(cmd);
             };
         }
@@ -40,11 +44,16 @@ namespace OpenUtau.Core.ExpressionGraph {
 
         // Reads the custom curve and drives DYN.
         static UExpressionGraph Graph(string id = "mine") {
-            var graph = new UExpressionGraph { id = id, name = "Mine", renderer = Renderers.CLASSIC };
-            ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.CurveInput, 0, 0).Set("abbr", Custom);
-            ExpressionGraphEdits.AddNode(graph, GraphNodeTypes.CurveOutput, 200, 0).Set("abbr", Format.Ustx.DYN);
-            ExpressionGraphEdits.TryLink(graph, 1, 2, GraphNodeTypes.Value);
-            return graph;
+            var doc = new Doc.ExpressionGraphDoc(
+                id, "Mine", Renderers.CLASSIC, null,
+                System.Collections.Immutable.ImmutableArray<Doc.GraphNodeDoc>.Empty,
+                System.Collections.Immutable.ImmutableArray<Doc.GraphLinkDoc>.Empty);
+            doc = ExpressionGraphEdits.AddNode(doc, GraphNodeTypes.CurveInput, 0, 0, out int n1);
+            doc = ExpressionGraphEdits.SetNodeParam(doc, n1, "abbr", Custom);
+            doc = ExpressionGraphEdits.AddNode(doc, GraphNodeTypes.CurveOutput, 200, 0, out int n2);
+            doc = ExpressionGraphEdits.SetNodeParam(doc, n2, "abbr", Format.Ustx.DYN);
+            doc = ExpressionGraphEdits.TryLink(doc, n1, n2, GraphNodeTypes.Value);
+            return Doc.MutableProjectBridge.ToMutable(doc);
         }
 
         static UProject SourceProject() {
@@ -94,7 +103,7 @@ namespace OpenUtau.Core.ExpressionGraph {
         [Fact]
         public void ImportAddsMissingExpressionsAndKeepsTheProjectsOwn() {
             var file = ExpressionGraphFile.Create(SourceProject(), Graph());
-            var target = DocManager.Inst.Project;
+            var target = targetProject;
             // The target defines DYN differently and already has a graph with the same id as its Classic default.
             target.expressions[Format.Ustx.DYN].max = 50;
             target.expressionGraphs = new List<UExpressionGraph> { Graph() };
@@ -117,7 +126,7 @@ namespace OpenUtau.Core.ExpressionGraph {
         [Fact]
         public void ImportBecomesTheDefaultWhenTheRendererHasNone() {
             var file = ExpressionGraphFile.Create(SourceProject(), Graph());
-            var target = DocManager.Inst.Project;
+            var target = targetProject;
             target.RegisterExpression(Breath());
 
             var result = file.ImportInto(target);

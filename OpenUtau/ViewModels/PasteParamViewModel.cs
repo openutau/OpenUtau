@@ -9,9 +9,9 @@ namespace OpenUtau.App.ViewModels {
         public PasteParamViewModel() {
             Params.Add(new PasteParameter("pitch points", ""));
             Params.Add(new PasteParameter("vibrato", ""));
-            foreach(var exp in DocManager.Inst.Project.expressions) {
-                if(exp.Value.type is Core.Ustx.UExpressionType.Numerical or Core.Ustx.UExpressionType.Options) {
-                    Params.Add(new PasteParameter(exp.Value.name, exp.Key));
+            foreach (var exp in DocManager.Inst.ProjectDoc.Expressions) {
+                if (exp.Value.Type is Core.Ustx.UExpressionType.Numerical or Core.Ustx.UExpressionType.Options) {
+                    Params.Add(new PasteParameter(exp.Value.Name, exp.Key));
                 }
             }
             Params[0].IsSelected = true;

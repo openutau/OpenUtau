@@ -26,20 +26,12 @@ namespace OpenUtau.Core.Render {
 
         SineRenderer() { }
 
-        public static bool IsFallbackActive(UTrack track) {
-            return track.Singer == null || !track.Singer.Found || !track.Singer.Loaded;
-        }
-
-        public static IRenderer RendererFor(UTrack track) {
-            return IsFallbackActive(track) && Preferences.Default.PlaySineWhenNoSinger ? Instance : null;
-        }
-
         public USingerType SingerType => USingerType.Classic;
 
         public bool SupportsRenderPitch => false;
 
-        public bool SupportsExpression(UExpressionDescriptor descriptor) {
-            return supportedExp.Contains(descriptor.abbr);
+        public bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor) {
+            return supportedExp.Contains(descriptor.Abbr);
         }
 
         public RenderResult Layout(RenderPhrase phrase) {
@@ -95,8 +87,8 @@ namespace OpenUtau.Core.Render {
             return null;
         }
 
-        public UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
-            return new UExpressionDescriptor[] { };
+        public Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
+            return Array.Empty<Doc.ExpressionDescriptorDoc>();
         }
 
         public override string ToString() => "SINE";

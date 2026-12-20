@@ -151,7 +151,10 @@ namespace OpenUtau.App.ViewModels {
             this.selectSingerCommand = selectSingerCommand;
             Rebuild();
             this.WhenAnyValue(x => x.SearchText).Subscribe(_ => ApplyFilters());
-            this.WhenAnyValue(x => x.TypeFilter).Subscribe(_ => ApplyTypeFilter());
+            this.Changed
+                .Where(e => e.PropertyName == nameof(TypeFilter))
+                .Subscribe(_ => ApplyTypeFilter());
+            ApplyTypeFilter();
         }
 
         public void Rebuild() {

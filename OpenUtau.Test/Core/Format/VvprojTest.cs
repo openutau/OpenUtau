@@ -44,7 +44,6 @@ namespace OpenUtau.Core.Format {
             project.tracks.Add(audioTrack);
             var wavePart = new UWavePart { trackNo = 1, FilePath = "instrumental.wav", fileDurationMs = 2000 };
             project.parts.Add(wavePart);
-            project.ValidateFull();
             return project;
         }
 

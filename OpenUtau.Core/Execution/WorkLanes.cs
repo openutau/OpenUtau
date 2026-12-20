@@ -61,8 +61,10 @@ namespace OpenUtau.Core.Execution {
             var next = new CancellationTokenSource();
             var prev = Interlocked.Exchange(ref slot, next);
             if (prev != null) {
+                // Cancel only — do not Dispose here. In-flight render/async tasks still hold
+                // `prev` and read `prev.Token` (which throws ObjectDisposedException if disposed);
+                // an unlinked, timer-free CancellationTokenSource holds no unmanaged resources.
                 prev.Cancel();
-                prev.Dispose();
             }
             return next;
         }
@@ -149,7 +151,7 @@ namespace OpenUtau.Core.Execution {
             if (Interlocked.Exchange(ref disposed, 1) != 0) {
                 return;
             }
-            // Flush in-flight saves first so project/autosave writes finish cleanly.
+            // Flush in-flight saves first so project/history writes finish cleanly.
             saveLane.Dispose(TimeSpan.FromSeconds(5));
             uiLane.Dispose();
             // Background worker lanes are best-effort on exit: cancel immediately
