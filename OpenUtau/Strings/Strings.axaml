@@ -899,6 +899,13 @@ Warning: this option removes custom presets.</system:String>
   <system:String x:Key="prefs.rendering.diffsingervariancelocalpitchpatch">DiffSinger Local Variance Update for Pitch Edits</system:String>
   <system:String x:Key="prefs.rendering.gamebackend">GAME Inference Backend</system:String>
   <system:String x:Key="prefs.rendering.mergephrases">Phrase merge time (seconds)</system:String>
+  <system:String x:Key="prefs.rendering.onnx.default">Default</system:String>
+  <system:String x:Key="prefs.rendering.onnx.defaultcpu.tip">Defaults to CPU when off. Turn on to override.</system:String>
+  <system:String x:Key="prefs.rendering.onnx.override.tip">Override Default backend and device</system:String>
+  <system:String x:Key="prefs.rendering.onnx.workload.diffsinger.acoustic">DiffSinger Acoustic</system:String>
+  <system:String x:Key="prefs.rendering.onnx.workload.diffsinger.pitch">DiffSinger Pitch</system:String>
+  <system:String x:Key="prefs.rendering.onnx.workload.diffsinger.variance">DiffSinger Variance</system:String>
+  <system:String x:Key="prefs.rendering.onnx.workload.diffsinger.vocoder">DiffSinger Vocoder</system:String>
   <system:String x:Key="prefs.rendering.onnxgpu">GPU</system:String>
   <system:String x:Key="prefs.rendering.onnxrunner">Machine Learning Runner</system:String>
   <system:String x:Key="prefs.rendering.phasecomp">Phase Compensation</system:String>

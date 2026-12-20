@@ -23,7 +23,12 @@ namespace OpenUtau.Core.DiffSinger{
         public int tailFrames;
         public int totalFrames;
     }
+    [OnnxWorkload(
+        WorkloadId,
+        DisplayNameKey = "prefs.rendering.onnx.workload.diffsinger.variance",
+        FallbackName = "DiffSinger Variance")]
     public class DsVariance : IDisposable{
+        public const string WorkloadId = "diffsinger.variance";
         string rootPath;
         DsConfig dsConfig;
         Dictionary<string, int> languageIds = new Dictionary<string, int>();
@@ -80,11 +85,11 @@ namespace OpenUtau.Core.DiffSinger{
             var linguisticModelPath = Path.Join(rootPath, dsConfig.linguistic);
             var linguisticModelBytes = File.ReadAllBytes(linguisticModelPath);
             linguisticHash = XXH64.DigestOf(linguisticModelBytes);
-            linguisticModel = Onnx.getInferenceSession(linguisticModelBytes);
+            linguisticModel = Onnx.getInferenceSession(linguisticModelBytes, WorkloadId);
             var varianceModelPath = Path.Join(rootPath, dsConfig.variance);
             var varianceModelBytes = File.ReadAllBytes(varianceModelPath);
             varianceHash = XXH64.DigestOf(varianceModelBytes);
-            varianceModel = Onnx.getInferenceSession(varianceModelBytes);
+            varianceModel = Onnx.getInferenceSession(varianceModelBytes, WorkloadId);
             frameMs = 1000f * dsConfig.hop_size / dsConfig.sample_rate;
             //Load g2p
             g2p = LoadG2p(rootPath);

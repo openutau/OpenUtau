@@ -199,12 +199,15 @@ public class RmvpeResult {
     }
 }
 
+[OnnxWorkload(WorkloadId, "RMVPE", DefaultToCpu = true)]
 public class RmvpeTranscriber : IDisposable {
+    public const string WorkloadId = "rmvpe";
     const int SampleRate = 16000;
     const int HopLength = 160;
     const float Threshold = 0.03f;
 
     readonly InferenceSession session;
+    readonly string sessionRunner;
     readonly string waveformInputName;
     readonly string thresholdInputName;
     readonly string f0OutputName;
@@ -219,7 +222,7 @@ public class RmvpeTranscriber : IDisposable {
             throw new MissingPackageException("rmvpe");
         }
         Log.Information("RMVPE loading model from {ModelPath}", modelPath);
-        session = Onnx.getInferenceSession(modelPath, OnnxRunnerChoice.CPU);
+        session = Onnx.getInferenceSession(modelPath, WorkloadId, out sessionRunner);
         waveformInputName = ResolveWaveformInputName(session);
         thresholdInputName = ResolveThresholdInputName(session);
         f0OutputName = ResolveF0OutputName(session);
@@ -278,6 +281,7 @@ public class RmvpeTranscriber : IDisposable {
         }
         var threshold = new DenseTensor<float>(new[] { Threshold }, Array.Empty<int>());
         try {
+            using var dmlScope = Onnx.EnterSessionScope(sessionRunner);
             using var outputs = session.Run(new[] {
                 NamedOnnxValue.CreateFromTensor(waveformInputName, waveform),
                 NamedOnnxValue.CreateFromTensor(thresholdInputName, threshold),
@@ -423,6 +427,7 @@ public class RmvpeTranscriber : IDisposable {
     void Dispose(bool disposing) {
         if (!disposed) {
             if (disposing) {
+                using var dmlScope = Onnx.EnterSessionScope(sessionRunner);
                 session.Dispose();
                 runOptions?.Dispose();
             }

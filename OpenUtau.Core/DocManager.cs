@@ -167,6 +167,7 @@ namespace OpenUtau.Core {
                         continue;
                     }
                     assembly = Assembly.LoadFile(file);
+                    OnnxWorkloadRegistry.RegisterAssembly(assembly);
                     foreach (var type in assembly.GetExportedTypes()) {
                         if (!type.IsAbstract && type.IsSubclassOf(typeof(Phonemizer))) {
                             PhonemizerFactory.Get(type);
@@ -189,6 +190,7 @@ namespace OpenUtau.Core {
                     PhonemizerFactory.Get(type);
                 }
             }
+            OnnxWorkloadRegistry.EnsureCoreRegistered();
             try {
                 Js.JsPhonemizerFactory.RegisterInstalled();
             } catch (Exception e) {
