@@ -133,10 +133,6 @@ namespace OpenUtau.Core.DawIntegration {
     /// USTX is OpenUtau's native YAML document — byte-identical to what <c>Ustx.Save</c> writes
     /// to a <c>.ustx</c> file — so the plugin can persist it or re-parse it with any YAML reader.
     /// </summary>
-    /// <remarks>
-    /// Must run on the document thread: <c>UProject.BeforeSave</c> mutates the project's
-    /// serialization views (<c>voiceParts</c>/<c>waveParts</c>), so concurrent edits would race.
-    /// </remarks>
     public static class DawUstx {
         /// <summary>The friendly error for a project that has never been saved.</summary>
         public static MessageCustomizableException UnsavedProject() => new MessageCustomizableException(
@@ -145,22 +141,16 @@ namespace OpenUtau.Core.DawIntegration {
 
         /// <summary>
         /// Serializes the open project to USTX YAML. An unsaved project has no
-        /// <c>FilePath</c>, and <c>UWavePart.BeforeSave</c> builds paths relative to it, so
-        /// serializing one dies inside <c>Path.GetRelativePath</c> with a null-argument
-        /// exception that tells the user nothing. That case is reported here instead, in the
-        /// same shape as the renderer's friendly errors.
+        /// <c>FilePath</c> for wave paths to be relative to; that case is reported here as an
+        /// error that tells the user what to do, in the same shape as the renderer's friendly errors.
         /// </summary>
         public static string Serialize(Ustx.UProject project) {
             if (string.IsNullOrEmpty(project.FilePath)) {
                 throw UnsavedProject();
             }
-            project.ustxVersion = Format.Ustx.kUstxVersion;
-            project.BeforeSave();
-            try {
-                return Yaml.DefaultSerializer.Serialize(project);
-            } finally {
-                project.AfterSave();
-            }
+            // As a .ustx save writes it: from the project's document, so tracks keep their
+            // phonemizer and voice colours rather than being rebuilt from runtime state.
+            return Format.Ustx.Serialize(Doc.MutableProjectBridge.FromMutable(project), project.FilePath);
         }
     }
 

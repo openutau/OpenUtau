@@ -13,12 +13,13 @@ namespace OpenUtau.Core {
 
     /// <summary>
     /// A command whose authoritative mutation is a pure <see cref="Doc.ProjectDoc"/> transform.
-    /// <see cref="DocManager"/> executes <see cref="Reduce"/> against <see cref="Doc.DocStore"/>,
-    /// syncs the live mutable <see cref="Ustx.UProject"/> via <see cref="Doc.MutableProjectBridge.ApplyToMutable"/>,
+    /// <see cref="DocManager"/> executes <see cref="Reduce"/> against <see cref="Doc.DocStore"/>
     /// and handles undo/redo by restoring snapshots from <see cref="Doc.DocUndoStack"/>.
     /// </summary>
     public abstract class DocEditCommand : UCommand {
         public abstract Doc.ProjectDoc Reduce(Doc.ProjectDoc doc);
+        /// <summary>True for edits that change nothing phonemes or phrases depend on, such as the mixer.</summary>
+        public virtual bool SkipsValidation => false;
     }
 
     public class UCommandGroup {

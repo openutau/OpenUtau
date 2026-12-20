@@ -6,6 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Serilog;
 using OpenUtau.Api;
 using OpenUtau.Core.Doc;
 using OpenUtau.Core.Execution;
@@ -50,6 +51,8 @@ namespace OpenUtau.Core.WorkGraph {
             new ConcurrentDictionary<Guid, PhraseBuildGate>();
         private readonly ConcurrentDictionary<Guid, LivePhonemeSnapshot> livePhonemes =
             new ConcurrentDictionary<Guid, LivePhonemeSnapshot>();
+        private readonly ConcurrentDictionary<Guid, PartPhonemeState> partStates =
+            new ConcurrentDictionary<Guid, PartPhonemeState>();
         private int disposed;
 
         /// <summary>
@@ -91,6 +94,15 @@ namespace OpenUtau.Core.WorkGraph {
             return built;
         }
 
+        // --- Pure ProjectDoc Validation Pipeline ---
+
+        internal PartPhonemeState GetOrCreatePartState(Guid partId) =>
+            partStates.GetOrAdd(partId, _ => new PartPhonemeState());
+
+        public void ValidateProject(ProjectDoc doc, ValidateOptions options) {
+            DocValidationPipeline.ValidateProject(this, session, doc, options);
+        }
+
         // --- Live DocWorker Phonemization ---
 
         internal bool SchedulePhonemize(PhonemizerRequest request, Action<PhonemizerResponse> onCompleted) {
@@ -115,6 +127,10 @@ namespace OpenUtau.Core.WorkGraph {
             overridePhonemizers.Clear();
         }
 
+        public bool TryGetTrackPhonemizer(Guid trackId, string? phonemizerId, out Phonemizer? phonemizer) {
+            return trackPhonemizers.TryGetValue((trackId, phonemizerId ?? string.Empty), out phonemizer);
+        }
+
         private Phonemizer? GetOrCreateTrackPhonemizer(Guid trackId, string? phonemizerId) {
             ThreadGuard.AssertDocWorker();
             string keyId = phonemizerId ?? string.Empty;
@@ -136,14 +152,6 @@ namespace OpenUtau.Core.WorkGraph {
                 trackPhonemizers[(trackId, keyId)] = created;
             }
             return created;
-        }
-
-        internal void ResetOverridePhonemizers(Guid partId) {
-            foreach (var key in overridePhonemizers.Keys) {
-                if (key.PartId == partId) {
-                    overridePhonemizers.TryRemove(key, out _);
-                }
-            }
         }
 
         private Phonemizer? GetOrCreateOverridePhonemizer(Guid partId, string name) {
@@ -258,13 +266,6 @@ namespace OpenUtau.Core.WorkGraph {
             return livePhonemes.TryGetValue(partId, out snapshot);
         }
 
-        public LivePhonemeSnapshot GetLivePhonemes(UVoicePart part) {
-            ArgumentNullException.ThrowIfNull(part);
-            return livePhonemes.TryGetValue(part.Id, out var snapshot)
-                ? snapshot
-                : LivePhonemeSnapshot.FromPart(part);
-        }
-
         // --- Unified DocWorker Phonemize -> Phrase Build ---
 
         public async Task<PartRenderData?> SchedulePartAsync(
@@ -295,9 +296,9 @@ namespace OpenUtau.Core.WorkGraph {
 
             // Fast-path cache check before touching DocWorker:
             // if both phoneme and phrase caches already hit for this exact input tuple, return immediately.
-            var phonemeKey = new PhonemeKey(layout, track.PhonemizerName, singer);
+            var phonemeKey = new PhonemeKey(layout, track.PhonemizerName, singer, doc, track);
             if (phonemeCache.TryGet(partId, phonemeKey, out var cachedPhonemes)) {
-                var phraseKey = new PhraseKey(cachedPhonemes, voicePart, track, doc.TimeAxis, singer);
+                var phraseKey = new PhraseKey(cachedPhonemes, voicePart, track, doc.TimeAxis, singer, doc);
                 if (phraseCache.TryGet(partId, phraseKey, out var cachedRender)) {
                     if (published.Version >= session.DocStore.Current.Version) {
                         phonemeCache.SetLatest(partId, cachedPhonemes);
@@ -320,7 +321,7 @@ namespace OpenUtau.Core.WorkGraph {
                 }
 
                 // Phrase & Graph (runs immediately on the same DocWorker thread; zero tearing).
-                var phraseKey = new PhraseKey(phonemes, voicePart, track, doc.TimeAxis, singer);
+                var phraseKey = new PhraseKey(phonemes, voicePart, track, doc.TimeAxis, singer, doc);
                 if (!phraseCache.TryGet(partId, phraseKey, out var renderData)) {
                     renderData = await session.Lanes.RunAsync(phraseBuildWorkUnit, new PhraseBuildInput(voicePart, layout, phonemes, track, doc.TimeAxis, singer), token);
                     token.ThrowIfCancellationRequested();
@@ -333,7 +334,7 @@ namespace OpenUtau.Core.WorkGraph {
 
             await (ct.CanBeCanceled ? task.WaitAsync(ct) : task).ConfigureAwait(false);
             if (result == null && phonemeCache.TryGet(partId, phonemeKey, out var cachedPhonemesAfter)) {
-                var phraseKey = new PhraseKey(cachedPhonemesAfter, voicePart, track, doc.TimeAxis, singer);
+                var phraseKey = new PhraseKey(cachedPhonemesAfter, voicePart, track, doc.TimeAxis, singer, doc);
                 phraseCache.TryGet(partId, phraseKey, out result);
             }
             return result;
@@ -424,16 +425,33 @@ namespace OpenUtau.Core.WorkGraph {
             return result;
         }
 
+        private readonly ConcurrentDictionary<Guid, Task> waveLoads = new ConcurrentDictionary<Guid, Task>();
+
+        /// <summary>
+        /// Starts loading a wave part's audio unless it is loaded or loading. Every validate asks for this,
+        /// so a part gets its audio however it came into the document: loaded, imported, added or undone.
+        /// </summary>
+        internal void EnsureWaveLoaded(WavePartDoc part) {
+            if (waveCache.TryGetLatest(part.Id, out var latest) && latest.Key.FilePath == part.FilePath) {
+                return;
+            }
+            if (waveLoads.TryGetValue(part.Id, out var running) && !running.IsCompleted) {
+                return;
+            }
+            waveLoads[part.Id] = LoadAsync();
+
+            async Task LoadAsync() {
+                try {
+                    await ScheduleWaveLoadAsync(session.DocStore.Current, part.Id).ConfigureAwait(false);
+                } catch (OperationCanceledException) {
+                    // The project was closed.
+                } catch (Exception e) {
+                    Log.Error(e, $"Failed to load wave part {part.FilePath}");
+                }
+            }
+        }
+
         // --- Lock-Free / Fast Read Accessors ---
-
-        public bool TryGetNoteLayout(Guid partId, [NotNullWhen(true)] out PartNoteLayout? layout) =>
-            layoutCache.TryGetLatest(partId, out layout);
-
-        public bool TryGetPhonemes(Guid partId, [NotNullWhen(true)] out PartPhonemeData? phonemes) =>
-            phonemeCache.TryGetLatest(partId, out phonemes);
-
-        public bool TryGetRenderData(Guid partId, [NotNullWhen(true)] out PartRenderData? renderData) =>
-            phraseCache.TryGetLatest(partId, out renderData);
 
         public bool TryGetPhrasePcm(ulong phraseHash, [NotNullWhen(true)] out PhrasePcmData? pcm) =>
             pcmCache.TryGet(phraseHash, out pcm);
@@ -508,6 +526,12 @@ namespace OpenUtau.Core.WorkGraph {
                     pruned.Add(partId);
                 }
             }
+            foreach (var partId in partStates.Keys) {
+                if (!active.Contains(partId)) {
+                    partStates.TryRemove(partId, out _);
+                    pruned.Add(partId);
+                }
+            }
             foreach (var partId in phraseGates.Keys) {
                 if (!active.Contains(partId)) {
                     pruned.Add(partId);
@@ -540,6 +564,7 @@ namespace OpenUtau.Core.WorkGraph {
             phonemizeCoalescer.CancelAll();
             phraseBuildCoalescer.CancelAll();
             waveCoalescer.CancelAll();
+            waveLoads.Clear();
             trackPhonemizers.Clear();
             overridePhonemizers.Clear();
             lock (liveRenderLock) {
@@ -548,6 +573,7 @@ namespace OpenUtau.Core.WorkGraph {
             }
             ClearPhraseGates();
             livePhonemes.Clear();
+            partStates.Clear();
             layoutCache.Clear();
             phonemeCache.Clear();
             phraseCache.Clear();
@@ -565,6 +591,7 @@ namespace OpenUtau.Core.WorkGraph {
             phonemizeCoalescer.CancelAll();
             phraseBuildCoalescer.CancelAll();
             waveCoalescer.CancelAll();
+            waveLoads.Clear();
             trackPhonemizers.Clear();
             overridePhonemizers.Clear();
             lock (liveRenderLock) {
@@ -573,6 +600,7 @@ namespace OpenUtau.Core.WorkGraph {
             }
             ClearPhraseGates();
             livePhonemes.Clear();
+            partStates.Clear();
             layoutCache.Clear();
             phonemeCache.Clear();
             phraseCache.Clear();
@@ -604,6 +632,7 @@ namespace OpenUtau.Core.WorkGraph {
             }
             ClearPhraseGates();
             livePhonemes.Clear();
+            partStates.Clear();
         }
     }
 }

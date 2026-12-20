@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Numerics;
 using OpenUtau.Core.Ustx;
 
@@ -73,30 +74,10 @@ namespace OpenUtau.Core.Doc {
             }
         }
 
-        public bool SoloTrackExist {
-            get {
-                for (int i = 0; i < Tracks.Length; i++) {
-                    if (Tracks[i].Solo) {
-                        return true;
-                    }
-                }
-                return false;
-            }
-        }
-
         // Self-validating lazy lookup caches: reused across `with` expressions
         // and incremental edits whenever Tracks/Parts didn't change.
         private volatile IndexCache<TrackDoc>? tracksIndex;
         private volatile IndexCache<PartDoc>? partsIndex;
-
-        internal void CarryIndexCachesFrom(ProjectDoc previous, bool tracksSame, bool partsSame) {
-            if (tracksSame) {
-                tracksIndex = previous.tracksIndex;
-            }
-            if (partsSame) {
-                partsIndex = previous.partsIndex;
-            }
-        }
 
         public bool TryGetTrack(Guid id, [NotNullWhen(true)] out TrackDoc? track) {
             var cache = tracksIndex;
@@ -152,15 +133,26 @@ namespace OpenUtau.Core.Doc {
             var track = GetTrackByNo(trackNo);
             if (track != null) {
                 if ((abbr == Format.Ustx.CLR || abbr == Format.Ustx.CLRY) &&
-                    !track.VoiceColorNames.IsDefaultOrEmpty &&
                     TryGetExpression(abbr, out var baseClr)) {
-                    int max = track.VoiceColorNames.Length - 1;
-                    expression = baseClr with {
-                        Options = track.VoiceColorNames,
-                        Max = max,
-                        CustomDefaultValue = Math.Clamp(baseClr.CustomDefaultValue, baseClr.Min, max),
-                    };
-                    return true;
+                    ImmutableArray<string> colors = default;
+                    if (!string.IsNullOrEmpty(track.SingerId)) {
+                        var singer = SingerManager.Inst.GetSinger(track.SingerId);
+                        if (singer != null && singer.Found && singer.Loaded && singer.Subbanks.Count > 0) {
+                            colors = singer.Subbanks.Select(s => s.Color).Distinct().OrderBy(c => c).ToImmutableArray();
+                        }
+                    }
+                    if (colors.IsDefaultOrEmpty) {
+                        colors = track.VoiceColorNames;
+                    }
+                    if (!colors.IsDefaultOrEmpty) {
+                        int max = colors.Length - 1;
+                        expression = baseClr with {
+                            Options = colors,
+                            Max = max,
+                            CustomDefaultValue = Math.Clamp(baseClr.CustomDefaultValue, baseClr.Min, max),
+                        };
+                        return true;
+                    }
                 }
                 if (!track.TrackExpressions.IsDefaultOrEmpty) {
                     for (int i = 0; i < track.TrackExpressions.Length; i++) {
@@ -308,7 +300,66 @@ namespace OpenUtau.Core.Doc {
         MixFxDoc? MixFx,
         ImmutableArray<ExpressionDescriptorDoc> TrackExpressions,
         string? ExpressionGraph,
-        ImmutableArray<string> VoiceColorNames);
+        ImmutableArray<string> VoiceColorNames) {
+        public static TrackDoc CreateDefault(ProjectDoc doc, int trackNo, string? trackName = null) {
+            string name = trackName ?? NextDefaultTrackName(doc, trackNo);
+            return new TrackDoc(
+                Id: Guid.NewGuid(),
+                TrackNo: trackNo,
+                TrackName: name,
+                TrackColor: "Blue",
+                SingerId: null,
+                PhonemizerName: typeof(DefaultPhonemizer).FullName,
+                RendererSettings: RenderSettingsDoc.Empty,
+                Mute: false,
+                Solo: false,
+                Muted: false,
+                Volume: 0,
+                Pan: 0,
+                MixFx: null,
+                TrackExpressions: ImmutableArray<ExpressionDescriptorDoc>.Empty,
+                ExpressionGraph: null,
+                VoiceColorNames: ImmutableArray.Create(""));
+        }
+
+        private static string NextDefaultTrackName(ProjectDoc doc, int trackNo) {
+            int maxNum = 0;
+            for (int i = 0; i < doc.Tracks.Length; i++) {
+                var n = doc.Tracks[i].TrackName;
+                if (n != null && int.TryParse(n.Replace("Track", ""), out int parsed) && parsed > maxNum) {
+                    maxNum = parsed;
+                }
+            }
+            if (trackNo > maxNum) {
+                maxNum = trackNo;
+            }
+            return $"Track{maxNum + 1}";
+        }
+
+        /// <summary>
+        /// Whether a curve expression looks like a vocal mode carried over from another editor, which is offered for
+        /// remapping onto a DiffSinger voice color when a project is opened. Voice color curves and any curve the
+        /// track's renderer supports (e.g. DiffSinger's velc) are this track's own expressions, not imported modes.
+        /// </summary>
+        public static bool IsImportedVocalModeCurve(ExpressionDescriptorDoc? descriptor, Render.IRenderer? renderer) {
+            if (descriptor == null || string.IsNullOrEmpty(descriptor.Abbr)) {
+                return false;
+            }
+            string abbr = descriptor.Abbr;
+            // Voice color curves are cl01, cl02, ...; an imported mode such as "Clear" (abbr "clear") is not one.
+            if (abbr.Length > 2 && abbr.StartsWith("cl", StringComparison.OrdinalIgnoreCase)
+                && abbr.Substring(2).All(char.IsDigit)) {
+                return false;
+            }
+            if (renderer?.SupportsExpression(descriptor) == true) {
+                return false;
+            }
+            return abbr != Format.Ustx.DYN && abbr != Format.Ustx.PITD && abbr != Format.Ustx.TENC &&
+                abbr != Format.Ustx.BREC && abbr != Format.Ustx.GENC && abbr != Format.Ustx.VOIC &&
+                abbr != Format.Ustx.SHFC && abbr != Format.Ustx.CLR && abbr != Format.Ustx.CLRY &&
+                abbr != Format.Ustx.XSY && abbr != Format.Ustx.GRWC && abbr != "opec";
+        }
+    }
 
     // --- Parts ---
 
@@ -322,6 +373,38 @@ namespace OpenUtau.Core.Doc {
         public int End => Position + Duration;
         public abstract int GetMinDurTick(ProjectDoc doc);
         public abstract int GetMaxPosiTick(ProjectDoc doc);
+
+        /// <summary>
+        /// Limits a line of curve values from (x0, y0) to (x1, y1) to the ticks of the part, from its
+        /// start to its end, cutting the line where it crosses them. False when the line lies wholly
+        /// outside the part, where values would have no effect.
+        /// </summary>
+        public bool ClipToPart(ref int x0, ref double y0, ref int x1, ref double y1) =>
+            ClipToSpan(Duration, ref x0, ref y0, ref x1, ref y1);
+
+        /// <summary>Whether a tick of the part lies within it.</summary>
+        public bool ContainsTick(int x) => 0 <= x && x <= Duration;
+
+        internal static bool ClipToSpan(int duration, ref int x0, ref double y0, ref int x1, ref double y1) {
+            int start = 0;
+            int end = duration;
+            if (Math.Max(x0, x1) < start || Math.Min(x0, x1) > end) {
+                return false;
+            }
+            (int ax, double ay, int bx, double by) = (x0, y0, x1, y1);
+            double At(int x) => ax == bx ? ay : ay + (by - ay) * (x - ax) / (bx - ax);
+            if (x0 < start) {
+                (x0, y0) = (start, At(start));
+            } else if (x0 > end) {
+                (x0, y0) = (end, At(end));
+            }
+            if (x1 < start) {
+                (x1, y1) = (start, At(start));
+            } else if (x1 > end) {
+                (x1, y1) = (end, At(end));
+            }
+            return true;
+        }
     }
 
     public sealed record VoicePartDoc(
@@ -347,9 +430,13 @@ namespace OpenUtau.Core.Doc {
             return doc.TimeAxis.BarBeatToTickPos(bar, beat - 1);
         }
 
-        public int GetMinDurTickForNoteEdit(ProjectDoc doc, int noteEnd) {
-            doc.TimeAxis.TickPosToBarBeat(Position + noteEnd - 1, out int bar, out _, out _);
-            return doc.TimeAxis.BarBeatToTickPos(bar + 2, 0) - Position;
+        public NoteDoc? FindNote(Guid noteId) {
+            for (int i = 0; i < Notes.Length; i++) {
+                if (Notes[i].Id == noteId) {
+                    return Notes[i];
+                }
+            }
+            return null;
         }
 
         public CurveDoc? FindCurve(string abbr) {
@@ -361,6 +448,19 @@ namespace OpenUtau.Core.Doc {
             return null;
         }
 
+        public VoicePartDoc WithCurve(CurveDoc curve) {
+            int idx = -1;
+            for (int i = 0; i < Curves.Length; i++) {
+                if (Curves[i].Abbr == curve.Abbr) {
+                    idx = i;
+                    break;
+                }
+            }
+            return idx >= 0
+                ? this with { Curves = Curves.SetItem(idx, curve) }
+                : this with { Curves = Curves.Add(curve) };
+        }
+
         public MaskedCurveDoc? FindMaskedCurve(string abbr) {
             for (int i = 0; i < MaskedCurves.Length; i++) {
                 if (MaskedCurves[i].Abbr == abbr) {
@@ -368,6 +468,23 @@ namespace OpenUtau.Core.Doc {
                 }
             }
             return null;
+        }
+
+        public VoicePartDoc WithMaskedCurve(string abbr, MaskedCurveDoc? curve) {
+            int idx = -1;
+            for (int i = 0; i < MaskedCurves.Length; i++) {
+                if (MaskedCurves[i].Abbr == abbr) {
+                    idx = i;
+                    break;
+                }
+            }
+            if (curve == null || curve.IsEmpty) {
+                return idx >= 0 ? this with { MaskedCurves = MaskedCurves.RemoveAt(idx) } : this;
+            }
+            var normalized = curve.Abbr == abbr ? curve : curve with { Abbr = abbr };
+            return idx >= 0
+                ? this with { MaskedCurves = MaskedCurves.SetItem(idx, normalized) }
+                : this with { MaskedCurves = MaskedCurves.Add(normalized) };
         }
     }
 
@@ -387,7 +504,34 @@ namespace OpenUtau.Core.Doc {
             int FadeOut)
         : PartDoc(Id, Name, Comment, TrackNo, Position, Duration) {
         public override int GetMinDurTick(ProjectDoc doc) => doc.Resolution;
+        public double GetSkipMs(ProjectDoc doc) => doc.TimeAxis.MsBetweenTickPos(Position - Skip, Position);
         public override int GetMaxPosiTick(ProjectDoc doc) => End - doc.Resolution;
+
+        /// <summary>The ticks the part takes at its position, for the length of its file less the trim.</summary>
+        public int GetFileDurationTicks(ProjectDoc doc) {
+            double fileStartMs = doc.TimeAxis.TickPosToMsPos(Position - Skip);
+            int ticks = doc.TimeAxis.MsPosToTickPos(fileStartMs + FileDurationMs) - Trim - Position;
+            return ticks > 0 ? ticks : GetMinDurTick(doc);
+        }
+
+        /// <summary>A new part that plays the whole of an audio file.</summary>
+        public static WavePartDoc FromFile(ProjectDoc doc, string filePath, int trackNo, int position = 0) {
+            var part = new WavePartDoc(
+                Id: Guid.NewGuid(),
+                Name: System.IO.Path.GetFileName(filePath),
+                Comment: string.Empty,
+                TrackNo: trackNo,
+                Position: position,
+                Duration: 0,
+                FilePath: filePath,
+                RelativePath: string.Empty,
+                FileDurationMs: Format.Wave.GetDurationMs(filePath),
+                Skip: 0,
+                Trim: 0,
+                FadeIn: 0,
+                FadeOut: 0);
+            return part with { Duration = part.GetFileDurationTicks(doc) };
+        }
     }
 
     // --- Notes, Expressions & Curves ---
@@ -435,6 +579,61 @@ namespace OpenUtau.Core.Doc {
         string? Flag,
         ImmutableArray<string> Options,
         bool SkipOutputIfDefault) {
+        /// <summary>The resampler flags of the given expressions, from each expression's value.</summary>
+        public static Tuple<string, int?, string>[] BuildResamplerFlags(
+                IEnumerable<ExpressionDescriptorDoc> expressions, Func<string, float> getValue) {
+            var flags = new List<Tuple<string, int?, string>>();
+            foreach (var descriptor in expressions) {
+                if (descriptor.Type == UExpressionType.Numerical) {
+                    if (!string.IsNullOrEmpty(descriptor.Flag)) {
+                        int value = (int)getValue(descriptor.Abbr);
+                        if (descriptor.SkipOutputIfDefault && value == (int)descriptor.DefaultValue) {
+                            continue;
+                        }
+                        flags.Add(Tuple.Create<string, int?, string>(descriptor.Flag, value, descriptor.Abbr));
+                    }
+                } else if (descriptor.Type == UExpressionType.Options) {
+                    if (descriptor.IsFlag && !descriptor.Options.IsDefault) {
+                        int value = (int)getValue(descriptor.Abbr);
+                        if (value >= 0 && value < descriptor.Options.Length) {
+                            flags.Add(Tuple.Create<string, int?, string>(descriptor.Options[value], null, descriptor.Abbr));
+                        }
+                    }
+                }
+            }
+            return flags.ToArray();
+        }
+
+        public static ExpressionDescriptorDoc CreateCurve(string name, string abbr, float min, float max, float defaultValue) =>
+            new ExpressionDescriptorDoc(
+                Name: name,
+                Abbr: abbr,
+                Type: UExpressionType.Curve,
+                Min: min,
+                Max: max,
+                DefaultValue: defaultValue,
+                CustomDefaultValue: defaultValue,
+                IsFlag: false,
+                Flag: string.Empty,
+                Options: ImmutableArray<string>.Empty,
+                SkipOutputIfDefault: false);
+
+        public static ExpressionDescriptorDoc CreateNumerical(string name, string abbr, float min, float max, float defaultValue, string flag = "") {
+            float clampedDefault = Math.Clamp(defaultValue, min, max);
+            return new ExpressionDescriptorDoc(
+                Name: name,
+                Abbr: abbr.ToLower(),
+                Type: UExpressionType.Numerical,
+                Min: min,
+                Max: max,
+                DefaultValue: clampedDefault,
+                CustomDefaultValue: clampedDefault,
+                IsFlag: !string.IsNullOrEmpty(flag),
+                Flag: flag,
+                Options: ImmutableArray<string>.Empty,
+                SkipOutputIfDefault: false);
+        }
+
         public override string ToString() => $"{Abbr.ToUpper()}: {Name}";
     }
 
@@ -451,7 +650,17 @@ namespace OpenUtau.Core.Doc {
         string? Type,
         ImmutableDictionary<string, string> Parameters,
         float X,
-        float Y);
+        float Y) {
+        public string? GetString(string key) =>
+            Parameters != null && Parameters.TryGetValue(key, out var value) ? value : null;
+
+        public bool TryGetFloat(string key, out float value) {
+            value = 0;
+            return Parameters != null
+                && Parameters.TryGetValue(key, out var text)
+                && float.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value);
+        }
+    }
 
     public readonly record struct GraphLinkDoc(
         int From,
@@ -468,7 +677,10 @@ namespace OpenUtau.Core.Doc {
         float? PreutterDelta,
         float? OverlapDelta,
         float? AttackTimeDelta,
-        float? ReleaseTimeDelta);
+        float? ReleaseTimeDelta) {
+        public bool IsEmpty => string.IsNullOrWhiteSpace(Phoneme) && !Offset.HasValue
+            && !PreutterDelta.HasValue && !OverlapDelta.HasValue && !AttackTimeDelta.HasValue && !ReleaseTimeDelta.HasValue;
+    }
 
     public readonly record struct PitchPointDoc(float X, float Y, PitchPointShape Shape);
 
@@ -606,6 +818,9 @@ namespace OpenUtau.Core.Doc {
         }
 
         public int Sample(int x, float defaultValue) {
+            if (Xs.IsDefaultOrEmpty) {
+                return (int)defaultValue;
+            }
             int idx = Xs.BinarySearch(x);
             if (idx >= 0) {
                 return Ys[idx];
@@ -615,6 +830,248 @@ namespace OpenUtau.Core.Doc {
                 return (int)Math.Round(MusicMath.Linear(Xs[idx - 1], Xs[idx], Ys[idx - 1], Ys[idx], x));
             }
             return (int)defaultValue;
+        }
+
+        public static CurveDoc WithSegment(
+                string abbr, CurveDoc? existing, int x, int y, int lastX, int lastY,
+                float defaultValue, float min, float max, bool clamp = true) {
+            var xs = existing != null && !existing.Xs.IsDefault ? existing.Xs.ToList() : new List<int>();
+            var ys = existing != null && !existing.Ys.IsDefault ? existing.Ys.ToList() : new List<int>();
+            if (clamp) {
+                y = (int)Math.Clamp(y, min, max);
+                lastY = (int)Math.Clamp(lastY, min, max);
+            }
+            ApplySegment(xs, ys, x, y, lastX, lastY, (int)defaultValue);
+            return new CurveDoc(
+                abbr,
+                xs.ToImmutableArray(),
+                ys.ToImmutableArray(),
+                existing?.RealXs ?? default,
+                existing?.RealYs ?? default);
+        }
+
+        public static CurveDoc WithSegments(
+                string abbr, CurveDoc? existing, IEnumerable<(int x, int y, int lastX, int lastY)> segments,
+                float defaultValue, float min, float max, bool clamp = true) {
+            var xs = existing != null && !existing.Xs.IsDefault ? existing.Xs.ToList() : new List<int>();
+            var ys = existing != null && !existing.Ys.IsDefault ? existing.Ys.ToList() : new List<int>();
+            int def = (int)defaultValue;
+            foreach (var (x, y, lastX, lastY) in segments) {
+                int y1 = clamp ? (int)Math.Clamp(y, min, max) : y;
+                int lastY1 = clamp ? (int)Math.Clamp(lastY, min, max) : lastY;
+                ApplySegment(xs, ys, x, y1, lastX, lastY1, def);
+            }
+            return new CurveDoc(
+                abbr,
+                xs.ToImmutableArray(),
+                ys.ToImmutableArray(),
+                existing?.RealXs ?? default,
+                existing?.RealYs ?? default);
+        }
+
+        public static CurveDoc WithPaste(
+                string abbr, CurveDoc? existing, IReadOnlyList<int> pasteXsIn, IReadOnlyList<int> pasteYsIn,
+                float defaultValue, float min, float max) {
+            if (pasteXsIn.Count == 0) {
+                return existing ?? new CurveDoc(abbr, ImmutableArray<int>.Empty, ImmutableArray<int>.Empty);
+            }
+            var xs = existing != null && !existing.Xs.IsDefault ? existing.Xs.ToList() : new List<int>();
+            var ys = existing != null && !existing.Ys.IsDefault ? existing.Ys.ToList() : new List<int>();
+            int def = (int)defaultValue;
+            var pasteXs = new List<int>(pasteXsIn.Count + 2);
+            var pasteYs = new List<int>(pasteYsIn.Count + 2);
+            int firstX = pasteXsIn[0] - Interval;
+            pasteXs.Add(firstX);
+            pasteYs.Add((int)Math.Clamp(SampleList(xs, ys, firstX, def), min, max));
+            for (int i = 0; i < pasteXsIn.Count; i++) {
+                pasteXs.Add(pasteXsIn[i]);
+                pasteYs.Add((int)Math.Clamp(pasteYsIn[i], min, max));
+            }
+            int lastX = pasteXsIn[pasteXsIn.Count - 1] + Interval;
+            pasteXs.Add(lastX);
+            pasteYs.Add((int)Math.Clamp(SampleList(xs, ys, lastX, def), min, max));
+
+            ApplySegment(xs, ys, pasteXs[0], pasteYs[0], pasteXs[0], pasteYs[0], def);
+            ApplySegment(xs, ys, pasteXs[^1], pasteYs[^1], pasteXs[^1], pasteYs[^1], def);
+            for (int i = 0; i < pasteXs.Count - 1; i++) {
+                ApplySegment(xs, ys, pasteXs[i + 1], pasteYs[i + 1], pasteXs[i], pasteYs[i], def);
+            }
+            return new CurveDoc(
+                abbr,
+                xs.ToImmutableArray(),
+                ys.ToImmutableArray(),
+                existing?.RealXs ?? default,
+                existing?.RealYs ?? default);
+        }
+
+        public (int[] Xs, int[] Ys) SimplifyToArrays(float min, float max) {
+            if (Xs.IsDefaultOrEmpty) {
+                return (Array.Empty<int>(), Array.Empty<int>());
+            }
+            return SimplifyToArrays(Xs, Ys, min, max);
+        }
+
+        public static (int[] Xs, int[] Ys) SimplifyToArrays(IReadOnlyList<int> xs, IReadOnlyList<int> ys, float min, float max) {
+            if (xs.Count < 3) {
+                return (xs.ToArray(), ys.ToArray());
+            }
+            int first = 0;
+            int last = xs.Count - 1;
+            var toKeep = new List<int> { first, last };
+            double tolerance = Math.Min(5, (max - min) * 0.005);
+            SimplifyRange(xs, ys, first, last, tolerance, toKeep);
+            toKeep.Sort();
+            var newXs = new int[toKeep.Count];
+            var newYs = new int[toKeep.Count];
+            for (int i = 0; i < toKeep.Count; i++) {
+                int idx = toKeep[i];
+                newXs[i] = xs[idx];
+                newYs[i] = ys[idx];
+            }
+            return (newXs, newYs);
+        }
+
+        public static (int[] xs, int[] ys) ReplaceRange(
+                IReadOnlyList<int> xs,
+                IReadOnlyList<int> ys,
+                int clearMinX,
+                int clearMaxX,
+                IEnumerable<(int x, int y)> points,
+                ExpressionDescriptorDoc descriptor) =>
+            ReplaceRange(xs, ys, clearMinX, clearMaxX, points, descriptor.DefaultValue, descriptor.Min, descriptor.Max);
+
+        public static (int[] xs, int[] ys) ReplaceRange(
+                IReadOnlyList<int> xs,
+                IReadOnlyList<int> ys,
+                int clearMinX,
+                int clearMaxX,
+                IEnumerable<(int x, int y)> points,
+                float defaultValue,
+                float min,
+                float max) {
+            var baseXs = xs as List<int> ?? xs.ToList();
+            var baseYs = ys as List<int> ?? ys.ToList();
+            int def = (int)defaultValue;
+            var newXs = new List<int>(xs.Count);
+            var newYs = new List<int>(ys.Count);
+            int leftIdx = -1;
+            int rightIdx = xs.Count;
+            for (int i = 0; i < xs.Count; i++) {
+                if (clearMinX <= xs[i] && xs[i] <= clearMaxX) {
+                    continue;
+                }
+                if (xs[i] < clearMinX) {
+                    leftIdx = i;
+                } else if (rightIdx == xs.Count) {
+                    rightIdx = i;
+                }
+                newXs.Add(xs[i]);
+                newYs.Add(ys[i]);
+            }
+
+            // A side without points still gets an anchor, so the edited points always
+            // return to the default value there (as UCurve.Set does).
+            var anchors = new List<int>();
+            int leftAnchor = clearMinX - Interval;
+            if (leftIdx < 0 || xs[leftIdx] < leftAnchor) {
+                if (leftIdx >= 0 && leftIdx == xs.Count - 1) {
+                    // The curve is at its default value after its last point. Keep it flat.
+                    anchors.Add(xs[leftIdx] + 1);
+                }
+                anchors.Add(leftAnchor);
+            }
+            int rightAnchor = clearMaxX + Interval;
+            if (rightIdx == xs.Count || rightAnchor < xs[rightIdx]) {
+                anchors.Add(rightAnchor);
+                if (rightIdx == 0 && xs.Count > 0) {
+                    // The curve is at its default value before its first point. Keep it flat.
+                    anchors.Add(xs[rightIdx] - 1);
+                }
+            }
+
+            foreach (int x in anchors) {
+                InsertList(newXs, newYs, x, SampleList(baseXs, baseYs, x, def));
+            }
+            foreach (var (x, y) in points) {
+                InsertList(newXs, newYs, x, (int)Math.Clamp(y, min, max));
+            }
+            return (newXs.ToArray(), newYs.ToArray());
+        }
+
+        private static int SampleList(List<int> xs, List<int> ys, int x, int defaultValue) {
+            int idx = xs.BinarySearch(x);
+            if (idx >= 0) {
+                return ys[idx];
+            }
+            idx = ~idx;
+            if (idx > 0 && idx < xs.Count) {
+                return (int)Math.Round(MusicMath.Linear(xs[idx - 1], xs[idx], ys[idx - 1], ys[idx], x));
+            }
+            return defaultValue;
+        }
+
+        private static void InsertList(List<int> xs, List<int> ys, int x, int y) {
+            int idx = xs.BinarySearch(x);
+            if (idx >= 0) {
+                ys[idx] = y;
+                return;
+            }
+            idx = ~idx;
+            xs.Insert(idx, x);
+            ys.Insert(idx, y);
+        }
+
+        private static void DeleteBetweenExclusive(List<int> xs, List<int> ys, int x1, int x2) {
+            int li = xs.BinarySearch(x1);
+            li = li >= 0 ? li + 1 : ~li;
+            int ri = xs.BinarySearch(x2);
+            ri = ri >= 0 ? ri - 1 : ~ri - 1;
+            if (ri >= li) {
+                xs.RemoveRange(li, ri - li + 1);
+                ys.RemoveRange(li, ri - li + 1);
+            }
+        }
+
+        public static void ApplySegment(List<int> xs, List<int> ys, int x, int y, int lastX, int lastY, int defaultValue) {
+            x = (int)Math.Round((float)x / Interval) * Interval;
+            lastX = (int)Math.Round((float)lastX / Interval) * Interval;
+            if (x == lastX) {
+                int leftY = SampleList(xs, ys, x - Interval, defaultValue);
+                int rightY = SampleList(xs, ys, x + Interval, defaultValue);
+                InsertList(xs, ys, x - Interval, leftY);
+                InsertList(xs, ys, x, y);
+                InsertList(xs, ys, x + Interval, rightY);
+            } else if (x < lastX) {
+                int leftY = SampleList(xs, ys, x - Interval, defaultValue);
+                DeleteBetweenExclusive(xs, ys, x, lastX);
+                InsertList(xs, ys, x - Interval, leftY);
+                InsertList(xs, ys, x, y);
+            } else {
+                int rightY = SampleList(xs, ys, x + Interval, defaultValue);
+                DeleteBetweenExclusive(xs, ys, lastX, x);
+                InsertList(xs, ys, x, y);
+                InsertList(xs, ys, x + Interval, rightY);
+            }
+        }
+
+        private static void SimplifyRange(
+                IReadOnlyList<int> xs, IReadOnlyList<int> ys, int first, int last, double tolerance, List<int> toKeep) {
+            double maxHeight = 0;
+            int maxHeightIdx = 0;
+            for (int index = first; index < last; index++) {
+                double area = 0.5 * Math.Abs(xs[last] * (ys[index] - ys[first]) + xs[index] * (ys[first] - ys[last]) + xs[first] * (ys[last] - ys[index]));
+                double bottom = Math.Sqrt(Math.Pow(xs[last] - xs[index], 2) + Math.Pow(ys[last] - ys[index], 2));
+                double height = area / bottom * 2;
+                if (height > maxHeight) {
+                    maxHeight = height;
+                    maxHeightIdx = index;
+                }
+            }
+            if (maxHeight > tolerance && maxHeightIdx != 0) {
+                toKeep.Add(maxHeightIdx);
+                SimplifyRange(xs, ys, first, maxHeightIdx, tolerance, toKeep);
+                SimplifyRange(xs, ys, maxHeightIdx, last, tolerance, toKeep);
+            }
         }
     }
 
@@ -656,6 +1113,118 @@ namespace OpenUtau.Core.Doc {
                 ? run.Ys[i]
                 : (float)(run.Ys[i] + (pos - i) * (run.Ys[i + 1] - run.Ys[i]));
             return true;
+        }
+
+        public static int Snap(double tick) => (int)Math.Round(tick / CurveDoc.Interval) * CurveDoc.Interval;
+
+        public static MaskedCurveDoc WithLine(string abbr, MaskedCurveDoc? existing, int x0, float y0, int x1, float y1) {
+            x0 = Snap(x0);
+            x1 = Snap(x1);
+            if (x1 < x0) {
+                (x0, y0, x1, y1) = (x1, y1, x0, y0);
+            }
+            var steps = ToSteps(existing);
+            for (int x = x0; x <= x1; x += CurveDoc.Interval) {
+                steps[x] = x1 == x0 ? y1 : y0 + (y1 - y0) * (x - x0) / (float)(x1 - x0);
+            }
+            return FromSteps(abbr, steps);
+        }
+
+        public static MaskedCurveDoc WithValues(string abbr, MaskedCurveDoc? existing, IEnumerable<(int x, float y)> values) {
+            var steps = ToSteps(existing);
+            foreach (var (x, y) in values) {
+                steps[Snap(x)] = y;
+            }
+            return FromSteps(abbr, steps);
+        }
+
+        public static MaskedCurveDoc WithCleared(string abbr, MaskedCurveDoc? existing, int x0, int x1) {
+            if (existing == null || existing.IsEmpty) {
+                return new MaskedCurveDoc(abbr, ImmutableArray<MaskedRunDoc>.Empty);
+            }
+            var steps = ToSteps(existing);
+            RemoveRange(steps, x0, x1);
+            return FromSteps(abbr, steps);
+        }
+
+        public static MaskedCurveDoc WithClearedAndValues(
+            string abbr,
+            MaskedCurveDoc? existing,
+            IEnumerable<(int from, int to)> cleared,
+            IEnumerable<(int x, float y)> values) {
+            var steps = ToSteps(existing);
+            foreach (var (from, to) in cleared) {
+                RemoveRange(steps, from, to);
+            }
+            foreach (var (x, y) in values) {
+                steps[Snap(x)] = y;
+            }
+            return FromSteps(abbr, steps);
+        }
+
+        private static SortedDictionary<int, float> ToSteps(MaskedCurveDoc? existing) {
+            var steps = new SortedDictionary<int, float>();
+            if (existing == null || existing.Runs.IsDefaultOrEmpty) {
+                return steps;
+            }
+            for (int r = 0; r < existing.Runs.Length; r++) {
+                var run = existing.Runs[r];
+                if (run.Ys.IsDefaultOrEmpty) {
+                    continue;
+                }
+                for (int i = 0; i < run.Ys.Length; i++) {
+                    steps[run.X + i * CurveDoc.Interval] = run.Ys[i];
+                }
+            }
+            return steps;
+        }
+
+        private static void RemoveRange(SortedDictionary<int, float> steps, int x0, int x1) {
+            x0 = Snap(x0);
+            x1 = Snap(x1);
+            if (x1 < x0) {
+                (x0, x1) = (x1, x0);
+            }
+            if (steps.Count == 0) {
+                return;
+            }
+            var toRemove = new List<int>();
+            foreach (var x in steps.Keys) {
+                if (x > x1) {
+                    break;
+                }
+                if (x >= x0) {
+                    toRemove.Add(x);
+                }
+            }
+            for (int i = 0; i < toRemove.Count; i++) {
+                steps.Remove(toRemove[i]);
+            }
+        }
+
+        private static MaskedCurveDoc FromSteps(string abbr, SortedDictionary<int, float> steps) {
+            if (steps.Count == 0) {
+                return new MaskedCurveDoc(abbr, ImmutableArray<MaskedRunDoc>.Empty);
+            }
+            var runs = ImmutableArray.CreateBuilder<MaskedRunDoc>();
+            int runStart = 0;
+            bool hasRun = false;
+            var values = ImmutableArray.CreateBuilder<float>();
+            foreach (var (x, y) in steps) {
+                if (!hasRun || x != runStart + values.Count * CurveDoc.Interval) {
+                    if (hasRun) {
+                        runs.Add(new MaskedRunDoc(runStart, values.ToImmutable()));
+                        values.Clear();
+                    }
+                    runStart = x;
+                    hasRun = true;
+                }
+                values.Add(y);
+            }
+            if (hasRun) {
+                runs.Add(new MaskedRunDoc(runStart, values.ToImmutable()));
+            }
+            return new MaskedCurveDoc(abbr, runs.ToImmutable());
         }
     }
 }

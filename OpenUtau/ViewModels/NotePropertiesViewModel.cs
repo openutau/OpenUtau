@@ -120,7 +120,7 @@ namespace OpenUtau.App.ViewModels {
                             SetNoteParams("PortamentoPreset", portamentoPreset);
                             PanelControlPressed = false;
                             DocManager.Inst.EndUndoGroup();
-                            RefreshFromSelection();
+                            RefreshFromSelection(keepPresets: true);
                         }
                     });
             SubscribeExtensions.Subscribe(this.WhenAnyValue(vm => vm.ApplyVibratoPreset)
@@ -138,7 +138,7 @@ namespace OpenUtau.App.ViewModels {
                             SetNoteParams("VibratoVolLink", Math.Max(0, Math.Min(100, vibratoPreset.VibratoVolLink)));
                             PanelControlPressed = false;
                             DocManager.Inst.EndUndoGroup();
-                            RefreshFromSelection();
+                            RefreshFromSelection(keepPresets: true);
                         }
                     });
             SubscribeExtensions.Subscribe(this.WhenAnyValue(vm => vm.PitchCurveShape)
@@ -178,10 +178,12 @@ namespace OpenUtau.App.ViewModels {
         }
 
         // note -> panel
-        private void OnSelectNotes() {
+        private void OnSelectNotes(bool keepPresets = false) {
             this.RaisePropertyChanged(nameof(Title));
-            ApplyPortamentoPreset = null;
-            ApplyVibratoPreset = null;
+            if (!keepPresets) {
+                ApplyPortamentoPreset = null;
+                ApplyVibratoPreset = null;
+            }
             PitchCurveShape = -1;
 
             var selected = ResolveSelectedNotes();
@@ -240,20 +242,6 @@ namespace OpenUtau.App.ViewModels {
             AttachExpressions(selected);
         }
 
-        private static IRenderer? ResolveTrackRenderer(TrackDoc trackDoc) {
-            var singer = !string.IsNullOrEmpty(trackDoc.SingerId)
-                ? SingerManager.Inst.GetSinger(trackDoc.SingerId)
-                : null;
-            if (singer == null || !singer.Found || !singer.Loaded) {
-                return Preferences.Default.PlaySineWhenNoSinger ? SineRenderer.Instance : null;
-            }
-            string? name = trackDoc.RendererSettings.Renderer;
-            if (string.IsNullOrEmpty(name)) {
-                name = Renderers.GetDefaultRenderer(singer.SingerType);
-            }
-            return Renderers.GetOrCreate(name);
-        }
-
         public void LoadPart(Guid? partId) {
             Expressions.Clear();
             var doc = DocManager.Inst.ProjectDoc;
@@ -263,7 +251,7 @@ namespace OpenUtau.App.ViewModels {
                     return;
                 }
                 PartId = id;
-                var renderer = ResolveTrackRenderer(trackDoc);
+                var renderer = Renderers.ResolveRenderer(trackDoc);
                 if (renderer != null) {
                     var singer = !string.IsNullOrEmpty(trackDoc.SingerId)
                         ? SingerManager.Inst.GetSinger(trackDoc.SingerId)
@@ -276,8 +264,7 @@ namespace OpenUtau.App.ViewModels {
                         if (!seenAbbrs.Add(descDoc.Abbr)) {
                             return;
                         }
-                        var uDesc = MutableProjectBridge.ToMutable(descDoc);
-                        if (!renderer.SupportsExpression(uDesc)) {
+                        if (!renderer.SupportsExpression(descDoc)) {
                             return;
                         }
                         if (descDoc.Type is UExpressionType.Numerical or UExpressionType.Options) {
@@ -487,8 +474,6 @@ namespace OpenUtau.App.ViewModels {
                         VibratoVolLink = note.Vibrato.VolLink;
                         this.RaisePropertyChanged(nameof(VibratoVolLink));
                     }
-                } else if (cmd is ChangeNotePhonemizerCommand) {
-                    PhonemizerOverride = note.PhonemizerOverride ?? "";
                 }
             } else if (cmd is ExpCommand) {
                 if (cmd is PitchExpCommand) {
@@ -510,10 +495,13 @@ namespace OpenUtau.App.ViewModels {
         }
         #endregion
 
-        private void RefreshFromSelection() {
+        /// <param name="keepPresets">
+        /// Leave the picked presets picked: they were just applied, and Remove works on the picked one.
+        /// </param>
+        private void RefreshFromSelection(bool keepPresets = false) {
             NoteLoading = true;
             try {
-                OnSelectNotes();
+                OnSelectNotes(keepPresets);
             } finally {
                 NoteLoading = false;
             }
@@ -829,6 +817,7 @@ namespace OpenUtau.App.ViewModels {
             }
             NotePresets.Default.PortamentoPresets.Remove(appliedPortamentoPreset);
             NotePresets.Save();
+            ApplyPortamentoPreset = null;
             PortamentoPresets = new ObservableCollection<NotePresets.PortamentoPreset>(NotePresets.Default.PortamentoPresets);
         }
         public void SaveVibratoPreset(string name) {
@@ -845,6 +834,7 @@ namespace OpenUtau.App.ViewModels {
             }
             NotePresets.Default.VibratoPresets.Remove(appliedVibratoPreset);
             NotePresets.Save();
+            ApplyVibratoPreset = null;
             VibratoPresets = new ObservableCollection<NotePresets.VibratoPreset>(NotePresets.Default.VibratoPresets);
         }
     }

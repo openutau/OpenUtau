@@ -16,23 +16,27 @@ namespace OpenUtau.Core {
     }
 
     public class AddTrackCommand : TrackCommand {
-        public AddTrackCommand(UProject project, UTrack track) {
-            this.project = project;
-            this.track = track;
-            TrackId = track.Id;
+        private TrackDoc trackDocInput;
+        private readonly int insertAtOverride = -1;
+
+        public AddTrackCommand(TrackDoc trackDoc, int insertAt = -1) {
+            trackDocInput = trackDoc;
+            insertAtOverride = insertAt;
+            TrackId = trackDoc.Id;
         }
         public override string ToString() => "Add track";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            if (doc.Tracks.Any(t => t.Id == track!.Id)) {
-                track!.Id = Guid.NewGuid();
+            var td = trackDocInput;
+            if (td.Id == Guid.Empty || doc.Tracks.Any(t => t.Id == td.Id)) {
+                td = td with { Id = Guid.NewGuid() };
             }
-            TrackId = track!.Id;
-            MutableProjectBridge.RegisterTrackInstance(project!, track);
-            int insertAt = track.TrackNo >= 0 && track.TrackNo < doc.Tracks.Length
-                ? track.TrackNo
+            trackDocInput = td;
+            TrackId = td.Id;
+            int targetIndex = insertAtOverride >= 0 ? insertAtOverride : td.TrackNo;
+            int insertAt = targetIndex >= 0 && targetIndex < doc.Tracks.Length
+                ? targetIndex
                 : doc.Tracks.Length;
-            var trackDoc = MutableProjectBridge.FromMutable(track, insertAt);
-            return ProjectDocReducers.InsertTrack(doc, trackDoc, insertAt);
+            return ProjectDocReducers.InsertTrack(doc, td with { TrackNo = insertAt }, insertAt);
         }
     }
 
@@ -149,10 +153,6 @@ namespace OpenUtau.Core {
         }
         public override string ToString() => "Change singer";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            if (project != null) {
-                MutableProjectBridge.RegisterSingerInstance(project, track?.Singer);
-                MutableProjectBridge.RegisterSingerInstance(project, newSinger);
-            }
             string? singerId = newSinger?.Id;
             return ProjectDocReducers.UpdateTrack(doc, TrackId, t => t.SingerId == singerId ? t : t with { SingerId = singerId });
         }
@@ -174,10 +174,6 @@ namespace OpenUtau.Core {
         }
         public override string ToString() => "Change phonemizer";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            if (project != null) {
-                MutableProjectBridge.RegisterPhonemizerInstance(project, TrackId, track?.Phonemizer);
-                MutableProjectBridge.RegisterPhonemizerInstance(project, TrackId, newPhonemizer);
-            }
             return ProjectDocReducers.UpdateTrack(doc, TrackId,
                 t => t.PhonemizerName == newPhonemizerId ? t : t with { PhonemizerName = newPhonemizerId });
         }
@@ -199,5 +195,66 @@ namespace OpenUtau.Core {
         public override ProjectDoc Reduce(ProjectDoc doc) =>
             ProjectDocReducers.UpdateTrack(doc, TrackId,
                 t => t.RendererSettings.Equals(NewSettings) ? t : t with { RendererSettings = NewSettings });
+    }
+
+    /// <summary>
+    /// A mixer edit. It is undone like any other edit, but phonemes and phrases don't depend on it,
+    /// so it skips validation; a fader drag runs one per pointer move.
+    /// </summary>
+    public abstract class TrackMixCommand : TrackCommand {
+        public override bool SkipsValidation => true;
+    }
+
+    public class SetTrackVolumeCommand : TrackMixCommand {
+        public double Volume { get; }
+        public SetTrackVolumeCommand(Guid trackId, double volume) {
+            TrackId = trackId;
+            Volume = volume;
+        }
+        public override string ToString() => "Change track volume";
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.UpdateTrack(doc, TrackId, t => t.Volume == Volume ? t : t with { Volume = Volume });
+        // A drag's steps collapse into its last, so undo republishes one command.
+        public override bool CanMerge(IList<UCommand> commands) =>
+            commands.All(c => c is SetTrackVolumeCommand v && v.TrackId == TrackId);
+        public override UCommand Merge(IList<UCommand> commands) => commands.Last();
+    }
+
+    public class SetTrackPanCommand : TrackMixCommand {
+        public double Pan { get; }
+        public SetTrackPanCommand(Guid trackId, double pan) {
+            TrackId = trackId;
+            Pan = pan;
+        }
+        public override string ToString() => "Change track pan";
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.UpdateTrack(doc, TrackId, t => t.Pan == Pan ? t : t with { Pan = Pan });
+        public override bool CanMerge(IList<UCommand> commands) =>
+            commands.All(c => c is SetTrackPanCommand p && p.TrackId == TrackId);
+        public override UCommand Merge(IList<UCommand> commands) => commands.Last();
+    }
+
+    /// <summary>Mutes, unmutes, solos or unsolos any number of tracks at once.</summary>
+    public class SetTracksMuteSoloCommand : TrackMixCommand {
+        readonly IReadOnlyDictionary<Guid, bool>? mutes;
+        readonly IReadOnlyDictionary<Guid, bool>? solos;
+        public SetTracksMuteSoloCommand(IReadOnlyDictionary<Guid, bool>? mutes, IReadOnlyDictionary<Guid, bool>? solos) {
+            this.mutes = mutes;
+            this.solos = solos;
+            TrackId = mutes?.Keys.FirstOrDefault() ?? solos?.Keys.FirstOrDefault() ?? Guid.Empty;
+        }
+        public override string ToString() => solos != null ? "Solo tracks" : "Mute tracks";
+        public override ProjectDoc Reduce(ProjectDoc doc) => ProjectDocReducers.SetTracksMuteSolo(doc, mutes, solos);
+    }
+
+    public class SetTrackMixFxCommand : TrackMixCommand {
+        public MixFxDoc? MixFx { get; }
+        public SetTrackMixFxCommand(Guid trackId, MixFxDoc? mixFx) {
+            TrackId = trackId;
+            MixFx = mixFx;
+        }
+        public override string ToString() => "Change track effects";
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.UpdateTrack(doc, TrackId, t => Equals(t.MixFx, MixFx) ? t : t with { MixFx = MixFx });
     }
 }

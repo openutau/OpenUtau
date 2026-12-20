@@ -13,8 +13,6 @@ using OpenUtau.Core.WorkGraph;
 
 namespace OpenUtau.App.ViewModels {
     public struct NoteHitInfo {
-        public UNote note;
-        public UPhoneme phoneme;
         public Guid NoteId;
         public NoteDoc? NoteDoc;
         public PhonemeDoc? PhonemeDoc;
@@ -25,7 +23,6 @@ namespace OpenUtau.App.ViewModels {
     }
 
     public struct PitchPointHitInfo {
-        public UNote Note;
         public Guid NoteId;
         public NoteDoc? NoteDoc;
         public int Index;
@@ -35,7 +32,6 @@ namespace OpenUtau.App.ViewModels {
     }
 
     public struct VibratoHitInfo {
-        public UNote note;
         public Guid NoteId;
         public NoteDoc? NoteDoc;
         public bool hit;
@@ -51,7 +47,6 @@ namespace OpenUtau.App.ViewModels {
     }
 
     public struct PhonemeHitInfo {
-        public UPhoneme phoneme;
         public PhonemeDoc? PhonemeDoc;
         public bool hit;
         public bool hitPosition;
@@ -63,7 +58,6 @@ namespace OpenUtau.App.ViewModels {
     }
 
     public struct AliasHitInfo {
-        public UPhoneme phoneme;
         public PhonemeDoc? PhonemeDoc;
         public bool hit;
         public Point point;
@@ -84,30 +78,6 @@ namespace OpenUtau.App.ViewModels {
             }
             partDoc = null!;
             return false;
-        }
-
-        private UNote ResolveMutableNote(Guid noteId) {
-            var part = viewModel.Part;
-            if (part != null) {
-                foreach (var n in part.notes) {
-                    if (n.Id == noteId) {
-                        return n;
-                    }
-                }
-            }
-            return null!;
-        }
-
-        private UPhoneme ResolveMutablePhoneme(Guid noteId, int phonemeIndex) {
-            var part = viewModel.Part;
-            if (part != null) {
-                foreach (var p in part.phonemes) {
-                    if (p.Parent != null && p.Parent.Id == noteId && p.index == phonemeIndex) {
-                        return p;
-                    }
-                }
-            }
-            return null!;
         }
 
         private static PartNoteLayout? GetLayout(ProjectDoc doc, VoicePartDoc partDoc) {
@@ -132,7 +102,6 @@ namespace OpenUtau.App.ViewModels {
                 if (tone > note.AdjustedTone + 0.5 || tone < note.AdjustedTone - 0.5) {
                     continue;
                 }
-                result.note = ResolveMutableNote(note.Id);
                 result.hitBody = true;
                 double x1 = viewModel.TickToneToPoint(note.Position, note.AdjustedTone).X;
                 double x2 = viewModel.TickToneToPoint(note.End, tone).X;
@@ -141,9 +110,6 @@ namespace OpenUtau.App.ViewModels {
                 result.hitResizeAreaFromStart = hitLeftResizeArea && !hitRightResizeArea; // prefer resizing from end
                 result.hitResizeArea = hitLeftResizeArea || hitRightResizeArea; // hit either of the areas
                 break;
-            }
-            if (result.hitX && result.note == null && result.NoteId != Guid.Empty) {
-                result.note = ResolveMutableNote(result.NoteId);
             }
             return result;
         }
@@ -154,7 +120,7 @@ namespace OpenUtau.App.ViewModels {
         /// takes the click, as when one of its notes, pitch points or vibrato handles is there; pitch
         /// points can lie before the open part's start.
         /// </summary>
-        public UVoicePart? HitTestOtherPartNote(Point point, bool pitchPointTool) {
+        public Guid? HitTestOtherPartNote(Point point, bool pitchPointTool) {
             if (!TryGetOpenPart(out var doc, out var partDoc)
                 || HitTestNote(point).hitBody
                 || HitTestPitchPoint(point, pitchPointTool).NoteId != Guid.Empty
@@ -163,7 +129,7 @@ namespace OpenUtau.App.ViewModels {
             }
             int tick = viewModel.PointToTick(point) + partDoc.Position;
             double tone = viewModel.PointToToneDouble(point);
-            var hitId = OtherPartAt(doc, partDoc, tick, other => {
+            return OtherPartAt(doc, partDoc, tick, other => {
                 for (int i = 0; i < other.Notes.Length; i++) {
                     var note = other.Notes[i];
                     if (other.Position + note.Position <= tick && tick <= other.Position + note.End &&
@@ -173,20 +139,17 @@ namespace OpenUtau.App.ViewModels {
                 }
                 return false;
             });
-            return hitId is Guid id
-                ? DocManager.Inst.Project.parts.FirstOrDefault(p => p.Id == id) as UVoicePart
-                : null;
         }
 
         /// <summary>As <see cref="HitTestOtherPartNote"/>, for a click on the phonemes at the point.</summary>
-        public UVoicePart? HitTestOtherPartPhoneme(Point point) {
+        public Guid? HitTestOtherPartPhoneme(Point point) {
             if (!TryGetOpenPart(out var doc, out var partDoc)
                 || !viewModel.ShowPhoneme
                 || HitTestPhoneme(point).hit) {
                 return null;
             }
             int tick = viewModel.PointToTick(point) + partDoc.Position;
-            var hitId = OtherPartAt(doc, partDoc, tick, other => {
+            return OtherPartAt(doc, partDoc, tick, other => {
                 if (!AppSession.Current.WorkGraph.TryGetLivePhonemes(other.Id, out var live) || live == null) {
                     return false;
                 }
@@ -198,9 +161,6 @@ namespace OpenUtau.App.ViewModels {
                 }
                 return false;
             });
-            return hitId is Guid id
-                ? DocManager.Inst.Project.parts.FirstOrDefault(p => p.Id == id) as UVoicePart
-                : null;
         }
 
         private static Guid? OtherPartAt(ProjectDoc doc, VoicePartDoc openPart, int tick, Func<VoicePartDoc, bool> hits) {
@@ -244,8 +204,6 @@ namespace OpenUtau.App.ViewModels {
                     ? partDoc.Notes[entry.Index]
                     : null;
                 return new NoteHitInfo {
-                    note = ResolveMutableNote(phoneme.NoteId),
-                    phoneme = ResolveMutablePhoneme(phoneme.NoteId, phoneme.PhonemeIndex),
                     NoteId = phoneme.NoteId,
                     NoteDoc = noteDoc,
                     PhonemeDoc = phoneme,
@@ -276,8 +234,6 @@ namespace OpenUtau.App.ViewModels {
                     ? partDoc.Notes[entry.Index]
                     : null;
                 hits.Add(new NoteHitInfo {
-                    note = ResolveMutableNote(phoneme.NoteId),
-                    phoneme = ResolveMutablePhoneme(phoneme.NoteId, phoneme.PhonemeIndex),
                     NoteId = phoneme.NoteId,
                     NoteDoc = noteDoc,
                     PhonemeDoc = phoneme,
@@ -326,7 +282,6 @@ namespace OpenUtau.App.ViewModels {
                     double y = pitPoint.Y + viewModel.TrackHeight / 2;
                     if (Math.Abs(point.X - x) < 4 && Math.Abs(point.Y - y) < 4) {
                         return new PitchPointHitInfo() {
-                            Note = ResolveMutableNote(note.Id),
                             NoteId = note.Id,
                             NoteDoc = note,
                             Index = i,
@@ -340,7 +295,6 @@ namespace OpenUtau.App.ViewModels {
                             double msX = timeAxis.TickPosToMsPos(viewModel.PointToTick(point) + partDoc.Position) - entry.PositionMs;
                             double decCentY = (viewModel.PointToToneDouble(point) - note.AdjustedTone) * 10;
                             return new PitchPointHitInfo() {
-                                Note = ResolveMutableNote(note.Id),
                                 NoteId = note.Id,
                                 NoteDoc = note,
                                 Index = i - 1,
@@ -391,7 +345,6 @@ namespace OpenUtau.App.ViewModels {
                             double msX = timeAxis.TickPosToMsPos(viewModel.PointToTick(point) + partDoc.Position) - entry.PositionMs;
                             double decCentY = (viewModel.PointToToneDouble(point) - note.AdjustedTone) * 10;
                             return new PitchPointHitInfo() {
-                                Note = ResolveMutableNote(note.Id),
                                 NoteId = note.Id,
                                 NoteDoc = note,
                                 Index = i - 1,
@@ -487,7 +440,6 @@ namespace OpenUtau.App.ViewModels {
                 toggle = toggle.WithX(toggle.X - 10);
                 if (WithIn(toggle, mousePos, 5)) {
                     return new VibratoHitInfo {
-                        note = ResolveMutableNote(note.Id),
                         NoteId = note.Id,
                         NoteDoc = note,
                         point = mousePos,
@@ -531,8 +483,7 @@ namespace OpenUtau.App.ViewModels {
                     }
                 }
                 if (result.hit) {
-                    result.note = ResolveMutableNote(note.Id);
-                    result.NoteId = note.Id;
+                        result.NoteId = note.Id;
                     result.NoteDoc = note;
                     return result;
                 }
@@ -574,7 +525,6 @@ namespace OpenUtau.App.ViewModels {
                     double p0x = viewModel.TickToneToPoint(p0Tick, 0).X;
                     var point = new Point(p0x, 60 - phoneme.Envelope[0].Y * 0.24 - 1);
                     if (WithIn(point, mousePos, 3)) {
-                        result.phoneme = ResolveMutablePhoneme(phoneme.NoteId, phoneme.PhonemeIndex);
                         result.PhonemeDoc = phoneme;
                         result.hit = true;
                         result.hitPreutter = true;
@@ -585,7 +535,6 @@ namespace OpenUtau.App.ViewModels {
                     double p1x = viewModel.TickToneToPoint(p1Tick, 0).X;
                     point = new Point(p1x, 60 - phoneme.Envelope[1].Y * 0.24);
                     if (WithIn(point, mousePos, 3)) {
-                        result.phoneme = ResolveMutablePhoneme(phoneme.NoteId, phoneme.PhonemeIndex);
                         result.PhonemeDoc = phoneme;
                         result.hit = true;
                         result.hitAttackTime = true;
@@ -596,7 +545,6 @@ namespace OpenUtau.App.ViewModels {
                     double p3x = viewModel.TickToneToPoint(p3Tick, 0).X;
                     point = new Point(p3x, 60 - phoneme.Envelope[3].Y * 0.24);
                     if (WithIn(point, mousePos, 3)) {
-                        result.phoneme = ResolveMutablePhoneme(phoneme.NoteId, phoneme.PhonemeIndex);
                         result.PhonemeDoc = phoneme;
                         result.hit = true;
                         result.hitReleaseTime = true;
@@ -610,7 +558,6 @@ namespace OpenUtau.App.ViewModels {
                     double p4x = viewModel.TickToneToPoint(p4Tick, 0).X;
                     point = new Point(p4x, 60 - phoneme.Envelope[4].Y * 0.24 - 1);
                     if (WithIn(point, mousePos, 3)) {
-                        result.phoneme = ResolveMutablePhoneme(phoneme.NoteId, phoneme.PhonemeIndex);
                         result.PhonemeDoc = phoneme;
                         result.hit = true;
                         result.hitOverlap = true;
@@ -628,7 +575,6 @@ namespace OpenUtau.App.ViewModels {
                 // Position
                 var point = viewModel.TickToneToPoint(phoneme.Position, 0);
                 if (Math.Abs(point.X - mousePos.X) < 3) {
-                    result.phoneme = ResolveMutablePhoneme(phoneme.NoteId, phoneme.PhonemeIndex);
                     result.PhonemeDoc = phoneme;
                     result.hit = true;
                     result.hitPosition = true;
@@ -645,7 +591,6 @@ namespace OpenUtau.App.ViewModels {
                 var right = timeAxis.MsPosToTickPos(phoneme.PositionMs + phoneme.DurationMs - phoneme.TailIntrude + (phoneme.TailOverlap / 2)) - partDoc.Position;
                 var rightPoint = viewModel.TickToneToPoint(right, 0).X;
                 if (leftPoint <= mousePos.X && mousePos.X <= rightPoint && mousePos.Y >= 36) {
-                    result.phoneme = ResolveMutablePhoneme(phoneme.NoteId, phoneme.PhonemeIndex);
                     result.PhonemeDoc = phoneme;
                     result.hit = true;
                     return result;
@@ -689,7 +634,6 @@ namespace OpenUtau.App.ViewModels {
                     = PhonemeUIRender.AliasPosition(viewModel, phoneme, langCode, ref lastTextEndX, ref raiseText);
                 var rect = new Rect(new Point(textX - 2, textY + 1.5), size);
                 if (rect.Contains(mousePos)) {
-                    result.phoneme = ResolveMutablePhoneme(phoneme.NoteId, phoneme.PhonemeIndex);
                     result.PhonemeDoc = phoneme;
                     result.hit = true;
                     return result;

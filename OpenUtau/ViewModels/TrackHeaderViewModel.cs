@@ -158,15 +158,16 @@ namespace OpenUtau.App.ViewModels {
                 Solo = initial.Solo;
                 MixFxEnabled = initial.MixFx?.Enabled ?? false;
             }
+            // Volume and pan are bound to the faders: a change made there is an edit, and a change
+            // that only follows the document (after undo, for example) finds nothing to record.
+            // Mute, Solo and Muted only follow the document; the methods below edit it.
             this.WhenAnyValue(x => x.Volume)
                 .Subscribe(volume => {
                     var td = CurrentTrack;
                     if (td == null) {
                         return;
                     }
-                    DocManager.Inst.ApplyTransientDocEdit(
-                        doc => ProjectDocReducers.UpdateTrack(doc, trackId, t => t.Volume == volume ? t : t with { Volume = volume }),
-                        notify: false);
+                    RunMixCommand(new SetTrackVolumeCommand(trackId, volume), "command.track.volume");
                     DocManager.Inst.ExecuteCmd(new VolumeChangeNotification(td.TrackNo, Muted ? -24 : volume));
                 });
             this.WhenAnyValue(x => x.Pan)
@@ -175,16 +176,8 @@ namespace OpenUtau.App.ViewModels {
                     if (td == null) {
                         return;
                     }
-                    DocManager.Inst.ApplyTransientDocEdit(
-                        doc => ProjectDocReducers.UpdateTrack(doc, trackId, t => t.Pan == pan ? t : t with { Pan = pan }),
-                        notify: false);
+                    RunMixCommand(new SetTrackPanCommand(trackId, pan), "command.track.pan");
                     DocManager.Inst.ExecuteCmd(new PanChangeNotification(td.TrackNo, pan));
-                });
-            this.WhenAnyValue(x => x.Mute)
-                .Subscribe(mute => {
-                    DocManager.Inst.ApplyTransientDocEdit(
-                        doc => ProjectDocReducers.UpdateTrack(doc, trackId, t => t.Mute == mute ? t : t with { Mute = mute }),
-                        notify: false);
                 });
             this.WhenAnyValue(x => x.Muted)
                 .Subscribe(muted => {
@@ -192,28 +185,16 @@ namespace OpenUtau.App.ViewModels {
                     if (td == null) {
                         return;
                     }
-                    DocManager.Inst.ApplyTransientDocEdit(
-                        doc => ProjectDocReducers.UpdateTrack(doc, trackId, t => t.Muted == muted ? t : t with { Muted = muted }),
-                        notify: false);
                     DocManager.Inst.ExecuteCmd(new VolumeChangeNotification(td.TrackNo, muted ? -24 : Volume));
-                });
-            this.WhenAnyValue(x => x.Solo)
-                .Subscribe(solo => {
-                    DocManager.Inst.ApplyTransientDocEdit(
-                        doc => ProjectDocReducers.UpdateTrack(doc, trackId, t => t.Solo == solo ? t : t with { Solo = solo }),
-                        notify: false);
                 });
             this.WhenAnyValue(x => x.MixFxEnabled)
                 .Skip(1)
                 .Subscribe(enabled => {
-                    DocManager.Inst.ApplyTransientDocEdit(
-                        doc => ProjectDocReducers.UpdateTrack(doc, trackId, t => {
-                            if (t.MixFx != null) {
-                                return t.MixFx.Enabled == enabled ? t : t with { MixFx = t.MixFx with { Enabled = enabled } };
-                            }
-                            return enabled ? t with { MixFx = MixFxDoc.CreateDefault(enabled: true) } : t;
-                        }),
-                        notify: false);
+                    var mixFx = CurrentTrack?.MixFx;
+                    var next = mixFx != null
+                        ? (mixFx.Enabled == enabled ? mixFx : mixFx with { Enabled = enabled })
+                        : (enabled ? MixFxDoc.CreateDefault(enabled: true) : null);
+                    RunMixCommand(new SetTrackMixFxCommand(trackId, next), "command.track.mixfx");
                 });
             this.WhenAnyValue(x => x.IsSelected)
                 .Subscribe(_ => RefreshSelectionStyle());
@@ -247,46 +228,81 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void ToggleMute() {
-            if (!Mute) {
-                Mute = true;
-            } else {
-                Mute = false;
+            var td = CurrentTrack;
+            if (td != null) {
+                SetMutes(_ => null, !td.Mute);
             }
-            this.RaisePropertyChanged(nameof(Mute));
-            JudgeMuted();
-        }
-
-        public void ToggleMuteWithBool(bool mute) {
-            Mute = mute;
-            this.RaisePropertyChanged(nameof(Mute));
-            JudgeMuted();
         }
 
         public void MuteOnly() {
-            MessageBus.Current.SendMessage(new TracksMuteEvent(-1, false));
-            ToggleMute();
+            SetMutes(_ => false, true);
         }
 
         public void MuteAllOthers() {
-            MessageBus.Current.SendMessage(new TracksMuteEvent(-1, true));
-            ToggleMute();
+            SetMutes(_ => true, false);
         }
 
         public void UnmuteAll() {
-            MessageBus.Current.SendMessage(new TracksMuteEvent(-1, false));
+            SetMutes(_ => false, null);
         }
 
-        public void JudgeMuted() {
-            if (Solo) {
-                Muted = false;
-            } else if (Mute) {
-                Muted = true;
-            } else if (DocManager.Inst.ProjectDoc.Tracks.Any(t => t.Solo)) {
-                Muted = true;
-            } else {
-                Muted = false;
+        /// <summary>One undo step: <paramref name="others"/> for the other tracks (null keeps theirs), <paramref name="self"/> for this one.</summary>
+        private void SetMutes(Func<TrackDoc, bool?> others, bool? self) {
+            var mutes = new Dictionary<Guid, bool>();
+            foreach (var t in DocManager.Inst.ProjectDoc.Tracks) {
+                if ((t.Id == trackId ? self : others(t)) is bool mute) {
+                    mutes[t.Id] = mute;
+                }
             }
-            this.RaisePropertyChanged(nameof(Muted));
+            RunMixCommand(new SetTracksMuteSoloCommand(mutes, null), "command.track.mute");
+        }
+
+        /// <summary>
+        /// Runs a mixer command as one undo step, or as part of the step of an open gesture such as a
+        /// fader drag. Does nothing when the document already holds what it sets, so following the
+        /// document never records a step.
+        /// </summary>
+        public static void RunMixCommand(TrackMixCommand command, string nameKey) {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (ReferenceEquals(command.Reduce(doc), doc)) {
+                return;
+            }
+            if (DocManager.Inst.HasOpenUndoGroup) {
+                DocManager.Inst.ExecuteCmd(command);
+                return;
+            }
+            DocManager.Inst.StartUndoGroup(nameKey);
+            DocManager.Inst.ExecuteCmd(command);
+            DocManager.Inst.EndUndoGroup();
+        }
+
+        private bool faderGestureOpen;
+
+        /// <summary>A fader drag starts: every value it sets until <see cref="EndFaderGesture"/> is one undo step.</summary>
+        public void BeginFaderGesture(string nameKey) {
+            if (faderGestureOpen || DocManager.Inst.HasOpenUndoGroup) {
+                return;
+            }
+            DocManager.Inst.StartUndoGroup(nameKey);
+            faderGestureOpen = true;
+        }
+
+        public void EndFaderGesture() {
+            if (!faderGestureOpen) {
+                return;
+            }
+            faderGestureOpen = false;
+            DocManager.Inst.EndUndoGroup();
+        }
+
+        /// <summary>Follows the document's mute state, which is derived from every track's Mute and Solo.</summary>
+        public void JudgeMuted() {
+            var td = CurrentTrack;
+            if (td != null) {
+                Mute = td.Mute;
+                Solo = td.Solo;
+                Muted = td.Muted;
+            }
         }
 
         private void ApplySingerToTrack(TrackDoc targetTrack, USinger? singer) {
@@ -445,13 +461,14 @@ namespace OpenUtau.App.ViewModels {
             this.RaisePropertyChanged(nameof(Phonemizer));
             this.RaisePropertyChanged(nameof(PhonemizerTag));
             this.RaisePropertyChanged(nameof(Renderer));
-            this.RaisePropertyChanged(nameof(Mute));
-            this.RaisePropertyChanged(nameof(Muted));
-            this.RaisePropertyChanged(nameof(Solo));
+            Mute = td.Mute;
+            Solo = td.Solo;
+            Muted = td.Muted;
             MixFxEnabled = td.MixFx?.Enabled ?? false;
-            this.RaisePropertyChanged(nameof(MixFxEnabled));
-            this.RaisePropertyChanged(nameof(Volume));
-            this.RaisePropertyChanged(nameof(Pan));
+            if (!faderGestureOpen) {
+                Volume = td.Volume;
+                Pan = td.Pan;
+            }
             RefreshAvatar();
         }
 
@@ -529,23 +546,43 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void Duplicate() {
+            var doc = DocManager.Inst.ProjectDoc;
             var td = CurrentTrack;
             if (td == null) {
                 return;
             }
-            var uTrack = DocManager.Inst.Project.tracks.FirstOrDefault(t => t.Id == trackId);
-            if (uTrack == null) {
-                return;
-            }
             DocManager.Inst.StartUndoGroup("command.track.duplicate");
-            var newTrack = CloneTrackForDuplicate(uTrack, td.TrackNo + 1);
-            DocManager.Inst.ExecuteCmd(new AddTrackCommand(DocManager.Inst.Project, newTrack));
-            var parts = DocManager.Inst.Project.parts
-                .Where(part => part.trackNo == td.TrackNo)
-                .Select(part => part.Clone()).ToList();
-            foreach (var part in parts) {
-                part.trackNo = newTrack.TrackNo;
-                DocManager.Inst.ExecuteCmd(new AddPartCommand(DocManager.Inst.Project, part));
+            int targetTrackNo = td.TrackNo + 1;
+            var newTrack = CloneTrackDocForDuplicate(td, targetTrackNo);
+            DocManager.Inst.ExecuteCmd(new AddTrackCommand(newTrack, targetTrackNo));
+            foreach (var part in doc.Parts) {
+                if (part.TrackNo != td.TrackNo) {
+                    continue;
+                }
+                if (part is Core.Doc.VoicePartDoc vp) {
+                    var clonedNotes = System.Collections.Immutable.ImmutableArray.CreateBuilder<Core.Doc.NoteDoc>(vp.Notes.Length);
+                    for (int i = 0; i < vp.Notes.Length; i++) {
+                        clonedNotes.Add(vp.Notes[i] with { Id = Guid.NewGuid() });
+                    }
+                    var clonedPart = vp with {
+                        Id = Guid.NewGuid(),
+                        TrackNo = targetTrackNo,
+                        Notes = clonedNotes.MoveToImmutable(),
+                    };
+                    DocManager.Inst.ExecuteCmd(new AddPartCommand(clonedPart));
+                } else if (part is Core.Doc.WavePartDoc wp) {
+                    var clonedPart = wp with {
+                        Id = Guid.NewGuid(),
+                        TrackNo = targetTrackNo,
+                    };
+                    DocManager.Inst.ExecuteCmd(new AddPartCommand(clonedPart));
+                    // Reuse or trigger wave data loading for the cloned wave part.
+                    if (Core.Execution.AppSession.Current.WorkGraph.TryGetWaveData(wp.Id, out var existingWave) && existingWave != null) {
+                        Core.Execution.AppSession.Current.WorkGraph.PublishWaveData(new Core.WorkGraph.WavePartData(
+                            clonedPart.Id, existingWave.Key, existingWave.SampleRate, existingWave.Channels,
+                            existingWave.Samples, existingWave.Peaks, existingWave.Missing));
+                    }
+                }
             }
             DocManager.Inst.EndUndoGroup();
         }
@@ -555,28 +592,18 @@ namespace OpenUtau.App.ViewModels {
             if (td == null) {
                 return;
             }
-            var uTrack = DocManager.Inst.Project.tracks.FirstOrDefault(t => t.Id == trackId);
-            if (uTrack == null) {
-                return;
-            }
             DocManager.Inst.StartUndoGroup("command.track.duplicate");
-            DocManager.Inst.ExecuteCmd(new AddTrackCommand(DocManager.Inst.Project, CloneTrackForDuplicate(uTrack, td.TrackNo + 1)));
+            int targetTrackNo = td.TrackNo + 1;
+            DocManager.Inst.ExecuteCmd(new AddTrackCommand(CloneTrackDocForDuplicate(td, targetTrackNo), targetTrackNo));
             DocManager.Inst.EndUndoGroup();
         }
 
-        private static UTrack CloneTrackForDuplicate(UTrack source, int targetTrackNo) {
-            return new UTrack(source.TrackName + "_copy") {
+        private static Core.Doc.TrackDoc CloneTrackDocForDuplicate(Core.Doc.TrackDoc source, int targetTrackNo) {
+            return source with {
+                Id = Guid.NewGuid(),
                 TrackNo = targetTrackNo,
-                Singer = source.Singer,
-                Phonemizer = source.Phonemizer,
-                RendererSettings = source.RendererSettings,
-                Mute = source.Mute,
-                Muted = source.Muted,
+                TrackName = source.TrackName + "_copy",
                 Solo = false,
-                Volume = source.Volume,
-                Pan = source.Pan,
-                TrackColor = source.TrackColor,
-                TrackExpressions = source.TrackExpressions.Select(exp => exp.Clone()).ToList()
             };
         }
 
@@ -590,9 +617,8 @@ namespace OpenUtau.App.ViewModels {
 
         public void OpenMixFxDialog() {
             if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop && desktop.MainWindow != null) {
-                var uTrack = DocManager.Inst.Project.tracks.FirstOrDefault(t => t.Id == trackId);
-                if (uTrack != null) {
-                    MixFxDialog.Open(desktop.MainWindow, uTrack);
+                if (DocManager.Inst.ProjectDoc.TryGetTrack(trackId, out _)) {
+                    MixFxDialog.Open(desktop.MainWindow, trackId);
                 }
             }
         }

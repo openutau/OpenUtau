@@ -56,10 +56,16 @@ namespace OpenUtau.App.ViewModels {
             var lyrics = SplitLyrics.Split(Text);
             CurrentCount = lyrics.Count;
             if (update) {
+                var changedIds = new System.Collections.Generic.List<Guid>();
+                var changedLyrics = new System.Collections.Generic.List<string>();
                 for (int i = 0; i < lyrics.Count && i < notes.Length; ++i) {
                     if (notes[i].Lyric != lyrics[i]) {
-                        DocManager.Inst.ExecuteCmd(new ChangeNoteLyricCommand(id, notes[i].Id, lyrics[i]));
+                        changedIds.Add(notes[i].Id);
+                        changedLyrics.Add(lyrics[i]);
                     }
+                }
+                if (changedIds.Count > 0) {
+                    DocManager.Inst.ExecuteCmd(new ChangeNoteLyricCommand(id, changedIds.ToArray(), changedLyrics.ToArray()));
                 }
             }
         }

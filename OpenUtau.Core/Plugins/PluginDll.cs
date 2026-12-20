@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
@@ -24,6 +24,8 @@ namespace OpenUtau.Core {
 
         /// <summary>What one assembly exports, before anything has been registered.</summary>
         public class Contents {
+            /// <summary>The loaded assembly, or null when the file is not a managed assembly.</summary>
+            public Assembly? Assembly { get; init; }
             public IReadOnlyList<Type> PhonemizerTypes { get; init; } = Array.Empty<Type>();
             public IReadOnlyList<Type> BatchEditTypes { get; init; } = Array.Empty<Type>();
         }
@@ -65,7 +67,8 @@ namespace OpenUtau.Core {
             }
             var phonemizers = new List<Type>();
             var batchEdits = new List<Type>();
-            foreach (var type in Assembly.LoadFile(file).GetExportedTypes()) {
+            var assembly = Assembly.LoadFile(file);
+            foreach (var type in assembly.GetExportedTypes()) {
                 if (!type.IsAbstract && type.IsSubclassOf(typeof(Phonemizer))) {
                     phonemizers.Add(type);
                 }
@@ -77,7 +80,7 @@ namespace OpenUtau.Core {
                     batchEdits.Add(type);
                 }
             }
-            return new Contents { PhonemizerTypes = phonemizers, BatchEditTypes = batchEdits };
+            return new Contents { Assembly = assembly, PhonemizerTypes = phonemizers, BatchEditTypes = batchEdits };
         }
     }
 }

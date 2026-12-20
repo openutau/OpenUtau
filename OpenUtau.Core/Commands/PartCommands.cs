@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using OpenUtau.Core.Doc;
 using OpenUtau.Core.Ustx;
@@ -10,6 +11,7 @@ namespace OpenUtau.Core {
         public Guid PartId { get; protected set; }
         public override ValidateOptions ValidateOptions => new ValidateOptions {
             SkipTiming = true,
+            PartId = PartId,
         };
         public PartCommand(UProject project, UPart part) {
             this.project = project;
@@ -22,25 +24,64 @@ namespace OpenUtau.Core {
     }
 
     public class AddPartCommand : PartCommand {
-        public AddPartCommand(UProject project, UPart part) : base(project, part) { }
+        private PartDoc partDocInput;
+        public AddPartCommand(PartDoc partDoc) : base(partDoc.Id) {
+            partDocInput = partDoc;
+        }
         public override string ToString() => "Add part";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            if (doc.Parts.Any(other => other.Id == part!.Id)) {
-                part!.Id = Guid.NewGuid();
+            var pd = partDocInput;
+            if (pd.Id == Guid.Empty || doc.Parts.Any(other => other.Id == pd.Id)) {
+                pd = pd with { Id = Guid.NewGuid() };
             }
-            PartId = part!.Id;
-            if (part is UVoicePart voicePart) {
-                project!.EnsureUniqueNoteIds(voicePart.notes);
-                MutableProjectBridge.RegisterNoteInstances(project, voicePart.notes);
+            if (pd is VoicePartDoc vp) {
+                pd = DeduplicateNoteIds(doc, vp);
             }
-            MutableProjectBridge.RegisterPartInstance(project!, part);
-            return ProjectDocReducers.AddPart(doc, MutableProjectBridge.FromMutable(part));
+            partDocInput = pd;
+            PartId = pd.Id;
+            return ProjectDocReducers.AddPart(doc, pd);
+        }
+
+        internal static VoicePartDoc DeduplicateNoteIds(ProjectDoc doc, VoicePartDoc vp) {
+            if (vp.Notes.IsDefaultOrEmpty) {
+                return vp;
+            }
+            var existingIds = new HashSet<Guid>();
+            for (int p = 0; p < doc.Parts.Length; p++) {
+                if (doc.Parts[p] is VoicePartDoc existingVp) {
+                    for (int i = 0; i < existingVp.Notes.Length; i++) {
+                        existingIds.Add(existingVp.Notes[i].Id);
+                    }
+                }
+            }
+            bool changed = false;
+            var builder = System.Collections.Immutable.ImmutableArray.CreateBuilder<NoteDoc>(vp.Notes.Length);
+            for (int i = 0; i < vp.Notes.Length; i++) {
+                var n = vp.Notes[i];
+                if (n.Id == Guid.Empty || !existingIds.Add(n.Id)) {
+                    Guid next;
+                    do {
+                        next = Guid.NewGuid();
+                    } while (!existingIds.Add(next));
+                    builder.Add(n with { Id = next });
+                    changed = true;
+                } else {
+                    builder.Add(n);
+                }
+            }
+            return changed ? vp with { Notes = builder.MoveToImmutable() } : vp;
         }
     }
 
     public class RemovePartCommand : PartCommand {
         public RemovePartCommand(UProject project, UPart part) : base(project, part) { }
         public RemovePartCommand(Guid partId) : base(partId) { }
+        public override ValidateOptions ValidateOptions => new ValidateOptions {
+            SkipTiming = true,
+            PartId = PartId,
+            SkipPhonemizer = true,
+            SkipPhoneme = true,
+        };
         public override string ToString() => "Remove parts";
         public override ProjectDoc Reduce(ProjectDoc doc) => ProjectDocReducers.RemovePart(doc, PartId);
     }
@@ -48,6 +89,16 @@ namespace OpenUtau.Core {
     public class MovePartCommand : PartCommand {
         public readonly int newPos;
         public readonly int newTrackNo;
+        private bool skipPhonemize;
+        private bool skipPhoneme;
+        public bool InvalidatesRender { get; private set; } = true;
+
+        public override ValidateOptions ValidateOptions => new ValidateOptions {
+            SkipTiming = true,
+            PartId = PartId,
+            SkipPhonemizer = skipPhonemize,
+            SkipPhoneme = skipPhoneme,
+        };
         public MovePartCommand(UProject project, UPart part, int position, int trackNo) : base(project, part) {
             newPos = position;
             newTrackNo = trackNo;
@@ -57,8 +108,31 @@ namespace OpenUtau.Core {
             newTrackNo = trackNo;
         }
         public override string ToString() => "Move parts";
-        public override ProjectDoc Reduce(ProjectDoc doc) =>
-            ProjectDocReducers.MovePart(doc, PartId, newPos, newTrackNo);
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            if (doc.TryGetPart(PartId, out var existing)) {
+                if (existing is VoicePartDoc) {
+                    bool trackChanged = existing.TrackNo != newTrackNo;
+                    bool multiTempo = doc.TimeAxis.Tempos.Length > 1;
+                    var oldTrack = doc.GetTrackByNo(existing.TrackNo);
+                    var newTrack = doc.GetTrackByNo(newTrackNo);
+                    bool sameRenderTrack = !trackChanged || (oldTrack != null && newTrack != null
+                        && oldTrack.SingerId == newTrack.SingerId
+                        && oldTrack.PhonemizerName == newTrack.PhonemizerName
+                        && oldTrack.RendererSettings.Equals(newTrack.RendererSettings)
+                        && oldTrack.ExpressionGraph == newTrack.ExpressionGraph
+                        && oldTrack.TrackExpressions.SequenceEqual(newTrack.TrackExpressions));
+                    skipPhonemize = sameRenderTrack && !multiTempo;
+                    // Recompute absolute PhonemeDoc.PositionMs when a voice part moves.
+                    skipPhoneme = false;
+                    InvalidatesRender = !sameRenderTrack || multiTempo;
+                } else {
+                    skipPhonemize = true;
+                    skipPhoneme = true;
+                    InvalidatesRender = false;
+                }
+            }
+            return ProjectDocReducers.MovePart(doc, PartId, newPos, newTrackNo);
+        }
     }
 
     public class ResizeVoicePartCommand : PartCommand {
@@ -83,6 +157,12 @@ namespace OpenUtau.Core {
         public readonly new UWavePart? part;
         readonly int deltaDur;
         readonly bool fromStart;
+        public override ValidateOptions ValidateOptions => new ValidateOptions {
+            SkipTiming = true,
+            PartId = PartId,
+            SkipPhonemizer = true,
+            SkipPhoneme = true,
+        };
         public ResizeWavePartCommand(UProject project, UWavePart part, int deltaDur, bool fromStart) : base(project, part) {
             this.part = part;
             this.deltaDur = deltaDur;
@@ -103,6 +183,12 @@ namespace OpenUtau.Core {
     public class PartFadeInCommand : PartCommand {
         public readonly new UWavePart? part;
         readonly int fadeTick;
+        public override ValidateOptions ValidateOptions => new ValidateOptions {
+            SkipTiming = true,
+            PartId = PartId,
+            SkipPhonemizer = true,
+            SkipPhoneme = true,
+        };
         public PartFadeInCommand(UProject project, UWavePart part, int fadeTick) : base(project, part) {
             this.part = part;
             this.fadeTick = fadeTick;
@@ -119,6 +205,12 @@ namespace OpenUtau.Core {
     public class PartFadeOutCommand : PartCommand {
         public readonly new UWavePart? part;
         readonly int fadeTick;
+        public override ValidateOptions ValidateOptions => new ValidateOptions {
+            SkipTiming = true,
+            PartId = PartId,
+            SkipPhonemizer = true,
+            SkipPhoneme = true,
+        };
         public PartFadeOutCommand(UProject project, UWavePart part, int fadeTick) : base(project, part) {
             this.part = part;
             this.fadeTick = fadeTick;
@@ -134,6 +226,12 @@ namespace OpenUtau.Core {
 
     public class RenamePartCommand : PartCommand {
         readonly string newName;
+        public override ValidateOptions ValidateOptions => new ValidateOptions {
+            SkipTiming = true,
+            PartId = PartId,
+            SkipPhonemizer = true,
+            SkipPhoneme = true,
+        };
         public RenamePartCommand(UProject project, UPart part, string name) : base(project, part) {
             newName = name;
         }
@@ -146,24 +244,28 @@ namespace OpenUtau.Core {
     }
 
     public class ReplacePartCommand : PartCommand {
-        public readonly UPart newPart;
+        private PartDoc newPartDoc;
         public Guid NewPartId { get; private set; }
-        public ReplacePartCommand(UProject project, UPart part, UPart newPart) : base(project, part) {
-            this.newPart = newPart;
+        public override ValidateOptions ValidateOptions => new ValidateOptions {
+            SkipTiming = true,
+            PartId = NewPartId,
+        };
+        public ReplacePartCommand(Guid partId, PartDoc newPart) : base(partId) {
+            newPartDoc = newPart;
             NewPartId = newPart.Id;
         }
         public override string ToString() => "Replace part";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            if (newPart != part && doc.Parts.Any(other => other.Id == newPart.Id)) {
-                newPart.Id = Guid.NewGuid();
+            var pd = newPartDoc;
+            if (pd.Id == Guid.Empty || (pd.Id != PartId && doc.Parts.Any(other => other.Id == pd.Id))) {
+                pd = pd with { Id = Guid.NewGuid() };
             }
-            NewPartId = newPart.Id;
-            if (newPart is UVoicePart newVoice) {
-                project!.EnsureUniqueNoteIds(newVoice.notes);
-                MutableProjectBridge.RegisterNoteInstances(project, newVoice.notes);
+            if (pd is VoicePartDoc newVoice) {
+                pd = AddPartCommand.DeduplicateNoteIds(doc, newVoice);
             }
-            MutableProjectBridge.RegisterPartInstance(project!, newPart);
-            return ProjectDocReducers.ReplacePart(doc, PartId, MutableProjectBridge.FromMutable(newPart));
+            newPartDoc = pd;
+            NewPartId = pd.Id;
+            return ProjectDocReducers.ReplacePart(doc, PartId, pd);
         }
     }
 }

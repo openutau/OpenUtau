@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using OpenUtau.Api;
+using Serilog;
 
 namespace OpenUtau.Core.Doc {
     /// <summary>
@@ -274,6 +276,219 @@ namespace OpenUtau.Core.Doc {
             return doc with { Tracks = doc.Tracks.SetItem(idx, updated) };
         }
 
+        /// <summary>
+        /// Copies the state that is edited without undo entries — where the project is saved and the
+        /// expression selectors — from <paramref name="current"/> into <paramref name="restored"/>, a
+        /// snapshot that undo, redo or a rolled-back gesture is about to publish. Without this,
+        /// restoring any snapshot would also revert those edits.
+        /// </summary>
+        public static ProjectDoc CarryOverNonUndoableState(ProjectDoc restored, ProjectDoc current) {
+            ArgumentNullException.ThrowIfNull(restored);
+            ArgumentNullException.ThrowIfNull(current);
+            if (ReferenceEquals(restored, current)) {
+                return restored;
+            }
+            var result = restored;
+            if (result.FilePath != current.FilePath || result.Saved != current.Saved ||
+                result.ExpPrimary != current.ExpPrimary || result.ExpSecondary != current.ExpSecondary ||
+                result.ExpSelectors != current.ExpSelectors) {
+                result = result with {
+                    FilePath = current.FilePath,
+                    Saved = current.Saved,
+                    ExpPrimary = current.ExpPrimary,
+                    ExpSecondary = current.ExpSecondary,
+                    ExpSelectors = current.ExpSelectors,
+                };
+            }
+            return result;
+        }
+
+        /// <summary>The shortest note a project can hold, in ticks.</summary>
+        public const int MinNoteDuration = 10;
+
+        /// <summary>
+        /// Makes a project read from a file, of any format, hold what the rest of the app expects:
+        /// unique ids, installed phonemizers, parts long enough for their notes, notes of at least
+        /// <see cref="MinNoteDuration"/>, and no data of expressions the project doesn't define.
+        /// </summary>
+        public static ProjectDoc NormalizeLoaded(ProjectDoc doc) {
+            ArgumentNullException.ThrowIfNull(doc);
+            doc = EnsureUniqueIds(doc);
+            for (int i = 0; i < doc.Tracks.Length; i++) {
+                var track = NormalizeLoaded(doc.Tracks[i]);
+                if (!ReferenceEquals(track, doc.Tracks[i])) {
+                    doc = doc with { Tracks = doc.Tracks.SetItem(i, track) };
+                }
+            }
+            for (int i = 0; i < doc.Parts.Length; i++) {
+                if (doc.Parts[i] is VoicePartDoc part) {
+                    var normalized = NormalizeLoaded(doc, part);
+                    if (!ReferenceEquals(normalized, part)) {
+                        doc = doc with { Parts = doc.Parts.SetItem(i, normalized) };
+                    }
+                }
+            }
+            return doc;
+        }
+
+        private static TrackDoc NormalizeLoaded(TrackDoc track) {
+            // A phonemizer that isn't installed falls back to the default.
+            string phonemizer = (PhonemizerFactory.Get(track.PhonemizerName!) ?? PhonemizerFactory.Get(typeof(DefaultPhonemizer))).Id;
+            // Older files name singers by a path like "%VOICE%singer".
+            string? singerId = string.IsNullOrEmpty(track.SingerId)
+                ? track.SingerId
+                : SingerManager.Inst.GetSinger(track.SingerId)?.Id ?? track.SingerId;
+            return track.PhonemizerName == phonemizer && track.SingerId == singerId
+                ? track
+                : track with { PhonemizerName = phonemizer, SingerId = singerId };
+        }
+
+        private static VoicePartDoc NormalizeLoaded(ProjectDoc doc, VoicePartDoc part) {
+            var known = doc.Expressions.Select(kv => kv.Key).ToHashSet();
+            if (doc.GetTrackByNo(part.TrackNo) is { } track) {
+                known.UnionWith(track.TrackExpressions.Select(e => e.Abbr));
+            }
+            ImmutableArray<NoteDoc>.Builder? notes = null;
+            for (int i = 0; i < part.Notes.Length; i++) {
+                var note = part.Notes[i];
+                if (note.Duration >= MinNoteDuration && !note.PhonemeOverrides.Any(o => o.IsEmpty)
+                    && note.PhonemeExpressions.All(e => known.Contains(e.Abbr))) {
+                    continue;
+                }
+                notes ??= part.Notes.ToBuilder();
+                notes[i] = note with {
+                    Duration = Math.Max(MinNoteDuration, note.Duration),
+                    PhonemeOverrides = note.PhonemeOverrides.RemoveAll(o => o.IsEmpty),
+                    PhonemeExpressions = note.PhonemeExpressions.RemoveAll(e => !known.Contains(e.Abbr)),
+                };
+            }
+            if (notes != null) {
+                part = part with { Notes = notes.MoveToImmutable() };
+            }
+            foreach (var curve in part.Curves.Where(c => !known.Contains(c.Abbr))) {
+                Log.Warning($"Removed curve \"{curve.Abbr}\" with unknown expression from part \"{part.Name}\".");
+                part = part with { Curves = part.Curves.Remove(curve) };
+            }
+            int duration = Math.Max(part.Duration, part.GetMinDurTick(doc));
+            return part.Duration == duration ? part : part with { Duration = duration };
+        }
+
+        /// <summary>
+        /// Adds the tracks and parts of other projects after the project's own, along with the expressions
+        /// they bring. An expression the project already defines keeps the project's definition.
+        /// </summary>
+        /// <param name="importTempo">Take the first other project's tempos and time signatures.</param>
+        public static ProjectDoc ImportTracks(ProjectDoc doc, IReadOnlyList<ProjectDoc> others, bool importTempo) {
+            ArgumentNullException.ThrowIfNull(doc);
+            ArgumentNullException.ThrowIfNull(others);
+            var expressions = doc.Expressions.ToBuilder();
+            var known = doc.Expressions.Select(kv => kv.Key).ToHashSet();
+            var tracks = doc.Tracks.ToBuilder();
+            var parts = doc.Parts.ToBuilder();
+            foreach (var other in others) {
+                expressions.AddRange(other.Expressions.Where(kv => known.Add(kv.Key)));
+                int trackNo = tracks.Count;
+                parts.AddRange(other.Parts.Select(p => p with { TrackNo = p.TrackNo + trackNo }));
+                tracks.AddRange(other.Tracks.Select((t, i) => t with { TrackNo = trackNo + i }));
+            }
+            return doc with {
+                Expressions = expressions.ToImmutable(),
+                Tracks = tracks.ToImmutable(),
+                Parts = parts.ToImmutable(),
+                TimeAxis = importTempo && others.Count > 0 ? others[0].TimeAxis : doc.TimeAxis,
+            };
+        }
+
+        /// <summary>Gives the project and everything in it new ids, as for a new project from a template.</summary>
+        public static ProjectDoc RegenerateIds(ProjectDoc doc) {
+            ArgumentNullException.ThrowIfNull(doc);
+            return doc with {
+                Id = Guid.NewGuid(),
+                Tracks = doc.Tracks.Select(t => t with { Id = Guid.NewGuid() }).ToImmutableArray(),
+                Parts = doc.Parts.Select(p => p is VoicePartDoc vp
+                    ? vp with { Id = Guid.NewGuid(), Notes = vp.Notes.Select(n => n with { Id = Guid.NewGuid() }).ToImmutableArray() }
+                    : p with { Id = Guid.NewGuid() }).ToImmutableArray(),
+            };
+        }
+
+        /// <summary>
+        /// Gives the project, tracks, parts and notes non-empty ids that are unique within the
+        /// project. The first holder of a duplicate id keeps it.
+        /// </summary>
+        private static ProjectDoc EnsureUniqueIds(ProjectDoc doc) {
+            if (doc.Id == Guid.Empty) {
+                doc = doc with { Id = Guid.NewGuid() };
+            }
+            static ImmutableArray<T> Unique<T>(ImmutableArray<T> items, HashSet<Guid> seen, Func<T, Guid> getId, Func<T, Guid, T> withId) {
+                ImmutableArray<T>.Builder? builder = null;
+                for (int i = 0; i < items.Length; i++) {
+                    if (getId(items[i]) != Guid.Empty && seen.Add(getId(items[i]))) {
+                        continue;
+                    }
+                    var id = Guid.NewGuid();
+                    seen.Add(id);
+                    builder ??= items.ToBuilder();
+                    builder[i] = withId(items[i], id);
+                }
+                return builder == null ? items : builder.MoveToImmutable();
+            }
+            var tracks = Unique(doc.Tracks, new HashSet<Guid>(), t => t.Id, (t, id) => t with { Id = id });
+            var parts = Unique(doc.Parts, new HashSet<Guid>(), p => p.Id, (p, id) => p with { Id = id });
+            var seenNotes = new HashSet<Guid>();
+            for (int i = 0; i < parts.Length; i++) {
+                if (parts[i] is VoicePartDoc part) {
+                    var notes = Unique(part.Notes, seenNotes, n => n.Id, (n, id) => n with { Id = id });
+                    if (notes != part.Notes) {
+                        parts = parts.SetItem(i, part with { Notes = notes });
+                    }
+                }
+            }
+            return tracks == doc.Tracks && parts == doc.Parts ? doc : doc with { Tracks = tracks, Parts = parts };
+        }
+
+        /// <summary>
+        /// Sets each track's <see cref="TrackDoc.Muted"/>, whether it is silent: a soloed track plays,
+        /// a muted one doesn't, and while any track is soloed the others don't either.
+        /// </summary>
+        public static ProjectDoc RecomputeMuted(ProjectDoc doc) {
+            ArgumentNullException.ThrowIfNull(doc);
+            bool anySolo = false;
+            for (int i = 0; i < doc.Tracks.Length; i++) {
+                anySolo |= doc.Tracks[i].Solo;
+            }
+            ImmutableArray<TrackDoc>.Builder? builder = null;
+            for (int i = 0; i < doc.Tracks.Length; i++) {
+                var t = doc.Tracks[i];
+                bool muted = !t.Solo && (t.Mute || anySolo);
+                if (t.Muted != muted) {
+                    builder ??= doc.Tracks.ToBuilder();
+                    builder[i] = t with { Muted = muted };
+                }
+            }
+            return builder == null ? doc : doc with { Tracks = builder.MoveToImmutable() };
+        }
+
+        /// <summary>Sets Mute and Solo of the given tracks; tracks not in a map keep theirs.</summary>
+        public static ProjectDoc SetTracksMuteSolo(
+                ProjectDoc doc, IReadOnlyDictionary<Guid, bool>? mutes, IReadOnlyDictionary<Guid, bool>? solos) {
+            ArgumentNullException.ThrowIfNull(doc);
+            var result = doc;
+            for (int i = 0; i < doc.Tracks.Length; i++) {
+                var id = doc.Tracks[i].Id;
+                bool hasMute = mutes != null && mutes.ContainsKey(id);
+                bool hasSolo = solos != null && solos.ContainsKey(id);
+                if (!hasMute && !hasSolo) {
+                    continue;
+                }
+                result = UpdateTrack(result, id, t => {
+                    bool mute = hasMute ? mutes![id] : t.Mute;
+                    bool solo = hasSolo ? solos![id] : t.Solo;
+                    return t.Mute == mute && t.Solo == solo ? t : t with { Mute = mute, Solo = solo };
+                });
+            }
+            return RecomputeMuted(result);
+        }
+
         // --- Parts ---
 
         public static ProjectDoc AddPart(ProjectDoc doc, PartDoc part) {
@@ -538,33 +753,6 @@ namespace OpenUtau.Core.Doc {
         }
 
         // --- Curves ---
-
-        public static ProjectDoc SetCurve(ProjectDoc doc, Guid partId, CurveDoc curve) {
-            ArgumentNullException.ThrowIfNull(doc);
-            ArgumentNullException.ThrowIfNull(curve);
-            return UpdateVoicePart(doc, partId, vp => {
-                for (int i = 0; i < vp.Curves.Length; i++) {
-                    if (vp.Curves[i].Abbr == curve.Abbr) {
-                        return ReferenceEquals(vp.Curves[i], curve)
-                            ? vp
-                            : vp with { Curves = vp.Curves.SetItem(i, curve) };
-                    }
-                }
-                return vp with { Curves = vp.Curves.Add(curve) };
-            });
-        }
-
-        public static ProjectDoc ClearCurve(ProjectDoc doc, Guid partId, string abbr) {
-            ArgumentNullException.ThrowIfNull(doc);
-            return UpdateVoicePart(doc, partId, vp => {
-                for (int i = 0; i < vp.Curves.Length; i++) {
-                    if (vp.Curves[i].Abbr == abbr) {
-                        return vp with { Curves = vp.Curves.RemoveAt(i) };
-                    }
-                }
-                return vp;
-            });
-        }
 
         // --- Helpers ---
 

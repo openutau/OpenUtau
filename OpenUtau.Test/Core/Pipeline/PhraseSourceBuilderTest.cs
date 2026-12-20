@@ -37,7 +37,7 @@ namespace OpenUtau.Core.Pipeline {
         class TestRenderer : IRenderer {
             public USingerType SingerType => USingerType.Classic;
             public bool SupportsRenderPitch => false;
-            public bool SupportsExpression(UExpressionDescriptor descriptor) => false;
+            public bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor) => false;
             public RenderResult Layout(RenderPhrase phrase) => new RenderResult() {
                 leadingMs = phrase.leadingMs,
                 positionMs = phrase.positionMs,
@@ -47,8 +47,8 @@ namespace OpenUtau.Core.Pipeline {
                     CancellationTokenSource cancellation, bool isPreRender = false,
                     RenderPhraseEvents? renderEvents = null) => throw new NotImplementedException();
             public RenderPitchResult LoadRenderedPitch(RenderPhrase phrase) => null;
-            public UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) =>
-                Array.Empty<UExpressionDescriptor>();
+            public Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) =>
+                Array.Empty<Doc.ExpressionDescriptorDoc>();
         }
 
         static (UProject Project, UTrack Track, UVoicePart Part) BuildFixture() {
@@ -75,27 +75,13 @@ namespace OpenUtau.Core.Pipeline {
             note0.duration = 480;
             note0.tone = 60;
             note0.lyric = "a";
-            note0.ExtendedDuration = 480;
             var note1 = UNote.Create();
             note1.position = 480;
             note1.duration = 480;
             note1.tone = 62;
             note1.lyric = "u";
-            note1.ExtendedDuration = 480;
-            note0.Next = note1;
-            note1.Prev = note0;
             part.notes.Add(note0);
             part.notes.Add(note1);
-
-            var phoneme0 = new UPhoneme { position = 0, phoneme = "A", Parent = note0 };
-            var phoneme1 = new UPhoneme { position = 480, phoneme = "A", Parent = note1 };
-            part.phonemes.AddRange(new[] { phoneme0, phoneme1 });
-            phoneme0.Next = phoneme1;
-            phoneme1.Prev = phoneme0;
-            phoneme0.Validate(new ValidateOptions(), project, track, part, note0);
-            phoneme1.Validate(new ValidateOptions(), project, track, part, note1);
-            Assert.False(phoneme0.Error);
-            Assert.False(phoneme1.Error);
             return (project, track, part);
         }
 
@@ -119,10 +105,10 @@ namespace OpenUtau.Core.Pipeline {
 
         static bool PushPhraseBuild(PhraseSource source, UVoicePart part) {
             return Execution.AppSession.Current.WorkGraph.SchedulePhraseBuild(source, (s, phrases) => {
-                if (DocManager.Inst.Project?.parts.Contains(part) != true) {
+                if (!DocManager.Inst.ProjectDoc.TryGetPart(part.Id, out _)) {
                     return;
                 }
-                part.ApplyPhraseSourceResult(s, phrases);
+                WorkGraph.DocValidationPipeline.ApplyPhraseSourceResult(Execution.AppSession.Current.WorkGraph, s, phrases);
             });
         }
 
@@ -140,13 +126,12 @@ namespace OpenUtau.Core.Pipeline {
         [Fact]
         public void BuildsOffThreadAndAppliesToBackReferenceSlot() {
             var (project, track, part) = BuildFixture();
-            // Re-register the part with the installed project.
-            DocManager.Inst.Project.parts.Clear();
-            DocManager.Inst.Project.parts.Add(part);
+            // Register the fixture project so the part exists in DocManager.Inst.ProjectDoc.
+            DocManager.Inst.TakeProjectForTest(project);
             part.trackNo = 0;
 
             long generation = Execution.AppSession.Current.NextPhraseGeneration();
-            var source = PhraseSource.FromPart(project, track, part, generation);
+            var source = TestPhrases.Source(project, track, part, generation);
             Assert.NotNull(source);
             var expected = source.BuildPhrases()[0].hash;
             var workGraph = Execution.AppSession.Current.WorkGraph;
@@ -163,16 +148,15 @@ namespace OpenUtau.Core.Pipeline {
         [Fact]
         public void CoalescesToLatestSnapshotPerPart() {
             var (project, track, part) = BuildFixture();
-            DocManager.Inst.Project.parts.Clear();
-            DocManager.Inst.Project.parts.Add(part);
+            DocManager.Inst.TakeProjectForTest(project);
             part.trackNo = 0;
 
             long generation1 = Execution.AppSession.Current.NextPhraseGeneration();
-            var source1 = PhraseSource.FromPart(project, track, part, generation1);
+            var source1 = TestPhrases.Source(project, track, part, generation1);
             // Edit the part and take a newer snapshot.
             part.notes.First().tone = 70;
             long generation2 = Execution.AppSession.Current.NextPhraseGeneration();
-            var source2 = PhraseSource.FromPart(project, track, part, generation2);
+            var source2 = TestPhrases.Source(project, track, part, generation2);
             Assert.NotNull(source1);
             Assert.NotNull(source2);
             Assert.NotEqual(source1.BuildPhrases()[0].hash, source2.BuildPhrases()[0].hash);
@@ -194,10 +178,10 @@ namespace OpenUtau.Core.Pipeline {
         public void DropsResultForDeletedPart() {
             var (project, track, part) = BuildFixture();
             long generation = Execution.AppSession.Current.NextPhraseGeneration();
-            var source = PhraseSource.FromPart(project, track, part, generation);
+            var source = TestPhrases.Source(project, track, part, generation);
             Assert.NotNull(source);
             // The part is not in the installed project, so the result is dropped.
-            Assert.DoesNotContain(part, DocManager.Inst.Project.parts);
+            Assert.False(DocManager.Inst.ProjectDoc.TryGetPart(part.Id, out _));
             var workGraph = Execution.AppSession.Current.WorkGraph;
             workGraph.MarkPhraseBuildPending(part.Id, generation);
             PushPhraseBuild(source, part);

@@ -164,10 +164,10 @@ namespace OpenUtau.App.Controls {
                 if (DisplayMode != ExpDisMode.Shadow &&
                     viewModel.TryGetActiveCurvePreview(descriptor.Abbr, out var previewCurve) &&
                     previewCurve != null) {
-                    curveXs = previewCurve.xs;
-                    curveYs = previewCurve.ys;
-                    realXs = previewCurve.realXs;
-                    realYs = previewCurve.realYs;
+                    curveXs = previewCurve.Xs;
+                    curveYs = previewCurve.Ys;
+                    realXs = previewCurve.RealXs;
+                    realYs = previewCurve.RealYs;
                     hasCurve = true;
                 } else if (partDoc.FindCurve(descriptor.Abbr) is { } curveDoc) {
                     curveXs = curveDoc.Xs;

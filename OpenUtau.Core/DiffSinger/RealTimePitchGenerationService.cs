@@ -188,19 +188,8 @@ namespace OpenUtau.Core.DiffSinger {
         }
 
         static bool IsDiffSingerPart(Doc.ProjectDoc doc, Guid partId) {
-            if (doc.TryGetPart(partId, out var partDoc) && doc.GetTrackByNo(partDoc.TrackNo) is { } trackDoc) {
-                var rendererName = trackDoc.RendererSettings.Renderer;
-                if (string.IsNullOrEmpty(rendererName)) {
-                    return !string.IsNullOrEmpty(trackDoc.SingerId)
-                        && Execution.AppSession.Current.Singers.TryGet(trackDoc.SingerId, out var singerSnap)
-                        && singerSnap.SingerType == USingerType.DiffSinger;
-                }
-                var renderer = Render.Renderers.GetOrCreate(rendererName);
-                return renderer != null
-                    && renderer.SupportsRenderPitch
-                    && renderer.SingerType == USingerType.DiffSinger;
-            }
-            return false;
+            return doc.TryGetPart(partId, out var partDoc)
+                && Render.Renderers.ResolveRenderer(doc.GetTrackByNo(partDoc.TrackNo)) is { SupportsRenderPitch: true, SingerType: USingerType.DiffSinger };
         }
     }
 }

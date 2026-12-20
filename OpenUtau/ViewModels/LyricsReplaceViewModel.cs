@@ -69,13 +69,19 @@ namespace OpenUtau.App.ViewModels {
                 return false;
             }
 
-            DocManager.Inst.StartUndoGroup("command.batch.lyric");
+            var changedIds = new List<Guid>();
+            var changedLyrics = new List<string>();
             for (int i = 0; i < Lyrics.Length && i < notes.Length; ++i) {
                 if (notes[i].Lyric != Lyrics[i]) {
-                    DocManager.Inst.ExecuteCmd(new ChangeNoteLyricCommand(partId, notes[i].Id, Lyrics[i]));
+                    changedIds.Add(notes[i].Id);
+                    changedLyrics.Add(Lyrics[i]);
                 }
             }
-            DocManager.Inst.EndUndoGroup();
+            if (changedIds.Count > 0) {
+                DocManager.Inst.StartUndoGroup("command.batch.lyric");
+                DocManager.Inst.ExecuteCmd(new ChangeNoteLyricCommand(partId, changedIds.ToArray(), changedLyrics.ToArray()));
+                DocManager.Inst.EndUndoGroup();
+            }
             return true;
         }
     }

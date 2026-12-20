@@ -13,6 +13,8 @@ namespace OpenUtau.Core {
     public class PackageRequirementsTest {
         [Fact]
         public void DiffSingerFallsBackToPcNsfWhenNamedVocoderMissing() {
+            // Voicebank files are read as Shift-JIS by default.
+            System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
             string dir = Path.Combine(Path.GetTempPath(), $"OpenUtau.VocoderFallback.{Guid.NewGuid():N}");
             Directory.CreateDirectory(dir);
             try {

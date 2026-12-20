@@ -58,6 +58,22 @@ namespace OpenUtau.App.Controls {
 
         public TrackHeader() {
             InitializeComponent();
+            // A fader gesture, from press to release, is one undo step however many values it passes.
+            // Tunnel, with handled events too: the slider handles the press itself.
+            AddFaderGesture(VolumeSlider, "command.track.volume");
+            AddFaderGesture(PanSlider, "command.track.pan");
+        }
+
+        void AddFaderGesture(Slider slider, string nameKey) {
+            slider.AddHandler(PointerPressedEvent,
+                (_, _) => ViewModel?.BeginFaderGesture(nameKey),
+                RoutingStrategies.Tunnel, handledEventsToo: true);
+            slider.AddHandler(PointerReleasedEvent,
+                (_, _) => ViewModel?.EndFaderGesture(),
+                RoutingStrategies.Tunnel, handledEventsToo: true);
+            slider.AddHandler(PointerCaptureLostEvent,
+                (_, _) => ViewModel?.EndFaderGesture(),
+                RoutingStrategies.Direct | RoutingStrategies.Bubble, handledEventsToo: true);
         }
 
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change) {
@@ -200,10 +216,11 @@ namespace OpenUtau.App.Controls {
         }
 
         async void TrackSettingsButtonClicked(object sender, RoutedEventArgs args) {
-            var track = DocManager.Inst.Project.tracks.FirstOrDefault(t => t.Id == trackId);
-            if (track?.Singer != null && track.Singer.Found) {
+            if (DocManager.Inst.ProjectDoc.TryGetTrack(trackId, out var td) &&
+                !string.IsNullOrEmpty(td.SingerId) &&
+                SingerManager.Inst.GetSinger(td.SingerId) is { Found: true }) {
                 if (TopLevel.GetTopLevel(this) is Window window) {
-                    var dialog = new Views.TrackSettingsDialog(track);
+                    var dialog = new Views.TrackSettingsDialog(trackId);
                     await dialog.ShowDialog(window);
                 }
             }

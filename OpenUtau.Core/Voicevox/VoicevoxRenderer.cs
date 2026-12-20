@@ -46,8 +46,8 @@ namespace OpenUtau.Core.Voicevox {
 
         public bool SupportsPhonemeEnvelope => false;
 
-        public bool SupportsExpression(UExpressionDescriptor descriptor) {
-            return supportedExp.Contains(descriptor.abbr);
+        public bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor) {
+            return supportedExp.Contains(descriptor.Abbr);
         }
 
         public RenderResult Layout(RenderPhrase phrase) {
@@ -281,29 +281,13 @@ namespace OpenUtau.Core.Voicevox {
             return vsParams;
         }
 
-        public UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
+        public Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
             //under development
-            var result = new List<UExpressionDescriptor> {
+            var result = new List<Doc.ExpressionDescriptorDoc> {
                 //volumes
-                new UExpressionDescriptor{
-                    name="input volume (curve)",
-                    abbr=VOLC,
-                    type=UExpressionType.Curve,
-                    min=0,
-                    max=200,
-                    defaultValue=100,
-                    isFlag = false,
-                },
+                Doc.ExpressionDescriptorDoc.CreateCurve("input volume (curve)", VOLC, 0, 200, 100),
                 //expressiveness
-                new UExpressionDescriptor {
-                    name = "pitch smoothened (curve)",
-                    abbr = SMOC,
-                    type = UExpressionType.Curve,
-                    min = 0,
-                    max = 10,
-                    defaultValue = 0,
-                    isFlag = false
-                },
+                Doc.ExpressionDescriptorDoc.CreateCurve("pitch smoothened (curve)", SMOC, 0, 10, 0),
                 //phoneme replace mode
                 //new UExpressionDescriptor{
                 //    name = "phoneme replace mode",

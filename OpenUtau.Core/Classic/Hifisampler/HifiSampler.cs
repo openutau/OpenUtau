@@ -402,7 +402,9 @@ namespace OpenUtau.Classic.Hifisampler {
     }
 
     /// <summary>The pc-nsf-hifigan package's vocoder: log mel [1, T, bins] and f0 [1, T] Hz to a waveform.</summary>
+    [OnnxWorkload(WorkloadId, "HiFiSampler", AllowSpinning = true)]
     internal sealed class HifiVocoder {
+        public const string WorkloadId = "hifisampler";
         public const string PackageId = "pc_nsf_hifigan_44.1k_hop512_128bin_2025.02";
 
         static readonly object loadLock = new object();
@@ -410,14 +412,13 @@ namespace OpenUtau.Classic.Hifisampler {
 
         public readonly DsVocoderConfig Config;
         readonly InferenceSession session;
-        readonly bool isCpuRunner;
+        readonly string sessionRunner;
         readonly object runLock = new object();
 
         HifiVocoder(DsVocoderConfig config, string modelPath) {
             Config = config;
             // Per-note runs are short; without spinning they got slower with little CPU saved.
-            session = Onnx.getInferenceSession(modelPath, allowSpinning: true);
-            isCpuRunner = Onnx.IsCpuRunner();
+            session = Onnx.getInferenceSession(modelPath, WorkloadId, out sessionRunner, allowSpinning: true);
         }
 
         /// <summary>The installed package's vocoder, loaded once. Throws when the package is missing.</summary>
@@ -456,7 +457,7 @@ namespace OpenUtau.Classic.Hifisampler {
                 NamedOnnxValue.CreateFromTensor("mel", melTensor),
                 NamedOnnxValue.CreateFromTensor("f0", f0Tensor),
             };
-            if (isCpuRunner) {
+            if (sessionRunner == Onnx.CpuRunner) {
                 return Run(inputs);
             }
             lock (runLock) {
@@ -465,7 +466,7 @@ namespace OpenUtau.Classic.Hifisampler {
         }
 
         float[] Run(List<NamedOnnxValue> inputs) {
-            using var dmlScope = Onnx.EnterDmlScope();
+            using var dmlScope = Onnx.EnterSessionScope(sessionRunner);
             using var results = session.Run(inputs);
             return results.First().AsTensor<float>().ToArray();
         }

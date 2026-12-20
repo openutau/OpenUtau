@@ -405,7 +405,7 @@ namespace OpenUtau.App.Views {
                 return;
             }
             try {
-                await Integrations.SetParamClient.OpenAsync(DocManager.Inst.Project, singer, oto);
+                await Integrations.SetParamClient.OpenAsync(DocManager.Inst.ExportMutableProject(), singer, oto);
             } catch (Exception e) {
                 _ = MessageBox.Show(
                     this,
