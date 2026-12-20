@@ -217,6 +217,7 @@ OpenUtau aims to be an open source editing environment for UTAU community, with 
   <system:String x:Key="dialogs.noresampler.message">No resampler! Put your favourite resampler exe or dll in the Resamplers folder and choose it in Preferences!</system:String>
   <system:String x:Key="dialogs.recovery">Previously, OpenUtau terminated abnormally. Click here to recover.</system:String>
   <system:String x:Key="dialogs.recovery.caption">Recovery project</system:String>
+  <system:String x:Key="dialogs.recovery.prompt">Unsaved session history was found for this project. Do you want to recover it?</system:String>
   <system:String x:Key="dialogs.remaptimeaxis.message">This tool will change the tempo of the project without changing the actual positions and durations (in seconds) of notes.
   New BPM:</system:String>
   <system:String x:Key="dialogs.splitpart.caption">Splitting Part</system:String>
@@ -270,7 +271,6 @@ Do you want to continue by splitting at the nearest position after current playh
   <system:String x:Key="errors.expression.marge">The following expressions have been merged due to duplicate flags</system:String>
   <system:String x:Key="errors.expression.min">Min must be smaller than max</system:String>
   <system:String x:Key="errors.expression.name">Name must be set</system:String>
-  <system:String x:Key="errors.failed.autosave.isautosavefile">Could not autosave. Project is autosaved file.</system:String>
   <system:String x:Key="errors.failed.export">Failed to export</system:String>
   <system:String x:Key="errors.failed.importaudio">Failed to import audio</system:String>
   <system:String x:Key="errors.failed.importfiles">Failed to import files</system:String>

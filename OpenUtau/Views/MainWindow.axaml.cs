@@ -57,8 +57,7 @@ namespace OpenUtau.App.Views {
         private const double RangeSelectThreshold = 5; // pixels
 
         private readonly DispatcherTimer timer;
-        private readonly DispatcherTimer autosaveTimer;
-        private bool forceClose;
+        private bool closePrepared;
 
         private bool shouldOpenPartsContextMenu;
 
@@ -74,7 +73,8 @@ namespace OpenUtau.App.Views {
             // Set before InitializeComponent, so bindings to the window's view model resolve on first evaluation.
             DataContext = viewModel = new MainWindowViewModel {
                 // give the viewmodel a way to prompt/save using the view's existing method
-                AskIfSaveAndContinue = AskIfSaveAndContinue
+                AskIfSaveAndContinue = AskIfSaveAndContinue,
+                AskRecoverHistory = AskRecoverHistory
             };
             InitializeComponent();
             Log.Information("Initialized main window component.");
@@ -110,17 +110,6 @@ namespace OpenUtau.App.Views {
                     pvm.RaisePropertyChanged(nameof(pvm.ShowPlayPosHighlight));
                 });
             timer.Start();
-
-            autosaveTimer = new DispatcherTimer(
-                TimeSpan.FromSeconds(30),
-                DispatcherPriority.Normal,
-                (_, _) => {
-                    string result = DocManager.Inst.AutoSave();
-                    if (!string.IsNullOrEmpty(result)) {
-                        DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, ThemeManager.GetString(result)));
-                    }
-                });
-            autosaveTimer.Start();
 
             notificationManager = new WindowNotificationManager(this) {
                 Position = NotificationPosition.BottomCenter,
@@ -322,7 +311,7 @@ namespace OpenUtau.App.Views {
                 return;
             }
             try {
-                viewModel.OpenProject(files);
+                await viewModel.OpenProjectAsync(files);
                 viewModel.Page = 1;
             } catch (Exception e) {
                 Log.Error(e, $"Failed to open files {string.Join("\n", files)}");
@@ -1229,7 +1218,7 @@ namespace OpenUtau.App.Views {
 
                     if (asNewProject) {
                         try {
-                            viewModel.OpenProject(projectFiles);
+                            await viewModel.OpenProjectAsync(projectFiles);
                         } catch (Exception e) {
                             Log.Error(e, $"Failed to open files {string.Join("\n", projectFiles)}");
                             _ = await MessageBox.ShowError(this, 
@@ -2058,8 +2047,18 @@ namespace OpenUtau.App.Views {
         }
 
         public void OnWelcomeRecovery(object sender, RoutedEventArgs args) {
-            viewModel.OpenProject(new string[] { viewModel.RecoveryPath });
-            viewModel.Page = 1;
+            string path = viewModel.RecoveryPath;
+            try {
+                if (viewModel.RecoverProject(path)) {
+                    viewModel.Page = 1;
+                }
+            } catch (Exception e) {
+                Log.Error(e, $"Failed to recover project {path}");
+                _ = MessageBox.ShowError(this, new MessageCustomizableException(
+                    $"Failed to recover project {path}",
+                    $"<translate:errors.failed.openfile>:\n{path}",
+                    e));
+            }
         }
 
         void MergePart(Core.Doc.PartDoc part) {
@@ -2214,7 +2213,7 @@ namespace OpenUtau.App.Views {
                 if (!DocManager.Inst.ChangesSaved && !await AskIfSaveAndContinue()) {
                     return;
                 }
-                viewModel.OpenRecent(fileInfo.PathName);
+                await viewModel.OpenRecentAsync(fileInfo.PathName);
             }
         }
 
@@ -2430,27 +2429,70 @@ namespace OpenUtau.App.Views {
         }
 
         public void WindowClosing(object? sender, WindowClosingEventArgs e) {
-            if (forceClose || DocManager.Inst.ChangesSaved) {
-                if (Preferences.Default.ClearCacheOnQuit) {
-                    Log.Information("Clearing cache...");
-                    PathManager.Inst.ClearCache();
-                    Log.Information("Cache cleared.");
-                }
-                PlaybackManager.Inst.StopPlayback();
-                Preferences.Default.MainWindowSize.Set(Width, Height, Position.X, Position.Y, (int)WindowState);
-                Preferences.Default.RecoveryPath = string.Empty;
-                Preferences.Save();
+            if (closePrepared) {
+                return;
+            }
+            if (DocManager.Inst.ChangesSaved && DocManager.Inst.FlushHistoryAsync().IsCompleted) {
+                _ = DocManager.Inst.CloseProjectSessionAsync(discardUncommitted: false);
+                FinishClosingCleanup();
+                closePrepared = true;
                 return;
             }
             e.Cancel = true;
-            AskIfSaveAndContinue().ContinueWith(t => {
-                if (!t.Result) {
-                    return;
+            _ = CloseWithCleanupAsync();
+        }
+
+        private async Task CloseWithCleanupAsync() {
+            bool discard = false;
+            if (!DocManager.Inst.ChangesSaved) {
+                var result = await MessageBox.Show(
+                    this,
+                    ThemeManager.GetString("dialogs.exitsave.message"),
+                    ThemeManager.GetString("dialogs.exitsave.caption"),
+                    MessageBox.MessageBoxButtons.YesNoCancel);
+                switch (result) {
+                    case MessageBox.MessageBoxResult.Yes:
+                        if (!await Save()) {
+                            return;
+                        }
+                        break;
+                    case MessageBox.MessageBoxResult.No:
+                        discard = true;
+                        break;
+                    default:
+                        return;
                 }
-                pianoRollWindow?.Close();
-                forceClose = true;
-                Close();
-            }, TaskScheduler.FromCurrentSynchronizationContext());
+            }
+            try {
+                await DocManager.Inst.CloseProjectSessionAsync(discard);
+            } catch (Exception ex) {
+                Log.Warning(ex, "Failed to flush project history on exit.");
+            }
+            FinishClosingCleanup();
+            pianoRollWindow?.Close();
+            closePrepared = true;
+            Close();
+        }
+
+        private void FinishClosingCleanup() {
+            if (Preferences.Default.ClearCacheOnQuit) {
+                Log.Information("Clearing cache...");
+                PathManager.Inst.ClearCache();
+                Log.Information("Cache cleared.");
+            }
+            PlaybackManager.Inst.StopPlayback();
+            Preferences.Default.MainWindowSize.Set(Width, Height, Position.X, Position.Y, (int)WindowState);
+            Preferences.Default.RecoveryPath = string.Empty;
+            Preferences.Save();
+        }
+
+        private async Task<bool> AskRecoverHistory(string filePath) {
+            var result = await MessageBox.Show(
+                this,
+                $"{ThemeManager.GetString("dialogs.recovery.prompt")}\n{filePath}",
+                ThemeManager.GetString("dialogs.recovery.caption"),
+                MessageBox.MessageBoxButtons.YesNo);
+            return result == MessageBox.MessageBoxResult.Yes;
         }
 
         private async Task<bool> AskIfSaveAndContinue() {
