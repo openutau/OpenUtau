@@ -40,7 +40,7 @@ namespace OpenUtau.App.Controls {
             DocManager.Inst.RemoveSubscriber(this);
         }
 
-        static UProject Project => DocManager.Inst.Project;
+        static Core.Doc.ProjectDoc Doc => DocManager.Inst.ProjectDoc;
 
         sealed class GraphItem {
             public readonly string Id;
@@ -52,45 +52,45 @@ namespace OpenUtau.App.Controls {
             public override string ToString() => label;
         }
 
-        UExpressionGraph? SelectedGraph => Project.expressionGraphs?.FirstOrDefault(g => g.id == selectedId);
+        Core.Doc.ExpressionGraphDoc? SelectedGraph => Doc.ExpressionGraphs.FirstOrDefault(g => g.Id == selectedId);
 
         void Refresh() {
             refreshing = true;
             try {
-                var graphs = Project.expressionGraphs ?? new List<UExpressionGraph>();
-                var items = graphs.Select(g => new GraphItem(g.id, $"{g.name ?? g.id}  ·  {g.renderer}")).ToList();
+                var doc = Doc;
+                var items = doc.ExpressionGraphs.Select(g => new GraphItem(g.Id, $"{g.Name ?? g.Id}  ·  {g.Renderer}")).ToList();
                 if (selectedId == null || items.All(i => i.Id != selectedId)) {
                     selectedId = items.FirstOrDefault()?.Id;
                 }
                 GraphList.ItemsSource = items;
                 GraphList.SelectedItem = items.FirstOrDefault(i => i.Id == selectedId);
 
-                var graph = SelectedGraph;
+                var graph = doc.ExpressionGraphs.FirstOrDefault(g => g.Id == selectedId);
                 GraphSettings.IsEnabled = DuplicateButton.IsEnabled = DeleteButton.IsEnabled = ExportButton.IsEnabled
                     = graph != null;
-                NameBox.Text = graph?.name ?? string.Empty;
+                NameBox.Text = graph?.Name ?? string.Empty;
                 RendererText.Text = graph == null ? string.Empty
-                    : $"{ThemeManager.GetString("expressiongraph.renderer")}: {graph.renderer}";
-                PitchCurveBox.SelectedIndex = graph?.preferredPitchCurve == Core.Format.Ustx.PITO ? 1 : 0;
-                DefaultBox.IsChecked = graph?.renderer != null
-                    && Project.defaultExpressionGraphs?.TryGetValue(Renderers.GetExpressionGraphSlot(graph.renderer), out var id) == true
-                    && id == graph.id;
-                Canvas.Show(Project, graph);
+                    : $"{ThemeManager.GetString("expressiongraph.renderer")}: {graph.Renderer}";
+                PitchCurveBox.SelectedIndex = graph?.PreferredPitchCurve == Core.Format.Ustx.PITO ? 1 : 0;
+                DefaultBox.IsChecked = graph?.Renderer != null
+                    && doc.DefaultExpressionGraphs.TryGetValue(Renderers.GetExpressionGraphSlot(graph.Renderer), out var id)
+                    && id == graph.Id;
+                Canvas.Show(doc, graph);
                 Hint.Text = ThemeManager.GetString(graph == null ? "expressiongraph.hint.nograph" : "expressiongraph.hint");
-                Hint.IsVisible = graph == null || graph.nodes.Count == 0;
-                Status.Text = graph == null ? string.Empty : Describe(graph);
+                Hint.IsVisible = graph == null || graph.Nodes.Length == 0;
+                Status.Text = graph == null ? string.Empty : Describe(doc, graph);
             } finally {
                 refreshing = false;
             }
         }
 
         /// <summary>Why the graph won't run, or which tracks use it.</summary>
-        static string Describe(UExpressionGraph graph) {
+        static string Describe(Core.Doc.ProjectDoc doc, Core.Doc.ExpressionGraphDoc graph) {
             if (ExpressionGraphProgram.Compile(graph, out var error) == null) {
                 return $"{ThemeManager.GetString("expressiongraph.error")}: {error}";
             }
-            var tracks = Project.tracks
-                .Where(t => ExpressionGraphProgram.GetEffectiveGraph(Project, t)?.id == graph.id)
+            var tracks = doc.Tracks
+                .Where(t => ExpressionGraphProgram.GetEffectiveGraph(doc, t)?.Id == graph.Id)
                 .Select(t => t.TrackName)
                 .ToList();
             return tracks.Count == 0
@@ -116,7 +116,7 @@ namespace OpenUtau.App.Controls {
         void OnNew(object? sender, RoutedEventArgs e) {
             var menu = new ContextMenu();
             // The renderers the project's tracks use first.
-            var used = Project.tracks.Select(t => t.RendererSettings?.renderer).Where(r => r != null)
+            var used = Doc.Tracks.Select(t => t.RendererSettings.Renderer).Where(r => !string.IsNullOrEmpty(r))
                 .Select(r => Renderers.GetExpressionGraphSlot(r!)).Distinct().ToList();
             foreach (var renderer in used.Concat(renderers.Where(r => !used.Contains(r)))) {
                 var item = new MenuItem { Header = renderer };
@@ -128,7 +128,7 @@ namespace OpenUtau.App.Controls {
 
         void Create(string renderer) {
             string? id = null;
-            ExpressionGraphEdits.Apply(Project, draft => {
+            ExpressionGraphEdits.Apply(Doc, draft => {
                 string name = $"{renderer} {ThemeManager.GetString("expressiongraph.graph")}";
                 id = draft.NewId(name);
                 draft.Graphs.Add(ExpressionGraphEdits.CreateDefault(id, name, renderer));
@@ -145,11 +145,14 @@ namespace OpenUtau.App.Controls {
                 return;
             }
             string? id = null;
-            ExpressionGraphEdits.Apply(Project, draft => {
-                var copy = graph.Clone();
-                copy.name = $"{graph.name ?? graph.id} ({ThemeManager.GetString("expressiongraph.copy")})";
-                copy.id = id = draft.NewId(copy.name);
-                draft.Graphs.Add(copy);
+            ExpressionGraphEdits.Apply(Doc, draft => {
+                var source = draft.Find(graph.Id);
+                if (source == null) {
+                    return;
+                }
+                string copyName = $"{graph.Name ?? graph.Id} ({ThemeManager.GetString("expressiongraph.copy")})";
+                id = draft.NewId(copyName);
+                draft.Graphs.Add(source with { Id = id, Name = copyName });
             });
             selectedId = id;
             Refresh();
@@ -157,7 +160,7 @@ namespace OpenUtau.App.Controls {
 
         void OnDelete(object? sender, RoutedEventArgs e) {
             if (selectedId is string id) {
-                ExpressionGraphEdits.Apply(Project, draft => draft.Remove(id));
+                ExpressionGraphEdits.Apply(Doc, draft => draft.Remove(id));
             }
         }
 
@@ -168,12 +171,12 @@ namespace OpenUtau.App.Controls {
                 return;
             }
             var path = await FilePicker.SaveFile(window, "expressiongraph.export", null,
-                $"{graph.name ?? graph.id}.ougraph", FilePicker.ExpressionGraph);
+                $"{graph.Name ?? graph.Id}.ougraph", FilePicker.ExpressionGraph);
             if (path == null) {
                 return;
             }
             try {
-                ExpressionGraphFile.Create(Project, graph).Save(path);
+                ExpressionGraphFile.Create(Doc, graph).Save(path);
             } catch (Exception ex) {
                 _ = MessageBox.ShowError(window, ex);
             }
@@ -193,7 +196,7 @@ namespace OpenUtau.App.Controls {
             }
             ExpressionGraphFile.ImportResult result;
             try {
-                result = ExpressionGraphFile.Load(path).ImportInto(Project);
+                result = ExpressionGraphFile.Load(path).ImportInto(Doc);
             } catch (Exception ex) {
                 _ = MessageBox.ShowError(window, ex);
                 return;
@@ -218,15 +221,10 @@ namespace OpenUtau.App.Controls {
         void OnNameCommitted(object? sender, RoutedEventArgs e) {
             var graph = SelectedGraph;
             var name = NameBox.Text?.Trim();
-            if (refreshing || graph == null || string.IsNullOrEmpty(name) || name == graph.name) {
+            if (refreshing || graph == null || string.IsNullOrEmpty(name) || name == graph.Name) {
                 return;
             }
-            ExpressionGraphEdits.Apply(Project, draft => {
-                var target = draft.Find(graph.id);
-                if (target != null) {
-                    target.name = name;
-                }
-            });
+            ExpressionGraphEdits.Apply(Doc, draft => draft.Update(graph.Id, g => g with { Name = name }));
         }
 
         void OnNameKeyDown(object? sender, KeyEventArgs e) {
@@ -243,29 +241,24 @@ namespace OpenUtau.App.Controls {
                 return;
             }
             string? preferred = PitchCurveBox.SelectedIndex == 1 ? Core.Format.Ustx.PITO : null;
-            if (preferred == graph.preferredPitchCurve) {
+            if (preferred == graph.PreferredPitchCurve) {
                 return;
             }
-            ExpressionGraphEdits.Apply(Project, draft => {
-                var target = draft.Find(graph.id);
-                if (target != null) {
-                    target.preferredPitchCurve = preferred;
-                }
-            });
+            ExpressionGraphEdits.Apply(Doc, draft => draft.Update(graph.Id, g => g with { PreferredPitchCurve = preferred }));
         }
 
         void OnDefaultChanged(object? sender, RoutedEventArgs e) {
             var graph = SelectedGraph;
-            if (refreshing || graph?.renderer == null) {
+            if (refreshing || graph?.Renderer == null) {
                 return;
             }
             bool isDefault = DefaultBox.IsChecked == true;
             // Defaults are per slot: a Worldline-R2 graph is the default of Worldline-R's slot.
-            string slot = Renderers.GetExpressionGraphSlot(graph.renderer);
-            ExpressionGraphEdits.Apply(Project, draft => {
+            string slot = Renderers.GetExpressionGraphSlot(graph.Renderer);
+            ExpressionGraphEdits.Apply(Doc, draft => {
                 if (isDefault) {
-                    draft.Defaults[slot] = graph.id;
-                } else if (draft.Defaults.TryGetValue(slot, out var id) && id == graph.id) {
+                    draft.Defaults[slot] = graph.Id;
+                } else if (draft.Defaults.TryGetValue(slot, out var id) && id == graph.Id) {
                     draft.Defaults.Remove(slot);
                 }
             });

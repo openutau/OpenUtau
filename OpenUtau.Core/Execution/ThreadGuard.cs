@@ -85,30 +85,9 @@ namespace OpenUtau.Core.Execution {
         }
 
         [Conditional("DEBUG")]
-        public static void AssertAudio() {
-            Debug.Assert(IsOnLane(WorkLaneId.Audio),
-                $"ThreadGuard: expected Audio lane, but current lane is {CurrentLane}");
-        }
-
-        [Conditional("DEBUG")]
         public static void AssertLane(WorkLaneId expected) {
             Debug.Assert(IsOnLane(expected),
                 $"ThreadGuard: expected {expected} lane, but current lane is {CurrentLane}");
-        }
-
-        [Conditional("DEBUG")]
-        public static void AssertNotUi() {
-            if (uiThread == null) {
-                return;
-            }
-            Debug.Assert(uiThread != Thread.CurrentThread,
-                "ThreadGuard: blocking or background work must not run on the UI thread");
-        }
-
-        [Conditional("DEBUG")]
-        public static void AssertNotAudio() {
-            Debug.Assert(dedicatedLane != WorkLaneId.Audio,
-                "ThreadGuard: allocating or blocking work must not run on the Audio thread");
         }
 
         /// <summary>

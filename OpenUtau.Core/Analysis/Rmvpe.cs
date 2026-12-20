@@ -1,14 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Pipeline;
 using OpenUtau.Core.Render;
-using OpenUtau.Core.Ustx;
+using OpenUtau.Core.WorkGraph;
 using Serilog;
 
 namespace OpenUtau.Core.Analysis;
@@ -74,58 +76,52 @@ public class RmvpeResult {
         return cents;
     }
 
-    static float[] GetBasePitches(TimeAxis axis, int partPosition, ReadOnlySpan<UNote> notes, int startTick, int length) {
-        var sources = new NoteSource[notes.Length];
-        for (int i = 0; i < notes.Length; ++i) {
-            var note = notes[i];
-            sources[i] = new NoteSource(i, note, axis, partPosition, i - 1, i + 1 < notes.Length ? i + 1 : -1, -1);
-            // A newly transcribed part may still be waiting for UNote.Validate to snap its bends.
-            if (note.pitch.snapFirst && sources[i].PitchPoints.Count > 0) {
-                sources[i].PitchPoints[0].Y = i == 0 ? 0 : (notes[i - 1].AdjustedTone - note.AdjustedTone) * 10;
-            }
-        }
+    /// <summary>The pitch the part's notes are rendered with before PITD: tones, bends and vibrato, in cents.</summary>
+    static float[] GetBasePitches(TimeAxis axis, int partPosition, NoteSource[] notes, int first, int last, int startTick, int length) {
         var pitches = new float[length];
-        RenderPhrase.BuildNotePitches(axis, partPosition, sources, Enumerable.Range(0, notes.Length).ToArray(),
+        RenderPhrase.BuildNotePitches(axis, partPosition, notes, Enumerable.Range(first, last - first + 1).ToArray(),
             startTick, pitches, false, out _, out _);
         return pitches;
     }
 
-    int ApplyToRun(TimeAxis axis, int partPosition, ReadOnlySpan<UNote> notes, double sourceStartMs, UCurve curve) {
+    /// <summary>Collects the curve strokes of one run of connected notes, first to last, and returns the number of points.</summary>
+    int CollectRun(TimeAxis axis, int partPosition, NoteSource[] notes, int firstNote, int lastNote, double sourceStartMs,
+            ExpressionDescriptorDoc descriptor, List<(int x, int y, int lastX, int lastY)> segments) {
         double frameMs = TimeStepSeconds * 1000;
         double FrameAt(int tick) => (axis.TickPosToMsPos(partPosition + tick) - sourceStartMs) / frameMs;
-        int first = Math.Max(0, (int)Math.Ceiling(FrameAt(notes[0].position)));
-        int end = Math.Min(MidiPitch.Length, (int)Math.Ceiling(FrameAt(notes[^1].End)));
+        int runStart = notes[firstNote].Position;
+        int runEnd = notes[lastNote].End;
+        int first = Math.Max(0, (int)Math.Ceiling(FrameAt(runStart)));
+        int end = Math.Min(MidiPitch.Length, (int)Math.Ceiling(FrameAt(runEnd)));
         if (first >= end) {
             return 0;
         }
-        int startTick = (int)Math.Ceiling((double)notes[0].position / UCurve.interval) * UCurve.interval;
-        int length = (int)Math.Ceiling((double)(notes[^1].End - startTick) / UCurve.interval);
-        if (length <= 0) {
-            return 0;
-        }
+        int startTick = (int)Math.Ceiling((double)runStart / CurveDoc.Interval) * CurveDoc.Interval;
+        int length = (int)Math.Ceiling((double)(runEnd - startTick) / CurveDoc.Interval);
         var cents = SmoothPitch(MidiPitch.AsSpan(first, end - first));
-        var basePitches = GetBasePitches(axis, partPosition, notes, startTick, length);
+        var basePitches = GetBasePitches(axis, partPosition, notes, firstNote, lastNote, startTick, length);
 
-        // A new UCurve stroke restores the old value on each side. Start one only
+        // A new stroke restores the old value on each side. Start one only
         // after a real break, never at an internal note boundary.
-        var stroke = new UCurve(curve.descriptor);
+        var xs = new List<int>();
+        var ys = new List<int>();
         int total = 0;
         void FlushStroke() {
-            if (stroke.xs.Count == 0) {
+            if (xs.Count == 0) {
                 return;
             }
-            total += stroke.xs.Count;
-            stroke.Simplify();
-            for (int i = 0; i < stroke.xs.Count; ++i) {
+            total += xs.Count;
+            var (strokeXs, strokeYs) = CurveDoc.SimplifyToArrays(xs, ys, descriptor.Min, descriptor.Max);
+            for (int i = 0; i < strokeXs.Length; ++i) {
                 int prev = Math.Max(0, i - 1);
-                curve.Set(stroke.xs[i], stroke.ys[i], stroke.xs[prev], stroke.ys[prev]);
+                segments.Add((strokeXs[i], strokeYs[i], strokeXs[prev], strokeYs[prev]));
             }
-            stroke.xs.Clear();
-            stroke.ys.Clear();
+            xs.Clear();
+            ys.Clear();
         }
 
         for (int i = 0; i < length; ++i) {
-            int tick = startTick + i * UCurve.interval;
+            int tick = startTick + i * CurveDoc.Interval;
             double frame = FrameAt(tick) - first;
             if (frame < -0.5 || frame >= cents.Length - 0.5) {
                 continue;
@@ -138,52 +134,63 @@ public class RmvpeResult {
                 FlushStroke();
                 continue;
             }
-            var deviation = Math.Clamp(target - basePitches[i], curve.descriptor.min, curve.descriptor.max);
-            stroke.xs.Add(tick);
-            stroke.ys.Add((int)Math.Round(deviation));
+            xs.Add(tick);
+            ys.Add((int)Math.Round(Math.Clamp(target - basePitches[i], descriptor.Min, descriptor.Max)));
         }
         FlushStroke();
         return total;
     }
 
-    public void ApplyToPart(UProject project, UVoicePart part, double offsetMs = 0) {
-        var notes = part.notes.ToArray();
-        if (MidiPitch.Length == 0 || notes.Length == 0 || !project.expressions.TryGetValue(Format.Ustx.PITD, out var descriptor)) {
+    /// <summary>
+    /// The part's PITD curve with the detected pitch written over its notes, or null when there is nothing to write.
+    /// MidiPitch must cover only the analyzed audio: NaN means unvoiced, and is filled from the voiced frames around it.
+    /// </summary>
+    /// <param name="offsetMs">Where MidiPitch starts, relative to the start of the part.</param>
+    public CurveDoc? BuildPitchCurveDoc(ProjectDoc doc, VoicePartDoc part, double offsetMs = 0) {
+        if (MidiPitch.Length == 0 || part.Notes.Length == 0 || !doc.TryGetExpression(Format.Ustx.PITD, out var descriptor)) {
             Log.Information(
                 "RMVPE apply skipped. pitch={PitchCount} notes={NoteCount} hasPITD={HasPitd}",
                 MidiPitch.Length,
-                notes.Length,
-                project.expressions.ContainsKey(Format.Ustx.PITD));
-            return;
+                part.Notes.Length,
+                doc.TryGetExpression(Format.Ustx.PITD, out _));
+            return null;
         }
-        var sourceStartMs = project.timeAxis.TickPosToMsPos(part.position) + offsetMs;
-        var existingCurve = part.curves.FirstOrDefault(c => c.abbr == Format.Ustx.PITD);
-        var curve = existingCurve?.Clone() ?? new UCurve(descriptor);
+        var axis = doc.TimeAxis.CloneTimeAxis();
+        var layout = PartNoteLayout.Build(part, doc.TimeAxis, null);
+        var notes = part.Notes
+            .Select((note, i) => new NoteSource(i, note, layout.Entries[i], axis, part.Position))
+            .ToArray();
+        var sourceStartMs = axis.TickPosToMsPos(part.Position) + offsetMs;
+        var segments = new List<(int x, int y, int lastX, int lastY)>();
         int totalPoints = 0;
         // Never use a pitch across a score rest to fill a consonant.
         for (int start = 0; start < notes.Length;) {
-            int end = start + 1;
-            while (end < notes.Length && notes[end - 1].End == notes[end].position) {
-                ++end;
+            int last = start;
+            while (last + 1 < notes.Length && notes[last].End == notes[last + 1].Position) {
+                ++last;
             }
-            totalPoints += ApplyToRun(project.timeAxis, part.position, notes.AsSpan(start, end - start), sourceStartMs, curve);
-            start = end;
+            totalPoints += CollectRun(axis, part.Position, notes, start, last, sourceStartMs, descriptor, segments);
+            start = last + 1;
         }
-        if (totalPoints > 0) {
-            DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(
-                project, part, Format.Ustx.PITD,
-                curve.xs.ToArray(), curve.ys.ToArray()));
+        if (totalPoints == 0) {
+            return null;
         }
         Log.Information("RMVPE applied pitch curve. points={PointCount}", totalPoints);
+        return CurveDoc.WithSegments(
+            Format.Ustx.PITD, part.FindCurve(Format.Ustx.PITD), segments,
+            descriptor.DefaultValue, descriptor.Min, descriptor.Max);
     }
 }
 
+[OnnxWorkload(WorkloadId, "RMVPE", DefaultToCpu = true)]
 public class RmvpeTranscriber : IDisposable {
+    public const string WorkloadId = "rmvpe";
     const int SampleRate = 16000;
     const int HopLength = 160;
     const float Threshold = 0.03f;
 
     readonly InferenceSession session;
+    readonly string sessionRunner;
     readonly string waveformInputName;
     readonly string thresholdInputName;
     readonly string f0OutputName;
@@ -198,7 +205,7 @@ public class RmvpeTranscriber : IDisposable {
             throw new MissingPackageException("rmvpe");
         }
         Log.Information("RMVPE loading model from {ModelPath}", modelPath);
-        session = Onnx.getInferenceSession(modelPath, OnnxRunnerChoice.CPU);
+        session = Onnx.getInferenceSession(modelPath, WorkloadId, out sessionRunner);
         waveformInputName = ResolveWaveformInputName(session);
         thresholdInputName = ResolveThresholdInputName(session);
         f0OutputName = ResolveF0OutputName(session);
@@ -229,16 +236,19 @@ public class RmvpeTranscriber : IDisposable {
             ?? Path.Combine(PathManager.Inst.DependencyPath, "rmvpe", "rmvpe.onnx");
     }
 
-    public RmvpeResult? Infer(UWavePart wavePart, double startMs = 0, double endMs = 0) {
+    public RmvpeResult? Infer(WavePartData waveData, double startMs = 0, double endMs = 0) =>
+        Infer(waveData.Samples.Span, waveData.Channels, waveData.SampleRate, startMs, endMs);
+
+    public RmvpeResult? Infer(ReadOnlySpan<float> samples, int channels, int sampleRate, double startMs = 0, double endMs = 0) {
         int startSample = 0;
-        int endSample = wavePart.Samples.Length / wavePart.channels;
+        int endSample = samples.Length / channels;
         int totalSamples = endSample;
         if (startMs > 0 || endMs > 0) {
             if (startMs > 0) {
-                startSample = (int)(startMs * wavePart.sampleRate / 1000);
+                startSample = (int)(startMs * sampleRate / 1000);
             }
             if (endMs > 0) {
-                endSample = (int)(endMs * wavePart.sampleRate / 1000);
+                endSample = (int)(endMs * sampleRate / 1000);
             }
             startSample = Math.Clamp(startSample, 0, totalSamples);
             endSample = Math.Clamp(endSample, startSample, totalSamples);
@@ -246,14 +256,15 @@ public class RmvpeTranscriber : IDisposable {
         if (endSample <= startSample) {
             return null;
         }
-        var mono = ToMono(wavePart.Samples, startSample, endSample, wavePart.channels);
-        var resampled = ResampleTo16k(mono, wavePart.sampleRate);
+        var mono = ToMono(samples, startSample, endSample, channels);
+        var resampled = ResampleTo16k(mono, sampleRate);
         var waveform = new DenseTensor<float>(new[] { 1, resampled.Length });
         for (int i = 0; i < resampled.Length; ++i) {
             waveform[0, i] = Math.Clamp(resampled[i], -1f, 1f);
         }
         var threshold = new DenseTensor<float>(new[] { Threshold }, Array.Empty<int>());
         try {
+            using var dmlScope = Onnx.EnterSessionScope(sessionRunner);
             using var outputs = session.Run(new[] {
                 NamedOnnxValue.CreateFromTensor(waveformInputName, waveform),
                 NamedOnnxValue.CreateFromTensor(thresholdInputName, threshold),
@@ -315,9 +326,9 @@ public class RmvpeTranscriber : IDisposable {
             ?? throw new InvalidDataException("RMVPE model must expose a uv output.");
     }
 
-    static float[] ToMono(float[] samples, int startSample, int endSample, int channels) {
+    static float[] ToMono(ReadOnlySpan<float> samples, int startSample, int endSample, int channels) {
         if (channels == 1 && startSample == 0 && endSample == samples.Length) {
-            return samples;
+            return samples.ToArray();
         }
         var mono = new float[endSample - startSample];
         for (int i = 0; i < mono.Length; ++i) {
@@ -355,6 +366,7 @@ public class RmvpeTranscriber : IDisposable {
     void Dispose(bool disposing) {
         if (!disposed) {
             if (disposing) {
+                using var dmlScope = Onnx.EnterSessionScope(sessionRunner);
                 session.Dispose();
                 runOptions?.Dispose();
             }

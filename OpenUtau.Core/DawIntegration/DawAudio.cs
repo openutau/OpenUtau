@@ -61,8 +61,9 @@ namespace OpenUtau.Core.DawIntegration {
             try {
                 // Wait for the latest phrase build so the extraction targets
                 // the current phrases.
-                part.WaitPhraseSource(TimeSpan.FromSeconds(10));
-                phrases = Execution.AppSession.Current.WorkGraph.GetRenderPhrases(part);
+                var workGraph = Execution.AppSession.Current.WorkGraph;
+                workGraph.WaitPhraseBuild(part.Id, TimeSpan.FromSeconds(10));
+                phrases = workGraph.GetRenderPhrases(part);
             } catch {
                 // An invalid part simply cannot be extracted.
                 return false;
@@ -81,10 +82,10 @@ namespace OpenUtau.Core.DawIntegration {
             placements = placements.ToArray();
             // Completeness gate: a part is extractable only once every current phrase
             // has rendered pcm — the planner's IsPartReady carries that invariant.
-            if (!planner.IsPartReady(part, placements.Select(p => p.hash))) {
+            if (!planner.IsPartReady(part.Id, placements.Select(p => p.hash))) {
                 return false;
             }
-            if (!MixPlanner.TryGetPartPlacements(planner, part, placements, out var pcmList)) {
+            if (!MixPlanner.TryGetPartPlacements(planner, part.Id, isWavePart: false, placements, out var pcmList)) {
                 return false;
             }
             double startMs, endMs;

@@ -3,52 +3,39 @@ using Avalonia.Media.TextFormatting;
 using OpenUtau.App.ViewModels;
 using OpenUtau.Core;
 using OpenUtau.Core.DiffSinger;
-using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 
 namespace OpenUtau.App.Controls {
     static class PhonemeUIRender {
-        public static bool SupportsPhonemeEnvelope(UVoicePart part) {
-            var trackDoc = DocManager.Inst.ProjectDoc.GetTrackByNo(part.trackNo);
+        public static bool SupportsPhonemeEnvelope(int trackNo) {
+            var trackDoc = DocManager.Inst.ProjectDoc.GetTrackByNo(trackNo);
             if (trackDoc == null) {
                 return true;
             }
-            var rendererName = trackDoc.RendererSettings.Renderer;
-            if (string.IsNullOrEmpty(rendererName) &&
-                !string.IsNullOrEmpty(trackDoc.SingerId) &&
-                Core.Execution.AppSession.Current.Singers.TryGet(trackDoc.SingerId, out var singerSnap)) {
-                rendererName = Core.Render.Renderers.GetDefaultRenderer(singerSnap.SingerType);
-            }
+            var rendererName = Core.Render.Renderers.GetRendererName(trackDoc);
             return (string.IsNullOrEmpty(rendererName) ? null : Core.Render.Renderers.GetOrCreate(rendererName))?.SupportsPhonemeEnvelope ?? true;
         }
 
-        public static string getLangCode(UVoicePart part) {
-            int trackNo = part.trackNo;
-            var track = DocManager.Inst.Project.tracks[trackNo];
-            string langCode = "";
-            if (track.Phonemizer is DiffSingerG2pPhonemizer g2pPhonemizer) {
-                langCode = g2pPhonemizer.GetLangCode();
-            } else if (track.Phonemizer is DiffSingerBasePhonemizer basePhonemizer) {
-                langCode = basePhonemizer.GetLangCode();
+        public static string getLangCode(int trackNo) {
+            var trackDoc = DocManager.Inst.ProjectDoc.GetTrackByNo(trackNo);
+            if (trackDoc == null) {
+                return "";
             }
-            return langCode;
+            if (!Core.Execution.AppSession.Current.WorkGraph.TryGetTrackPhonemizer(
+                    trackDoc.Id, trackDoc.PhonemizerName, out var phonemizer) || phonemizer == null) {
+                return "";
+            }
+            if (phonemizer is DiffSingerG2pPhonemizer g2pPhonemizer) {
+                return g2pPhonemizer.GetLangCode();
+            }
+            if (phonemizer is DiffSingerBasePhonemizer basePhonemizer) {
+                return basePhonemizer.GetLangCode();
+            }
+            return "";
         }
         //Calculates the position of a phoneme alias on a piano roll view, 
         //considering factors like tick width, phoneme text, and text layout. 
         //It returns the x-coordinate and text y-coordinate of the alias
-        public static (double textX, double textY, Size size, TextLayout textLayout)
-            AliasPosition(NotesViewModel viewModel, UPhoneme phoneme, string? langCode, ref double lastTextEndX, ref bool raiseText) {
-            return AliasPosition(
-                viewModel,
-                phoneme.position,
-                phoneme.phoneme,
-                phoneme.phonemeMapped,
-                phoneme.phoneme != phoneme.rawPhoneme,
-                langCode,
-                ref lastTextEndX,
-                ref raiseText);
-        }
-
         public static (double textX, double textY, Size size, TextLayout textLayout)
             AliasPosition(NotesViewModel viewModel, Core.WorkGraph.PhonemeDoc phoneme, string? langCode, ref double lastTextEndX, ref bool raiseText) {
             return AliasPosition(

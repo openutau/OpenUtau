@@ -18,10 +18,13 @@ namespace OpenUtau.Core.ExpressionGraph {
         internal readonly int[] sourceOutputs;
         internal readonly float[] constants;
 
-        internal CompiledNode(UGraphNode node, GraphNodeType type) {
-            Id = node.id;
+        internal CompiledNode(UGraphNode node, GraphNodeType type)
+            : this(node.id, type, node.parameters) { }
+
+        internal CompiledNode(int id, GraphNodeType type, IReadOnlyDictionary<string, string> nodeParameters) {
+            Id = id;
             Type = type;
-            parameters = new Dictionary<string, string>(node.parameters);
+            parameters = new Dictionary<string, string>(nodeParameters);
             sources = Enumerable.Repeat(-1, type.Ports.Length).ToArray();
             sourceOutputs = new int[type.Ports.Length];
             constants = type.Ports.Select((port, i) => GetFloat(port, type.PortDefaults[i])).ToArray();
@@ -207,50 +210,71 @@ namespace OpenUtau.Core.ExpressionGraph {
             return phonemes.Evaluate(context, anchors.Ticks, indices);
         }
 
+        readonly record struct RawNode(int Id, string? TypeName, IReadOnlyDictionary<string, string> Parameters) {
+            public string? GetString(string key) => Parameters.TryGetValue(key, out var value) ? value : null;
+        }
+
+        readonly record struct RawLink(int From, string? FromPort, int To, string? ToPort);
+
         /// <summary>
         /// Checks a graph and prepares it for evaluation. Returns null with the reason when the graph can't run:
         /// an unknown node type, a broken link, two outputs for the same target, or a cycle.
         /// </summary>
         public static ExpressionGraphProgram? Compile(UExpressionGraph graph, out string? error) {
+            return CompileCore(
+                graph.nodes.Select(n => new RawNode(n.id, n.type, n.parameters)),
+                graph.links.Select(l => new RawLink(l.from, l.fromPort, l.to, l.toPort)),
+                out error);
+        }
+
+        public static ExpressionGraphProgram? Compile(Doc.ExpressionGraphDoc graph, out string? error) {
+            return CompileCore(
+                graph.Nodes.Select(n => new RawNode(n.Id, n.Type, n.Parameters)),
+                graph.Links.Select(l => new RawLink(l.From, l.FromPort, l.To, l.ToPort)),
+                out error);
+        }
+
+        static ExpressionGraphProgram? CompileCore(
+                IEnumerable<RawNode> rawNodes, IEnumerable<RawLink> rawLinks, out string? error) {
             error = null;
-            var nodes = new Dictionary<int, (UGraphNode node, GraphNodeType type)>();
-            foreach (var node in graph.nodes) {
-                if (!GraphNodeTypes.TryGet(node.type, out var type)) {
-                    error = $"Node {node.id} has unknown type \"{node.type}\".";
+            var nodes = new Dictionary<int, (RawNode node, GraphNodeType type)>();
+            foreach (var node in rawNodes) {
+                if (!GraphNodeTypes.TryGet(node.TypeName, out var type)) {
+                    error = $"Node {node.Id} has unknown type \"{node.TypeName}\".";
                     return null;
                 }
-                if (!nodes.TryAdd(node.id, (node, type))) {
-                    error = $"Two nodes have id {node.id}.";
+                if (!nodes.TryAdd(node.Id, (node, type))) {
+                    error = $"Two nodes have id {node.Id}.";
                     return null;
                 }
                 if (type.NeedsAbbr && string.IsNullOrEmpty(node.GetString("abbr"))) {
-                    error = $"Node {node.id} has no expression.";
+                    error = $"Node {node.Id} has no expression.";
                     return null;
                 }
                 if (type.Name == GraphNodeTypes.PitchInput && !PhrasePitch.TryParse(node.GetString("source"), out _)) {
-                    error = $"Node {node.id} has unknown pitch source \"{node.GetString("source")}\".";
+                    error = $"Node {node.Id} has unknown pitch source \"{node.GetString("source")}\".";
                     return null;
                 }
             }
             // Port links, by target node: the node and output feeding each input port.
             var incoming = nodes.Keys.ToDictionary(id => id, _ => new Dictionary<int, (int from, int output)>());
-            foreach (var link in graph.links) {
-                if (!nodes.ContainsKey(link.from) || !nodes.TryGetValue(link.to, out var target)) {
-                    error = $"A link connects missing node {(nodes.ContainsKey(link.from) ? link.to : link.from)}.";
+            foreach (var link in rawLinks) {
+                if (!nodes.ContainsKey(link.From) || !nodes.TryGetValue(link.To, out var target)) {
+                    error = $"A link connects missing node {(nodes.ContainsKey(link.From) ? link.To : link.From)}.";
                     return null;
                 }
-                int output = nodes[link.from].type.OutputIndex(link.fromPort);
+                int output = nodes[link.From].type.OutputIndex(link.FromPort);
                 if (output < 0) {
-                    error = $"Node {link.from} has no output \"{link.fromPort}\".";
+                    error = $"Node {link.From} has no output \"{link.FromPort}\".";
                     return null;
                 }
-                int port = Array.IndexOf(target.type.Ports, link.toPort);
+                int port = Array.IndexOf(target.type.Ports, link.ToPort);
                 if (port < 0) {
-                    error = $"Node {link.to} has no input \"{link.toPort}\".";
+                    error = $"Node {link.To} has no input \"{link.ToPort}\".";
                     return null;
                 }
-                if (!incoming[link.to].TryAdd(port, (link.from, output))) {
-                    error = $"Input \"{link.toPort}\" of node {link.to} has two links.";
+                if (!incoming[link.To].TryAdd(port, (link.From, output))) {
+                    error = $"Input \"{link.ToPort}\" of node {link.To} has two links.";
                     return null;
                 }
             }
@@ -273,7 +297,7 @@ namespace OpenUtau.Core.ExpressionGraph {
         }
 
         /// <summary>The outputs of one kind that have a connected value, and everything they depend on.</summary>
-        static Plan? PlanFor(GraphNodeRole role, Dictionary<int, (UGraphNode node, GraphNodeType type)> nodes,
+        static Plan? PlanFor(GraphNodeRole role, Dictionary<int, (RawNode node, GraphNodeType type)> nodes,
                 Dictionary<int, Dictionary<int, (int from, int output)>> incoming, ref string? error) {
             var outputs = new Dictionary<string, int>();
             foreach (var (node, _) in nodes.Values.Where(n => n.type.Role == role)) {
@@ -282,7 +306,7 @@ namespace OpenUtau.Core.ExpressionGraph {
                     error = $"Two outputs drive \"{abbr}\".";
                     return null;
                 }
-                outputs[abbr] = node.id;
+                outputs[abbr] = node.Id;
             }
             var connected = outputs.Where(kv => incoming[kv.Value].Count > 0).ToDictionary(kv => kv.Key, kv => kv.Value);
 
@@ -301,7 +325,7 @@ namespace OpenUtau.Core.ExpressionGraph {
                 Visit(id);
             }
             var indexOf = ordered.Select((id, i) => (id, i)).ToDictionary(t => t.id, t => t.i);
-            var compiled = ordered.Select(id => new CompiledNode(nodes[id].node, nodes[id].type)).ToArray();
+            var compiled = ordered.Select(id => new CompiledNode(nodes[id].node.Id, nodes[id].type, nodes[id].node.Parameters)).ToArray();
             for (int i = 0; i < compiled.Length; ++i) {
                 foreach (var (port, (from, output)) in incoming[ordered[i]]) {
                     compiled[i].sources[port] = indexOf[from];
@@ -357,37 +381,74 @@ namespace OpenUtau.Core.ExpressionGraph {
             return false;
         }
 
+        /// <summary>Whether linking <paramref name="from"/> into <paramref name="to"/> would close a cycle.</summary>
+        public static bool WouldCreateCycle(Doc.ExpressionGraphDoc graph, int from, int to, Doc.GraphLinkDoc? ignoring = null) {
+            if (from == to) {
+                return true;
+            }
+            var stack = new Stack<int>();
+            var seen = new HashSet<int>();
+            stack.Push(from);
+            while (stack.Count > 0) {
+                int id = stack.Pop();
+                if (id == to) {
+                    return true;
+                }
+                if (!seen.Add(id)) {
+                    continue;
+                }
+                for (int i = 0; i < graph.Links.Length; i++) {
+                    var link = graph.Links[i];
+                    if (link.To == id && (ignoring == null || !link.Equals(ignoring.Value))) {
+                        stack.Push(link.From);
+                    }
+                }
+            }
+            return false;
+        }
+
         /// <summary>
         /// The graph a track renders with: its override, else the project's default for its renderer.
         /// A graph made for another renderer is not used.
         /// </summary>
-        public static UExpressionGraph? GetEffectiveGraph(UProject project, UTrack track) {
-            string? renderer = track.RendererSettings?.renderer;
-            if (project.expressionGraphs == null || project.expressionGraphs.Count == 0 || string.IsNullOrEmpty(renderer)) {
+        public static Doc.ExpressionGraphDoc? GetEffectiveGraph(Doc.ProjectDoc doc, Doc.TrackDoc track) {
+            string? renderer = Render.Renderers.GetRendererName(track);
+            if (doc.ExpressionGraphs.IsDefaultOrEmpty || string.IsNullOrEmpty(renderer)) {
                 return null;
             }
             string slot = Render.Renderers.GetExpressionGraphSlot(renderer);
             string? id = track.ExpressionGraph;
             if (id == null) {
-                project.defaultExpressionGraphs?.TryGetValue(slot, out id);
+                doc.DefaultExpressionGraphs.TryGetValue(slot, out id);
             }
-            var graph = id == null ? null : project.expressionGraphs.FirstOrDefault(g => g.id == id);
-            return graph?.renderer != null && Render.Renderers.GetExpressionGraphSlot(graph.renderer) == slot ? graph : null;
+            if (id == null) {
+                return null;
+            }
+            for (int i = 0; i < doc.ExpressionGraphs.Length; i++) {
+                var graph = doc.ExpressionGraphs[i];
+                if (graph.Id == id) {
+                    return graph.Renderer != null && Render.Renderers.GetExpressionGraphSlot(graph.Renderer) == slot ? graph : null;
+                }
+            }
+            return null;
         }
 
         /// <summary>
         /// Whether the track draws and loads pitch into the pitch override (PITO) instead of PITD: its graph,
         /// one that runs, prefers PITO. PITD otherwise, as without a graph.
         /// </summary>
-        public static bool PrefersPitchOverride(UProject project, UTrack track) {
-            var graph = GetEffectiveGraph(project, track);
-            return graph?.preferredPitchCurve == Format.Ustx.PITO && Compile(graph, out _) != null;
+        public static bool PrefersPitchOverride(Doc.ProjectDoc doc, Doc.TrackDoc track) {
+            var graphDoc = GetEffectiveGraph(doc, track);
+            if (graphDoc == null || graphDoc.PreferredPitchCurve != Format.Ustx.PITO) {
+                return false;
+            }
+            return Compile(graphDoc, out _) != null;
         }
 
         /// <summary>Compiles the track's effective graph, or null when it has none or it can't run.</summary>
-        public static ExpressionGraphProgram? ForTrack(UProject project, UTrack track) {
-            var graph = GetEffectiveGraph(project, track);
-            return graph == null ? null : Compile(graph, out _);
+        public static ExpressionGraphProgram? ForTrack(Doc.ProjectDoc doc, Doc.TrackDoc track) {
+            var graphDoc = GetEffectiveGraph(doc, track);
+            return graphDoc == null ? null : Compile(graphDoc, out _);
         }
 
         /// <summary>Logs every graph in the project that can't run.</summary>

@@ -68,7 +68,6 @@ namespace OpenUtau.Core.Ustx {
         public List<UTempo> tempos;
         public List<UTrack> tracks;
         [YamlIgnore] public List<UPart> parts;
-        [YamlIgnore] public bool SoloTrackExist { get => tracks.Any(t => t.Solo); }
 
         /// <summary>
         /// Transient field used for serialization.
@@ -84,46 +83,6 @@ namespace OpenUtau.Core.Ustx {
         [YamlIgnore] public int EndTick => parts.Count == 0 ? 0 : parts.Max(p => p.End);
 
         [YamlIgnore] public readonly TimeAxis timeAxis = new TimeAxis();
-        [YamlIgnore] private HashSet<Guid>? noteIdIndex;
-
-        internal HashSet<Guid> GetNoteIdIndex() {
-            if (noteIdIndex == null) {
-                noteIdIndex = new HashSet<Guid>(
-                    parts.OfType<UVoicePart>().SelectMany(p => p.notes).Select(n => n.Id));
-            }
-            return noteIdIndex;
-        }
-
-        internal void TrackNoteIds(IEnumerable<UNote> notes) {
-            if (noteIdIndex == null) {
-                return;
-            }
-            foreach (var note in notes) {
-                noteIdIndex.Add(note.Id);
-            }
-        }
-
-        internal void UntrackNoteIds(IEnumerable<UNote> notes) {
-            if (noteIdIndex == null) {
-                return;
-            }
-            foreach (var note in notes) {
-                noteIdIndex.Remove(note.Id);
-            }
-        }
-
-        internal void EnsureUniqueNoteIds(IEnumerable<UNote> notes) {
-            var index = GetNoteIdIndex();
-            foreach (var note in notes) {
-                if (!index.Add(note.Id)) {
-                    Guid next;
-                    do {
-                        next = Guid.NewGuid();
-                    } while (!index.Add(next));
-                    note.Id = next;
-                }
-            }
-        }
 
         public UProject() {
             timeSignatures = new List<UTimeSignature> { new UTimeSignature(0, 4, 4) };
@@ -175,7 +134,7 @@ namespace OpenUtau.Core.Ustx {
             }
         }
 
-        public UNote CreateNote() {
+        public static UNote CreateDefaultNote() {
             UNote note = UNote.Create();
             int start = NotePresets.Default.DefaultPortamento.PortamentoStart;
             int length = NotePresets.Default.DefaultPortamento.PortamentoLength;
@@ -185,34 +144,17 @@ namespace OpenUtau.Core.Ustx {
             return note;
         }
 
-        public UNote CreateNote(int noteNum, int posTick, int durTick) {
-            var note = CreateNote();
+        public static UNote CreateDefaultNote(int noteNum, int posTick, int durTick) {
+            var note = CreateDefaultNote();
             note.tone = noteNum;
             note.position = posTick;
             note.duration = durTick;
             return note;
         }
 
-        public void BeforeSave() {
-            foreach (var track in tracks) {
-                track.BeforeSave();
-            }
-            foreach (var part in parts) {
-                part.BeforeSave(this, tracks[part.trackNo]);
-            }
-            voiceParts = parts
-                .Where(part => part is UVoicePart)
-                .OfType<UVoicePart>()
-                .OrderBy(part => part.trackNo)
-                .ThenBy(part => part.position)
-                .ToList();
-            waveParts = parts
-                .Where(part => part is UWavePart)
-                .OfType<UWavePart>()
-                .OrderBy(part => part.trackNo)
-                .ThenBy(part => part.position)
-                .ToList();
-        }
+        public UNote CreateNote() => CreateDefaultNote();
+
+        public UNote CreateNote(int noteNum, int posTick, int durTick) => CreateDefaultNote(noteNum, posTick, durTick);
 
         public UProject CloneAsTemplate() {
             var project = new UProject() {
@@ -228,117 +170,6 @@ namespace OpenUtau.Core.Ustx {
                 ? null
                 : new Dictionary<string, string>(defaultExpressionGraphs);
             return project;
-        }
-
-        public void AfterSave() {
-            voiceParts = null;
-            waveParts = null;
-        }
-
-        /// <summary>
-        /// Ensures project, track, part, and note UUIDs are non-empty and unique within this
-        /// project, keeping the first occurrence and replacing duplicates.
-        /// </summary>
-        public void EnsureUniqueIds() {
-            if (id == Guid.Empty) {
-                id = Guid.NewGuid();
-            }
-            var seenTracks = new HashSet<Guid>();
-            foreach (var track in tracks) {
-                if (track.Id == Guid.Empty || !seenTracks.Add(track.Id)) {
-                    Guid next;
-                    do {
-                        next = Guid.NewGuid();
-                    } while (!seenTracks.Add(next));
-                    track.Id = next;
-                }
-            }
-            var seenParts = new HashSet<Guid>();
-            var seenNotes = new HashSet<Guid>();
-            foreach (var part in parts) {
-                if (part.Id == Guid.Empty || !seenParts.Add(part.Id)) {
-                    Guid next;
-                    do {
-                        next = Guid.NewGuid();
-                    } while (!seenParts.Add(next));
-                    part.Id = next;
-                }
-                if (part is UVoicePart voicePart) {
-                    foreach (var note in voicePart.notes) {
-                        if (note.Id == Guid.Empty || !seenNotes.Add(note.Id)) {
-                            Guid next;
-                            do {
-                                next = Guid.NewGuid();
-                            } while (!seenNotes.Add(next));
-                            note.Id = next;
-                        }
-                    }
-                }
-            }
-            noteIdIndex = seenNotes;
-        }
-
-        /// <summary>
-        /// Assigns fresh UUIDs to the project and all of its tracks, parts, and notes.
-        /// Used when starting a new project from a template.
-        /// </summary>
-        public void RegenerateIds() {
-            id = Guid.NewGuid();
-            foreach (var track in tracks) {
-                track.Id = Guid.NewGuid();
-            }
-            var seenNotes = new HashSet<Guid>();
-            foreach (var part in parts) {
-                part.Id = Guid.NewGuid();
-                if (part is UVoicePart voicePart) {
-                    foreach (var note in voicePart.notes) {
-                        note.Id = Guid.NewGuid();
-                        seenNotes.Add(note.Id);
-                    }
-                }
-            }
-            noteIdIndex = seenNotes;
-        }
-
-        public void AfterLoad() {
-            foreach (var track in tracks) {
-                track.AfterLoad(this);
-            }
-            if (voiceParts != null) {
-                parts.AddRange(voiceParts);
-                voiceParts = null;
-            }
-            if (waveParts != null) {
-                parts.AddRange(waveParts);
-                waveParts = null;
-            }
-            EnsureUniqueIds();
-            foreach (var part in parts) {
-                part.AfterLoad(this, tracks[part.trackNo]);
-            }
-            ExpressionGraph.ExpressionGraphProgram.LogProblems(this);
-        }
-
-        public void Validate(ValidateOptions options) {
-            if (!options.SkipTiming) {
-                timeSignatures.Sort((lhs, rhs) => lhs.barPosition.CompareTo(rhs.barPosition));
-                tempos.Sort((lhs, rhs) => lhs.position.CompareTo(rhs.position));
-                timeAxis.BuildSegments(this);
-            }
-            if (options.Part == null) {
-                foreach (var track in tracks) {
-                    track.Validate(options, this);
-                }
-            }
-            foreach (var part in parts) {
-                if (options.Part == null || options.Part == part) {
-                    part.Validate(options, this, tracks[part.trackNo]);
-                }
-            }
-        }
-
-        public void ValidateFull() {
-            Validate(new ValidateOptions());
         }
     }
 }

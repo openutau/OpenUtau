@@ -123,6 +123,7 @@ namespace OpenUtau.Core.Util {
                     if (Default.DefaultRenderer == "Classic") Default.DefaultRenderer = Renderers.CLASSIC;
                     if (!Renderers.getRendererOptions().Contains(Default.DefaultRenderer)) Default.DefaultRenderer = string.Empty;
                     if (!Onnx.getRunnerOptions().Contains(Default.OnnxRunner)) Default.OnnxRunner = string.Empty;
+                    Default.SanitizeOnnxWorkloads();
                     if (OS.IsWindows()) Default.WinePath = string.Empty;
                     if (Default.Theme != null) {
                         Default.ThemeName = Default.Theme switch {
@@ -197,6 +198,8 @@ namespace OpenUtau.Core.Util {
             public int WorldlineR = 0;
             public string OnnxRunner = string.Empty;
             public int OnnxGpu = 0;
+            /// <summary>Read from render threads: replace it with <see cref="SetOnnxWorkload"/>, never change it in place.</summary>
+            public Dictionary<string, OnnxWorkloadConfig> OnnxWorkloads = new Dictionary<string, OnnxWorkloadConfig>();
             public float MergePhrasesSec = 0;
             /// <summary>
             /// GAME MIDI extractor backend preference: "onnx" (default) or "ggml".
@@ -351,6 +354,34 @@ namespace OpenUtau.Core.Util {
                     RealTimePitchMode = (int)LivePitchMode.Off;
                 }
             }
+
+            /// <summary>
+            /// Drops unusable entries. A runner that isn't available now is kept: it may be back at the next
+            /// launch, and <see cref="Onnx.ResolveTarget(string)"/> uses CPU until then.
+            /// </summary>
+            public void SanitizeOnnxWorkloads() {
+                var sanitized = new Dictionary<string, OnnxWorkloadConfig>();
+                foreach (var kvp in OnnxWorkloads ?? new Dictionary<string, OnnxWorkloadConfig>()) {
+                    if (!string.IsNullOrWhiteSpace(kvp.Key) && kvp.Value != null) {
+                        sanitized[kvp.Key.Trim()] = kvp.Value;
+                    }
+                }
+                OnnxWorkloads = sanitized;
+            }
+
+            public void SetOnnxWorkload(string workloadId, OnnxWorkloadConfig config) {
+                OnnxWorkloads = new Dictionary<string, OnnxWorkloadConfig>(
+                    OnnxWorkloads ?? new Dictionary<string, OnnxWorkloadConfig>()) {
+                    [workloadId] = config,
+                };
+            }
+        }
+
+        [Serializable]
+        public class OnnxWorkloadConfig {
+            public bool Enabled = false;
+            public string Runner = string.Empty;
+            public int DeviceId = 0;
         }
 
         /// <summary>

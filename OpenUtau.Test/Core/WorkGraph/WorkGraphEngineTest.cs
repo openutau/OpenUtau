@@ -259,6 +259,18 @@ namespace OpenUtau.Core.WorkGraph.Tests {
             Assert.NotNull(renderReload);
             Assert.Equal(2, phonemizer.CallCount);
             Assert.Equal(3, phraseBuilder.CallCount);
+
+            // 5. Changing the project's expression definitions (a default, an option) feeds both
+            // phonemizer notes and phrases, so it invalidates both.
+            var docExp = doc1 with {
+                Expressions = doc1.Expressions.Add(new System.Collections.Generic.KeyValuePair<string, ExpressionDescriptorDoc>(
+                    "test", ExpressionDescriptorDoc.CreateNumerical("test", "test", 0, 100, 50))),
+            };
+            var pubExp = session.DocStore.Publish(docExp);
+            var renderExp = await session.WorkGraph.SchedulePartAsync(pubExp, part1.Id, phonemizer, phraseBuilder, reloadedSinger, ct);
+            Assert.NotNull(renderExp);
+            Assert.Equal(3, phonemizer.CallCount);
+            Assert.Equal(4, phraseBuilder.CallCount);
         }
 
         [Fact]
@@ -383,17 +395,6 @@ namespace OpenUtau.Core.WorkGraph.Tests {
                 Assert.Equal(2, data.Channels);
                 Assert.True(data.Samples.Length > 0);
                 Assert.NotNull(data.Peaks);
-
-                // Also verify UWavePart.Load decodes via WorkLanes.Io and publishes into AppSession.WorkGraph.
-                var mutableProject = new UProject();
-                var mutableWave = new UWavePart { FilePath = wavPath };
-                mutableWave.Load(mutableProject);
-                var peaks = await mutableWave.Peaks;
-                Assert.NotNull(peaks);
-                Assert.NotNull(mutableWave.Samples);
-                Assert.True(AppSession.Current.WorkGraph.TryGetWaveData(mutableWave.Id, out var publishedWave));
-                Assert.Equal(44100, publishedWave.SampleRate);
-                Assert.Same(peaks, publishedWave.Peaks);
             } finally {
                 try { System.IO.Directory.Delete(tmpDir, recursive: true); } catch { }
             }

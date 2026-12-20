@@ -19,7 +19,7 @@ namespace OpenUtau.Core.DawIntegration {
         private static MixPlanner NewPlanner(UVoicePart part, bool ready = true) {
             var planner = new MixPlanner();
             planner.BeginSession(new[] {
-                new MixPlanner.SlotSpec(part, part.trackNo, 1, 0, RampDurationMs, 2),
+                new MixPlanner.SlotSpec(part.Id, part.trackNo, 1, 0, RampDurationMs, 2),
             });
             if (ready) {
                 int length = RampDurationMs * DawAudio.SampleRate / 1000 * DawAudio.Channels;
@@ -27,7 +27,7 @@ namespace OpenUtau.Core.DawIntegration {
                 for (int i = 0; i < length; i++) {
                     ramp[i] = i;
                 }
-                planner.RegisterPcm(part, 1, 0, RampDurationMs, 2, ramp);
+                planner.RegisterPcm(part.Id, 1, 0, RampDurationMs, 2, ramp);
             }
             return planner;
         }
@@ -225,8 +225,8 @@ namespace OpenUtau.Core.DawIntegration {
             // A stereo slot at 0 ms, 500 ms, exactly what the engine would place for this part.
             var samples = Enumerable.Range(0, 44100 * 2).Select(i => i / 100000f).ToArray();
             var planner = new MixPlanner();
-            planner.BeginSession(new[] { new MixPlanner.SlotSpec(part, 0, 1, 0, 500, 2) });
-            planner.RegisterPcm(part, 1, 0, 500, 2, samples);
+            planner.BeginSession(new[] { new MixPlanner.SlotSpec(part.Id, 0, 1, 0, 500, 2) });
+            planner.RegisterPcm(part.Id, 1, 0, 500, 2, samples);
 
             Assert.True(DawAudio.TryExtractPart(project, part, planner, new[] { (1UL, 0.0, 500.0) }, out float[] extracted));
 

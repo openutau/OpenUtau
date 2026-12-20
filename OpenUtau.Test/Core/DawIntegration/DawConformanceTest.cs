@@ -120,8 +120,8 @@ namespace OpenUtau.Core.DawIntegration {
             var harmonyPhrases = workGraph.GetRenderPhrases(harmony);
             var planner = PlaybackManager.Inst.MixPlanner;
             planner.BeginSession(new[] {
-                new MixPlanner.SlotSpec(lead, 0, leadPhrases[0].hash, 0, 2000, 2),
-                new MixPlanner.SlotSpec(harmony, 1, harmonyPhrases[0].hash, 0, 2000, 2),
+                new MixPlanner.SlotSpec(lead.Id, 0, leadPhrases[0].hash, 0, 2000, 2),
+                new MixPlanner.SlotSpec(harmony.Id, 1, harmonyPhrases[0].hash, 0, 2000, 2),
             });
             foreach (var part in new[] { lead, harmony }) {
                 int length = 2000 * DawAudio.SampleRate / 1000 * DawAudio.Channels;
@@ -129,7 +129,7 @@ namespace OpenUtau.Core.DawIntegration {
                 for (int i = 0; i < length; i++) {
                     ramp[i] = i;
                 }
-                planner.RegisterPcm(part, workGraph.GetRenderPhrases(part)[0].hash, 0, 2000, 2, ramp);
+                planner.RegisterPcm(part.Id, workGraph.GetRenderPhrases(part)[0].hash, 0, 2000, 2, ramp);
             }
             return built;
         }
@@ -140,16 +140,9 @@ namespace OpenUtau.Core.DawIntegration {
             note.duration = dur;
             note.tone = 60;
             note.lyric = "a";
-            note.ExtendedDuration = dur;
             part.notes.Add(note);
-            var phoneme = new UPhoneme { position = pos, phoneme = "A", Parent = note };
-            part.phonemes.Add(phoneme);
-            phoneme.Validate(new ValidateOptions(), project, track, part, note);
-            if (phoneme.Error) {
-                throw new Exception($"phoneme failed to validate: {phoneme.ErrorException}");
-            }
             OpenUtau.Core.Execution.AppSession.Current.WorkGraph.PublishRenderPhrases(
-                part.Id, System.Collections.Immutable.ImmutableArray.CreateRange(RenderPhrase.FromPart(project, track, part)));
+                part.Id, System.Collections.Immutable.ImmutableArray.CreateRange(TestPhrases.Build(project, track, part)));
         }
 
         /// <summary>

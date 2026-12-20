@@ -1,19 +1,18 @@
-﻿using Avalonia.Controls;
+﻿using System;
+using Avalonia.Controls;
 using Avalonia.Interactivity;
 using OpenUtau.App.ViewModels;
-using OpenUtau.Core;
-using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.App.Views {
     public partial class TrackSettingsDialog : Window {
 
         TrackSettingsViewModel viewModel;
 
-        public TrackSettingsDialog() : this(new UTrack(DocManager.Inst.Project)) { }
+        public TrackSettingsDialog() : this(Guid.Empty) { }
 
-        public TrackSettingsDialog(UTrack track) {
+        public TrackSettingsDialog(Guid trackId) {
             InitializeComponent();
-            DataContext = viewModel = new TrackSettingsViewModel(track);
+            DataContext = viewModel = new TrackSettingsViewModel(trackId);
         }
 
         public void OnOkClicked(object sender, RoutedEventArgs e) {

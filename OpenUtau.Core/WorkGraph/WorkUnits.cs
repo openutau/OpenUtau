@@ -101,8 +101,18 @@ namespace OpenUtau.Core.WorkGraph {
             return false;
         }
 
+        public NoteDoc? ResolveLeadingNote(VoicePartDoc part, Guid noteId) {
+            if (TryGetEntry(noteId, out var entry)) {
+                int idx = entry.ExtendsIndex >= 0 ? entry.ExtendsIndex : entry.Index;
+                if (idx >= 0 && idx < part.Notes.Length) {
+                    return part.Notes[idx];
+                }
+            }
+            return null;
+        }
+
         /// <summary>
-        /// Pure note layout computation matching <c>UVoicePart.Validate</c> and <c>UNote.Validate</c>.
+        /// Computes the part's note layout: links between notes, extender chains, timing and errors.
         /// </summary>
         public static PartNoteLayout Build(VoicePartDoc part, TimeAxisDoc timeAxis, SingerSnapshot? singer) {
             ArgumentNullException.ThrowIfNull(part);
@@ -115,14 +125,14 @@ namespace OpenUtau.Core.WorkGraph {
                 return new PartNoteLayout(part.Id, key, ImmutableArray<NoteLayoutEntry>.Empty);
             }
 
-            // First pass: clamped durations and extender chains (exact match to UVoicePart.Validate).
+            // First pass: clamped durations and extender chains.
             var clampedDur = new int[count];
             var extendsIdx = new int[count];
             var extendedDur = new int[count];
 
             for (int i = 0; i < count; i++) {
                 var note = part.Notes[i];
-                int dur = Math.Max(10, note.Duration);
+                int dur = Math.Max(ProjectDocReducers.MinNoteDuration, note.Duration);
                 clampedDur[i] = dur;
                 extendedDur[i] = dur;
 
@@ -212,8 +222,53 @@ namespace OpenUtau.Core.WorkGraph {
         bool HasAttackTimeDelta = false,
         bool HasReleaseTimeDelta = false,
         bool HasOverlapDelta = false,
-        ImmutableArray<Vector2> Envelope = default) {
+        ImmutableArray<Vector2> Envelope = default,
+        string RawPhoneme = "",
+        double AutoPreutter = 0,
+        double AutoOverlap = 0,
+        double MaxOtoPreutter = 0,
+        ImmutableArray<NoteExpressionDoc> PhonemizerExpressions = default,
+        double FadeIn = 5,
+        double FadeOut = 35,
+        double MaxFilePreutter = 0,
+        double? PreutterDelta = null,
+        double? OverlapDelta = null,
+        double? AttackTimeDelta = null,
+        double? ReleaseTimeDelta = null,
+        Exception? ErrorException = null) {
         public int End => Position + Duration;
+        public double EndMs => PositionMs + DurationMs;
+
+        public (float Value, bool IsUserSet) GetExpression(
+            ProjectDoc doc, TrackDoc track, VoicePartDoc part, PartNoteLayout? layout, string abbr) {
+            NoteDoc? ownerNote = layout?.ResolveLeadingNote(part, NoteId);
+            if (ownerNote == null) {
+                for (int i = 0; i < part.Notes.Length; i++) {
+                    if (part.Notes[i].Id == NoteId) {
+                        ownerNote = part.Notes[i];
+                        break;
+                    }
+                }
+            }
+            if (ownerNote != null) {
+                var exps = ownerNote.PhonemeExpressions;
+                for (int i = 0; i < exps.Length; i++) {
+                    if (exps[i].Abbr == abbr && exps[i].Index == PhonemeIndex) {
+                        return (exps[i].Value, true);
+                    }
+                }
+            }
+            if (!PhonemizerExpressions.IsDefaultOrEmpty) {
+                for (int i = 0; i < PhonemizerExpressions.Length; i++) {
+                    if (PhonemizerExpressions[i].Abbr == abbr && PhonemizerExpressions[i].Index == PhonemeIndex) {
+                        return (PhonemizerExpressions[i].Value, false);
+                    }
+                }
+            }
+            return doc.TryGetTrackExpression(track.TrackNo, abbr, out var descriptor)
+                ? (descriptor.CustomDefaultValue, false)
+                : (0f, false);
+        }
     }
 
     /// <summary>
@@ -251,69 +306,90 @@ namespace OpenUtau.Core.WorkGraph {
             return false;
         }
 
-        public static LivePhonemeSnapshot FromPart(Ustx.UVoicePart part) {
-            ArgumentNullException.ThrowIfNull(part);
-            var builder = ImmutableArray.CreateBuilder<PhonemeDoc>(part.phonemes.Count);
-            for (int i = 0; i < part.phonemes.Count; i++) {
-                var p = part.phonemes[i];
-                var note = p.Parent;
-                if (note == null) {
-                    continue;
+        public int IndexOf(Guid noteId, int phonemeIndex) {
+            for (int i = 0; i < Phonemes.Length; i++) {
+                var p = Phonemes[i];
+                if (p.NoteId == noteId && p.PhonemeIndex == phonemeIndex) {
+                    return i;
                 }
-                var envData = p.envelope?.data;
-                var env = envData != null && envData.Count >= 5
-                    ? ImmutableArray.Create(envData[0], envData[1], envData[2], envData[3], envData[4])
-                    : ImmutableArray<Vector2>.Empty;
-                builder.Add(new PhonemeDoc(
-                    NoteId: note.Id,
-                    NoteIndex: 0,
-                    PhonemeIndex: p.index,
-                    Phoneme: p.phoneme ?? string.Empty,
-                    PhonemeMapped: p.phonemeMapped ?? string.Empty,
-                    Position: p.position,
-                    Duration: p.Duration,
-                    PositionMs: p.PositionMs,
-                    DurationMs: p.DurationMs,
-                    Preutter: p.preutter,
-                    Overlap: p.overlap,
-                    TailIntrude: p.tailIntrude,
-                    TailOverlap: p.tailOverlap,
-                    Error: p.Error,
-                    Oto: null,
-                    RawPosition: p.rawPosition,
-                    IsOverridden: p.phoneme != p.rawPhoneme,
-                    ParentOverlapError: note.OverlapError,
-                    Adjacent: p.adjacent,
-                    HasPreutterDelta: p.preutterDelta.HasValue,
-                    HasAttackTimeDelta: p.attackTimeDelta.HasValue,
-                    HasReleaseTimeDelta: p.releaseTimeDelta.HasValue,
-                    HasOverlapDelta: p.overlapDelta.HasValue,
-                    Envelope: env));
             }
-            return new LivePhonemeSnapshot(part.Id, builder.ToImmutable());
+            return -1;
         }
+
+        public bool TryGetPhoneme(Guid noteId, int phonemeIndex, out PhonemeDoc phoneme, out PhonemeDoc? prev, out PhonemeDoc? next) {
+            int idx = IndexOf(noteId, phonemeIndex);
+            if (idx >= 0) {
+                phoneme = Phonemes[idx];
+                prev = idx > 0 ? Phonemes[idx - 1] : null;
+                next = idx + 1 < Phonemes.Length ? Phonemes[idx + 1] : null;
+                return true;
+            }
+            phoneme = null!;
+            prev = null;
+            next = null;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The project-wide expression definitions — descriptors (defaults, options, flags) and
+    /// expression graphs — by reference: unchanged by any edit that doesn't touch them.
+    /// </summary>
+    public readonly struct ProjectExpressionsKey : IEquatable<ProjectExpressionsKey> {
+        public readonly ImmutableArray<KeyValuePair<string, ExpressionDescriptorDoc>> Expressions;
+        public readonly ImmutableArray<ExpressionGraphDoc> ExpressionGraphs;
+        public readonly ImmutableDictionary<string, string>? DefaultExpressionGraphs;
+
+        public ProjectExpressionsKey(ProjectDoc doc) {
+            Expressions = doc.Expressions;
+            ExpressionGraphs = doc.ExpressionGraphs;
+            DefaultExpressionGraphs = doc.DefaultExpressionGraphs;
+        }
+
+        public bool Equals(ProjectExpressionsKey other) =>
+            Expressions == other.Expressions &&
+            ExpressionGraphs == other.ExpressionGraphs &&
+            ReferenceEquals(DefaultExpressionGraphs, other.DefaultExpressionGraphs);
+
+        public override bool Equals(object? obj) => obj is ProjectExpressionsKey other && Equals(other);
+
+        public override int GetHashCode() => HashCode.Combine(
+            Expressions.GetHashCode(),
+            ExpressionGraphs.GetHashCode(),
+            DefaultExpressionGraphs != null ? RuntimeHelpers.GetHashCode(DefaultExpressionGraphs) : 0);
     }
 
     /// <summary>
     /// Reference-identity memoization key for <see cref="PartPhonemeData"/>.
     /// Intentionally excludes curves and mix parameters (Volume/Pan/Mute) so those edits
-    /// never re-phonemize.
+    /// never re-phonemize. Includes the expression definitions and voice colours phonemizer
+    /// notes are built from.
     /// </summary>
     public readonly struct PhonemeKey : IEquatable<PhonemeKey> {
         public readonly PartNoteLayout Layout;
         public readonly string? PhonemizerName;
         public readonly SingerSnapshot? Singer;
+        public readonly ProjectExpressionsKey ProjectExpressions;
+        public readonly ImmutableArray<ExpressionDescriptorDoc> TrackExpressions;
+        public readonly ImmutableArray<string> VoiceColorNames;
 
-        public PhonemeKey(PartNoteLayout layout, string? phonemizerName, SingerSnapshot? singer) {
+        public PhonemeKey(PartNoteLayout layout, string? phonemizerName, SingerSnapshot? singer,
+                ProjectDoc? doc = null, TrackDoc? track = null) {
             Layout = layout;
             PhonemizerName = phonemizerName;
             Singer = singer;
+            ProjectExpressions = doc != null ? new ProjectExpressionsKey(doc) : default;
+            TrackExpressions = track?.TrackExpressions ?? default;
+            VoiceColorNames = track?.VoiceColorNames ?? default;
         }
 
         public bool Equals(PhonemeKey other) {
             return ReferenceEquals(Layout, other.Layout) &&
                 string.Equals(PhonemizerName, other.PhonemizerName, StringComparison.Ordinal) &&
-                ReferenceEquals(Singer, other.Singer);
+                ReferenceEquals(Singer, other.Singer) &&
+                ProjectExpressions.Equals(other.ProjectExpressions) &&
+                TrackExpressions == other.TrackExpressions &&
+                VoiceColorNames == other.VoiceColorNames;
         }
 
         public override bool Equals(object? obj) => obj is PhonemeKey other && Equals(other);
@@ -322,7 +398,10 @@ namespace OpenUtau.Core.WorkGraph {
             return HashCode.Combine(
                 RuntimeHelpers.GetHashCode(Layout),
                 PhonemizerName != null ? StringComparer.Ordinal.GetHashCode(PhonemizerName) : 0,
-                Singer != null ? RuntimeHelpers.GetHashCode(Singer) : 0);
+                Singer != null ? RuntimeHelpers.GetHashCode(Singer) : 0,
+                ProjectExpressions,
+                TrackExpressions.GetHashCode(),
+                VoiceColorNames.GetHashCode());
         }
     }
 
@@ -396,19 +475,22 @@ namespace OpenUtau.Core.WorkGraph {
         public readonly TrackRenderConfigKey TrackConfig;
         public readonly TimeAxisDoc TimeAxis;
         public readonly SingerSnapshot? Singer;
+        public readonly ProjectExpressionsKey ProjectExpressions;
 
         public PhraseKey(
                 PartPhonemeData phonemes,
                 VoicePartDoc part,
                 TrackDoc track,
                 TimeAxisDoc timeAxis,
-                SingerSnapshot? singer) {
+                SingerSnapshot? singer,
+                ProjectDoc? doc = null) {
             Phonemes = phonemes;
             Curves = part.Curves;
             MaskedCurves = part.MaskedCurves;
             TrackConfig = new TrackRenderConfigKey(track);
             TimeAxis = timeAxis;
             Singer = singer;
+            ProjectExpressions = doc != null ? new ProjectExpressionsKey(doc) : default;
         }
 
         public bool Equals(PhraseKey other) {
@@ -417,7 +499,8 @@ namespace OpenUtau.Core.WorkGraph {
                 MaskedCurves == other.MaskedCurves &&
                 TrackConfig.Equals(other.TrackConfig) &&
                 ReferenceEquals(TimeAxis, other.TimeAxis) &&
-                ReferenceEquals(Singer, other.Singer);
+                ReferenceEquals(Singer, other.Singer) &&
+                ProjectExpressions.Equals(other.ProjectExpressions);
         }
 
         public override bool Equals(object? obj) => obj is PhraseKey other && Equals(other);
@@ -429,7 +512,8 @@ namespace OpenUtau.Core.WorkGraph {
                 MaskedCurves.GetHashCode(),
                 TrackConfig,
                 RuntimeHelpers.GetHashCode(TimeAxis),
-                Singer != null ? RuntimeHelpers.GetHashCode(Singer) : 0);
+                Singer != null ? RuntimeHelpers.GetHashCode(Singer) : 0,
+                ProjectExpressions);
         }
     }
 

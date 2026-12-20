@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using OpenUtau.Core.Enunu;
 using OpenUtau.Core.Ustx;
+using OpenUtau.Core.WorkGraph;
 using Xunit;
 
 namespace OpenUtau.Core {
@@ -30,7 +31,7 @@ namespace OpenUtau.Core {
         /// <summary>
         /// One phoneme per note. At the default 120 BPM, 480 ticks = 500 ms.
         /// </summary>
-        static List<UPhoneme> Build(params (int position, int duration)[] notes) {
+        static LivePhonemeSnapshot Build(params (int position, int duration)[] notes) {
             var project = new UProject();
             project.RegisterExpression(new UExpressionDescriptor("volume", "vol", 0, 100, 100));
             project.RegisterExpression(new UExpressionDescriptor("velocity", "vel", 0, 100, 100));
@@ -41,40 +42,22 @@ namespace OpenUtau.Core {
             track.Singer = new TestSinger();
             var part = new UVoicePart { trackNo = 0, position = 0 };
             project.parts.Add(part);
-            var uNotes = new List<UNote>();
-            var phonemes = new List<UPhoneme>();
             foreach (var (position, duration) in notes) {
                 var note = UNote.Create();
                 note.position = position;
                 note.duration = duration;
                 note.tone = 60;
                 note.lyric = "a";
-                note.ExtendedDuration = duration;
-                if (uNotes.Count > 0) {
-                    uNotes[^1].Next = note;
-                    note.Prev = uNotes[^1];
-                }
-                uNotes.Add(note);
-                var phoneme = new UPhoneme { position = position, phoneme = "a", Parent = note };
-                if (phonemes.Count > 0) {
-                    phonemes[^1].Next = phoneme;
-                    phoneme.Prev = phonemes[^1];
-                }
-                phonemes.Add(phoneme);
+                part.notes.Add(note);
             }
-            part.notes.UnionWith(uNotes);
-            part.phonemes.AddRange(phonemes);
-            for (int i = 0; i < phonemes.Count; i++) {
-                phonemes[i].Validate(new ValidateOptions(), project, track, part, uNotes[i]);
-            }
-            return phonemes;
+            return TestPhrases.Phonemes(project, track, part);
         }
 
         static (int, int)[] Run(int start, int count) =>
             Enumerable.Range(0, count).Select(i => (start + i * 480, 480)).ToArray();
 
-        static bool Merge(List<UPhoneme> phonemes, int gapAfter) =>
-            new EnunuRenderer().ShouldMergePhrases(null, null, phonemes[gapAfter], phonemes[gapAfter + 1]);
+        static bool Merge(LivePhonemeSnapshot snapshot, int gapAfter) =>
+            new EnunuRenderer().ShouldMergePhrases(null, snapshot.Phonemes[gapAfter], snapshot.Phonemes[gapAfter + 1]);
 
         [Fact]
         public void LongPhrasesSplitAtLongRest() {

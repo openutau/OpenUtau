@@ -57,9 +57,9 @@ namespace OpenUtau.Core.DawIntegration {
             // covering the part's 2000 ms .. 3000 ms range.
             var planner = PlaybackManager.Inst.MixPlanner;
             planner.BeginSession(new[] {
-                new MixPlanner.SlotSpec(live, 0, 1, 2000, 1000, 1),
+                new MixPlanner.SlotSpec(live.Id, 0, 1, 2000, 1000, 1),
             });
-            planner.RegisterPcm(live, 1, 2000, 1000, 1, Enumerable.Repeat(Level, 44100).ToArray());
+            planner.RegisterPcm(live.Id, 1, 2000, 1000, 1, Enumerable.Repeat(Level, 44100).ToArray());
             built.parts.Add(live);
             built.timeAxis.BuildSegments(built);
             return built;

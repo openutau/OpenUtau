@@ -123,12 +123,12 @@ namespace OpenUtau.Core {
             return Path.Combine(dir, $"{filename}_{name}.ust");
         }
 
-        public string GetExportPath(string exportPath, UTrack track) {
+        public string GetExportPath(string exportPath, Doc.TrackDoc track, Doc.ProjectDoc doc) {
             var dir = Path.GetDirectoryName(exportPath);
             Directory.CreateDirectory(dir);
             var filename = Path.GetFileNameWithoutExtension(exportPath);
             var trackName = invalid.Replace(track.TrackName, "_");
-            if (DocManager.Inst.ProjectDoc.Tracks.Count(t => t.TrackName == track.TrackName) > 1) {
+            if (doc.Tracks.Count(t => t.TrackName == track.TrackName) > 1) {
                 trackName += $"_{track.TrackNo:D2}";
             }
             return Path.Combine(dir, $"{filename}_{trackName}.wav");

@@ -355,7 +355,7 @@ namespace OpenUtau.Core.DawIntegration {
         /// The project being synced. Defaults to the open document; injectable so tests can drive
         /// a hand-built project without standing up <see cref="DocManager"/>'s UI thread.
         /// </summary>
-        public Func<UProject> ProjectSource { get; set; } = () => DocManager.Inst.Project;
+        public Func<UProject> ProjectSource { get; set; } = () => DocManager.Inst.ExportMutableProject();
 
         public DawTransportOptions TransportOptions { get; set; } = DawTransportOptions.Default;
 
@@ -668,8 +668,7 @@ namespace OpenUtau.Core.DawIntegration {
 
         /// <summary>
         /// Serializes the open project to USTX YAML — byte-identical to what <c>Ustx.Save</c>
-        /// writes. <see cref="DawUstx.Serialize"/> runs <c>BeforeSave</c>/<c>AfterSave</c>, which
-        /// mutate the project, so it has to happen on the document thread.
+        /// writes.
         /// </summary>
         private Task<string> SerializeProjectAsync() {
             return OnDocumentThreadAsync(() => DawUstx.Serialize(ProjectSource()));
@@ -861,8 +860,7 @@ namespace OpenUtau.Core.DawIntegration {
             }
             switch (kind) {
                 case DawSyncKind.Ustx: {
-                    // Serialize once: BeforeSave/AfterSave mutate the project's serialization
-                    // views, so N connections must not mean N mutation round trips.
+                    // Serialize once, however many connections there are.
                     var payload = new UpdateUstxNotification { Ustx = await SerializeProjectAsync() };
                     await BroadcastAsync(live, (conn, token) =>
                         conn.Transport!.SendNotificationAsync(DawMessageKind.UpdateUstx, payload, token),
@@ -1071,7 +1069,9 @@ namespace OpenUtau.Core.DawIntegration {
                     await OnDocumentThreadAsync(() => {
                         // Skipped if a save or another project came in between: the file read
                         // may predate the save, and a save clears the mark it would set again.
-                        if (ReferenceEquals(ProjectSource(), project) && project.FilePath == filePath
+                        // The source builds a new UProject per call, so compare which project it is.
+                        var current = ProjectSource();
+                        if (current.Id == project.Id && current.FilePath == filePath
                             && Interlocked.Read(ref documentSaves) == saves
                             && MarkTrackIdsUnsaved()) {
                             PublishCommand(new DawTrackIdsUnsavedNotification());
