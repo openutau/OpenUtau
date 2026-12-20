@@ -135,17 +135,10 @@ namespace OpenUtau.Core.Pipeline {
             note3.lyric = "+o";
 
             var notes = new[] { note0, note1, note2, note3 };
-            for (int i = 0; i < notes.Length; ++i) {
-                notes[i].Prev = i > 0 ? notes[i - 1] : null;
-                notes[i].Next = i + 1 < notes.Length ? notes[i + 1] : null;
-                notes[i].ExtendedDuration = notes[i].duration;
-                notes[i].PositionMs = project.timeAxis.TickPosToMsPos(part.position + notes[i].position);
-                notes[i].EndMs = project.timeAxis.TickPosToMsPos(part.position + notes[i].End);
-                notes[i].pitch.snapFirst = false;
-                part.notes.Add(notes[i]);
+            foreach (var note in notes) {
+                note.pitch.snapFirst = false;
+                part.notes.Add(note);
             }
-            note3.Extends = note2;
-            note2.ExtendedDuration = note3.End - note2.position;
 
             var pitd = new UCurve(project.expressions["pitd"]);
             pitd.xs.AddRange(new[] { 0, 480 });
@@ -168,22 +161,6 @@ namespace OpenUtau.Core.Pipeline {
             xsy.ys.AddRange(new[] { 50, 100 });
             part.curves.Add(xsy);
 
-            var phonemes = new List<UPhoneme>();
-            for (int i = 0; i < notes.Length; ++i) {
-                var phoneme = new UPhoneme {
-                    position = notes[i].position,
-                    phoneme = "A",
-                    Parent = notes[i],
-                };
-                phonemes.Add(phoneme);
-            }
-            part.phonemes.AddRange(phonemes);
-            for (int i = 0; i < phonemes.Count; ++i) {
-                phonemes[i].Prev = i > 0 ? phonemes[i - 1] : null;
-                phonemes[i].Next = i + 1 < phonemes.Count ? phonemes[i + 1] : null;
-                phonemes[i].Validate(new ValidateOptions(), project, track, part, notes[i]);
-                Assert.False(phonemes[i].Error, phonemes[i].ErrorException?.ToString());
-            }
             return (project, track, part);
         }
 
@@ -198,8 +175,7 @@ namespace OpenUtau.Core.Pipeline {
             return string.Join("\n", lines);
         }
 
-        // Recorded against the original live-document RenderPhrase.FromPart
-        // implementation, before the snapshot migration.
+        // Recorded against the original live-document implementation, before the snapshot migration.
         const string GoldenHashes =
             "p 421f4de410612c9f dad0a5c0a538bf0d 960 1920\n" +
             "h 4b02f6dc1b7b8bc0 0 480\n" +
@@ -211,7 +187,7 @@ namespace OpenUtau.Core.Pipeline {
         [Fact]
         public void SnapshotPathProducesIdenticalHashes() {
             var (project, track, part) = BuildFixture();
-            var phrases = RenderPhrase.FromPart(project, track, part);
+            var phrases = TestPhrases.Build(project, track, part);
             string actual = Hashes(phrases.ToArray());
             Assert.Equal(2, phrases.Count);
             Assert.Equal(GoldenHashes, actual);

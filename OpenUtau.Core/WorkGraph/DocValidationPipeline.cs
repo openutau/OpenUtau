@@ -34,7 +34,7 @@ namespace OpenUtau.Core.WorkGraph {
     /// <summary>
     /// Pure <see cref="ProjectDoc"/>-driven validation pipeline: builds <see cref="PhonemizerRequest"/>s,
     /// validates phonemes into <see cref="LivePhonemeSnapshot"/>, and builds <see cref="PhraseSource"/>s
-    /// into <see cref="WorkGraphEngine"/> without reading mutable <c>UVoicePart</c>/<c>UNote</c>/<c>UPhoneme</c>.
+    /// into <see cref="WorkGraphEngine"/>.
     /// </summary>
     internal static class DocValidationPipeline {
         private static readonly Regex PhoneticHintPattern = new Regex(@"\[(.*)\]", RegexOptions.Compiled);
@@ -66,10 +66,13 @@ namespace OpenUtau.Core.WorkGraph {
 
             Guid? targetPartId = options.TargetPartId;
             for (int i = 0; i < doc.Parts.Length; i++) {
-                if (doc.Parts[i] is not VoicePartDoc voicePart) {
+                if (targetPartId != null && doc.Parts[i].Id != targetPartId.Value) {
                     continue;
                 }
-                if (targetPartId != null && voicePart.Id != targetPartId.Value) {
+                if (doc.Parts[i] is WavePartDoc wavePart) {
+                    workGraph.EnsureWaveLoaded(wavePart);
+                }
+                if (doc.Parts[i] is not VoicePartDoc voicePart) {
                     continue;
                 }
                 var track = doc.GetTrackByNo(voicePart.TrackNo);
@@ -445,7 +448,7 @@ namespace OpenUtau.Core.WorkGraph {
                 }
             }
 
-            // Safety clamp after overrides (matches UVoicePart.Validate).
+            // Safety clamp after overrides.
             for (int i = count - 2; i >= 0; i--) {
                 items[i].Position = Math.Min(items[i].Position, items[i + 1].Position - 10);
             }

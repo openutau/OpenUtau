@@ -111,7 +111,7 @@ namespace OpenUtau.Core.Doc.Tests {
         [Fact]
         public void MultiNoteLyricCommandAppliesAllEditsAndUndoesAsOneStep() {
             var project = MakeProject(out var part, out var notes);
-            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
+            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(OpenUtau.Core.Doc.MutableProjectBridge.FromMutable(project)));
             var selected = new[] { notes[0], notes[2] };
 
             DocManager.Inst.StartUndoGroup("command.batch.lyric", true);
@@ -128,7 +128,7 @@ namespace OpenUtau.Core.Doc.Tests {
         [Fact]
         public void GuidConstructorLyricCommandBatchesAndUndoes() {
             var project = MakeProject(out var part, out var notes);
-            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
+            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(OpenUtau.Core.Doc.MutableProjectBridge.FromMutable(project)));
             var selectedIds = new[] { notes[0].Id, notes[3].Id };
 
             DocManager.Inst.StartUndoGroup("command.batch.lyric", true);
@@ -143,7 +143,7 @@ namespace OpenUtau.Core.Doc.Tests {
         [Fact]
         public void MultiNoteTuningCommandAppliesAllEditsAndUndoesAsOneStep() {
             var project = MakeProject(out var part, out var notes);
-            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
+            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(OpenUtau.Core.Doc.MutableProjectBridge.FromMutable(project)));
             var tunings = new[] { 10, -5, 20, -15 };
 
             DocManager.Inst.StartUndoGroup("command.batch.tuning", true);
@@ -158,7 +158,7 @@ namespace OpenUtau.Core.Doc.Tests {
         [Fact]
         public void BulkPitchCommandsUpdateOnlySelectedNotesAndUndo() {
             var project = MakeProject(out var part, out var notes, count: 3);
-            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
+            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(OpenUtau.Core.Doc.MutableProjectBridge.FromMutable(project)));
             var selected = new[] { notes[0], notes[2] };
 
             DocManager.Inst.StartUndoGroup("command.batch.pitchshape", true);

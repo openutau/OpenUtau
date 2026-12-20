@@ -151,7 +151,7 @@ namespace OpenUtau.Classic {
                         NamedOnnxValue.CreateFromTensor("sp_env", spEnvTensor),
                         NamedOnnxValue.CreateFromTensor("ap", apTensor)
                     };
-                    var session = Onnx.getInferenceSession(OpenUtau.Core.Classic.Data.Resources.mel, OnnxRunnerChoice.CPU);
+                    using var session = Onnx.getInferenceSession(OpenUtau.Core.Classic.Data.Resources.mel, OnnxRunnerChoice.CPU);
                     using var results = session.Run(inputs);
                     var melOutput = results.First(r => r.Name == "mel").AsTensor<float>();
                     const string vocoderPkg = Hifisampler.HifiVocoder.PackageId;
@@ -165,15 +165,18 @@ namespace OpenUtau.Classic {
                             File.ReadAllText(configPath, System.Text.Encoding.UTF8));
                         vocoderBytes = File.ReadAllBytes(Path.Combine(vocoderPath, config.model));
                     }
-                    var vocoderSession = Onnx.getInferenceSession(vocoderBytes!, OnnxRunnerChoice.Default);
+                    // Runs once per phrase, so unlike HifiSampler's short per-note runs it gains nothing from spinning.
+                    var vocoderSession = Onnx.getInferenceSession(
+                        vocoderBytes!, Hifisampler.HifiVocoder.WorkloadId, out string actualRunner, allowSpinning: false);
                     var vocoderInputs = new List<NamedOnnxValue> {
                         NamedOnnxValue.CreateFromTensor("mel", melOutput),
                         NamedOnnxValue.CreateFromTensor("f0", f0Tensor),
                     };
-                    using var dmlScope = Onnx.EnterDmlScope();
-                    using var vocoderResults = vocoderSession.Run(vocoderInputs);
-                    var audioOutput = vocoderResults.First().AsTensor<float>();
-                    result.samples = audioOutput.ToArray();
+                    using (Onnx.EnterSessionScope(actualRunner))
+                    using (vocoderSession) {  // disposed inside the scope, not by the finalizer thread
+                        using var vocoderResults = vocoderSession.Run(vocoderInputs);
+                        result.samples = vocoderResults.First().AsTensor<float>().ToArray();
+                    }
                     result.samples = result.samples.Skip(leftPadding * 512).Take(totalFrames * 512).ToArray();
                     int easeInSamples = Math.Min(result.samples.Length, 512);
                     for (int i = 0; i < easeInSamples; ++i) {

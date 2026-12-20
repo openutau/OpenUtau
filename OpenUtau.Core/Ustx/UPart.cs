@@ -34,11 +34,6 @@ namespace OpenUtau.Core.Ustx {
         public abstract int GetMinDurTick(UProject project);
         public abstract int GetMaxPosiTick(UProject project);
 
-        public virtual void BeforeSave(UProject project, UTrack track) { }
-        public virtual void AfterLoad(UProject project, UTrack track) { }
-
-        public virtual void Validate(ValidateOptions options, UProject project, UTrack track) { }
-
         public abstract UPart Clone();
     }
 
@@ -51,8 +46,6 @@ namespace OpenUtau.Core.Ustx {
         public List<UCurve> curves = new List<UCurve>();
         [YamlMember(Order = 102)]
         public List<UMaskedCurve> maskedCurves = new List<UMaskedCurve>();
-
-        [YamlIgnore] public List<UPhoneme> phonemes = new List<UPhoneme>();
 
         public override string DisplayName => name;
         public override int Duration { get => duration; set => duration = value; }
@@ -77,123 +70,6 @@ namespace OpenUtau.Core.Ustx {
             int maxStartTick = position + (notes.FirstOrDefault()?.position ?? Duration);
             project.timeAxis.TickPosToBarBeat(maxStartTick, out int bar, out int beat, out int remainingTicks);
             return project.timeAxis.BarBeatToTickPos(bar, beat - 1);
-        }
-
-        public override void BeforeSave(UProject project, UTrack track) {
-            foreach (var note in notes) {
-                note.BeforeSave(project, track, this);
-            }
-        }
-
-        public override void AfterLoad(UProject project, UTrack track) {
-            foreach (var note in notes) {
-                note.AfterLoad(project, track, this);
-            }
-            Duration = Math.Max(Duration, GetMinDurTick(project));
-            foreach (var curve in curves) {
-                // Curves may belong to track expressions, so resolve through the track.
-                // Keep the existing descriptor when not found, so that undoing an expression
-                // configuration change does not lose curves.
-                if (track.TryGetExpDescriptor(project, curve.abbr, out var descriptor)) {
-                    curve.descriptor = descriptor;
-                }
-            }
-            // Same as UNote.AfterLoad: drop data whose expression no longer exists.
-            foreach (var curve in curves.Where(curve => curve.descriptor == null)) {
-                Log.Warning($"Removed curve \"{curve.abbr}\" with unknown expression from part \"{name}\".");
-            }
-            curves.RemoveAll(curve => curve.descriptor == null);
-        }
-
-        /// <summary>
-        /// Links the notes (Prev, Next, Extends), validates them, and validates the phonemes the part
-        /// already holds. Only this mutable copy changes: phonemizing and phrase building are the
-        /// work graph's, from the document (<c>DocValidationPipeline</c>).
-        /// </summary>
-        public override void Validate(ValidateOptions options, UProject project, UTrack track) {
-            UNote lastNote = null;
-            foreach (UNote note in notes) {
-                note.Prev = lastNote;
-                note.Next = null;
-                if (lastNote != null) {
-                    lastNote.Next = note;
-                }
-                lastNote = note;
-            }
-            foreach (UNote note in notes) {
-                note.ExtendedDuration = note.duration;
-                if (note.Prev != null && note.Prev.End == note.position && note.lyric.StartsWith("+")) {
-                    note.Extends = note.Prev.Extends ?? note.Prev;
-                    note.Extends.ExtendedDuration = note.End - note.Extends.position;
-                } else {
-                    note.Extends = null;
-                }
-            }
-            foreach (UNote note in notes) {
-                note.Validate(options, project, track, this);
-            }
-            if (!options.SkipPhoneme) {
-                UPhoneme lastPhoneme = null;
-                foreach (var phoneme in phonemes) {
-                    phoneme.Prev = lastPhoneme;
-                    phoneme.Next = null;
-                    if (lastPhoneme != null) {
-                        lastPhoneme.Next = phoneme;
-                    }
-                    lastPhoneme = phoneme;
-                }
-                foreach (var note in notes) {
-                    for (int i = note.phonemeOverrides.Count - 1; i >= 0; --i) {
-                        if (note.phonemeOverrides[i].IsEmpty) {
-                            note.phonemeOverrides.RemoveAt(i);
-                        }
-                    }
-                }
-                foreach (var phoneme in phonemes) {
-                    phoneme.position = phoneme.rawPosition;
-                    phoneme.phoneme = phoneme.rawPhoneme;
-                    phoneme.preutterDelta = null;
-                    phoneme.overlapDelta = null;
-                    phoneme.attackTimeDelta = null;
-                    phoneme.releaseTimeDelta = null;
-                    var note = phoneme.Parent;
-                    if (note == null) {
-                        continue;
-                    }
-                    var o = note.phonemeOverrides.FirstOrDefault(o => o.index == phoneme.index);
-                    if (o != null) {
-                        phoneme.position += o.offset ?? 0;
-                        phoneme.phoneme = !string.IsNullOrWhiteSpace(o.phoneme) ? o.phoneme : phoneme.rawPhoneme;
-                        phoneme.preutterDelta = o.preutterDelta;
-                        phoneme.overlapDelta = o.overlapDelta;
-                        phoneme.attackTimeDelta = o.attackTimeDelta;
-                        phoneme.releaseTimeDelta = o.releaseTimeDelta;
-                    }
-                }
-                // A phonemizer is expected to return positions in order. Report it when that did
-                // not happen, instead of letting the safety treatment below repair it silently.
-                // rawPosition is the phonemizer output before user phoneme overrides are applied,
-                // so this only fires for the phonemizer itself, not for edited offsets.
-                for (int i = 0; i < phonemes.Count - 1; ++i) {
-                    if (phonemes[i].rawPosition > phonemes[i + 1].rawPosition) {
-                        Log.Warning("Out-of-order phonemes in part {Part}: {Phoneme} at {Position} comes after {Next} at {NextPosition}.",
-                            name, phonemes[i].rawPhoneme, phonemes[i].rawPosition,
-                            phonemes[i + 1].rawPhoneme, phonemes[i + 1].rawPosition);
-                        break;
-                    }
-                }
-                // Safety treatment after phonemizer output and phoneme overrides.
-                for (int i = phonemes.Count - 2; i >= 0; --i) {
-                    phonemes[i].position = Math.Min(phonemes[i].position, phonemes[i + 1].position - 10);
-                }
-                foreach (var phoneme in phonemes) {
-                    var note = phoneme.Parent;
-                    if (note == null) {
-                        continue;
-                    }
-                    phoneme.Validate(options, project, track, this, note);
-                }
-            }
         }
 
         public override UPart Clone() {
@@ -230,24 +106,9 @@ namespace OpenUtau.Core.Ustx {
         [YamlMember(Order = 105)] public int fadeout;
 
         [YamlIgnore]
-        public override string DisplayName => Missing ? $"[Missing] {name}" : name;
+        public override string DisplayName => name;
         [YamlIgnore]
-        public override int Duration {
-            get => duration;
-            set { }
-        }
-        [YamlIgnore] bool Missing { get; set; }
-        [YamlIgnore] public float[] Samples { get; private set; }
-        [YamlIgnore] public Task<Format.WavePeaks> Peaks { get; set; }
-
-        [YamlIgnore] public int channels;
-        [YamlIgnore] public int sampleRate;
-
-        private int duration;
-
-        public double GetSkipMs(UProject project) {
-            return project.timeAxis.MsBetweenTickPos(position - skip, position);
-        }
+        public override int Duration { get; set; }
 
         public override int GetMinDurTick(UProject project) {
             return project.resolution;
@@ -258,84 +119,20 @@ namespace OpenUtau.Core.Ustx {
         }
 
         public override UPart Clone() {
-            var part = new UWavePart() {
+            return new UWavePart() {
                 _filePath = _filePath,
+                name = name,
+                comment = comment,
+                trackNo = trackNo,
+                position = position,
                 relativePath = relativePath,
+                fileDurationMs = fileDurationMs,
                 skip = skip,
                 trim = trim,
+                fadein = fadein,
+                fadeout = fadeout,
+                Duration = Duration,
             };
-            part.Load(DocManager.Inst.ProjectDoc);
-            return part;
         }
-
-        private readonly object loadLockObj = new object();
-        public void Load(UProject project) {
-            Load(project.timeAxis, project.resolution);
-        }
-
-        public void Load(Doc.ProjectDoc doc) {
-            Load(doc.TimeAxis.CloneTimeAxis(), doc.Resolution);
-        }
-
-        private void Load(TimeAxis timeAxis, int resolution) {
-            try {
-                using (var waveStream = Format.Wave.OpenFile(FilePath)) {
-                    fileDurationMs = waveStream.TotalTime.TotalMilliseconds;
-                    channels = waveStream.WaveFormat.Channels;
-                }
-            } catch (Exception e) {
-                Log.Error(e, $"Failed to load wave part {FilePath}");
-                Missing = true;
-                if (fileDurationMs == 0) {
-                    fileDurationMs = 10000;
-                }
-            }
-            lock (loadLockObj) {
-                if (Samples != null || Missing) {
-                    Peaks = Task.FromResult<Format.WavePeaks>(null);
-                    return;
-                }
-            }
-            UpdateDuration(timeAxis, resolution);
-            var key = new WorkGraph.WavePartKey(FilePath ?? string.Empty, skip, trim, fadein, fadeout, fileDurationMs);
-            Peaks = Execution.AppSession.Current.Lanes.Io.RunAsync(() => {
-                var (data, samples) = WorkGraph.WaveLoadWorkUnit.Load(Id, FilePath, key);
-                if (!data.Missing && samples != null) {
-                    lock (loadLockObj) {
-                        sampleRate = data.SampleRate;
-                        Samples = samples;
-                    }
-                }
-                Execution.AppSession.Current.WorkGraph.PublishWaveData(data);
-                return data.Peaks;
-            }).AsTask();
-        }
-
-        public override void Validate(ValidateOptions options, UProject project, UTrack track) {
-            UpdateDuration(project.timeAxis, project.resolution);
-        }
-
-        private void UpdateDuration(TimeAxis timeAxis, int resolution) {
-            double fileStartMs = timeAxis.TickPosToMsPos(position - skip);
-            int fileEnd = timeAxis.MsPosToTickPos(fileStartMs + fileDurationMs);
-            int ticks = fileEnd - trim - position;
-            duration = ticks > 0 ? ticks : resolution;
-        }
-
-        public override void BeforeSave(UProject project, UTrack track) {
-            relativePath = Path.GetRelativePath(Path.GetDirectoryName(project.FilePath), FilePath);
-        }
-
-        public override void AfterLoad(UProject project, UTrack track) {
-            try {
-                FilePath = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(project.FilePath), relativePath ?? ""));
-            } catch {
-                if (string.IsNullOrWhiteSpace(FilePath)) {
-                    throw;
-                }
-            }
-            Load(project);
-        }
-
     }
 }

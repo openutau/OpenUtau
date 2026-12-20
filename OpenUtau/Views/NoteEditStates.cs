@@ -2192,6 +2192,12 @@ namespace OpenUtau.App.Views {
             curveApplied = true;
         }
 
+        /// <summary>Called by PianoRoll to apply the curve as it is and end the edit, as when another tool is picked.</summary>
+        public void Finish() {
+            Apply();
+            Cancel(null);
+        }
+
         /// <summary>Called by PianoRoll to hide the preview after finalization.</summary>
         public void HidePreview() {
             previewLine.IsVisible = false;

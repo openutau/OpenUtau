@@ -1,8 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using OpenUtau.Core;
 using OpenUtau.Api;
+using OpenUtau.Core;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Ustx;
 using Xunit;
 
@@ -131,25 +132,32 @@ namespace OpenUtau.Test.Core.Api {
         }
 
         [Fact]
-        public void APrePhonemizerSurvivesSavingAndLoading() {
-            var track = new UTrack { TrackName = "Track1" };
-            track.Phonemizer = PhonemizerFactory.Get(typeof(DefaultPhonemizer)).Create();
-            track.PrePhonemizer = new SplitPhonemizer();
-
-            track.BeforeSave();
-            Assert.Equal(track.PrePhonemizer.Id, track.prePhonemizer);
-
+        public void APrePhonemizerIsSavedAndNormalizedOnLoad() {
+            // ustx keeps the id on the track, and reads it back as it was written.
+            var track = new UTrack { TrackName = "Track1", prePhonemizer = typeof(SplitPhonemizer).FullName };
             var yaml = Yaml.DefaultSerializer.Serialize(track);
             // Fields are written with the underscored naming convention of ustx.
             Assert.Contains("pre_phonemizer:", yaml);
-
             var loaded = Yaml.DefaultSerializer.Deserialize<UTrack>(yaml);
             Assert.Equal(track.prePhonemizer, loaded.prePhonemizer);
 
+            // The bridge carries it into the document, which is what the work graph reads.
+            var project = OpenUtau.Core.Format.Ustx.Create();
+            project.tracks[0] = loaded;
+            var doc = MutableProjectBridge.FromMutable(project);
+            Assert.Equal(loaded.prePhonemizer, doc.Tracks[0].PrePhonemizerName);
+
             // An id that is no longer installed drops the stage instead of failing the load.
-            loaded.prePhonemizer = "Some.Unknown.Phonemizer";
-            loaded.AfterLoad(new UProject());
-            Assert.Null(loaded.prePhonemizer);
+            var normalized = ProjectDocReducers.NormalizeLoaded(doc with {
+                Tracks = doc.Tracks.SetItem(0, doc.Tracks[0] with { PrePhonemizerName = "Some.Unknown.Phonemizer" }),
+            });
+            Assert.Null(normalized.Tracks[0].PrePhonemizerName);
+
+            // An installed one is kept as it is.
+            var kept = ProjectDocReducers.NormalizeLoaded(doc with {
+                Tracks = doc.Tracks.SetItem(0, doc.Tracks[0] with { PrePhonemizerName = typeof(DefaultPhonemizer).FullName }),
+            });
+            Assert.Equal(typeof(DefaultPhonemizer).FullName, kept.Tracks[0].PrePhonemizerName);
         }
     }
 }

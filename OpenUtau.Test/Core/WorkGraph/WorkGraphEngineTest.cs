@@ -396,17 +396,6 @@ namespace OpenUtau.Core.WorkGraph.Tests {
                 Assert.Equal(2, data.Channels);
                 Assert.True(data.Samples.Length > 0);
                 Assert.NotNull(data.Peaks);
-
-                // Also verify UWavePart.Load decodes via WorkLanes.Io and publishes into AppSession.WorkGraph.
-                var mutableProject = new UProject();
-                var mutableWave = new UWavePart { FilePath = wavPath };
-                mutableWave.Load(mutableProject);
-                var peaks = await mutableWave.Peaks;
-                Assert.NotNull(peaks);
-                Assert.NotNull(mutableWave.Samples);
-                Assert.True(AppSession.Current.WorkGraph.TryGetWaveData(mutableWave.Id, out var publishedWave));
-                Assert.Equal(44100, publishedWave.SampleRate);
-                Assert.Same(peaks, publishedWave.Peaks);
             } finally {
                 try { System.IO.Directory.Delete(tmpDir, recursive: true); } catch { }
             }

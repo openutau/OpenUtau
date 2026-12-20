@@ -133,10 +133,6 @@ namespace OpenUtau.Core.DawIntegration {
     /// USTX is OpenUtau's native YAML document — byte-identical to what <c>Ustx.Save</c> writes
     /// to a <c>.ustx</c> file — so the plugin can persist it or re-parse it with any YAML reader.
     /// </summary>
-    /// <remarks>
-    /// Must run on the document thread: <c>UProject.BeforeSave</c> mutates the project's
-    /// serialization views (<c>voiceParts</c>/<c>waveParts</c>), so concurrent edits would race.
-    /// </remarks>
     public static class DawUstx {
         /// <summary>The friendly error for a project that has never been saved.</summary>
         public static MessageCustomizableException UnsavedProject() => new MessageCustomizableException(
