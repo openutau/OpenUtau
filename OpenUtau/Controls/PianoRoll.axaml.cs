@@ -77,6 +77,18 @@ namespace OpenUtau.App.Controls {
             SetPenToolIcon();
             penTool.AddHandler(PointerPressedEvent, OnToolButtonPointerPressed, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, true);
             this.LayoutUpdated += PianoRollLayoutUpdated;
+            ViewModel.WhenAnyValue(vm => vm.ToolIndex).Subscribe(_ => FinishPendingPitchCurve());
+        }
+
+        /// <summary>
+        /// Applies an S-curve or sine wave still waiting for the click that ends its adjusting, so that it
+        /// doesn't keep the mouse from the tool picked next.
+        /// </summary>
+        private void FinishPendingPitchCurve() {
+            if (editState is PitchCurveState { IsInAdjustingPhase: true } pending) {
+                pending.Finish();
+                editState = null;
+            }
         }
 
         private void PianoRollLayoutUpdated(object? sender, EventArgs e) {

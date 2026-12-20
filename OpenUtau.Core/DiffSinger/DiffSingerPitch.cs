@@ -13,8 +13,13 @@ using Serilog;
 
 namespace OpenUtau.Core.DiffSinger
 {
+    [OnnxWorkload(
+        WorkloadId,
+        DisplayNameKey = "prefs.rendering.onnx.workload.diffsinger.pitch",
+        FallbackName = "DiffSinger Pitch")]
     public class DsPitch : IDisposable
     {
+        public const string WorkloadId = "diffsinger.pitch";
         string rootPath;
         DsConfig dsConfig;
         Dictionary<string, int> languageIds = new Dictionary<string, int>();
@@ -68,9 +73,9 @@ namespace OpenUtau.Core.DiffSinger
             var linguisticModelPath = Path.Join(rootPath, dsConfig.linguistic);
             var linguisticModelBytes = File.ReadAllBytes(linguisticModelPath);
             linguisticHash = XXH64.DigestOf(linguisticModelBytes);
-            linguisticModel = Onnx.getInferenceSession(linguisticModelBytes);
+            linguisticModel = Onnx.getInferenceSession(linguisticModelBytes, WorkloadId);
             var pitchModelPath = Path.Join(rootPath, dsConfig.pitch);
-            pitchModel = Onnx.getInferenceSession(pitchModelPath);
+            pitchModel = Onnx.getInferenceSession(pitchModelPath, WorkloadId);
             frameMs = 1000f * dsConfig.hop_size / dsConfig.sample_rate;
             //Load g2p
             g2p = LoadG2p(rootPath);

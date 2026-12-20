@@ -187,9 +187,6 @@ namespace OpenUtau.Core {
             Format.Ustx.ALT, Format.Ustx.CLR, Format.Ustx.SHFT, Format.Ustx.VEL
         };
 
-        public readonly UProject? project;
-        public readonly UTrack? track;
-        public readonly UPhoneme? phoneme;
         public readonly Guid noteId;
         public readonly int phonemeIndex;
         public readonly float? newValue;
@@ -200,16 +197,6 @@ namespace OpenUtau.Core {
                 PartId = PartId,
                 SkipPhonemizer = !needsPhonemizer.Contains(Key),
             };
-        public SetPhonemeExpressionCommand(UProject project, UTrack track, UVoicePart part, UPhoneme phoneme, string abbr, float? value) : base(part) {
-            this.project = project;
-            this.track = track;
-            this.phoneme = phoneme;
-            var targetNote = phoneme.Parent.Extends ?? phoneme.Parent;
-            noteId = targetNote.Id;
-            phonemeIndex = phoneme.index;
-            Key = abbr;
-            newValue = value;
-        }
         public SetPhonemeExpressionCommand(Guid partId, Guid noteId, int phonemeIndex, string abbr, float? value) : base(partId) {
             this.noteId = noteId;
             this.phonemeIndex = phonemeIndex;
@@ -218,27 +205,17 @@ namespace OpenUtau.Core {
         }
         public override string ToString() => $"Set phoneme expression {Key}";
         public override ProjectDoc Reduce(ProjectDoc doc) {
-            if (project != null && track != null) {
-                if (!track.TryGetExpDescriptor(project, Key, out _)) {
-                    return doc;
-                }
-            } else {
-                if (!doc.TryGetPart(PartId, out var partDoc) ||
-                    !doc.TryGetTrackExpression(partDoc.TrackNo, Key, out _)) {
-                    return doc;
-                }
+            if (!doc.TryGetPart(PartId, out var partDoc) ||
+                !doc.TryGetTrackExpression(partDoc.TrackNo, Key, out _)) {
+                return doc;
             }
-            Guid targetNoteId = phoneme != null ? (phoneme.Parent.Extends ?? phoneme.Parent).Id : noteId;
-            int phonemeIdx = phoneme != null ? phoneme.index : phonemeIndex;
-            var validIndexes = phoneme != null ? (phoneme.Parent.Extends ?? phoneme.Parent).phonemeIndexes : null;
-            return ProjectDocReducers.UpdateNote(doc, PartId, targetNoteId, n => {
+            return ProjectDocReducers.UpdateNote(doc, PartId, noteId, n => {
                 if (newValue == null) {
                     var builder = ImmutableArray.CreateBuilder<NoteExpressionDoc>(n.PhonemeExpressions.Length);
                     bool removed = false;
                     for (int i = 0; i < n.PhonemeExpressions.Length; i++) {
                         var exp = n.PhonemeExpressions[i];
-                        if ((exp.Abbr == Key && exp.Index == phonemeIdx) ||
-                            (validIndexes != null && exp.Index != null && !validIndexes.Contains(exp.Index.Value))) {
+                        if (exp.Abbr == Key && exp.Index == phonemeIndex) {
                             removed = true;
                         } else {
                             builder.Add(exp);
@@ -248,13 +225,13 @@ namespace OpenUtau.Core {
                 }
                 for (int i = 0; i < n.PhonemeExpressions.Length; i++) {
                     var exp = n.PhonemeExpressions[i];
-                    if (exp.Abbr == Key && exp.Index == phonemeIdx) {
+                    if (exp.Abbr == Key && exp.Index == phonemeIndex) {
                         var updated = exp with { Value = newValue.Value };
                         return updated == exp ? n : n with { PhonemeExpressions = n.PhonemeExpressions.SetItem(i, updated) };
                     }
                 }
                 return n with {
-                    PhonemeExpressions = n.PhonemeExpressions.Add(new NoteExpressionDoc(phonemeIdx, Key, newValue.Value)),
+                    PhonemeExpressions = n.PhonemeExpressions.Add(new NoteExpressionDoc(phonemeIndex, Key, newValue.Value)),
                 };
             });
         }

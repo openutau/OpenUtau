@@ -184,7 +184,7 @@ namespace OpenUtau.Core.Doc.Tests {
         [Fact]
         public void ExecuteDocEditSupportsUndoRedoRollbackAndSaveState() {
             var project = MakeProject(out var part, out var note);
-            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
+            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(MutableProjectBridge.FromMutable(project)));
             Assert.True(DocManager.Inst.ChangesSaved);
 
             // Direct reducer edit outside a group.
@@ -233,7 +233,7 @@ namespace OpenUtau.Core.Doc.Tests {
         [Fact]
         public void UndoKeepsSaveLocationAndSelectorsButUndoesMixerEdits() {
             var project = MakeProject(out var part, out var note);
-            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
+            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(MutableProjectBridge.FromMutable(project)));
             var trackId = DocManager.Inst.ProjectDoc.Tracks[0].Id;
 
             Assert.True(DocManager.Inst.ExecuteDocEdit(
@@ -294,7 +294,7 @@ namespace OpenUtau.Core.Doc.Tests {
         [Fact]
         public void ExecuteDocEditMultiStepReducersAndUndoParity() {
             var project = MakeProject(out var part, out var note);
-            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
+            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(MutableProjectBridge.FromMutable(project)));
 
             DocManager.Inst.StartUndoGroup("test.reducers");
             DocManager.Inst.ExecuteDocEdit(doc => ProjectDocReducers.SetKey(doc, 2));

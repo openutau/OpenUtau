@@ -47,7 +47,7 @@ namespace OpenUtau.UiTest {
             HeadlessUi.Errors.Clear();
             var original = DocManager.Inst.ExportMutableProject();
             var project = Core.Format.Ustx.Create();
-            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
+            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(OpenUtau.Core.Doc.MutableProjectBridge.FromMutable(project)));
             var window = new ExpressionsDialog { Width = 1000, Height = 640 };
             try {
                 window.Show();
@@ -134,7 +134,7 @@ namespace OpenUtau.UiTest {
                 Assert.Empty(HeadlessUi.Errors.Snapshot());
             } finally {
                 window.Close();
-                DocManager.Inst.ExecuteCmd(new LoadProjectNotification(original));
+                DocManager.Inst.ExecuteCmd(new LoadProjectNotification(OpenUtau.Core.Doc.MutableProjectBridge.FromMutable(original)));
             }
         });
 
@@ -144,7 +144,7 @@ namespace OpenUtau.UiTest {
             HeadlessUi.Errors.Clear();
             var original = DocManager.Inst.ExportMutableProject();
             var project = Core.Format.Ustx.Create();
-            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
+            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(OpenUtau.Core.Doc.MutableProjectBridge.FromMutable(project)));
             var window = new ExpressionsDialog { Width = 1100, Height = 640 };
             try {
                 window.Show();
@@ -168,7 +168,7 @@ namespace OpenUtau.UiTest {
                 Assert.Empty(HeadlessUi.Errors.Snapshot());
             } finally {
                 window.Close();
-                DocManager.Inst.ExecuteCmd(new LoadProjectNotification(original));
+                DocManager.Inst.ExecuteCmd(new LoadProjectNotification(OpenUtau.Core.Doc.MutableProjectBridge.FromMutable(original)));
             }
         });
 
@@ -178,7 +178,7 @@ namespace OpenUtau.UiTest {
             HeadlessUi.Errors.Clear();
             var original = DocManager.Inst.ExportMutableProject();
             var project = Core.Format.Ustx.Create();
-            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
+            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(OpenUtau.Core.Doc.MutableProjectBridge.FromMutable(project)));
             var window = new ExpressionsDialog { Width = 1100, Height = 640 };
             try {
                 window.Show();
@@ -223,7 +223,7 @@ namespace OpenUtau.UiTest {
                 Assert.Empty(HeadlessUi.Errors.Snapshot());
             } finally {
                 window.Close();
-                DocManager.Inst.ExecuteCmd(new LoadProjectNotification(original));
+                DocManager.Inst.ExecuteCmd(new LoadProjectNotification(OpenUtau.Core.Doc.MutableProjectBridge.FromMutable(original)));
             }
         });
 
@@ -233,7 +233,7 @@ namespace OpenUtau.UiTest {
             HeadlessUi.Errors.Clear();
             var original = DocManager.Inst.ExportMutableProject();
             var project = Core.Format.Ustx.Create();
-            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
+            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(OpenUtau.Core.Doc.MutableProjectBridge.FromMutable(project)));
             ExpressionGraphEdits.Apply(DocManager.Inst.ProjectDoc, draft => {
                 var emptyNodes = System.Collections.Immutable.ImmutableArray<Core.Doc.GraphNodeDoc>.Empty;
                 var emptyLinks = System.Collections.Immutable.ImmutableArray<Core.Doc.GraphLinkDoc>.Empty;
@@ -265,7 +265,7 @@ namespace OpenUtau.UiTest {
                 Assert.Empty(HeadlessUi.Errors.Snapshot());
             } finally {
                 dialog.Close();
-                DocManager.Inst.ExecuteCmd(new LoadProjectNotification(original));
+                DocManager.Inst.ExecuteCmd(new LoadProjectNotification(OpenUtau.Core.Doc.MutableProjectBridge.FromMutable(original)));
             }
         });
 

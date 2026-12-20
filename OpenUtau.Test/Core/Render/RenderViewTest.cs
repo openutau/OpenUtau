@@ -43,39 +43,28 @@ namespace OpenUtau.Core.Render {
             project.tracks.Clear();
             var track = new UTrack("Lead") { TrackNo = 0 };
             track.Singer = new TestSinger();
-            // A track built around an assigned singer has no default renderer;
-            // Validate creates the IRenderer instance phrase grouping needs.
             // DIFFSINGER keeps the test away from the app-startup tool registries.
             track.RendererSettings.renderer = Renderers.DIFFSINGER;
-            track.RendererSettings.Validate(track);
+            track.RendererSettings.Renderer = Renderers.GetOrCreate(Renderers.DIFFSINGER);
             project.tracks.Add(track);
             return project;
         }
 
-        // Note + phoneme + validation. Grouping runs once, over the whole part,
-        // because RenderPhrase.FromPart regroups every phoneme it sees. The tone
-        // differs per note: phrase hashes are content-based and ignore absolute
+        // Grouping runs once, over the whole part. The tone differs per note: phrase hashes are content-based and ignore absolute
         // position, so identical notes would collide in the content-addressed
         // store.
-        private static void AddNote(UProject project, UTrack track, UVoicePart part, int pos, int dur, int tone) {
+        private static void AddNote(UVoicePart part, int pos, int dur, int tone) {
             var note = UNote.Create();
             note.position = pos;
             note.duration = dur;
             note.tone = tone;
             note.lyric = "a";
-            note.ExtendedDuration = dur;
             part.notes.Add(note);
-            var phoneme = new UPhoneme { position = pos, phoneme = "A", Parent = note };
-            part.phonemes.Add(phoneme);
-            phoneme.Validate(new ValidateOptions(), project, track, part, note);
-            if (phoneme.Error) {
-                throw new Exception($"phoneme failed to validate: {phoneme.ErrorException}");
-            }
         }
 
         private static void Group(UProject project, UTrack track, UVoicePart part) {
             AppSession.Current.WorkGraph.PublishRenderPhrases(
-                part.Id, System.Collections.Immutable.ImmutableArray.CreateRange(RenderPhrase.FromPart(project, track, part)));
+                part.Id, System.Collections.Immutable.ImmutableArray.CreateRange(TestPhrases.Build(project, track, part)));
         }
 
         private readonly MixPlanner planner = new MixPlanner();
@@ -90,8 +79,8 @@ namespace OpenUtau.Core.Render {
             part = new UVoicePart { name = "A", trackNo = 0, position = 0, duration = 960 };
             project.parts.Add(part);
             project.timeAxis.BuildSegments(project);
-            AddNote(project, project.tracks[0], part, 0, 240, 60);
-            AddNote(project, project.tracks[0], part, 480, 240, 72);
+            AddNote(part, 0, 240, 60);
+            AddNote(part, 480, 240, 72);
             Group(project, project.tracks[0], part);
             Assert.Equal(2, AppSession.Current.WorkGraph.GetRenderPhrases(part).Count);
         }
@@ -151,9 +140,8 @@ namespace OpenUtau.Core.Render {
 
             // An edit replaces the phrase set: the stale hash no longer counts.
             part.notes.Clear();
-            part.phonemes.Clear();
             AppSession.Current.WorkGraph.ClearRenderPhrases(part.Id);
-            AddNote(project, project.tracks[0], part, 0, 480, 84);
+            AddNote(part, 0, 480, 84);
             Group(project, project.tracks[0], part);
 
             Deliver(view.Current(part.Id));

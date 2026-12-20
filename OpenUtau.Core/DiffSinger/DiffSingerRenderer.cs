@@ -80,7 +80,7 @@ namespace OpenUtau.Core.DiffSinger {
             };
         }
 
-        public (double HeadMs, double TailMs) PhrasePadding(USinger singer, IEnumerable<UPhoneme> phonemes) {
+        public (double HeadMs, double TailMs) PhrasePadding(USinger singer) {
             var dsSinger = singer as DiffSingerSinger;
             if (dsSinger == null) {
                 return (0, 0);

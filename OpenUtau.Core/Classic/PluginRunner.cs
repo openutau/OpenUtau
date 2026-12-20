@@ -46,7 +46,7 @@ namespace OpenUtau.Classic {
             OnError = onError;
         }
 
-        /// <param name="phonemes">The notes' phoneme data from <see cref="Ust.CollectPhonemes"/>; null reads <c>part.phonemes</c>.</param>
+        /// <param name="phonemes">The notes' phoneme data from <see cref="Ust.CollectPhonemes"/>; none when null.</param>
         public async Task Execute(UProject project, UVoicePart part, UNote? first, UNote? last, IPlugin plugin,
                 IReadOnlyDictionary<Guid, UstPhonemeInfo>? phonemes = null) {
             if (first == null || last == null) {

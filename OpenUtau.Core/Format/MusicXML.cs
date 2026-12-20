@@ -240,8 +240,6 @@ namespace OpenUtau.Core.Format
             if (uproject.tempos[0].position > 0) {
                 uproject.tempos[0].position = 0;
             }
-            uproject.AfterLoad();
-            uproject.ValidateFull();
             return uproject;
         }
 

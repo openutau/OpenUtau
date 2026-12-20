@@ -67,14 +67,6 @@ namespace OpenUtau.Classic {
                 second.duration = 30;
                 second.position = 30;
                 first.Next = second;
-                var secondUpnoneme = new UPhoneme {
-                    Parent = second
-                };
-                secondUpnoneme.SetExpression(project, project.tracks[0], Ustx.GEN, 30);
-                // required Expression
-                secondUpnoneme.SetExpression(project, project.tracks[0], Ustx.VEL, 40);
-                secondUpnoneme.SetExpression(project, project.tracks[0], Ustx.VOL, 50);
-                secondUpnoneme.SetExpression(project, project.tracks[0], Ustx.MOD, 60);
 
                 var third = UNote.Create();
                 third.lyric = "ta";
@@ -97,12 +89,14 @@ namespace OpenUtau.Classic {
                 part.notes.Add(before);
                 part.notes.Add(first);
                 part.notes.Add(second);
-                part.phonemes.Add(secondUpnoneme);
                 part.notes.Add(third);
                 part.notes.Add(last);
                 part.notes.Add(after);
 
-                return new ExecuteArgument(project, part, first, last);
+                var phonemes = new Dictionary<Guid, UstPhonemeInfo> {
+                    [second.Id] = new UstPhonemeInfo(40, 50, 60, "g30B0H0P86", null, null),
+                };
+                return new ExecuteArgument(project, part, first, last, phonemes);
             }
 
             private static Action<StreamWriter, string> DoNothingResponse() {
@@ -243,7 +237,7 @@ PreUtterance=
         [ClassData(typeof(ExecuteTestData))]
         public async Task ExecuteTest(ExecuteArgument given, Action<StreamWriter, string> when, Action<ReplaceNoteEventArgs> then, Action<PluginErrorEventArgs> error) {
             await new PluginRunner(PathManager.Inst, then, error)
-                .Execute(given.Project, given.Part, given.First, given.Last, new PluginStub(when));
+                .Execute(given.Project, given.Part, given.First, given.Last, new PluginStub(when), given.Phonemes);
         }
 
         [Fact]
@@ -257,8 +251,8 @@ PreUtterance=
                 Ust.WritePlugin(given.Project, given.Part, given.First, given.Last, file, phonemes: phonemes);
                 var text = File.ReadAllText(file, Encoding.GetEncoding("shift_jis")).Replace("\r\n", "\n");
                 Assert.Contains("Lyric=ka\nNoteNum=0\nPreUtterance=\nVelocity=11\nIntensity=22\nModulation=33\nFlags=g5\n", text);
-                // The part's own phonemes are not read: they are only set on a validated part.
-                Assert.DoesNotContain("Velocity=40", text);
+                // The other notes have none.
+                Assert.Single(text.Split('\n'), line => line.StartsWith("Velocity="));
             } finally {
                 File.Delete(file);
             }
@@ -306,12 +300,14 @@ PreUtterance=
         public readonly UVoicePart Part;
         public readonly UNote First;
         public readonly UNote Last;
+        public readonly Dictionary<Guid, UstPhonemeInfo> Phonemes;
 
-        public ExecuteArgument(UProject project, UVoicePart part, UNote first, UNote last) {
+        public ExecuteArgument(UProject project, UVoicePart part, UNote first, UNote last, Dictionary<Guid, UstPhonemeInfo> phonemes) {
             Project = project;
             Part = part;
             First = first;
             Last = last;
+            Phonemes = phonemes;
         }
     }
 }

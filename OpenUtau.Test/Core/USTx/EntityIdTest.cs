@@ -34,18 +34,11 @@ namespace OpenUtau.Test.Core.USTx {
         }
 
         static UProject RoundTrip(UProject project) {
-            project.BeforeSave();
-            string yaml = Yaml.DefaultSerializer.Serialize(project);
-            project.AfterSave();
-            var loaded = Yaml.DefaultDeserializer.Deserialize<UProject>(yaml);
-            loaded.AfterLoad();
-            return loaded;
+            return Ustx.Deserialize(Ustx.Serialize(MutableProjectBridge.FromMutable(project), "test.ustx"), "test.ustx");
         }
 
         static string StripIds(UProject project) {
-            project.BeforeSave();
-            string yaml = Yaml.DefaultSerializer.Serialize(project);
-            project.AfterSave();
+            string yaml = Ustx.Serialize(MutableProjectBridge.FromMutable(project), "test.ustx");
             var lines = yaml.Replace("\r\n", "\n").Split('\n');
             var result = new List<string>();
             string? pendingBullet = null;
@@ -111,7 +104,7 @@ namespace OpenUtau.Test.Core.USTx {
             string recoveryBefore = Preferences.Default.RecoveryPath;
             bool recoveredBefore = DocManager.Inst.Recovered;
             try {
-                var loaded = Formats.ReadProject(new[] { path })!;
+                var loaded = Ustx.Load(path);
                 Assert.Equal(Ustx.kUstxVersion, loaded.ustxVersion);
                 Assert.NotEqual(Guid.Empty, loaded.Id);
                 Assert.Equal(2, loaded.tracks.Select(t => t.Id).Where(id => id != Guid.Empty).Distinct().Count());
@@ -121,7 +114,7 @@ namespace OpenUtau.Test.Core.USTx {
 
                 Ustx.Save(path, loaded);
 
-                var reopened = Formats.ReadProject(new[] { path })!;
+                var reopened = Ustx.Load(path);
                 Assert.Equal(Ustx.kUstxVersion, reopened.ustxVersion);
                 Assert.Equal(loaded.Id, reopened.Id);
                 Assert.Equal(loaded.tracks.Select(t => t.Id), reopened.tracks.Select(t => t.Id));
@@ -148,13 +141,13 @@ namespace OpenUtau.Test.Core.USTx {
             var p1 = (UVoicePart)project.parts[1];
             p1.notes.First().Id = p0.notes.First().Id;
 
-            var loaded = RoundTrip(project);
+            var loaded = ProjectDocReducers.NormalizeLoaded(MutableProjectBridge.FromMutable(RoundTrip(project)));
 
-            Assert.Equal(project.tracks[0].Id, loaded.tracks[0].Id);
-            Assert.NotEqual(loaded.tracks[0].Id, loaded.tracks[1].Id);
-            Assert.Equal(project.parts[0].Id, loaded.parts[0].Id);
-            Assert.NotEqual(loaded.parts[0].Id, loaded.parts[1].Id);
-            var loadedNotes = loaded.parts.OfType<UVoicePart>().SelectMany(p => p.notes).ToList();
+            Assert.Equal(project.tracks[0].Id, loaded.Tracks[0].Id);
+            Assert.NotEqual(loaded.Tracks[0].Id, loaded.Tracks[1].Id);
+            Assert.Equal(project.parts[0].Id, loaded.Parts[0].Id);
+            Assert.NotEqual(loaded.Parts[0].Id, loaded.Parts[1].Id);
+            var loadedNotes = loaded.Parts.OfType<VoicePartDoc>().SelectMany(p => p.Notes).ToList();
             Assert.Equal(p0.notes.First().Id, loadedNotes[0].Id);
             Assert.Equal(3, loadedNotes.Select(n => n.Id).Distinct().Count());
         }
@@ -168,14 +161,16 @@ namespace OpenUtau.Test.Core.USTx {
             var first = RoundTrip(source);
             var second = RoundTrip(source);
 
-            DocManager.Inst.CommandSink = _ => { };
-            Formats.ImportTracks(target, new[] { first, second }, importTempo: false);
+            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(MutableProjectBridge.FromMutable(target)));
+            Formats.ImportTracks(new[] { first, second }.Select(MutableProjectBridge.FromMutable).ToArray(), importTempo: false);
 
-            Assert.Equal(originalTrackIds, target.tracks.Take(2).Select(t => t.Id));
-            Assert.Equal(originalPartIds, target.parts.Take(2).Select(p => p.Id));
-            Assert.Equal(6, target.tracks.Select(t => t.Id).Distinct().Count());
-            Assert.Equal(6, target.parts.Select(p => p.Id).Distinct().Count());
-            var noteIds = target.parts.OfType<UVoicePart>().SelectMany(p => p.notes).Select(n => n.Id).ToList();
+            var imported = DocManager.Inst.ProjectDoc;
+            Assert.Equal(originalTrackIds, imported.Tracks.Take(2).Select(t => t.Id));
+            Assert.Equal(originalPartIds, imported.Parts.Take(2).Select(p => p.Id));
+            Assert.Equal(6, imported.Tracks.Select(t => t.Id).Distinct().Count());
+            Assert.Equal(new[] { 0, 1, 2, 3, 4, 5 }, imported.Parts.Select(p => p.TrackNo));
+            Assert.Equal(6, imported.Parts.Select(p => p.Id).Distinct().Count());
+            var noteIds = imported.Parts.OfType<VoicePartDoc>().SelectMany(p => p.Notes).Select(n => n.Id).ToList();
             Assert.Equal(9, noteIds.Distinct().Count());
         }
 
@@ -238,18 +233,16 @@ namespace OpenUtau.Test.Core.USTx {
 
         [Fact]
         public void TemplateRegenerateIdsReplacesAllIds() {
-            var project = SampleProject();
-            var oldProjectId = project.Id;
-            var oldTrackIds = project.tracks.Select(t => t.Id).ToHashSet();
-            var oldPartIds = project.parts.Select(p => p.Id).ToHashSet();
-            var oldNoteIds = project.parts.OfType<UVoicePart>().SelectMany(p => p.notes).Select(n => n.Id).ToHashSet();
+            var project = MutableProjectBridge.FromMutable(SampleProject());
+            static Guid[] Ids(ProjectDoc doc) => doc.Tracks.Select(t => t.Id)
+                .Concat(doc.Parts.Select(p => p.Id))
+                .Concat(doc.Parts.OfType<VoicePartDoc>().SelectMany(p => p.Notes).Select(n => n.Id))
+                .Append(doc.Id).ToArray();
 
-            project.RegenerateIds();
+            var renewed = ProjectDocReducers.RegenerateIds(project);
 
-            Assert.NotEqual(oldProjectId, project.Id);
-            Assert.All(project.tracks, t => Assert.DoesNotContain(t.Id, oldTrackIds));
-            Assert.All(project.parts, p => Assert.DoesNotContain(p.Id, oldPartIds));
-            Assert.All(project.parts.OfType<UVoicePart>().SelectMany(p => p.notes), n => Assert.DoesNotContain(n.Id, oldNoteIds));
+            Assert.Equal(Ids(project).Length, Ids(renewed).Distinct().Count());
+            Assert.Empty(Ids(project).Intersect(Ids(renewed)));
         }
 
         [Fact]
@@ -259,9 +252,7 @@ namespace OpenUtau.Test.Core.USTx {
             string path = Path.Combine(dir, "template.ustx");
             var template = SampleProject();
             template.ustxVersion = Ustx.kUstxVersion;
-            template.BeforeSave();
-            File.WriteAllText(path, Yaml.DefaultSerializer.Serialize(template));
-            template.AfterSave();
+            File.WriteAllText(path, Ustx.Serialize(MutableProjectBridge.FromMutable(template), path));
 
             LoadProjectNotification? received = null;
             DocManager.Inst.CommandSink = cmd => {
@@ -273,14 +264,14 @@ namespace OpenUtau.Test.Core.USTx {
                 Formats.LoadTemplate(path);
 
                 Assert.NotNull(received);
-                var loaded = received!.project;
+                var loaded = received!.Project;
                 Assert.False(loaded.Saved);
                 Assert.Equal(string.Empty, loaded.FilePath);
                 Assert.NotEqual(template.Id, loaded.Id);
-                Assert.All(loaded.tracks, t => Assert.DoesNotContain(t.Id, template.tracks.Select(x => x.Id)));
-                Assert.All(loaded.parts, p => Assert.DoesNotContain(p.Id, template.parts.Select(x => x.Id)));
+                Assert.All(loaded.Tracks, t => Assert.DoesNotContain(t.Id, template.tracks.Select(x => x.Id)));
+                Assert.All(loaded.Parts, p => Assert.DoesNotContain(p.Id, template.parts.Select(x => x.Id)));
                 var templateNoteIds = template.parts.OfType<UVoicePart>().SelectMany(p => p.notes).Select(n => n.Id).ToHashSet();
-                Assert.All(loaded.parts.OfType<UVoicePart>().SelectMany(p => p.notes), n => Assert.DoesNotContain(n.Id, templateNoteIds));
+                Assert.All(loaded.Parts.OfType<VoicePartDoc>().SelectMany(p => p.Notes), n => Assert.DoesNotContain(n.Id, templateNoteIds));
             } finally {
                 try { Directory.Delete(dir, recursive: true); } catch (IOException) { }
             }

@@ -32,39 +32,22 @@ namespace OpenUtau.Classic {
 
         /// <param name="phonemes">
         /// The phoneme data of the part's notes by note id, from <see cref="Ust.CollectPhonemes"/>.
-        /// Null reads the part's own validated phonemes instead.
+        /// Null, or a note it doesn't hold, writes the note without phoneme data.
         /// </param>
-        public UstNote(UProject project, UTrack track, UVoicePart part, UNote note,
+        public UstNote(UNote note,
                 IReadOnlyDictionary<Guid, UstPhonemeInfo>? phonemes = null) {
             lyric = note.lyric;
             position = note.position;
             duration = note.duration;
             noteNum = note.tone;
-            if (phonemes != null) {
-                if (phonemes.TryGetValue(note.Id, out var info)) {
-                    velocity = info.Velocity;
-                    intensity = info.Intensity;
-                    modulation = info.Modulation;
-                    flags = info.Flags;
-                    if (info.FileName != null) {
-                        filename = info.FileName;
-                        alias = info.Alias;
-                    }
-                }
-                pitch = note.pitch.Clone();
-                vibrato = note.vibrato.Clone();
-                return;
-            }
-            var phoneme = part.phonemes.FirstOrDefault(p => p.Parent == note);
-            if (phoneme != null) {
-                velocity = (int)phoneme.GetExpression(project, track, Ustx.VEL).Item1;
-                intensity = (int)phoneme.GetExpression(project, track, Ustx.VOL).Item1;
-                modulation = (int)phoneme.GetExpression(project, track, Ustx.MOD).Item1;
-                flags = FlagsToString(phoneme.GetResamplerFlags(project, track));
-                if (phoneme.oto != null && phoneme.oto.File != null) {
-                    var relativePath = Path.GetRelativePath(track.Singer.Location, phoneme.oto.File);
-                    filename = relativePath;
-                    alias = phoneme.oto.Alias;
+            if (phonemes != null && phonemes.TryGetValue(note.Id, out var info)) {
+                velocity = info.Velocity;
+                intensity = info.Intensity;
+                modulation = info.Modulation;
+                flags = info.Flags;
+                if (info.FileName != null) {
+                    filename = info.FileName;
+                    alias = info.Alias;
                 }
             }
             pitch = note.pitch.Clone();

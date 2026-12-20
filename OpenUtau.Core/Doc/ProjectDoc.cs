@@ -506,6 +506,32 @@ namespace OpenUtau.Core.Doc {
         public override int GetMinDurTick(ProjectDoc doc) => doc.Resolution;
         public double GetSkipMs(ProjectDoc doc) => doc.TimeAxis.MsBetweenTickPos(Position - Skip, Position);
         public override int GetMaxPosiTick(ProjectDoc doc) => End - doc.Resolution;
+
+        /// <summary>The ticks the part takes at its position, for the length of its file less the trim.</summary>
+        public int GetFileDurationTicks(ProjectDoc doc) {
+            double fileStartMs = doc.TimeAxis.TickPosToMsPos(Position - Skip);
+            int ticks = doc.TimeAxis.MsPosToTickPos(fileStartMs + FileDurationMs) - Trim - Position;
+            return ticks > 0 ? ticks : GetMinDurTick(doc);
+        }
+
+        /// <summary>A new part that plays the whole of an audio file.</summary>
+        public static WavePartDoc FromFile(ProjectDoc doc, string filePath, int trackNo, int position = 0) {
+            var part = new WavePartDoc(
+                Id: Guid.NewGuid(),
+                Name: System.IO.Path.GetFileName(filePath),
+                Comment: string.Empty,
+                TrackNo: trackNo,
+                Position: position,
+                Duration: 0,
+                FilePath: filePath,
+                RelativePath: string.Empty,
+                FileDurationMs: Format.Wave.GetDurationMs(filePath),
+                Skip: 0,
+                Trim: 0,
+                FadeIn: 0,
+                FadeOut: 0);
+            return part with { Duration = part.GetFileDurationTicks(doc) };
+        }
     }
 
     // --- Notes, Expressions & Curves ---
@@ -553,6 +579,31 @@ namespace OpenUtau.Core.Doc {
         string? Flag,
         ImmutableArray<string> Options,
         bool SkipOutputIfDefault) {
+        /// <summary>The resampler flags of the given expressions, from each expression's value.</summary>
+        public static Tuple<string, int?, string>[] BuildResamplerFlags(
+                IEnumerable<ExpressionDescriptorDoc> expressions, Func<string, float> getValue) {
+            var flags = new List<Tuple<string, int?, string>>();
+            foreach (var descriptor in expressions) {
+                if (descriptor.Type == UExpressionType.Numerical) {
+                    if (!string.IsNullOrEmpty(descriptor.Flag)) {
+                        int value = (int)getValue(descriptor.Abbr);
+                        if (descriptor.SkipOutputIfDefault && value == (int)descriptor.DefaultValue) {
+                            continue;
+                        }
+                        flags.Add(Tuple.Create<string, int?, string>(descriptor.Flag, value, descriptor.Abbr));
+                    }
+                } else if (descriptor.Type == UExpressionType.Options) {
+                    if (descriptor.IsFlag && !descriptor.Options.IsDefault) {
+                        int value = (int)getValue(descriptor.Abbr);
+                        if (value >= 0 && value < descriptor.Options.Length) {
+                            flags.Add(Tuple.Create<string, int?, string>(descriptor.Options[value], null, descriptor.Abbr));
+                        }
+                    }
+                }
+            }
+            return flags.ToArray();
+        }
+
         public static ExpressionDescriptorDoc CreateCurve(string name, string abbr, float min, float max, float defaultValue) =>
             new ExpressionDescriptorDoc(
                 Name: name,
@@ -626,7 +677,10 @@ namespace OpenUtau.Core.Doc {
         float? PreutterDelta,
         float? OverlapDelta,
         float? AttackTimeDelta,
-        float? ReleaseTimeDelta);
+        float? ReleaseTimeDelta) {
+        public bool IsEmpty => string.IsNullOrWhiteSpace(Phoneme) && !Offset.HasValue
+            && !PreutterDelta.HasValue && !OverlapDelta.HasValue && !AttackTimeDelta.HasValue && !ReleaseTimeDelta.HasValue;
+    }
 
     public readonly record struct PitchPointDoc(float X, float Y, PitchPointShape Shape);
 

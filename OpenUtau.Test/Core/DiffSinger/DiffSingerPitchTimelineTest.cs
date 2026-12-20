@@ -45,7 +45,7 @@ namespace OpenUtau.Core {
             public bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor) => false;
             // Wide enough to merge the short gap of the failed-middle-note test,
             // like DiffSinger's head/tail padding does for nearby phrases.
-            public (double HeadMs, double TailMs) PhrasePadding(USinger singer, IEnumerable<UPhoneme> phonemes) =>
+            public (double HeadMs, double TailMs) PhrasePadding(USinger singer) =>
                 (100, 100);
             public RenderResult Layout(RenderPhrase phrase) => new RenderResult() {
                 leadingMs = phrase.leadingMs,
@@ -77,41 +77,17 @@ namespace OpenUtau.Core {
             return project;
         }
 
-        static UNote AddNote(UVoicePart part, List<UNote> notes, int position, int duration, string lyric = "a") {
+        static UNote AddNote(UVoicePart part, int position, int duration, string lyric = "a") {
             var note = UNote.Create();
             note.position = position;
             note.duration = duration;
-            note.ExtendedDuration = duration;
             note.tone = 60;
             note.lyric = lyric;
-            if (notes.Count > 0) {
-                note.Prev = notes[^1];
-                notes[^1].Next = note;
-            }
-            notes.Add(note);
             part.notes.Add(note);
             return note;
         }
 
-        static UPhoneme AddPhoneme(UVoicePart part, UNote note, int position) {
-            var phoneme = new UPhoneme {
-                position = position,
-                phoneme = "A",
-                Parent = note,
-            };
-            part.phonemes.Add(phoneme);
-            return phoneme;
-        }
-
-        static void ValidatePhonemes(UVoicePart part, UProject project, UTrack track, params UPhoneme[] phonemes) {
-            for (int i = 0; i < phonemes.Length; ++i) {
-                phonemes[i].Prev = i > 0 ? phonemes[i - 1] : null;
-                phonemes[i].Next = i + 1 < phonemes.Length ? phonemes[i + 1] : null;
-            }
-            foreach (var phoneme in phonemes) {
-                phoneme.Validate(new ValidateOptions(), project, track, part, phoneme.Parent);
-            }
-        }
+        static readonly Exception illegalWord = new InvalidDataException("illegal word");
 
         static (UProject Project, UTrack Track, UVoicePart Part) NewPart() {
             var project = NewProject();
@@ -136,18 +112,14 @@ namespace OpenUtau.Core {
         [Fact]
         public void ErrorNoteBeforePhraseIsNotPartOfTheNoteTimeline() {
             var (project, track, part) = NewPart();
-            var notes = new List<UNote>();
-            var errorNote = AddNote(part, notes, 0, 480, "br2");
-            var note1 = AddNote(part, notes, 480, 480);
-            var note2 = AddNote(part, notes, 960, 480);
-            var errorPhoneme = AddPhoneme(part, errorNote, 0);
-            errorPhoneme.ErrorException = new InvalidDataException("illegal word");
-            var phone1 = AddPhoneme(part, note1, 480);
-            var phone2 = AddPhoneme(part, note2, 960);
-            ValidatePhonemes(part, project, track, errorPhoneme, phone1, phone2);
-            Assert.True(errorPhoneme.Error);
+            var errorNote = AddNote(part, 0, 480, "br2");
+            var note1 = AddNote(part, 480, 480);
+            var note2 = AddNote(part, 960, 480);
 
-            var phrase = Assert.Single(RenderPhrase.FromPart(project, track, part));
+            var phrase = Assert.Single(TestPhrases.Build(project, track, part,
+                TestPhrases.Raw(errorNote, 0, error: illegalWord),
+                TestPhrases.Raw(note1, 480),
+                TestPhrases.Raw(note2, 960)));
             Assert.Equal(new[] { "br2", "a", "a" }, phrase.notes.Select(n => n.lyric).ToArray());
             Assert.Equal(new[] { 1, 2 }, phrase.phones.Select(p => p.noteIndex).ToArray());
             Assert.Equal(new[] { 1, 2 }, DiffSingerUtils.NotesForPitch(phrase).Select(n => n.noteIndex).ToArray());
@@ -183,14 +155,12 @@ namespace OpenUtau.Core {
         [Fact]
         public void PartialOverlapBeforeTheFrameOriginIsTrimmed() {
             var (project, track, part) = NewPart();
-            var notes = new List<UNote>();
             // The note starts at 0 ms, but its only phone starts 501 ms in. The pitch
             // frame origin is 421 ms, so the first 421 ms of the note precede it.
-            var note = AddNote(part, notes, 0, 1920);
-            var phone = AddPhoneme(part, note, 481);
-            ValidatePhonemes(part, project, track, phone);
+            var note = AddNote(part, 0, 1920);
 
-            var phrase = Assert.Single(RenderPhrase.FromPart(project, track, part));
+            var phrase = Assert.Single(TestPhrases.Build(project, track, part,
+                TestPhrases.Raw(note, 481)));
             const double frameMs = 10;
             int headFrames = DiffSingerUtils.headFrames;
             int tailFrames = DiffSingerUtils.tailFrames;
@@ -222,17 +192,14 @@ namespace OpenUtau.Core {
         [Fact]
         public void FailedMiddleNoteBecomesAGapRest() {
             var (project, track, part) = NewPart();
-            var notes = new List<UNote>();
-            var note1 = AddNote(part, notes, 0, 480);
-            var errorNote = AddNote(part, notes, 480, 120, "br2");
-            var note3 = AddNote(part, notes, 600, 480);
-            var phone1 = AddPhoneme(part, note1, 0);
-            var errorPhoneme = AddPhoneme(part, errorNote, 480);
-            errorPhoneme.ErrorException = new InvalidDataException("illegal word");
-            var phone3 = AddPhoneme(part, note3, 600);
-            ValidatePhonemes(part, project, track, phone1, errorPhoneme, phone3);
+            var note1 = AddNote(part, 0, 480);
+            var errorNote = AddNote(part, 480, 120, "br2");
+            var note3 = AddNote(part, 600, 480);
 
-            var phrase = Assert.Single(RenderPhrase.FromPart(project, track, part));
+            var phrase = Assert.Single(TestPhrases.Build(project, track, part,
+                TestPhrases.Raw(note1, 0),
+                TestPhrases.Raw(errorNote, 480, error: illegalWord),
+                TestPhrases.Raw(note3, 600)));
             Assert.Equal(new[] { "a", "br2", "a" }, phrase.notes.Select(n => n.lyric).ToArray());
             Assert.Equal(new[] { 0, 2 }, phrase.phones.Select(p => p.noteIndex).ToArray());
             Assert.Equal(new[] { 0, 2 }, DiffSingerUtils.NotesForPitch(phrase).Select(n => n.noteIndex).ToArray());
@@ -270,15 +237,12 @@ namespace OpenUtau.Core {
         [Fact]
         public void FailedLastNoteIsExcluded() {
             var (project, track, part) = NewPart();
-            var notes = new List<UNote>();
-            var note1 = AddNote(part, notes, 0, 480);
-            var errorNote = AddNote(part, notes, 480, 480, "br2");
-            var phone1 = AddPhoneme(part, note1, 0);
-            var errorPhoneme = AddPhoneme(part, errorNote, 480);
-            errorPhoneme.ErrorException = new InvalidDataException("illegal word");
-            ValidatePhonemes(part, project, track, phone1, errorPhoneme);
+            var note1 = AddNote(part, 0, 480);
+            var errorNote = AddNote(part, 480, 480, "br2");
 
-            var phrase = Assert.Single(RenderPhrase.FromPart(project, track, part));
+            var phrase = Assert.Single(TestPhrases.Build(project, track, part,
+                TestPhrases.Raw(note1, 0),
+                TestPhrases.Raw(errorNote, 480, error: illegalWord)));
             Assert.Equal(new[] { "a", "br2" }, phrase.notes.Select(n => n.lyric).ToArray());
             Assert.Equal(new[] { 0 }, DiffSingerUtils.NotesForPitch(phrase).Select(n => n.noteIndex).ToArray());
 
@@ -299,18 +263,13 @@ namespace OpenUtau.Core {
         [Fact]
         public void FailedRootWithExtensionIsExcluded() {
             var (project, track, part) = NewPart();
-            var notes = new List<UNote>();
-            var errorNote = AddNote(part, notes, 0, 480, "br2");
-            var extension = AddNote(part, notes, 480, 480, "+a");
-            extension.Extends = errorNote;
-            errorNote.ExtendedDuration = extension.End - errorNote.position;
-            var note3 = AddNote(part, notes, 960, 480);
-            var errorPhoneme = AddPhoneme(part, errorNote, 0);
-            errorPhoneme.ErrorException = new InvalidDataException("illegal word");
-            var phone3 = AddPhoneme(part, note3, 960);
-            ValidatePhonemes(part, project, track, errorPhoneme, phone3);
+            var errorNote = AddNote(part, 0, 480, "br2");
+            var extension = AddNote(part, 480, 480, "+a");
+            var note3 = AddNote(part, 960, 480);
 
-            var phrase = Assert.Single(RenderPhrase.FromPart(project, track, part));
+            var phrase = Assert.Single(TestPhrases.Build(project, track, part,
+                TestPhrases.Raw(errorNote, 0, error: illegalWord),
+                TestPhrases.Raw(note3, 960)));
             Assert.Equal(new[] { "+a", "a" }, phrase.notes.Select(n => n.lyric).ToArray());
             // The extension follows a failed root that has no phone, so it has no
             // timeline segment either.
@@ -320,19 +279,15 @@ namespace OpenUtau.Core {
         [Fact]
         public void ExtensionNeighbourWhoseRootHasPhonesElsewhereIsExcluded() {
             var (project, track, part) = NewPart();
-            var notes = new List<UNote>();
-            var note1 = AddNote(part, notes, 0, 480);
-            var extension = AddNote(part, notes, 480, 240, "+a");
-            extension.Extends = note1;
-            // Force the first phone to end before the next phrase's phone so the
+            var note1 = AddNote(part, 0, 480);
+            var extension = AddNote(part, 480, 240, "+a");
+            // The next phone starts 250 ms into its note, past the padding, so the
             // phrases split; phrase 2 then carries the extension as pitch context.
-            note1.ExtendedDuration = 240;
-            var note2 = AddNote(part, notes, 720, 480);
-            var phone1 = AddPhoneme(part, note1, 0);
-            var phone2 = AddPhoneme(part, note2, 720);
-            ValidatePhonemes(part, project, track, phone1, phone2);
+            var note2 = AddNote(part, 720, 480);
 
-            var phrases = RenderPhrase.FromPart(project, track, part);
+            var phrases = TestPhrases.Build(project, track, part,
+                TestPhrases.Raw(note1, 0),
+                TestPhrases.Raw(note2, 960));
             Assert.Equal(2, phrases.Count);
             var phrase2 = phrases[1];
             Assert.Equal(new[] { 1, 2 }, phrase2.notes.Select(n => n.noteIndex).ToArray());
@@ -344,19 +299,15 @@ namespace OpenUtau.Core {
         [Fact]
         public void ExtensionNotesStayInTheNoteTimeline() {
             var (project, track, part) = NewPart();
-            var notes = new List<UNote>();
-            var note0 = AddNote(part, notes, 0, 240);
-            var note1 = AddNote(part, notes, 240, 240);
-            var extension = AddNote(part, notes, 480, 240, "+a");
-            extension.Extends = note1;
-            note1.ExtendedDuration = extension.End - note1.position;
-            var note2 = AddNote(part, notes, 720, 240);
-            var phone0 = AddPhoneme(part, note0, 0);
-            var phone1 = AddPhoneme(part, note1, 240);
-            var phone2 = AddPhoneme(part, note2, 720);
-            ValidatePhonemes(part, project, track, phone0, phone1, phone2);
+            var note0 = AddNote(part, 0, 240);
+            var note1 = AddNote(part, 240, 240);
+            var extension = AddNote(part, 480, 240, "+a");
+            var note2 = AddNote(part, 720, 240);
 
-            var phrase = Assert.Single(RenderPhrase.FromPart(project, track, part));
+            var phrase = Assert.Single(TestPhrases.Build(project, track, part,
+                TestPhrases.Raw(note0, 0),
+                TestPhrases.Raw(note1, 240),
+                TestPhrases.Raw(note2, 720)));
             // The extension has no phoneme of its own; it is carried by the note it
             // extends, so it must stay in the timeline.
 

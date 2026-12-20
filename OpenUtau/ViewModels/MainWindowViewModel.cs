@@ -74,6 +74,7 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial bool HasRecovery { get; set; } = false;
         [Reactive] public partial string RecoveryPath { get; set; } = String.Empty;
         [Reactive] public partial string RecoveryString { get; set; } = String.Empty;
+        public Func<string, Task<bool>>? AskRecoverHistory { get; set; }
 
         [Reactive] public partial PlaybackViewModel PlaybackViewModel { get; set; }
         [Reactive] public partial TracksViewModel TracksViewModel { get; set; }
@@ -140,7 +141,7 @@ namespace OpenUtau.App.ViewModels {
                 if (!DocManager.Inst.ChangesSaved && AskIfSaveAndContinue != null) {
                     if (!await AskIfSaveAndContinue()) return;
                 }
-                OpenRecent(file);
+                await OpenRecentAsync(file);
             });
 
             OpenTemplateCommand = ReactiveCommand.CreateFromTask<string>(async file => {
@@ -187,44 +188,42 @@ namespace OpenUtau.App.ViewModels {
 
         public void InitProject(MainWindow window) {
             var recPath = Preferences.Default.RecoveryPath;
-            if (!string.IsNullOrWhiteSpace(recPath) && File.Exists(recPath)) {
-                /*
-                var result = await MessageBox.Show(
-                    window,
-                    $"{ThemeManager.GetString("dialogs.recovery")}\n{recPath}",
-                    ThemeManager.GetString("dialogs.recovery.caption"),
-                    MessageBox.MessageBoxButtons.YesNo);
-                if (result == MessageBox.MessageBoxResult.Yes) {
-                    DocManager.Inst.ExecuteCmd(new LoadingNotification(typeof(MainWindow), true, "project"));
-                    try {
-                        Core.Format.Formats.RecoveryProject(new string[] { recPath });
-                        Page = 1;
-                        DocManager.Inst.ExecuteCmd(new VoiceColorRemappingNotification(-1, true));
-                        DocManager.Inst.Recovered = true;
-                        this.RaisePropertyChanged(nameof(Title));
-                    } finally {
-                        DocManager.Inst.ExecuteCmd(new LoadingNotification(typeof(MainWindow), false, "project"));
+            if (!string.IsNullOrWhiteSpace(recPath)) {
+                bool validRecovery = false;
+                if (File.Exists(recPath)) {
+                    if (recPath.EndsWith(Core.Doc.ProjectWalFormat.FileSuffix, StringComparison.OrdinalIgnoreCase)) {
+                        var wal = Core.Doc.ProjectWalFormat.TryReadFile(recPath);
+                        validRecovery = wal != null
+                            && wal.Entries.ContainsKey(wal.HeadEntryId)
+                            && wal.HasUncommittedChanges;
+                    } else {
+                        validRecovery = Core.Format.Formats.HasUncommittedHistory(recPath);
                     }
+                }
+                if (validRecovery) {
+                    RecoveryPath = recPath;
+                    RecoveryString = ThemeManager.GetString("dialogs.recovery") + "\n" + recPath;
+                    HasRecovery = true;
                     return;
                 }
-                */
-                RecoveryPath = recPath;
-                RecoveryString = ThemeManager.GetString("dialogs.recovery") + "\n" + recPath;
-                HasRecovery = true;
-                return;
+                Preferences.Default.RecoveryPath = string.Empty;
+                Preferences.Save();
             }
-          
+
             var args = Environment.GetCommandLineArgs();
             if (args.Length == 2 && File.Exists(args[1])) {
-                try {
-                    Core.Format.Formats.LoadProject(new string[] { args[1] });
-                    Page = 1;
-                    DocManager.Inst.ExecuteCmd(new VoiceColorRemappingNotification(-1, true));
-                } catch (Exception e) {
-                    var customEx = new MessageCustomizableException($"Failed to open file {args[1]}", $"<translate:errors.failed.openfile>: {args[1]}", e);
-                    DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
-                }
+                _ = OpenStartupArgAsync(args[1]);
                 return;
+            }
+        }
+
+        private async Task OpenStartupArgAsync(string path) {
+            try {
+                await OpenProjectAsync(new[] { path });
+                Page = 1;
+            } catch (Exception e) {
+                var customEx = new MessageCustomizableException($"Failed to open file {path}", $"<translate:errors.failed.openfile>: {path}", e);
+                DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
             }
         }
 
@@ -239,7 +238,8 @@ namespace OpenUtau.App.ViewModels {
                     DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
                 }
             }
-            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(Core.Format.Ustx.Create()));
+            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(
+                Core.Doc.MutableProjectBridge.FromMutable(Core.Format.Ustx.Create())));
             DocManager.Inst.Recovered = false;
         }
 
@@ -257,25 +257,62 @@ namespace OpenUtau.App.ViewModels {
 
 
 
-        public void OpenProject(string[] files) {
+        public void OpenProject(string[] files, bool recoverUncommittedHistory = false) {
             if (files == null) {
                 return;
             }
             DocManager.Inst.ExecuteCmd(new LoadingNotification(typeof(MainWindow), true, "project"));
             try {
-
-                Core.Format.Formats.LoadProject(files);
+                Core.Format.Formats.LoadProject(files, recoverUncommittedHistory);
+                if (HasRecovery && files.Length == 1 && string.Equals(files[0], RecoveryPath, StringComparison.OrdinalIgnoreCase)) {
+                    HasRecovery = false;
+                    RecoveryPath = string.Empty;
+                }
                 DocManager.Inst.ExecuteCmd(new VoiceColorRemappingNotification(-1, true));
                 this.RaisePropertyChanged(nameof(Title));
             } finally {
                 DocManager.Inst.ExecuteCmd(new LoadingNotification(typeof(MainWindow), false, "project"));
             }
-            DocManager.Inst.Recovered = false;
         }
 
-        public void OpenRecent(string file) {
+        public async Task OpenProjectAsync(string[] files) {
+            if (files == null || files.Length == 0) {
+                return;
+            }
+            bool recover = false;
+            if (files.Length == 1
+                && AskRecoverHistory != null
+                && Core.Format.Formats.HasUncommittedHistory(files[0])) {
+                recover = await AskRecoverHistory(files[0]);
+            }
+            OpenProject(files, recover);
+        }
+
+        public bool RecoverProject(string path) {
+            if (string.IsNullOrWhiteSpace(path)) {
+                return false;
+            }
+            DocManager.Inst.ExecuteCmd(new LoadingNotification(typeof(MainWindow), true, "project"));
             try {
-                OpenProject(new string[] { file });
+                bool recovered = Core.Format.Formats.RecoveryProject(new[] { path });
+                HasRecovery = false;
+                RecoveryPath = string.Empty;
+                if (recovered) {
+                    DocManager.Inst.ExecuteCmd(new VoiceColorRemappingNotification(-1, true));
+                    this.RaisePropertyChanged(nameof(Title));
+                } else {
+                    Preferences.Default.RecoveryPath = string.Empty;
+                    Preferences.Save();
+                }
+                return recovered;
+            } finally {
+                DocManager.Inst.ExecuteCmd(new LoadingNotification(typeof(MainWindow), false, "project"));
+            }
+        }
+
+        public async Task OpenRecentAsync(string file) {
+            try {
+                await OpenProjectAsync(new string[] { file });
                 Page = 1;
             } catch (Exception e) {
                 var customEx = new MessageCustomizableException("Failed to open recent", "<translate:errors.failed.openfile>: recent project", e);
@@ -302,18 +339,8 @@ namespace OpenUtau.App.ViewModels {
             return saved;
         }
 
-        public void ImportTracks(UProject[] loadedProjects, bool importTempo){
-            if (loadedProjects == null || loadedProjects.Length < 1) {
-                return;
-            }
-            Core.Format.Formats.ImportTracks(DocManager.Inst.ExportMutableProject(), loadedProjects, importTempo);
-        }
-
-        public void ImportTracks(string[] files, bool importTempo) {
-            if (files == null) {
-                return;
-            }
-            Core.Format.Formats.ImportTracks(DocManager.Inst.ExportMutableProject(), files, importTempo);
+        public void ImportTracks(Core.Doc.ProjectDoc[] loadedProjects, bool importTempo) {
+            Core.Format.Formats.ImportTracks(loadedProjects, importTempo);
         }
 
         public void ImportAudio(string file) {
@@ -321,27 +348,9 @@ namespace OpenUtau.App.ViewModels {
                 return;
             }
             var doc = DocManager.Inst.ProjectDoc;
-            UWavePart part = new UWavePart() {
-                FilePath = file,
-            };
-            part.Load(doc);
             int trackNo = doc.Tracks.Length;
-            part.trackNo = trackNo;
             var newTrack = Core.Doc.TrackDoc.CreateDefault(doc, trackNo);
-            var wavePartDoc = new Core.Doc.WavePartDoc(
-                Id: part.Id,
-                Name: part.name,
-                Comment: part.comment ?? string.Empty,
-                TrackNo: trackNo,
-                Position: part.position,
-                Duration: part.Duration,
-                FilePath: part.FilePath,
-                RelativePath: part.relativePath,
-                FileDurationMs: part.fileDurationMs,
-                Skip: part.skip,
-                Trim: part.trim,
-                FadeIn: part.fadein,
-                FadeOut: part.fadeout);
+            var wavePartDoc = Core.Doc.WavePartDoc.FromFile(doc, file, trackNo);
             DocManager.Inst.StartUndoGroup("command.import.audio");
             DocManager.Inst.ExecuteCmd(new AddTrackCommand(newTrack, trackNo));
             DocManager.Inst.ExecuteCmd(new AddPartCommand(wavePartDoc));
@@ -521,7 +530,7 @@ namespace OpenUtau.App.ViewModels {
             } else if (cmd is WarningNotification || cmd is ClearWarningsNotification) {
                 RefreshWarnings();
             } else if (cmd is LoadProjectNotification loadProject) {
-                Preferences.AddRecentFileIfEnabled(loadProject.project.FilePath);
+                Preferences.AddRecentFileIfEnabled(loadProject.Project.FilePath);
             } else if (cmd is SaveProjectNotification saveProject) {
                 Preferences.AddRecentFileIfEnabled(saveProject.Path);
             } else if (cmd is PackagesChangedNotification) {

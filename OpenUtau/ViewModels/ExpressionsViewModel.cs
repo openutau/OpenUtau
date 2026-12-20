@@ -355,24 +355,28 @@ namespace OpenUtau.App.ViewModels {
         public void GetSuggestions() {
             // User-editable external resampler flags take priority, while the built-in Worldline resampler is processed last.
             var tracks = DocManager.Inst.ProjectDoc.Tracks
-                .OrderBy(track => track.RendererSettings.Resampler == "worldline" ? 1 : 0)
+                .Select(track => {
+                    var renderer = Core.Render.Renderers.ResolveRenderer(track);
+                    string? resampler = renderer is Classic.ClassicRenderer
+                        ? Core.Render.Renderers.ResolveClassicTools(track.RendererSettings).resampler
+                        : track.RendererSettings.Resampler;
+                    return (track, renderer, resampler);
+                })
+                .Where(t => t.renderer != null)
+                .OrderBy(t => t.resampler == "worldline" ? 1 : 0)
                 .ToList();
-            foreach (var track in tracks) {
-                var renderer = Core.Render.Renderers.ResolveRenderer(track);
-                if (renderer == null) {
-                    continue;
-                }
+            foreach (var (track, renderer, resampler) in tracks) {
                 var singer = !string.IsNullOrEmpty(track.SingerId) ? SingerManager.Inst.GetSinger(track.SingerId) : null;
                 var settings = new URenderSettings {
                     renderer = track.RendererSettings.Renderer ?? string.Empty,
-                    resampler = track.RendererSettings.Resampler ?? string.Empty,
+                    resampler = resampler ?? string.Empty,
                     wavtool = track.RendererSettings.Wavtool ?? string.Empty,
                     Renderer = renderer,
                 };
-                if (!string.IsNullOrEmpty(track.RendererSettings.Resampler)) {
-                    settings.Resampler = Classic.ToolsManager.Inst.GetResampler(track.RendererSettings.Resampler);
+                if (!string.IsNullOrEmpty(resampler)) {
+                    settings.Resampler = Classic.ToolsManager.Inst.GetResampler(resampler);
                 }
-                var suggestions = renderer.GetSuggestedExpressions(singer!, settings);
+                var suggestions = renderer!.GetSuggestedExpressions(singer!, settings);
                 if (suggestions == null) {
                     continue;
                 }

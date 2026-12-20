@@ -93,19 +93,6 @@ namespace OpenUtau.Core.Editing {
             return vp.Duration < minDur ? vp with { Duration = minDur } : vp;
         }
 
-        public static IRenderer? ResolveRenderer(TrackDoc? track) {
-            if (track == null) {
-                return null;
-            }
-            var rendererName = track.RendererSettings.Renderer;
-            if (string.IsNullOrEmpty(rendererName) &&
-                !string.IsNullOrEmpty(track.SingerId) &&
-                Execution.AppSession.Current.Singers.TryGet(track.SingerId, out var singerSnap)) {
-                rendererName = Renderers.GetDefaultRenderer(singerSnap.SingerType);
-            }
-            return Renderers.GetOrCreate(rendererName);
-        }
-
         public static CurveDoc PasteCurveRange(
                 ProjectDoc doc,
                 VoicePartDoc part,

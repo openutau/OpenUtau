@@ -426,25 +426,6 @@ namespace OpenUtau.Core {
             PartId = PartId,
             SkipPhonemizer = true,
         };
-        public PhonemePreutterCommand(UVoicePart part, UNote note, int index, UPhoneme phoneme, float delta) : base(part, note) {
-            noteId = note.Id;
-            this.index = index;
-            double max = phoneme.maxFilePreutter - phoneme.autoPreutter;
-            if (phoneme.Prev != null) {
-                if (phoneme.adjacent) {
-                    if (phoneme.Prev.preutter < 5) {
-                        max = Math.Min(max, phoneme.Prev.DurationMs + phoneme.Prev.preutter - 5 - phoneme.autoPreutter);
-                    } else {
-                        max = Math.Min(max, phoneme.Prev.DurationMs - phoneme.autoPreutter);
-                    }
-                } else {
-                    max = Math.Min(max, phoneme.PositionMs - phoneme.Prev.EndMs - phoneme.autoPreutter);
-                }
-            }
-            max = Math.Max(0, max);
-            double min = -phoneme.autoPreutter;
-            newDelta = (float)Math.Max(Math.Min(delta, max), min);
-        }
         public PhonemePreutterCommand(Guid partId, Guid noteId, int index, WorkGraph.PhonemeDoc phoneme, WorkGraph.PhonemeDoc? prevPhoneme, float delta) : base(partId, noteId) {
             this.noteId = noteId;
             this.index = index;
@@ -482,14 +463,6 @@ namespace OpenUtau.Core {
             PartId = PartId,
             SkipPhonemizer = true,
         };
-        public PhonemeOverlapCommand(UVoicePart part, UNote note, int index, UPhoneme phoneme, float delta) : base(part, note) {
-            noteId = note.Id;
-            this.index = index;
-            double overlap = phoneme.preutter - phoneme.autoOverlap;
-            double max = phoneme.envelope.data[3].X + overlap;
-            double min = -phoneme.Prev?.DurationMs + 5 + overlap ?? 0;
-            newDelta = (float)Math.Max(Math.Min(delta, max), min);
-        }
         public PhonemeOverlapCommand(Guid partId, Guid noteId, int index, WorkGraph.PhonemeDoc phoneme, WorkGraph.PhonemeDoc? prevPhoneme, float delta) : base(partId, noteId) {
             this.noteId = noteId;
             this.index = index;
@@ -517,13 +490,6 @@ namespace OpenUtau.Core {
             PartId = PartId,
             SkipPhonemizer = true,
         };
-        public PhonemeAttackTimeCommand(UVoicePart part, UNote note, int index, UPhoneme phoneme, float delta) : base(part, note) {
-            noteId = note.Id;
-            this.index = index;
-            double max = phoneme.autoPreutter - phoneme.GetFadeIn() + phoneme.envelope.data[3].X;
-            double min = -phoneme.GetFadeIn() + 5;
-            newDelta = (float)Math.Max(Math.Min(delta, max), min);
-        }
         public PhonemeAttackTimeCommand(Guid partId, Guid noteId, int index, WorkGraph.PhonemeDoc phoneme, float delta) : base(partId, noteId) {
             this.noteId = noteId;
             this.index = index;
@@ -550,14 +516,6 @@ namespace OpenUtau.Core {
             PartId = PartId,
             SkipPhonemizer = true,
         };
-        public PhonemeReleaseTimeCommand(UVoicePart part, UNote note, int index, UPhoneme phoneme, float delta) : base(part, note) {
-            noteId = note.Id;
-            this.index = index;
-            var p3x = phoneme.envelope.data[4].X - phoneme.GetFadeOut();
-            double max = p3x - phoneme.envelope.data[2].X;
-            double min = -phoneme.GetFadeOut() + 5;
-            newDelta = (float)Math.Max(Math.Min(delta, max), min);
-        }
         public PhonemeReleaseTimeCommand(Guid partId, Guid noteId, int index, WorkGraph.PhonemeDoc phoneme, float delta) : base(partId, noteId) {
             this.noteId = noteId;
             this.index = index;

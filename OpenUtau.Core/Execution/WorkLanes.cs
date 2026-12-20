@@ -151,7 +151,7 @@ namespace OpenUtau.Core.Execution {
             if (Interlocked.Exchange(ref disposed, 1) != 0) {
                 return;
             }
-            // Flush in-flight saves first so project/autosave writes finish cleanly.
+            // Flush in-flight saves first so project/history writes finish cleanly.
             saveLane.Dispose(TimeSpan.FromSeconds(5));
             uiLane.Dispose();
             // Background worker lanes are best-effort on exit: cancel immediately
