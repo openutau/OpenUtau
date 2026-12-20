@@ -182,6 +182,29 @@ namespace OpenUtau.Core.Doc.Tests {
         }
 
         [Fact]
+        public void LoadingCleansUpNotesAndKeepsTheSettingsOfAMissingSinger() {
+            var project = MakeProject(out var part, out var note);
+            note.duration = 3;
+            note.phonemeOverrides.Add(new UPhonemeOverride { index = 0 });
+            note.phonemeOverrides.Add(new UPhonemeOverride { index = 1, offset = 5 });
+            var track = project.tracks[part.trackNo];
+            track.Singer = USinger.CreateMissing("not installed");
+            track.RendererSettings = new URenderSettings { renderer = Renderers.CLASSIC, resampler = "moresampler", wavtool = "wavtool" };
+
+            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
+
+            var doc = DocManager.Inst.ProjectDoc;
+            Assert.True(doc.TryGetVoicePart(part.Id, out var partDoc));
+            var noteDoc = partDoc.FindNote(note.Id)!;
+            Assert.Equal(10, noteDoc.Duration);
+            Assert.Equal(1, Assert.Single(noteDoc.PhonemeOverrides).Index);
+            var trackDoc = doc.GetTrackByNo(part.trackNo)!;
+            Assert.Equal(new RenderSettingsDoc(Renderers.CLASSIC, "moresampler", "wavtool"), trackDoc.RendererSettings);
+            // The settings are kept for when the singer is back, but nothing renders with them meanwhile.
+            Assert.IsNotType<OpenUtau.Classic.ClassicRenderer>(Renderers.ResolveRenderer(trackDoc));
+        }
+
+        [Fact]
         public void ExecuteDocEditSupportsUndoRedoRollbackAndSaveState() {
             var project = MakeProject(out var part, out var note);
             DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));

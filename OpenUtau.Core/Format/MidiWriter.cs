@@ -82,7 +82,6 @@ namespace OpenUtau.Core.Format {
                 project.tracks.Add(track);
                 project.parts.Add(part);
             }
-            project.ValidateFull();
             return project;
         }
 

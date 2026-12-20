@@ -140,7 +140,6 @@ namespace OpenUtau.Core.Format
                 project.parts.Add(part);
             }
             
-            project.ValidateFull();
             return project;
         }
     }

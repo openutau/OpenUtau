@@ -213,7 +213,6 @@ namespace OpenUtau.Core.Format {
                 var part = project.parts[i];
                 part.AfterLoad(project, project.tracks[part.trackNo]);
             }
-            project.ValidateFull();
             DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
         }
 

@@ -626,7 +626,10 @@ namespace OpenUtau.Core.Doc {
         float? PreutterDelta,
         float? OverlapDelta,
         float? AttackTimeDelta,
-        float? ReleaseTimeDelta);
+        float? ReleaseTimeDelta) {
+        public bool IsEmpty => string.IsNullOrWhiteSpace(Phoneme) && !Offset.HasValue
+            && !PreutterDelta.HasValue && !OverlapDelta.HasValue && !AttackTimeDelta.HasValue && !ReleaseTimeDelta.HasValue;
+    }
 
     public readonly record struct PitchPointDoc(float X, float Y, PitchPointShape Shape);
 

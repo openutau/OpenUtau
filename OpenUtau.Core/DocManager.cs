@@ -51,7 +51,8 @@ namespace OpenUtau.Core {
 
         private void InstallMutableProject(UProject project) {
             var session = Execution.AppSession.Current;
-            session.DocStore.Publish(Doc.ProjectDocReducers.RecomputeMuted(Doc.MutableProjectBridge.FromMutable(project)));
+            var doc = Doc.ProjectDocReducers.NormalizeLoaded(Doc.MutableProjectBridge.FromMutable(project));
+            session.DocStore.Publish(Doc.ProjectDocReducers.RecomputeMuted(doc));
             RefreshSingerSnapshots();
         }
 

@@ -71,7 +71,6 @@ namespace OpenUtau.Core.Format {
             }
             part.curves.Add(pitchCurve);
             project.parts.Add(part);
-            project.ValidateFull();
             Assert.Single(project.tracks);
 
             // 120 BPM, 480 ticks per beat: one beat is 0.5 s.
@@ -132,7 +131,6 @@ namespace OpenUtau.Core.Format {
             note.lyric = "a [ka]";
             part.notes.Add(note);
             project.parts.Add(part);
-            project.ValidateFull();
 
             string path = Path.Combine(basePath, "_debug_sv1.svp");
             try {

@@ -530,7 +530,9 @@ namespace OpenUtau.Core.Pipeline {
             CurveDescriptors = curveDescriptors.ToArray();
             Resolution = doc.Resolution;
             CurveDefaults = curveDefaults;
-            ExpressionGraph = OpenUtau.Core.ExpressionGraph.ExpressionGraphProgram.ForTrack(doc, track);
+            bool sine = renderer is SineRenderer;
+            // The graph belongs to the track's own renderer; the sine stand-in for a missing singer has none.
+            ExpressionGraph = sine ? null : OpenUtau.Core.ExpressionGraph.ExpressionGraphProgram.ForTrack(doc, track);
             FlagExpressions = flagExpressions.ToArray();
             List<ExpressionDescriptorDoc>? graphExpressions = null;
             if (ExpressionGraph != null) {
@@ -555,7 +557,6 @@ namespace OpenUtau.Core.Pipeline {
                     .ToDictionary(d => d.Abbr);
             }
 
-            bool sine = renderer is SineRenderer;
             if (sine) {
                 var sinePhonemes = new List<PhonemeSource>();
                 var phraseGroups = new List<(int Start, int End)>();
@@ -631,16 +632,8 @@ namespace OpenUtau.Core.Pipeline {
             }
             string? resampler = resamplerOverride ?? track.RendererSettings.Resampler;
             string? wavtool = wavtoolOverride ?? track.RendererSettings.Wavtool;
-            if (!sine && resamplerOverride == null && wavtoolOverride == null && (track.RendererSettings.Renderer == Renderers.CLASSIC ||
-                (string.IsNullOrEmpty(track.RendererSettings.Renderer) && renderer is ClassicRenderer))) {
-                if (string.IsNullOrEmpty(resampler)) {
-                    Preferences.Default.DefaultResamplers.TryGetValue(Renderers.CLASSIC, out resampler);
-                }
-                resampler = ToolsManager.Inst.GetResampler(resampler)?.ToString() ?? resampler;
-                if (string.IsNullOrEmpty(wavtool)) {
-                    Preferences.Default.DefaultWavtools.TryGetValue(Renderers.CLASSIC, out wavtool);
-                }
-                wavtool = ToolsManager.Inst.GetWavtool(wavtool)?.ToString() ?? wavtool;
+            if (renderer is ClassicRenderer && resamplerOverride == null && wavtoolOverride == null) {
+                (resampler, wavtool) = Renderers.ResolveClassicTools(track.RendererSettings);
             }
             string[]? voiceColors = voiceColorsOverride ?? (singer != null && singer.Found && singer.Loaded && singer.Subbanks.Count > 0
                 ? singer.Subbanks.Select(s => s.Color).Distinct().OrderBy(c => c).ToArray()

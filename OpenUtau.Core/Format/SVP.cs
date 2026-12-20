@@ -382,7 +382,6 @@ namespace OpenUtau.Core.Format {
                 project.tracks.Add(new UTrack(project) { TrackNo = 0, Singer = USinger.CreateMissing("Unknown") });
             }
 
-            project.ValidateFull();
             return project;
         }
 

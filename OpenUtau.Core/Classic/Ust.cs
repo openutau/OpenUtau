@@ -47,7 +47,6 @@ namespace OpenUtau.Classic {
                 project.parts.Add(part);
             }
             project.AfterLoad();
-            project.ValidateFull();
             if (undefinedFlags.Count > 0) {
                 var flags = string.Join(", ", undefinedFlags.Distinct());
                 var customEx = new MessageCustomizableException("Unable to import undefined flags within the project", $"<translate:errors.failed.importustflags>\n{flags}", new FileLoadException(), false);

@@ -241,7 +241,6 @@ namespace OpenUtau.Core.Format
                 uproject.tempos[0].position = 0;
             }
             uproject.AfterLoad();
-            uproject.ValidateFull();
             return uproject;
         }
 

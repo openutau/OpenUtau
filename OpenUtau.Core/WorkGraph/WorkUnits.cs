@@ -112,7 +112,7 @@ namespace OpenUtau.Core.WorkGraph {
         }
 
         /// <summary>
-        /// Pure note layout computation matching <c>UVoicePart.Validate</c> and <c>UNote.Validate</c>.
+        /// Computes the part's note layout: links between notes, extender chains, timing and errors.
         /// </summary>
         public static PartNoteLayout Build(VoicePartDoc part, TimeAxisDoc timeAxis, SingerSnapshot? singer) {
             ArgumentNullException.ThrowIfNull(part);
@@ -125,14 +125,14 @@ namespace OpenUtau.Core.WorkGraph {
                 return new PartNoteLayout(part.Id, key, ImmutableArray<NoteLayoutEntry>.Empty);
             }
 
-            // First pass: clamped durations and extender chains (exact match to UVoicePart.Validate).
+            // First pass: clamped durations and extender chains.
             var clampedDur = new int[count];
             var extendsIdx = new int[count];
             var extendedDur = new int[count];
 
             for (int i = 0; i < count; i++) {
                 var note = part.Notes[i];
-                int dur = Math.Max(10, note.Duration);
+                int dur = Math.Max(ProjectDocReducers.MinNoteDuration, note.Duration);
                 clampedDur[i] = dur;
                 extendedDur[i] = dur;
 

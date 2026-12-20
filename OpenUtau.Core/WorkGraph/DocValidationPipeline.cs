@@ -444,7 +444,7 @@ namespace OpenUtau.Core.WorkGraph {
                 }
             }
 
-            // Safety clamp after overrides (matches UVoicePart.Validate).
+            // Safety clamp after overrides.
             for (int i = count - 2; i >= 0; i--) {
                 items[i].Position = Math.Min(items[i].Position, items[i + 1].Position - 10);
             }

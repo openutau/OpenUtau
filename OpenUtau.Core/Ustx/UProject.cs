@@ -277,28 +277,5 @@ namespace OpenUtau.Core.Ustx {
             }
             ExpressionGraph.ExpressionGraphProgram.LogProblems(this);
         }
-
-        public void Validate(ValidateOptions options) {
-            if (!options.SkipTiming) {
-                timeSignatures.Sort((lhs, rhs) => lhs.barPosition.CompareTo(rhs.barPosition));
-                tempos.Sort((lhs, rhs) => lhs.position.CompareTo(rhs.position));
-                timeAxis.BuildSegments(this);
-            }
-            var targetPartId = options.TargetPartId;
-            if (targetPartId == null) {
-                foreach (var track in tracks) {
-                    track.Validate(options, this);
-                }
-            }
-            foreach (var part in parts) {
-                if (targetPartId == null || part.Id == targetPartId.Value) {
-                    part.Validate(options, this, tracks[part.trackNo]);
-                }
-            }
-        }
-
-        public void ValidateFull() {
-            Validate(new ValidateOptions());
-        }
     }
 }

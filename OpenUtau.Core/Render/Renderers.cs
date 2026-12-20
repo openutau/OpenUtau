@@ -109,6 +109,22 @@ namespace OpenUtau.Core.Render {
             return string.IsNullOrEmpty(rendererName) ? null : GetOrCreate(rendererName);
         }
 
+        /// <summary>
+        /// The resampler and wavtool the classic renderer uses with these settings: the named ones if
+        /// installed, else the user's defaults, else the built-in ones.
+        /// </summary>
+        public static (string resampler, string wavtool) ResolveClassicTools(Doc.RenderSettingsDoc settings) {
+            string resampler = settings.Resampler;
+            if (string.IsNullOrEmpty(resampler)) {
+                Preferences.Default.DefaultResamplers.TryGetValue(CLASSIC, out resampler);
+            }
+            string wavtool = settings.Wavtool;
+            if (string.IsNullOrEmpty(wavtool)) {
+                Preferences.Default.DefaultWavtools.TryGetValue(CLASSIC, out wavtool);
+            }
+            return (ToolsManager.Inst.GetResampler(resampler).ToString(), ToolsManager.Inst.GetWavtool(wavtool).ToString());
+        }
+
         readonly static ConcurrentDictionary<string, object> cacheLockMap
             = new ConcurrentDictionary<string, object>();
 

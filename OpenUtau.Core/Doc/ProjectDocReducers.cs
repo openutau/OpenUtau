@@ -301,6 +301,38 @@ namespace OpenUtau.Core.Doc {
             return result;
         }
 
+        /// <summary>The shortest note a project can hold, in ticks.</summary>
+        public const int MinNoteDuration = 10;
+
+        /// <summary>
+        /// Cleans up the notes of a loaded or imported project: lengthens those under
+        /// <see cref="MinNoteDuration"/> and drops phoneme overrides that override nothing.
+        /// </summary>
+        public static ProjectDoc NormalizeLoaded(ProjectDoc doc) {
+            ArgumentNullException.ThrowIfNull(doc);
+            for (int i = 0; i < doc.Parts.Length; i++) {
+                if (doc.Parts[i] is not VoicePartDoc part) {
+                    continue;
+                }
+                ImmutableArray<NoteDoc>.Builder? notes = null;
+                for (int j = 0; j < part.Notes.Length; j++) {
+                    var note = part.Notes[j];
+                    if (note.Duration >= MinNoteDuration && !note.PhonemeOverrides.Any(o => o.IsEmpty)) {
+                        continue;
+                    }
+                    notes ??= part.Notes.ToBuilder();
+                    notes[j] = note with {
+                        Duration = Math.Max(MinNoteDuration, note.Duration),
+                        PhonemeOverrides = note.PhonemeOverrides.RemoveAll(o => o.IsEmpty),
+                    };
+                }
+                if (notes != null) {
+                    doc = doc with { Parts = doc.Parts.SetItem(i, part with { Notes = notes.MoveToImmutable() }) };
+                }
+            }
+            return doc;
+        }
+
         /// <summary>
         /// Sets each track's <see cref="TrackDoc.Muted"/>, whether it is silent: a soloed track plays,
         /// a muted one doesn't, and while any track is soloed the others don't either.

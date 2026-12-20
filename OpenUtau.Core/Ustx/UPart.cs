@@ -37,8 +37,6 @@ namespace OpenUtau.Core.Ustx {
         public virtual void BeforeSave(UProject project, UTrack track) { }
         public virtual void AfterLoad(UProject project, UTrack track) { }
 
-        public virtual void Validate(ValidateOptions options, UProject project, UTrack track) { }
-
         public abstract UPart Clone();
     }
 
@@ -103,97 +101,6 @@ namespace OpenUtau.Core.Ustx {
                 Log.Warning($"Removed curve \"{curve.abbr}\" with unknown expression from part \"{name}\".");
             }
             curves.RemoveAll(curve => curve.descriptor == null);
-        }
-
-        /// <summary>
-        /// Links the notes (Prev, Next, Extends), validates them, and validates the phonemes the part
-        /// already holds. Only this mutable copy changes: phonemizing and phrase building are the
-        /// work graph's, from the document (<c>DocValidationPipeline</c>).
-        /// </summary>
-        public override void Validate(ValidateOptions options, UProject project, UTrack track) {
-            UNote lastNote = null;
-            foreach (UNote note in notes) {
-                note.Prev = lastNote;
-                note.Next = null;
-                if (lastNote != null) {
-                    lastNote.Next = note;
-                }
-                lastNote = note;
-            }
-            foreach (UNote note in notes) {
-                note.ExtendedDuration = note.duration;
-                if (note.Prev != null && note.Prev.End == note.position && note.lyric.StartsWith("+")) {
-                    note.Extends = note.Prev.Extends ?? note.Prev;
-                    note.Extends.ExtendedDuration = note.End - note.Extends.position;
-                } else {
-                    note.Extends = null;
-                }
-            }
-            foreach (UNote note in notes) {
-                note.Validate(options, project, track, this);
-            }
-            if (!options.SkipPhoneme) {
-                UPhoneme lastPhoneme = null;
-                foreach (var phoneme in phonemes) {
-                    phoneme.Prev = lastPhoneme;
-                    phoneme.Next = null;
-                    if (lastPhoneme != null) {
-                        lastPhoneme.Next = phoneme;
-                    }
-                    lastPhoneme = phoneme;
-                }
-                foreach (var note in notes) {
-                    for (int i = note.phonemeOverrides.Count - 1; i >= 0; --i) {
-                        if (note.phonemeOverrides[i].IsEmpty) {
-                            note.phonemeOverrides.RemoveAt(i);
-                        }
-                    }
-                }
-                foreach (var phoneme in phonemes) {
-                    phoneme.position = phoneme.rawPosition;
-                    phoneme.phoneme = phoneme.rawPhoneme;
-                    phoneme.preutterDelta = null;
-                    phoneme.overlapDelta = null;
-                    phoneme.attackTimeDelta = null;
-                    phoneme.releaseTimeDelta = null;
-                    var note = phoneme.Parent;
-                    if (note == null) {
-                        continue;
-                    }
-                    var o = note.phonemeOverrides.FirstOrDefault(o => o.index == phoneme.index);
-                    if (o != null) {
-                        phoneme.position += o.offset ?? 0;
-                        phoneme.phoneme = !string.IsNullOrWhiteSpace(o.phoneme) ? o.phoneme : phoneme.rawPhoneme;
-                        phoneme.preutterDelta = o.preutterDelta;
-                        phoneme.overlapDelta = o.overlapDelta;
-                        phoneme.attackTimeDelta = o.attackTimeDelta;
-                        phoneme.releaseTimeDelta = o.releaseTimeDelta;
-                    }
-                }
-                // A phonemizer is expected to return positions in order. Report it when that did
-                // not happen, instead of letting the safety treatment below repair it silently.
-                // rawPosition is the phonemizer output before user phoneme overrides are applied,
-                // so this only fires for the phonemizer itself, not for edited offsets.
-                for (int i = 0; i < phonemes.Count - 1; ++i) {
-                    if (phonemes[i].rawPosition > phonemes[i + 1].rawPosition) {
-                        Log.Warning("Out-of-order phonemes in part {Part}: {Phoneme} at {Position} comes after {Next} at {NextPosition}.",
-                            name, phonemes[i].rawPhoneme, phonemes[i].rawPosition,
-                            phonemes[i + 1].rawPhoneme, phonemes[i + 1].rawPosition);
-                        break;
-                    }
-                }
-                // Safety treatment after phonemizer output and phoneme overrides.
-                for (int i = phonemes.Count - 2; i >= 0; --i) {
-                    phonemes[i].position = Math.Min(phonemes[i].position, phonemes[i + 1].position - 10);
-                }
-                foreach (var phoneme in phonemes) {
-                    var note = phoneme.Parent;
-                    if (note == null) {
-                        continue;
-                    }
-                    phoneme.Validate(options, project, track, this, note);
-                }
-            }
         }
 
         public override UPart Clone() {
@@ -290,13 +197,13 @@ namespace OpenUtau.Core.Ustx {
                     fileDurationMs = 10000;
                 }
             }
+            UpdateDuration(timeAxis, resolution);
             lock (loadLockObj) {
                 if (Samples != null || Missing) {
                     Peaks = Task.FromResult<Format.WavePeaks>(null);
                     return;
                 }
             }
-            UpdateDuration(timeAxis, resolution);
             var key = new WorkGraph.WavePartKey(FilePath ?? string.Empty, skip, trim, fadein, fadeout, fileDurationMs);
             Peaks = Execution.AppSession.Current.Lanes.Io.RunAsync(() => {
                 var (data, samples) = WorkGraph.WaveLoadWorkUnit.Load(Id, FilePath, key);
@@ -309,10 +216,6 @@ namespace OpenUtau.Core.Ustx {
                 Execution.AppSession.Current.WorkGraph.PublishWaveData(data);
                 return data.Peaks;
             }).AsTask();
-        }
-
-        public override void Validate(ValidateOptions options, UProject project, UTrack track) {
-            UpdateDuration(project.timeAxis, project.resolution);
         }
 
         private void UpdateDuration(TimeAxis timeAxis, int resolution) {

@@ -216,7 +216,6 @@ namespace OpenUtau.Core.Format {
             project.FilePath = filePath;
             project.Saved = true;
             project.AfterLoad();
-            project.ValidateFull();
             if (project.ustxVersion > kUstxVersion) {
                 throw new MessageCustomizableException($"Project file is newer than software: {filePath}", $"<translate:errors.failed.opennewerproject>:\n{filePath}", new FileFormatException("Project file is newer than software."));
             }
@@ -237,7 +236,6 @@ namespace OpenUtau.Core.Format {
                         .Where(exp => exp.abbr == "acc")
                         .ToList()
                         .ForEach(exp => exp.abbr = ATK);
-                    project.ValidateFull();
                 }
             }
             if (project.ustxVersion < new Version(0, 5)) {
@@ -248,14 +246,12 @@ namespace OpenUtau.Core.Format {
                     .Where(note => note.lyric.StartsWith("..."))
                     .ToList()
                     .ForEach(note => note.lyric = note.lyric.Replace("...", "+"));
-                project.ValidateFull();
             }
             if (project.ustxVersion < new Version(0, 6)) {
 #pragma warning disable CS0612 // Type or member is obsolete
                 project.timeSignatures = new List<UTimeSignature> { new UTimeSignature(0, project.beatPerBar, project.beatUnit) };
                 project.tempos = new List<UTempo> { new UTempo(0, project.bpm) };
 #pragma warning restore CS0612 // Type or member is obsolete
-                project.ValidateFull();
             }
             if (project.ustxVersion < new Version(0, 7)) {
                 var expSelectors = new UProject().expSelectors;
