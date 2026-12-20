@@ -15,50 +15,6 @@ namespace OpenUtau.Core.Ustx {
 
         [YamlIgnore] public IRenderer Renderer { get; set; }
         [YamlIgnore] public IResampler Resampler { get; set; }
-        [YamlIgnore] public IWavtool Wavtool { get; set; }
-
-        public void Validate(UTrack track) {
-            if (track.Singer == null || !track.Singer.Found) {
-                renderer = null;
-                resampler = null;
-                wavtool = null;
-            }
-            if (Render.SineRenderer.IsFallbackActive(track)) {
-                Renderer = Render.SineRenderer.RendererFor(track);
-                Resampler = null;
-                Wavtool = null;
-                return;
-            }
-            if (string.IsNullOrEmpty(renderer)) {
-                renderer = Renderers.GetDefaultRenderer(track.Singer.SingerType);
-            }
-            if (renderer != Renderer?.ToString()) {
-                Renderer = Renderers.GetOrCreate(renderer);
-            }
-            if (renderer == Renderers.CLASSIC) {
-                if (string.IsNullOrEmpty(resampler)) {
-                    if (!Util.Preferences.Default.DefaultResamplers.TryGetValue(renderer, out resampler)) {
-                        resampler = null;
-                    }
-                }
-                if (string.IsNullOrEmpty(resampler) || resampler != Resampler?.ToString()) {
-                    Resampler = ToolsManager.Inst.GetResampler(resampler);
-                    resampler = Resampler.ToString();
-                }
-                if (string.IsNullOrEmpty(wavtool)) {
-                    if (!Util.Preferences.Default.DefaultWavtools.TryGetValue(renderer, out wavtool)) {
-                        wavtool = null;
-                    }
-                }
-                if (string.IsNullOrEmpty(wavtool) || wavtool != Wavtool?.ToString()) {
-                    Wavtool = ToolsManager.Inst.GetWavtool(wavtool);
-                    wavtool = Wavtool.ToString();
-                }
-            } else {
-                wavtool = null;
-                Wavtool = null;
-            }
-        }
 
         public URenderSettings Clone() {
             return new URenderSettings {

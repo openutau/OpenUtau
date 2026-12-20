@@ -40,7 +40,7 @@ namespace OpenUtau.Core.Pipeline {
                 Assert.True(singer.Loaded, $"{singer.Id} failed to load: {string.Join("; ", singer.Errors)}");
 
                 var renderer = new DiffSingerRenderer();
-                var (headMs, tailMs) = renderer.PhrasePadding(singer, Array.Empty<UPhoneme>());
+                var (headMs, tailMs) = renderer.PhrasePadding(singer);
                 Assert.True(headMs + tailMs > 0, "DiffSinger padding should be positive.");
 
                 // A gap inside the padding: merged only while the toggle is on.

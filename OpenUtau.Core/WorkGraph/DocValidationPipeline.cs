@@ -34,7 +34,7 @@ namespace OpenUtau.Core.WorkGraph {
     /// <summary>
     /// Pure <see cref="ProjectDoc"/>-driven validation pipeline: builds <see cref="PhonemizerRequest"/>s,
     /// validates phonemes into <see cref="LivePhonemeSnapshot"/>, and builds <see cref="PhraseSource"/>s
-    /// into <see cref="WorkGraphEngine"/> without reading mutable <c>UVoicePart</c>/<c>UNote</c>/<c>UPhoneme</c>.
+    /// into <see cref="WorkGraphEngine"/>.
     /// </summary>
     internal static class DocValidationPipeline {
         private static readonly Regex PhoneticHintPattern = new Regex(@"\[(.*)\]", RegexOptions.Compiled);

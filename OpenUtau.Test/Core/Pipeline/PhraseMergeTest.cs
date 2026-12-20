@@ -44,7 +44,7 @@ namespace OpenUtau.Core.Pipeline {
             public USingerType SingerType => USingerType.Classic;
             public bool SupportsRenderPitch => false;
             public bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor) => false;
-            public (double HeadMs, double TailMs) PhrasePadding(USinger singer, IEnumerable<UPhoneme> phonemes) =>
+            public (double HeadMs, double TailMs) PhrasePadding(USinger singer) =>
                 (padMs, padMs);
             public RenderResult Layout(RenderPhrase phrase) => new RenderResult() {
                 leadingMs = phrase.leadingMs,

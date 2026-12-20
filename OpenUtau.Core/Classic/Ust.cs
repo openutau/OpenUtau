@@ -281,7 +281,7 @@ namespace OpenUtau.Classic {
             return float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
         }
 
-        /// <param name="phonemes">The notes' phoneme data from <see cref="CollectPhonemes"/>; null reads <c>part.phonemes</c>.</param>
+        /// <param name="phonemes">The notes' phoneme data from <see cref="CollectPhonemes"/>; none when null.</param>
         public static void SavePart(UProject project, UVoicePart part, string filePath,
                 IReadOnlyDictionary<Guid, UstPhonemeInfo>? phonemes = null) {
             var track = project.tracks[part.trackNo];
@@ -312,7 +312,7 @@ namespace OpenUtau.Classic {
                         noteNum = 60,
                     });
                 }
-                ustNotes.Add(new UstNote(project, track, part, note, phonemes));
+                ustNotes.Add(new UstNote(note, phonemes));
                 position = note.End;
             }
             // Insert tempo changes.
@@ -345,7 +345,7 @@ namespace OpenUtau.Classic {
             return ustNotes;
         }
 
-        /// <param name="phonemes">The notes' phoneme data from <see cref="CollectPhonemes"/>; null reads <c>part.phonemes</c>.</param>
+        /// <param name="phonemes">The notes' phoneme data from <see cref="CollectPhonemes"/>; none when null.</param>
         public static List<UNote> WritePlugin(UProject project, UVoicePart part, UNote first, UNote last, string filePath, string encoding = "shift_jis",
                 IReadOnlyDictionary<Guid, UstPhonemeInfo>? phonemes = null) {
             // Neighbours from the part's sorted notes: Prev and Next are only set on a validated part.
@@ -437,7 +437,7 @@ namespace OpenUtau.Classic {
 
         static void WriteNoteBody(UProject project, UTrack track, UVoicePart part, UNote note, StreamWriter writer,
                 IReadOnlyDictionary<Guid, UstPhonemeInfo>? phonemes, bool forPlugin = false) {
-            var ustNote = new UstNote(project, track, part, note, phonemes);
+            var ustNote = new UstNote(note, phonemes);
             ustNote.Write(writer, forPlugin);
         }
 
@@ -478,7 +478,7 @@ namespace OpenUtau.Classic {
                 }
                 result[phoneme.NoteId] = new UstPhonemeInfo(
                     (int)Exp(Ustx.VEL), (int)Exp(Ustx.VOL), (int)Exp(Ustx.MOD),
-                    UstNote.FlagsToString(UPhoneme.BuildResamplerFlags(flagExpressions, Exp)),
+                    UstNote.FlagsToString(Core.Doc.ExpressionDescriptorDoc.BuildResamplerFlags(flagExpressions, Exp)),
                     fileName, alias);
             }
             return result;

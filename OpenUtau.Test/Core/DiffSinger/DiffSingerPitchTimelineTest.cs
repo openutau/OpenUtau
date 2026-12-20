@@ -45,7 +45,7 @@ namespace OpenUtau.Core {
             public bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor) => false;
             // Wide enough to merge the short gap of the failed-middle-note test,
             // like DiffSinger's head/tail padding does for nearby phrases.
-            public (double HeadMs, double TailMs) PhrasePadding(USinger singer, IEnumerable<UPhoneme> phonemes) =>
+            public (double HeadMs, double TailMs) PhrasePadding(USinger singer) =>
                 (100, 100);
             public RenderResult Layout(RenderPhrase phrase) => new RenderResult() {
                 leadingMs = phrase.leadingMs,

@@ -50,8 +50,6 @@ namespace OpenUtau.Core.Ustx {
         [YamlMember(Order = 102)]
         public List<UMaskedCurve> maskedCurves = new List<UMaskedCurve>();
 
-        [YamlIgnore] public List<UPhoneme> phonemes = new List<UPhoneme>();
-
         public override string DisplayName => name;
         public override int Duration { get => duration; set => duration = value; }
 

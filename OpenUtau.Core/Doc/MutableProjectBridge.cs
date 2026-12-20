@@ -540,36 +540,5 @@ namespace OpenUtau.Core.Doc {
             }
             return curve;
         }
-
-        /// <summary>
-        /// Legacy bridge for tests and mutable callers that hold <see cref="UProject"/>/<see cref="UTrack"/>/<see cref="UVoicePart"/>
-        /// and need a <see cref="Pipeline.PhraseSource"/> built through the <see cref="ProjectDoc"/> pipeline.
-        /// </summary>
-        public static Pipeline.PhraseSource? BuildPhraseSource(
-                UProject project, UTrack track, UVoicePart part, long generation = 0) {
-            var doc = FromMutable(project);
-            int trackIdx = project.tracks?.IndexOf(track) ?? -1;
-            TrackDoc trackDoc;
-            if (trackIdx >= 0 && trackIdx < doc.Tracks.Length) {
-                trackDoc = doc.Tracks[trackIdx];
-            } else {
-                int trackNo = track.TrackNo >= 0 ? track.TrackNo : doc.Tracks.Length;
-                trackDoc = FromMutable(track, trackNo);
-                doc = doc with { Tracks = doc.Tracks.Add(trackDoc) };
-            }
-            var partDoc = doc.TryGetPart(part.Id, out var found) && found is VoicePartDoc vp
-                ? vp
-                : (VoicePartDoc)FromMutable(part);
-            var singerSnap = track.Singer != null ? SingerSnapshot.FromSinger(track.Singer) : null;
-            var layout = WorkGraph.PartNoteLayout.Build(partDoc, doc.TimeAxis, singerSnap);
-            var livePhonemes = WorkGraph.LivePhonemeSnapshot.FromPart(part);
-            return Pipeline.PhraseSource.FromDoc(
-                doc, trackDoc, partDoc, layout, livePhonemes, generation,
-                singerOverride: track.Singer,
-                rendererOverride: track.RendererSettings?.Renderer,
-                resamplerOverride: track.RendererSettings?.resampler,
-                wavtoolOverride: track.RendererSettings?.wavtool,
-                voiceColorsOverride: track.VoiceColorExp?.options ?? track.VoiceColor2Exp?.options);
-        }
     }
 }
