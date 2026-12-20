@@ -267,7 +267,7 @@ namespace OpenUtau.App.ViewModels {
                         if (!renderer.SupportsExpression(descDoc)) {
                             return;
                         }
-                        if (descDoc.Type is UExpressionType.Numerical or UExpressionType.Options) {
+                        if (descDoc.Type is UExpressionType.Numerical or UExpressionType.Options or UExpressionType.MorphingCurve) {
                             var viewModel = new NotePropertyExpViewModel(descDoc, this);
                             if (descDoc.Abbr == Ustx.CLR && voiceColors != null && voiceColors.Length > 0) {
                                 viewModel.Options.Clear();

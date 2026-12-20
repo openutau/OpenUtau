@@ -1,14 +1,19 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using K4os.Hash.xxHash;
+using OpenUtau.Classic;
 using OpenUtau.Core.Doc;
 using OpenUtau.Core.Execution;
 using OpenUtau.Core.SignalChain;
+using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 using OpenUtau.Core.WorkGraph;
-using OpenUtau.Classic;
 using Serilog;
 
 namespace OpenUtau.Core.Render {
@@ -112,8 +117,38 @@ namespace OpenUtau.Core.Render {
         readonly Guid? focusPartId;
         readonly int focusTick;
 
-        static readonly System.Collections.Concurrent.ConcurrentDictionary<string, float[]> XsyBlendCache =
-            new System.Collections.Concurrent.ConcurrentDictionary<string, float[]>();
+        private static string GetMorphCachePath(string morphKey) {
+            ulong hash = XXH64.DigestOf(Encoding.UTF8.GetBytes(morphKey));
+            return Path.Combine(PathManager.Inst.CachePath, $"morph-{hash:x16}.bin");
+        }
+
+        private static float[] TryLoadMorphCache(string morphKey) {
+            string cachePath = GetMorphCachePath(morphKey);
+            if (!File.Exists(cachePath)) {
+                return null;
+            }
+            try {
+                byte[] bytes = File.ReadAllBytes(cachePath);
+                float[] samples = new float[bytes.Length / sizeof(float)];
+                Buffer.BlockCopy(bytes, 0, samples, 0, bytes.Length);
+                return samples;
+            } catch (Exception e) {
+                Log.Warning(e, $"Failed to load morph cache: {cachePath}");
+                return null;
+            }
+        }
+
+        private static void SaveMorphCache(string morphKey, float[] blended) {
+            if (blended == null || blended.Length == 0) return;
+            string cachePath = GetMorphCachePath(morphKey);
+            try {
+                byte[] bytes = new byte[blended.Length * sizeof(float)];
+                Buffer.BlockCopy(blended, 0, bytes, 0, bytes.Length);
+                File.WriteAllBytes(cachePath, bytes);
+            } catch (Exception e) {
+                Log.Warning(e, $"Failed to save morph cache: {cachePath}");
+            }
+        }
 
         [ThreadStatic]
         private static int currentCpuBatchConcurrency;
@@ -538,8 +573,9 @@ namespace OpenUtau.Core.Render {
                     ct);
             }
 
-            bool useXsy = phrase.xsy != null && phrase.xsy.Any(x => x > 0);
-            if (!useXsy) {
+            var morphTracks = GetActiveMorphTracks(phrase, request.trackNo);
+            if (morphTracks.Count == 0) {
+                phrase.renderSalt = 0;
                 RenderResult renderResult;
                 try {
                     renderResult = await RenderPhraseAsync(phrase, renderEvents).ConfigureAwait(false);
@@ -552,20 +588,15 @@ namespace OpenUtau.Core.Render {
                 planner.RegisterPcm(request.partId, phrase.hash, tuple.offsetMs, tuple.estimatedLengthMs, 1, renderResult.samples);
                 AppSession.Current.WorkGraph.PublishPhrasePcm(phrase.hash, 44100, 1, renderResult.samples);
             } else {
-                string xsyKey = $"{phrase.hash:x16}|" +
-                    string.Join(",", phrase.phones.Select(p => $"{p.oto2?.Set}:{p.oto2?.Alias}"));
-                if (!XsyBlendCache.TryGetValue(xsyKey, out var blended)) {
+                string morphKey = $"{phrase.hash:x16}|" +
+                    string.Join(",", morphTracks.Select(t => $"{t.TargetColor}:{t.Flag}:{t.Abbr}"));
+
+                float[] blended = TryLoadMorphCache(morphKey);
+                if (blended == null) {
+                    phrase.renderSalt = 0;
                     RenderResult resultA;
-                    RenderResult resultB;
                     try {
                         resultA = await RenderPhraseAsync(phrase, renderEvents).ConfigureAwait(false);
-                        if (ct.IsCancellationRequested) {
-                            return;
-                        }
-                        // The secondary render runs on a separate phrase with oto2
-                        // substituted, so the live phrase is never mutated.
-                        var variant = RenderPhrase.BuildXsyVariant(phrase);
-                        resultB = await RenderPhraseAsync(variant).ConfigureAwait(false);
                     } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
                         return;
                     }
@@ -573,30 +604,163 @@ namespace OpenUtau.Core.Render {
                         return;
                     }
                     float[] samplesA = resultA.samples;
-                    float[] samplesB = resultB.samples;
+                    if (samplesA == null || samplesA.Length == 0) {
+                        return;
+                    }
 
-                    const int fftSize = 2048;
-                    const int hopSize = 512;
-                    int totalSamples = Math.Max(samplesA.Length, samplesB.Length);
-                    int frameCount = Math.Max(1, (totalSamples - fftSize) / hopSize + 1);
-                    float[] frameRatios = new float[frameCount];
+                    var otoProp = typeof(RenderPhone).GetProperty("oto", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                    var hashProp = typeof(RenderPhone).GetProperty("hash", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                    var flagsField = typeof(RenderPhone).GetField("flags", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                    var phraseHashProp = typeof(RenderPhrase).GetProperty("hash", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                    var originalOtos = phrase.phones.Select(p => p.oto).ToArray();
+                    var originalHashes = phrase.phones.Select(p => p.hash).ToArray();
+                    var originalFlags = phrase.phones.Select(p => p.flags).ToArray();
+                    ulong originalPhraseHash = phrase.hash;
+
+                    var singer = GetTrackSinger(request.trackNo);
+                    var colorAudios = new List<float[]>();
+                    var tempAuxCacheFiles = new List<string>();
                     int pitchStart = phrase.position - phrase.leading;
-                    for (int f = 0; f < frameCount; f++) {
-                        double timeMs = phrase.positionMs - phrase.leadingMs
-                            + (double)(f * hopSize) / 44100.0 * 1000.0;
-                        double tick = doc.TimeAxis.MsPosToTickPos(timeMs);
-                        int curveIndex = (int)Math.Max(0, (tick - pitchStart) / 5);
-                        if (phrase.xsy.Length > 0) {
-                            frameRatios[f] = curveIndex < phrase.xsy.Length
-                                ? Math.Clamp(phrase.xsy[curveIndex] / 100f, 0f, 1f)
-                                : Math.Clamp(phrase.xsy.Last() / 100f, 0f, 1f);
+
+                    try {
+                        for (int t = 0; t < morphTracks.Count; t++) {
+                            var track = morphTracks[t];
+                            ulong salt = (ulong)(t + 1) * 0x5858585858585858UL;
+                            float[] samplesB;
+
+                            try {
+                                phrase.renderSalt = salt;
+
+                                for (int i = 0; i < phrase.phones.Length; i++) {
+                                    var phone = phrase.phones[i];
+
+                                    int pStartTick = phrase.position + phone.position - phone.leading;
+                                    int pEndTick = phrase.position + phone.position + phone.duration;
+                                    int idxStart = Math.Max(0, (pStartTick - pitchStart) / 5);
+                                    int idxEnd = Math.Min(track.RawCurve.Length - 1, (pEndTick - pitchStart) / 5);
+
+                                    bool isPhoneActive = false;
+                                    for (int k = idxStart; k <= idxEnd; k++) {
+                                        if (track.WeightFunc(track.RawCurve[k]) > 0.001f) {
+                                            isPhoneActive = true;
+                                            break;
+                                        }
+                                    }
+
+                                    if (!isPhoneActive) continue;
+
+                                    if (!string.IsNullOrEmpty(track.TargetColor)) {
+                                        if (TryHijackOto(singer, phone, track.TargetColor, out var secondaryOto)) {
+                                            otoProp?.SetValue(phone, secondaryOto);
+                                        }
+                                    }
+
+                                    if (!string.IsNullOrEmpty(track.Flag)) {
+                                        var currentFlags = originalFlags[i]?.ToList() ?? new List<Tuple<string, int?, string>>();
+                                        currentFlags.RemoveAll(f =>
+                                            (!string.IsNullOrEmpty(track.Abbr) && f.Item3 == track.Abbr) ||
+                                            (!string.IsNullOrEmpty(track.FlagBase) && (f.Item1 == track.FlagBase || f.Item1.StartsWith(track.FlagBase))));
+                                        currentFlags.Add(Tuple.Create<string, int?, string>(track.Flag, null, track.Abbr));
+                                        flagsField?.SetValue(phone, currentFlags.ToArray());
+                                    }
+
+                                    hashProp?.SetValue(phone, phone.hash ^ salt);
+                                }
+                                phraseHashProp?.SetValue(phrase, phrase.hash ^ salt);
+
+                                ulong saltedHash = phrase.hash;
+                                tempAuxCacheFiles.Add(Path.Join(PathManager.Inst.CachePath, $"wdl-v1-{saltedHash:x16}.wav"));
+                                tempAuxCacheFiles.Add(Path.Join(PathManager.Inst.CachePath, $"wdl-v2-{saltedHash:x16}.wav"));
+                                tempAuxCacheFiles.Add(Path.Join(PathManager.Inst.CachePath, $"cat-{saltedHash:x16}.wav"));
+
+                                foreach (var phone in phrase.phones) {
+                                    var item = new ResamplerItem(phrase, phone);
+                                    tempAuxCacheFiles.Add(item.outputFile);
+                                }
+
+                                RenderResult resultB;
+                                try {
+                                    resultB = await RenderPhraseAsync(phrase).ConfigureAwait(false);
+                                } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+                                    return;
+                                }
+                                samplesB = resultB.samples;
+                            } finally {
+                                phrase.renderSalt = 0;
+                                for (int i = 0; i < phrase.phones.Length; i++) {
+                                    otoProp?.SetValue(phrase.phones[i], originalOtos[i]);
+                                    hashProp?.SetValue(phrase.phones[i], originalHashes[i]);
+                                    flagsField?.SetValue(phrase.phones[i], originalFlags[i]);
+                                }
+                                phraseHashProp?.SetValue(phrase, originalPhraseHash);
+                            }
+
+                            if (ct.IsCancellationRequested) return;
+
+                            float[] alignedB = new float[samplesA.Length];
+                            if (samplesB != null) {
+                                int copyLen = Math.Min(samplesA.Length, samplesB.Length);
+                                Array.Copy(samplesB, alignedB, copyLen);
+                            } else {
+                                Array.Copy(samplesA, alignedB, samplesA.Length);
+                            }
+                            colorAudios.Add(alignedB);
+                        }
+
+                        if (ct.IsCancellationRequested) return;
+
+                        const int fftSize = 2048;
+                        const int hopSize = 512;
+                        int targetLength = samplesA.Length;
+                        int frameCount = Math.Max(1, (targetLength - fftSize) / hopSize + 1);
+
+                        var colorCurves = new List<float[]>();
+                        for (int t = 0; t < morphTracks.Count; t++) {
+                            colorCurves.Add(new float[frameCount]);
+                        }
+
+                        for (int f = 0; f < frameCount; f++) {
+                            double timeMs = phrase.positionMs - phrase.leadingMs
+                                + (double)(f * hopSize + fftSize / 2) / 44100.0 * 1000.0;
+                            double tick = doc.TimeAxis.MsPosToTickPos(timeMs);
+                            int curveIndex = (int)Math.Max(0, (tick - pitchStart) / 5.0);
+
+                            float totalWeight = 0f;
+                            for (int t = 0; t < morphTracks.Count; t++) {
+                                var track = morphTracks[t];
+                                float weight = 0f;
+                                if (track.RawCurve.Length > 0 && curveIndex < track.RawCurve.Length) {
+                                    weight = track.WeightFunc(track.RawCurve[curveIndex]);
+                                }
+                                colorCurves[t][f] = weight;
+                                totalWeight += weight;
+                            }
+
+                            if (totalWeight > 100f) {
+                                float scale = 100f / totalWeight;
+                                for (int t = 0; t < morphTracks.Count; t++) {
+                                    colorCurves[t][f] *= scale;
+                                }
+                            }
+                        }
+
+                        blended = CrossSynthDSP.MorphN(samplesA, colorAudios, colorCurves);
+
+                        if (blended.Length != targetLength) {
+                            Array.Resize(ref blended, targetLength);
+                        }
+
+                        SaveMorphCache(morphKey, blended);
+                    } finally {
+                        if (Preferences.Default.AutoDeleteMorphCache) {
+                            Task.Run(() => {
+                                foreach (var auxFile in tempAuxCacheFiles) {
+                                    CleanUpIntermediateAudio(auxFile);
+                                }
+                            });
                         }
                     }
-                    blended = CrossSynthDSP.StftBlend(samplesA, samplesB, frameRatios);
-                    if (XsyBlendCache.Count > 1024) {
-                        XsyBlendCache.Clear();
-                    }
-                    XsyBlendCache[xsyKey] = blended;
                 }
                 planner.RegisterPcm(request.partId, phrase.hash, tuple.offsetMs, tuple.estimatedLengthMs, 1, blended);
                 AppSession.Current.WorkGraph.PublishPhrasePcm(phrase.hash, 44100, 1, blended);
@@ -724,8 +888,184 @@ namespace OpenUtau.Core.Render {
                 : 0;
         }
 
+        private USinger? GetTrackSinger(int trackNo) {
+            if (trackNo < 0 || trackNo >= doc.Tracks.Length) {
+                return null;
+            }
+            string singerId = doc.Tracks[trackNo].SingerId;
+            return !string.IsNullOrEmpty(singerId) ? SingerManager.Inst.GetSinger(singerId) : null;
+        }
+
+        private List<ActiveMorphTrack> GetActiveMorphTracks(RenderPhrase phrase, int trackNo) {
+            var list = new List<ActiveMorphTrack>();
+            if (phrase.curves == null || trackNo < 0 || trackNo >= doc.Tracks.Length) return list;
+
+            var singer = GetTrackSinger(trackNo);
+            var uniqueColors = singer?.Subbanks?.Select(s => s.Color).Where(c => !string.IsNullOrEmpty(c)).Distinct().ToList() ?? new List<string>();
+
+            foreach (var tuple in phrase.curves) {
+                string abbr = tuple.Item1;
+                float[] curveSamples = tuple.Item2;
+                if (curveSamples == null || curveSamples.Length == 0) continue;
+
+                doc.TryGetTrackExpression(trackNo, abbr, out var exp);
+                string matchedColor = null;
+
+                if (abbr.StartsWith("cl", StringComparison.OrdinalIgnoreCase) && int.TryParse(abbr.Substring(2), out int idx)) {
+                    if (idx > 0 && idx <= uniqueColors.Count) {
+                        matchedColor = uniqueColors[idx - 1];
+                    }
+                } else if (exp != null && exp.Type == UExpressionType.MorphingCurve && !string.IsNullOrEmpty(exp.Name)) {
+                    matchedColor = uniqueColors.FirstOrDefault(c => exp.Name.IndexOf(c, StringComparison.OrdinalIgnoreCase) >= 0);
+                }
+
+                if (matchedColor != null) {
+                    if (!curveSamples.Any(v => v > 0.001f)) continue;
+                    list.Add(new ActiveMorphTrack {
+                        Abbr = abbr,
+                        TargetColor = matchedColor,
+                        FlagBase = null,
+                        Flag = "",
+                        RawCurve = curveSamples,
+                        WeightFunc = val => Math.Clamp(val, 0f, 100f)
+                    });
+                    continue;
+                }
+
+                if (exp != null && exp.Type == UExpressionType.MorphingCurve && (exp.IsFlag || !string.IsNullOrEmpty(exp.Flag))) {
+                    string flagBase = string.IsNullOrEmpty(exp.Flag) ? exp.Abbr : exp.Flag;
+                    float defVal = exp.DefaultValue;
+                    float cMax = curveSamples.Max();
+                    float cMin = curveSamples.Min();
+
+                    if (cMax > defVal + 0.5f) {
+                        int posFlagVal = (int)Math.Round(cMax);
+                        string posFlag = $"{flagBase}{posFlagVal}";
+                        float rangePos = cMax - defVal;
+
+                        list.Add(new ActiveMorphTrack {
+                            Abbr = abbr,
+                            FlagBase = flagBase,
+                            TargetColor = null,
+                            Flag = posFlag,
+                            RawCurve = curveSamples,
+                            WeightFunc = val => val > defVal ? Math.Clamp((val - defVal) / rangePos * 100f, 0f, 100f) : 0f
+                        });
+                    }
+
+                    if (cMin < defVal - 0.5f) {
+                        int negFlagVal = (int)Math.Round(cMin);
+                        string negFlag = $"{flagBase}{negFlagVal}";
+                        float rangeNeg = defVal - cMin;
+
+                        list.Add(new ActiveMorphTrack {
+                            Abbr = abbr,
+                            FlagBase = flagBase,
+                            TargetColor = null,
+                            Flag = negFlag,
+                            RawCurve = curveSamples,
+                            WeightFunc = val => val < defVal ? Math.Clamp((defVal - val) / rangeNeg * 100f, 0f, 100f) : 0f
+                        });
+                    }
+                }
+            }
+
+            return list;
+        }
+
+        private static bool TryHijackOto(USinger singer, RenderPhone phone, string targetColor, out UOto targetOto) {
+            targetOto = null;
+            if (singer == null || singer.Subbanks == null || phone.oto == null) return false;
+
+            string basePhoneme = phone.oto.Phonetic ?? phone.phoneme;
+
+            if (singer.TryGetMappedOto(basePhoneme, phone.tone, targetColor, out targetOto)) {
+                return true;
+            }
+
+            var targetSubbanks = singer.Subbanks
+                .Where(b => string.Equals(b.Color, targetColor, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (targetSubbanks.Count == 0) return false;
+
+            foreach (var sub in targetSubbanks) {
+                string candidate = (sub.Prefix ?? "") + phone.phoneme + (sub.Suffix ?? "");
+                if (singer.TryGetOto(candidate, out targetOto)) return true;
+            }
+
+            string rawAlias = phone.oto.Alias;
+            var baseSub = singer.Subbanks.FirstOrDefault(b =>
+                (!string.IsNullOrEmpty(b.Prefix) && rawAlias.StartsWith(b.Prefix)) ||
+                (!string.IsNullOrEmpty(b.Suffix) && rawAlias.EndsWith(b.Suffix)));
+
+            string root = rawAlias;
+            if (baseSub != null) {
+                if (!string.IsNullOrEmpty(baseSub.Prefix) && root.StartsWith(baseSub.Prefix)) root = root.Substring(baseSub.Prefix.Length);
+                if (!string.IsNullOrEmpty(baseSub.Suffix) && root.EndsWith(baseSub.Suffix)) root = root.Substring(0, root.Length - baseSub.Suffix.Length);
+            }
+
+            foreach (var sub in targetSubbanks) {
+                string candidate = (sub.Prefix ?? "") + root + (sub.Suffix ?? "");
+                if (singer.TryGetOto(candidate, out targetOto)) return true;
+            }
+
+            return false;
+        }
+
+        private static void CleanUpIntermediateAudio(string wavPath) {
+            if (string.IsNullOrEmpty(wavPath)) return;
+            try {
+                if (File.Exists(wavPath)) {
+                    File.Delete(wavPath);
+                }
+            } catch { }
+            CleanUpMetaFiles(wavPath);
+        }
+
+        private static void CleanUpMetaFiles(string filePath) {
+            if (string.IsNullOrEmpty(filePath)) return;
+            try {
+                string ext = Path.GetExtension(filePath);
+                string noExt = filePath.Substring(0, filePath.Length - ext.Length);
+                string frqExt = ext.Replace('.', '_') + ".frq";
+
+                string[] sidecarFiles = new string[] {
+                    noExt + frqExt,
+                    filePath + ".llsm",
+                    filePath + ".uspec",
+                    filePath + ".dio",
+                    filePath + ".star",
+                    filePath + ".platinum",
+                    filePath + ".frc",
+                    filePath + ".pmk",
+                    filePath + ".vs4ufrq",
+                    noExt + ".rudb",
+                    noExt + ".sc.npz",
+                    noExt + ".sc",
+                    noExt + ".hifi.npz"
+                };
+
+                foreach (string p in sidecarFiles) {
+                    try {
+                        if (File.Exists(p)) {
+                            File.Delete(p);
+                        }
+                    } catch { }
+                }
+            } catch { }
+        }
+
         public static void ReleaseSourceTemp() {
             VoicebankFiles.Inst.ReleaseSourceTemp();
+        }
+
+        class ActiveMorphTrack {
+            public string Abbr;
+            public string FlagBase;
+            public string TargetColor;
+            public string Flag;
+            public float[] RawCurve;
+            public Func<float, float> WeightFunc;
         }
     }
 }

@@ -968,7 +968,7 @@ namespace OpenUtau.App.Views {
             }
             if (descriptor.Type == UExpressionType.MaskedCurve) {
                 UpdateCurveExp(pointer, point, masked: true);
-            } else if (descriptor.Type != UExpressionType.Curve) {
+            } else if (descriptor.Type != UExpressionType.Curve && descriptor.Type != UExpressionType.MorphingCurve) {
                 UpdatePhonemeExp(pointer, point);
             } else {
                 UpdateCurveExp(pointer, point);
@@ -1148,7 +1148,7 @@ namespace OpenUtau.App.Views {
                 lastPoint = point;
                 return;
             }
-            if (descriptor.Type != UExpressionType.Curve) {
+            if (descriptor.Type != UExpressionType.Curve && descriptor.Type != UExpressionType.MorphingCurve) {
                 ResetPhonemeExp(pointer, point);
             } else {
                 ResetCurveExp(pointer, point);

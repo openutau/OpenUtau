@@ -214,7 +214,6 @@ namespace OpenUtau.Core.Pipeline {
         public readonly string Resampler;
         public Tuple<string, int?, string>[] Flags { get; private set; }
         public readonly string Suffix;
-        public readonly string Suffix2;
         public float Volume { get; private set; }
         public readonly float Velocity;
         public float Modulation { get; private set; }
@@ -236,13 +235,12 @@ namespace OpenUtau.Core.Pipeline {
 
         // Voicebank resources, stable per singer.
         public readonly UOto Oto;
-        public readonly UOto Oto2;
 
         internal PhonemeSource(
                 PhonemeDoc phoneme, PhonemeDoc? prev, PhonemeDoc? next, NoteDoc? note, int noteIndex,
                 TimeAxis axis, int partPosition, ProjectDoc doc, TrackDoc track, VoicePartDoc part,
                 PartNoteLayout layout, USinger? singer, string[]? voiceColors,
-                string? trackResampler, bool xsyAvailable,
+                string? trackResampler,
                 IReadOnlyList<ExpressionDescriptorDoc> flagExpressions,
                 IReadOnlyList<ExpressionDescriptorDoc>? graphExpressions) {
             Position = phoneme.Position;
@@ -298,17 +296,6 @@ namespace OpenUtau.Core.Pipeline {
             }
             Suffix = singer?.Subbanks
                 .FirstOrDefault(subbank => subbank.Color == voiceColor)?.Suffix ?? string.Empty;
-            string? targetColor = null;
-            if (xsyAvailable && voiceColors != null && voiceColors.Length > 0) {
-                int clr2Idx = (int)GetExp(Format.Ustx.CLRY);
-                if (clr2Idx >= 0 && clr2Idx < voiceColors.Length) {
-                    targetColor = voiceColors[clr2Idx];
-                }
-            }
-            if (!string.IsNullOrEmpty(targetColor)) {
-                Suffix2 = singer?.Subbanks
-                    .FirstOrDefault(subbank => subbank.Color == targetColor)?.Suffix ?? string.Empty;
-            }
             Volume = GetExp(Format.Ustx.VOL) * 0.01f;
             float vel = GetExp(Format.Ustx.VEL);
             VelRaw = vel;
@@ -332,12 +319,6 @@ namespace OpenUtau.Core.Pipeline {
                 string alias = !string.IsNullOrEmpty(phoneme.PhonemeMapped) ? phoneme.PhonemeMapped : phoneme.Phoneme;
                 if (singer.TryGetOto(alias, out var foundOto)) {
                     Oto = foundOto;
-                }
-            }
-            if (Oto != null && singer != null && note != null && !string.IsNullOrEmpty(targetColor)) {
-                string basePhoneme = Oto.Phonetic ?? phoneme.Phoneme;
-                if (singer.TryGetMappedOto(basePhoneme, note.Tone, targetColor, out var secondaryOto)) {
-                    Oto2 = secondaryOto;
                 }
             }
         }
@@ -368,7 +349,6 @@ namespace OpenUtau.Core.Pipeline {
             Resampler = null;
             Flags = Array.Empty<Tuple<string, int?, string>>();
             Suffix = string.Empty;
-            Suffix2 = null;
             Volume = 1;
             Velocity = 1;
             Modulation = 0;
@@ -378,7 +358,6 @@ namespace OpenUtau.Core.Pipeline {
             VelRaw = 100;
             ModpRaw = 0;
             Oto = null;
-            Oto2 = null;
         }
 
         /// <summary>
@@ -443,7 +422,6 @@ namespace OpenUtau.Core.Pipeline {
         public readonly CurveSource[] Curves;
         /// <summary>The supported curve descriptors in document order.</summary>
         public readonly ExpressionDescriptorDoc[] CurveDescriptors;
-        public readonly bool XsyAvailable;
         public readonly int Resolution;
         /// <summary>The default value of every curve expression, for curves the part doesn't have.</summary>
         public readonly IReadOnlyDictionary<string, int> CurveDefaults;
@@ -484,7 +462,6 @@ namespace OpenUtau.Core.Pipeline {
             ClassicSinger = singer as ClassicSinger;
             ModpSupported = doc.TryGetTrackExpression(track.TrackNo, Format.Ustx.MODP, out var modpDoc)
                 && renderer.SupportsExpression(modpDoc);
-            XsyAvailable = part.Curves.Any(c => c.Abbr == Format.Ustx.XSY);
 
             Notes = new NoteSource[part.Notes.Length];
             for (int i = 0; i < part.Notes.Length; i++) {
@@ -512,7 +489,7 @@ namespace OpenUtau.Core.Pipeline {
             }
             for (int i = 0; i < doc.Expressions.Length; i++) {
                 var d = doc.Expressions[i].Value;
-                if (d.Type == UExpressionType.Curve) {
+                if (d.Type == UExpressionType.Curve || d.Type == UExpressionType.MorphingCurve) {
                     curveDefaults[d.Abbr] = (int)d.DefaultValue;
                     if (renderer.SupportsExpression(d)) {
                         curveDescriptors.Add(d);
@@ -586,7 +563,7 @@ namespace OpenUtau.Core.Pipeline {
                     Phonemes[i] = new PhonemeSource(
                         p, prev, next, noteDoc, noteIdx,
                         Axis, part.Position, doc, track, part, layout, singer, voiceColors,
-                        resampler, XsyAvailable, FlagExpressions, graphExpressions);
+                        resampler, FlagExpressions, graphExpressions);
                 }
                 PhraseGroups = groups;
             }
