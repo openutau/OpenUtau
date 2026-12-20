@@ -138,10 +138,9 @@ namespace OpenUtau.Core.Format {
                             position = startTick,
                             // The SVP records the audio length itself, so the part keeps its
                             // length when the wave file can't be opened to measure it.
-                            fileDurationMs = reference.audio.duration * 1000.0,
+                            fileDurationMs = Wave.GetDurationMs(audioFile, reference.audio.duration * 1000.0),
                             trackNo = track.TrackNo
                         };
-                        wavePart.Load(project);
 
                         project.parts.Add(wavePart);
                         trackHasContent = true;

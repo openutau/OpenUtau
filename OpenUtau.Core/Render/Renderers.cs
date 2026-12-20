@@ -92,6 +92,18 @@ namespace OpenUtau.Core.Render {
             return rendererCache.GetOrAdd(renderer ?? string.Empty, CreateRenderer);
         }
 
+        /// <summary>
+        /// The id of the renderer the track is set to, or its singer's default when it has none set.
+        /// Null when it has neither.
+        /// </summary>
+        public static string GetRendererName(Doc.TrackDoc track) {
+            if (!string.IsNullOrEmpty(track.RendererSettings.Renderer)) {
+                return track.RendererSettings.Renderer;
+            }
+            var singer = !string.IsNullOrEmpty(track.SingerId) ? SingerManager.Inst.GetSinger(track.SingerId) : null;
+            return singer != null && singer.Found ? GetDefaultRenderer(singer.SingerType) : null;
+        }
+
         public static IRenderer ResolveRenderer(Doc.TrackDoc track) {
             if (track == null) {
                 return null;
@@ -102,11 +114,7 @@ namespace OpenUtau.Core.Render {
             if (singer == null || !singer.Found || !singer.Loaded) {
                 return Preferences.Default.PlaySineWhenNoSinger ? SineRenderer.Instance : null;
             }
-            string rendererName = track.RendererSettings?.Renderer;
-            if (string.IsNullOrEmpty(rendererName)) {
-                rendererName = GetDefaultRenderer(singer.SingerType);
-            }
-            return string.IsNullOrEmpty(rendererName) ? null : GetOrCreate(rendererName);
+            return GetOrCreate(GetRendererName(track));
         }
 
         /// <summary>

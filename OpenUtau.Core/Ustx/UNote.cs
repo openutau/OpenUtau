@@ -77,22 +77,6 @@ namespace OpenUtau.Core.Ustx {
             return $"\"{lyric}\" Pos:{position} Dur:{duration} Tone:{tone}{(Error ? " Error" : string.Empty)}";
         }
 
-        public void AfterLoad(UProject project, UTrack track, UVoicePart part) {
-            foreach (var exp in phonemeExpressions) {
-                if (track.TryGetExpDescriptor(project, exp.abbr, out var descriptor)) {
-                    exp.descriptor = descriptor;
-                }
-            }
-            phonemeExpressions = phonemeExpressions.Where(exp => exp.descriptor != null).ToList();
-        }
-
-        public void BeforeSave(UProject project, UTrack track, UVoicePart part) {
-            phonemeExpressions = phonemeExpressions
-                .OrderBy(exp => exp.index)
-                .ThenBy(exp => exp.abbr)
-                .ToList();
-        }
-
         public List<Tuple<float, bool>> GetExpression(UProject project, UTrack track, string abbr) {
             track.TryGetExpDescriptor(project, abbr, out var descriptor);
             var list = new List<Tuple<float, bool>>();

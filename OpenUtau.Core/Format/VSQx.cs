@@ -214,7 +214,6 @@ namespace OpenUtau.Core.Format {
                 }
             }
 
-            uproject.AfterLoad();
             return uproject;
         }
 

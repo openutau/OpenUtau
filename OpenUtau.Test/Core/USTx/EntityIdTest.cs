@@ -34,18 +34,11 @@ namespace OpenUtau.Test.Core.USTx {
         }
 
         static UProject RoundTrip(UProject project) {
-            project.BeforeSave();
-            string yaml = Yaml.DefaultSerializer.Serialize(project);
-            project.AfterSave();
-            var loaded = Yaml.DefaultDeserializer.Deserialize<UProject>(yaml);
-            loaded.AfterLoad();
-            return loaded;
+            return Ustx.Deserialize(Ustx.Serialize(MutableProjectBridge.FromMutable(project), "test.ustx"), "test.ustx");
         }
 
         static string StripIds(UProject project) {
-            project.BeforeSave();
-            string yaml = Yaml.DefaultSerializer.Serialize(project);
-            project.AfterSave();
+            string yaml = Ustx.Serialize(MutableProjectBridge.FromMutable(project), "test.ustx");
             var lines = yaml.Replace("\r\n", "\n").Split('\n');
             var result = new List<string>();
             string? pendingBullet = null;
@@ -148,13 +141,13 @@ namespace OpenUtau.Test.Core.USTx {
             var p1 = (UVoicePart)project.parts[1];
             p1.notes.First().Id = p0.notes.First().Id;
 
-            var loaded = RoundTrip(project);
+            var loaded = ProjectDocReducers.NormalizeLoaded(MutableProjectBridge.FromMutable(RoundTrip(project)));
 
-            Assert.Equal(project.tracks[0].Id, loaded.tracks[0].Id);
-            Assert.NotEqual(loaded.tracks[0].Id, loaded.tracks[1].Id);
-            Assert.Equal(project.parts[0].Id, loaded.parts[0].Id);
-            Assert.NotEqual(loaded.parts[0].Id, loaded.parts[1].Id);
-            var loadedNotes = loaded.parts.OfType<UVoicePart>().SelectMany(p => p.notes).ToList();
+            Assert.Equal(project.tracks[0].Id, loaded.Tracks[0].Id);
+            Assert.NotEqual(loaded.Tracks[0].Id, loaded.Tracks[1].Id);
+            Assert.Equal(project.parts[0].Id, loaded.Parts[0].Id);
+            Assert.NotEqual(loaded.Parts[0].Id, loaded.Parts[1].Id);
+            var loadedNotes = loaded.Parts.OfType<VoicePartDoc>().SelectMany(p => p.Notes).ToList();
             Assert.Equal(p0.notes.First().Id, loadedNotes[0].Id);
             Assert.Equal(3, loadedNotes.Select(n => n.Id).Distinct().Count());
         }
@@ -168,14 +161,15 @@ namespace OpenUtau.Test.Core.USTx {
             var first = RoundTrip(source);
             var second = RoundTrip(source);
 
-            DocManager.Inst.CommandSink = _ => { };
             Formats.ImportTracks(target, new[] { first, second }, importTempo: false);
 
-            Assert.Equal(originalTrackIds, target.tracks.Take(2).Select(t => t.Id));
-            Assert.Equal(originalPartIds, target.parts.Take(2).Select(p => p.Id));
-            Assert.Equal(6, target.tracks.Select(t => t.Id).Distinct().Count());
-            Assert.Equal(6, target.parts.Select(p => p.Id).Distinct().Count());
-            var noteIds = target.parts.OfType<UVoicePart>().SelectMany(p => p.notes).Select(n => n.Id).ToList();
+            var imported = DocManager.Inst.ProjectDoc;
+            Assert.Equal(originalTrackIds, imported.Tracks.Take(2).Select(t => t.Id));
+            Assert.Equal(originalPartIds, imported.Parts.Take(2).Select(p => p.Id));
+            Assert.Equal(6, imported.Tracks.Select(t => t.Id).Distinct().Count());
+            Assert.Equal(new[] { 0, 1, 2, 3, 4, 5 }, imported.Parts.Select(p => p.TrackNo));
+            Assert.Equal(6, imported.Parts.Select(p => p.Id).Distinct().Count());
+            var noteIds = imported.Parts.OfType<VoicePartDoc>().SelectMany(p => p.Notes).Select(n => n.Id).ToList();
             Assert.Equal(9, noteIds.Distinct().Count());
         }
 
@@ -259,9 +253,7 @@ namespace OpenUtau.Test.Core.USTx {
             string path = Path.Combine(dir, "template.ustx");
             var template = SampleProject();
             template.ustxVersion = Ustx.kUstxVersion;
-            template.BeforeSave();
-            File.WriteAllText(path, Yaml.DefaultSerializer.Serialize(template));
-            template.AfterSave();
+            File.WriteAllText(path, Ustx.Serialize(MutableProjectBridge.FromMutable(template), path));
 
             LoadProjectNotification? received = null;
             DocManager.Inst.CommandSink = cmd => {

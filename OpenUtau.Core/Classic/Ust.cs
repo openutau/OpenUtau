@@ -46,7 +46,6 @@ namespace OpenUtau.Classic {
                 project.tracks.Add(track);
                 project.parts.Add(part);
             }
-            project.AfterLoad();
             if (undefinedFlags.Count > 0) {
                 var flags = string.Join(", ", undefinedFlags.Distinct());
                 var customEx = new MessageCustomizableException("Unable to import undefined flags within the project", $"<translate:errors.failed.importustflags>\n{flags}", new FileLoadException(), false);
@@ -505,7 +504,6 @@ namespace OpenUtau.Classic {
                             if (index <= sequence.Count) {
                                 var newNote = project.CreateNote();
                                 ParseNote(project, newNote, 0, 0, block.lines, out var _);
-                                newNote.AfterLoad(project, project.tracks[part.trackNo], part);
                                 sequence.Insert(index, newNote);
                                 toAdd.Add(newNote);
                                 index++;
@@ -522,7 +520,6 @@ namespace OpenUtau.Classic {
                                 toRemove.Add(sequence[index]);
                                 var newNote = sequence[index].Clone();
                                 ParseNote(project, newNote, 0, 0, block.lines, out var _);
-                                newNote.AfterLoad(project, project.tracks[part.trackNo], part);
                                 sequence[index] = newNote;
                                 toAdd.Add(newNote);
                                 index++;

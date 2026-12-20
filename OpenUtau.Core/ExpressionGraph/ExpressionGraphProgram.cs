@@ -412,7 +412,7 @@ namespace OpenUtau.Core.ExpressionGraph {
         /// A graph made for another renderer is not used.
         /// </summary>
         public static Doc.ExpressionGraphDoc? GetEffectiveGraph(Doc.ProjectDoc doc, Doc.TrackDoc track) {
-            string? renderer = track.RendererSettings.Renderer;
+            string? renderer = Render.Renderers.GetRendererName(track);
             if (doc.ExpressionGraphs.IsDefaultOrEmpty || string.IsNullOrEmpty(renderer)) {
                 return null;
             }

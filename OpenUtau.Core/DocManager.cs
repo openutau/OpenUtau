@@ -390,13 +390,8 @@ namespace OpenUtau.Core {
                 if (wp.FileDurationMs <= 0) {
                     continue;
                 }
-                double fileStartMs = doc.TimeAxis.TickPosToMsPos(wp.Position - wp.Skip);
-                int fileEnd = doc.TimeAxis.MsPosToTickPos(fileStartMs + wp.FileDurationMs);
-                int newDur = fileEnd - wp.Trim - wp.Position;
-                if (newDur <= 0) {
-                    newDur = wp.GetMinDurTick(doc);
-                }
-                if (newDur > 0 && newDur != wp.Duration) {
+                int newDur = wp.GetFileDurationTicks(doc);
+                if (newDur != wp.Duration) {
                     next = Doc.ProjectDocReducers.ResizePart(next, wp.Id, newDur);
                 }
             }

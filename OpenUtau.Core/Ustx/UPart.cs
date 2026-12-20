@@ -34,9 +34,6 @@ namespace OpenUtau.Core.Ustx {
         public abstract int GetMinDurTick(UProject project);
         public abstract int GetMaxPosiTick(UProject project);
 
-        public virtual void BeforeSave(UProject project, UTrack track) { }
-        public virtual void AfterLoad(UProject project, UTrack track) { }
-
         public abstract UPart Clone();
     }
 
@@ -75,32 +72,6 @@ namespace OpenUtau.Core.Ustx {
             return project.timeAxis.BarBeatToTickPos(bar, beat - 1);
         }
 
-        public override void BeforeSave(UProject project, UTrack track) {
-            foreach (var note in notes) {
-                note.BeforeSave(project, track, this);
-            }
-        }
-
-        public override void AfterLoad(UProject project, UTrack track) {
-            foreach (var note in notes) {
-                note.AfterLoad(project, track, this);
-            }
-            Duration = Math.Max(Duration, GetMinDurTick(project));
-            foreach (var curve in curves) {
-                // Curves may belong to track expressions, so resolve through the track.
-                // Keep the existing descriptor when not found, so that undoing an expression
-                // configuration change does not lose curves.
-                if (track.TryGetExpDescriptor(project, curve.abbr, out var descriptor)) {
-                    curve.descriptor = descriptor;
-                }
-            }
-            // Same as UNote.AfterLoad: drop data whose expression no longer exists.
-            foreach (var curve in curves.Where(curve => curve.descriptor == null)) {
-                Log.Warning($"Removed curve \"{curve.abbr}\" with unknown expression from part \"{name}\".");
-            }
-            curves.RemoveAll(curve => curve.descriptor == null);
-        }
-
         public override UPart Clone() {
             return new UVoicePart() {
                 name = name,
@@ -135,24 +106,9 @@ namespace OpenUtau.Core.Ustx {
         [YamlMember(Order = 105)] public int fadeout;
 
         [YamlIgnore]
-        public override string DisplayName => Missing ? $"[Missing] {name}" : name;
+        public override string DisplayName => name;
         [YamlIgnore]
-        public override int Duration {
-            get => duration;
-            set { }
-        }
-        [YamlIgnore] bool Missing { get; set; }
-        [YamlIgnore] public float[] Samples { get; private set; }
-        [YamlIgnore] public Task<Format.WavePeaks> Peaks { get; set; }
-
-        [YamlIgnore] public int channels;
-        [YamlIgnore] public int sampleRate;
-
-        private int duration;
-
-        public double GetSkipMs(UProject project) {
-            return project.timeAxis.MsBetweenTickPos(position - skip, position);
-        }
+        public override int Duration { get; set; }
 
         public override int GetMinDurTick(UProject project) {
             return project.resolution;
@@ -163,80 +119,20 @@ namespace OpenUtau.Core.Ustx {
         }
 
         public override UPart Clone() {
-            var part = new UWavePart() {
+            return new UWavePart() {
                 _filePath = _filePath,
+                name = name,
+                comment = comment,
+                trackNo = trackNo,
+                position = position,
                 relativePath = relativePath,
+                fileDurationMs = fileDurationMs,
                 skip = skip,
                 trim = trim,
+                fadein = fadein,
+                fadeout = fadeout,
+                Duration = Duration,
             };
-            part.Load(DocManager.Inst.ProjectDoc);
-            return part;
         }
-
-        private readonly object loadLockObj = new object();
-        public void Load(UProject project) {
-            Load(project.timeAxis, project.resolution);
-        }
-
-        public void Load(Doc.ProjectDoc doc) {
-            Load(doc.TimeAxis.CloneTimeAxis(), doc.Resolution);
-        }
-
-        private void Load(TimeAxis timeAxis, int resolution) {
-            try {
-                using (var waveStream = Format.Wave.OpenFile(FilePath)) {
-                    fileDurationMs = waveStream.TotalTime.TotalMilliseconds;
-                    channels = waveStream.WaveFormat.Channels;
-                }
-            } catch (Exception e) {
-                Log.Error(e, $"Failed to load wave part {FilePath}");
-                Missing = true;
-                if (fileDurationMs == 0) {
-                    fileDurationMs = 10000;
-                }
-            }
-            UpdateDuration(timeAxis, resolution);
-            lock (loadLockObj) {
-                if (Samples != null || Missing) {
-                    Peaks = Task.FromResult<Format.WavePeaks>(null);
-                    return;
-                }
-            }
-            var key = new WorkGraph.WavePartKey(FilePath ?? string.Empty, skip, trim, fadein, fadeout, fileDurationMs);
-            Peaks = Execution.AppSession.Current.Lanes.Io.RunAsync(() => {
-                var (data, samples) = WorkGraph.WaveLoadWorkUnit.Load(Id, FilePath, key);
-                if (!data.Missing && samples != null) {
-                    lock (loadLockObj) {
-                        sampleRate = data.SampleRate;
-                        Samples = samples;
-                    }
-                }
-                Execution.AppSession.Current.WorkGraph.PublishWaveData(data);
-                return data.Peaks;
-            }).AsTask();
-        }
-
-        private void UpdateDuration(TimeAxis timeAxis, int resolution) {
-            double fileStartMs = timeAxis.TickPosToMsPos(position - skip);
-            int fileEnd = timeAxis.MsPosToTickPos(fileStartMs + fileDurationMs);
-            int ticks = fileEnd - trim - position;
-            duration = ticks > 0 ? ticks : resolution;
-        }
-
-        public override void BeforeSave(UProject project, UTrack track) {
-            relativePath = Path.GetRelativePath(Path.GetDirectoryName(project.FilePath), FilePath);
-        }
-
-        public override void AfterLoad(UProject project, UTrack track) {
-            try {
-                FilePath = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(project.FilePath), relativePath ?? ""));
-            } catch {
-                if (string.IsNullOrWhiteSpace(FilePath)) {
-                    throw;
-                }
-            }
-            Load(project);
-        }
-
     }
 }

@@ -1891,26 +1891,7 @@ namespace OpenUtau.App.Views {
             if (file == null) {
                 return;
             }
-            UWavePart newPart = new UWavePart() {
-                FilePath = file,
-                trackNo = part.TrackNo,
-                position = part.Position
-            };
-            newPart.Load(DocManager.Inst.ProjectDoc);
-            var wavePartDoc = new Core.Doc.WavePartDoc(
-                Id: newPart.Id,
-                Name: newPart.name,
-                Comment: newPart.comment ?? string.Empty,
-                TrackNo: newPart.trackNo,
-                Position: newPart.position,
-                Duration: newPart.Duration,
-                FilePath: newPart.FilePath,
-                RelativePath: newPart.relativePath,
-                FileDurationMs: newPart.fileDurationMs,
-                Skip: newPart.skip,
-                Trim: newPart.trim,
-                FadeIn: newPart.fadein,
-                FadeOut: newPart.fadeout);
+            var wavePartDoc = Core.Doc.WavePartDoc.FromFile(DocManager.Inst.ProjectDoc, file, part.TrackNo, part.Position);
             DocManager.Inst.StartUndoGroup("command.import.audio");
             DocManager.Inst.ExecuteCmd(new ReplacePartCommand(part.Id, wavePartDoc));
             DocManager.Inst.EndUndoGroup();

@@ -115,42 +115,5 @@ namespace OpenUtau.Core.Ustx {
             VoiceColorExp = null;
             VoiceColor2Exp = null;
         }
-
-        public void BeforeSave() {
-            singer = Singer?.Id;
-            phonemizer = Phonemizer?.Id ?? phonemizer;
-            if (Singer != null && Singer.Found && VoiceColorExp != null && VoiceColorExp.options.Length > 0) {
-                VoiceColorNames = VoiceColorExp.options.ToArray();
-            } else {
-                VoiceColorNames = new string[] { "" };
-            }
-        }
-
-        public void AfterLoad(UProject project) {
-            // Only the name is kept: the work graph makes the track's phonemizer on its own lane.
-            // A phonemizer that isn't installed falls back to the default, as it always has.
-            if (Phonemizer == null) {
-                phonemizer = PhonemizerFactory.Get(phonemizer)?.Id
-                    ?? PhonemizerFactory.Get(typeof(DefaultPhonemizer)).Id;
-            }
-            if (Singer == null && !string.IsNullOrEmpty(singer)) {
-                Singer = SingerManager.Inst.GetSinger(singer);
-                if (Singer == null) {
-                    Singer = USinger.CreateMissing(singer);
-                }
-            }
-            if (RendererSettings == null) {
-                RendererSettings = new URenderSettings();
-            }
-            if (Singer != null && Singer.Found) {
-                if (string.IsNullOrEmpty(RendererSettings.renderer)) {
-                    RendererSettings.renderer = Renderers.GetDefaultRenderer(Singer.SingerType);
-                }
-            }
-            TrackNo = project.tracks.IndexOf(this);
-            if (!Solo && Mute) {
-                Muted = true;
-            }
-        }
     }
 }

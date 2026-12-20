@@ -452,6 +452,7 @@ namespace OpenUtau.Core.Doc {
                 comment = wp.Comment,
                 trackNo = wp.TrackNo,
                 position = wp.Position,
+                Duration = wp.Duration,
                 relativePath = wp.RelativePath,
                 fileDurationMs = wp.FileDurationMs,
                 skip = wp.Skip,

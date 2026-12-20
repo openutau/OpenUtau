@@ -78,7 +78,6 @@ namespace OpenUtau.Core.Format {
                 if(part.name != "New Part"){
                     track.TrackName = part.name;
                 }
-                part.AfterLoad(project, track);
                 project.tracks.Add(track);
                 project.parts.Add(part);
             }

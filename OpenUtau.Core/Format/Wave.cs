@@ -8,6 +8,7 @@ using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 using NLayer.NAudioSupport;
 using NWaves.Signals;
+using Serilog;
 
 namespace OpenUtau.Core.Format {
     public readonly record struct DecodedAudio(float[] Samples, int Channels, int SampleRate);
@@ -59,6 +60,20 @@ namespace OpenUtau.Core.Format {
 #endif
             }
             throw new Exception("Unsupported audio file format.");
+        }
+
+        /// <summary>
+        /// The length of an audio file, read without decoding it. A file that can't be opened has the
+        /// length given for it, or 10 seconds when that is unknown, so its part keeps its place.
+        /// </summary>
+        public static double GetDurationMs(string filePath, double missingMs = 0) {
+            try {
+                using var stream = OpenFile(filePath);
+                return stream.TotalTime.TotalMilliseconds;
+            } catch (Exception e) {
+                Log.Error(e, $"Failed to open audio file {filePath}");
+                return missingMs > 0 ? missingMs : 10000;
+            }
         }
 
         public static DecodedAudio LoadStereoSamples(string filePath) {

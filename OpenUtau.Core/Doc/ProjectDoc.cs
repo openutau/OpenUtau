@@ -506,6 +506,32 @@ namespace OpenUtau.Core.Doc {
         public override int GetMinDurTick(ProjectDoc doc) => doc.Resolution;
         public double GetSkipMs(ProjectDoc doc) => doc.TimeAxis.MsBetweenTickPos(Position - Skip, Position);
         public override int GetMaxPosiTick(ProjectDoc doc) => End - doc.Resolution;
+
+        /// <summary>The ticks the part takes at its position, for the length of its file less the trim.</summary>
+        public int GetFileDurationTicks(ProjectDoc doc) {
+            double fileStartMs = doc.TimeAxis.TickPosToMsPos(Position - Skip);
+            int ticks = doc.TimeAxis.MsPosToTickPos(fileStartMs + FileDurationMs) - Trim - Position;
+            return ticks > 0 ? ticks : GetMinDurTick(doc);
+        }
+
+        /// <summary>A new part that plays the whole of an audio file.</summary>
+        public static WavePartDoc FromFile(ProjectDoc doc, string filePath, int trackNo, int position = 0) {
+            var part = new WavePartDoc(
+                Id: Guid.NewGuid(),
+                Name: System.IO.Path.GetFileName(filePath),
+                Comment: string.Empty,
+                TrackNo: trackNo,
+                Position: position,
+                Duration: 0,
+                FilePath: filePath,
+                RelativePath: string.Empty,
+                FileDurationMs: Format.Wave.GetDurationMs(filePath),
+                Skip: 0,
+                Trim: 0,
+                FadeIn: 0,
+                FadeOut: 0);
+            return part with { Duration = part.GetFileDurationTicks(doc) };
+        }
     }
 
     // --- Notes, Expressions & Curves ---

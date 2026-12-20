@@ -22,14 +22,11 @@ namespace OpenUtau.Core.Format {
 
         [Fact]
         public void AudioTrackLoads() {
-            // A wave part with no peaks crashes the part control that binds to them,
-            // and one with no duration renders as zero length.
             var part = LoadWavePart("instrumental.svp");
 
-            Assert.NotNull(part.Peaks);
-            Assert.DoesNotContain("[Missing]", part.DisplayName);
-            Assert.True(part.fileDurationMs > 0);
-            Assert.True(part.Duration > 0);
+            Assert.True(File.Exists(part.FilePath));
+            // Measured from the file.
+            Assert.Equal(Wave.GetDurationMs(part.FilePath), part.fileDurationMs);
         }
 
         [Fact]
@@ -38,10 +35,8 @@ namespace OpenUtau.Core.Format {
             // its place and its length instead of being dropped on import.
             var part = LoadWavePart("missing-audio.svp");
 
-            Assert.NotNull(part.Peaks);
-            Assert.Contains("[Missing]", part.DisplayName);
+            Assert.False(File.Exists(part.FilePath));
             Assert.Equal(50, part.fileDurationMs, 3);
-            Assert.True(part.Duration > 0);
         }
 
         [Fact]

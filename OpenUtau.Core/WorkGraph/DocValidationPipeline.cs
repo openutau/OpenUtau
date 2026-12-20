@@ -66,10 +66,13 @@ namespace OpenUtau.Core.WorkGraph {
 
             Guid? targetPartId = options.TargetPartId;
             for (int i = 0; i < doc.Parts.Length; i++) {
-                if (doc.Parts[i] is not VoicePartDoc voicePart) {
+                if (targetPartId != null && doc.Parts[i].Id != targetPartId.Value) {
                     continue;
                 }
-                if (targetPartId != null && voicePart.Id != targetPartId.Value) {
+                if (doc.Parts[i] is WavePartDoc wavePart) {
+                    workGraph.EnsureWaveLoaded(wavePart);
+                }
+                if (doc.Parts[i] is not VoicePartDoc voicePart) {
                     continue;
                 }
                 var track = doc.GetTrackByNo(voicePart.TrackNo);

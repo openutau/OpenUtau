@@ -103,7 +103,6 @@ namespace OpenUtau.Core.Format {
                     part.notes.Add(note);
                 }
                 part.Duration = Math.Max(1, part.notes.Max(n => n.End));
-                part.AfterLoad(project, track);
                 project.parts.Add(part);
             }
 

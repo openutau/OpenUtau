@@ -210,12 +210,27 @@ namespace OpenUtau.Core.Format {
         }
 
         public static UProject Load(string filePath) {
-            string text = File.ReadAllText(filePath, Encoding.UTF8);
-            UProject project = Yaml.DefaultDeserializer.Deserialize<UProject>(text);
+            return Deserialize(File.ReadAllText(filePath, Encoding.UTF8), filePath);
+        }
+
+        /// <summary>
+        /// Reads <c>.ustx</c> YAML, upgrading it from older versions. Wave paths are relative to
+        /// <paramref name="filePath"/>'s folder.
+        /// </summary>
+        public static UProject Deserialize(string yaml, string filePath) {
+            UProject project = Yaml.DefaultDeserializer.Deserialize<UProject>(yaml);
             AddDefaultExpressions(project);
             project.FilePath = filePath;
             project.Saved = true;
-            project.AfterLoad();
+            project.parts.AddRange(project.voiceParts ?? new List<UVoicePart>());
+            project.voiceParts = null;
+            foreach (var wave in project.waveParts ?? new List<UWavePart>()) {
+                wave.FilePath = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(filePath) ?? string.Empty, wave.relativePath ?? string.Empty));
+                wave.fileDurationMs = Wave.GetDurationMs(wave.FilePath, wave.fileDurationMs);
+                project.parts.Add(wave);
+            }
+            project.waveParts = null;
+            ExpressionGraph.ExpressionGraphProgram.LogProblems(project);
             if (project.ustxVersion > kUstxVersion) {
                 throw new MessageCustomizableException($"Project file is newer than software: {filePath}", $"<translate:errors.failed.opennewerproject>:\n{filePath}", new FileFormatException("Project file is newer than software."));
             }

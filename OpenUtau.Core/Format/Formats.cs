@@ -180,8 +180,6 @@ namespace OpenUtau.Core.Format {
             if (loadedProjects == null || loadedProjects.Length < 1) {
                 return;
             }
-            int initialTracks = project.tracks.Count;
-            int initialParts = project.parts.Count;
             foreach (UProject loaded in loadedProjects) {
                 int trackCount = project.tracks.Count;
                 foreach (var (abbr, descriptor) in loaded.expressions) {
@@ -204,14 +202,6 @@ namespace OpenUtau.Core.Format {
                 project.timeSignatures.AddRange(loaded.timeSignatures);
                 project.tempos.Clear();
                 project.tempos.AddRange(loaded.tempos);
-            }
-            project.EnsureUniqueIds();
-            for (int i = initialTracks; i < project.tracks.Count; i++) {
-                project.tracks[i].AfterLoad(project);
-            }
-            for (int i = initialParts; i < project.parts.Count; i++) {
-                var part = project.parts[i];
-                part.AfterLoad(project, project.tracks[part.trackNo]);
             }
             DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
         }

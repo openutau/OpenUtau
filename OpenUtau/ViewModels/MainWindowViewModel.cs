@@ -321,27 +321,9 @@ namespace OpenUtau.App.ViewModels {
                 return;
             }
             var doc = DocManager.Inst.ProjectDoc;
-            UWavePart part = new UWavePart() {
-                FilePath = file,
-            };
-            part.Load(doc);
             int trackNo = doc.Tracks.Length;
-            part.trackNo = trackNo;
             var newTrack = Core.Doc.TrackDoc.CreateDefault(doc, trackNo);
-            var wavePartDoc = new Core.Doc.WavePartDoc(
-                Id: part.Id,
-                Name: part.name,
-                Comment: part.comment ?? string.Empty,
-                TrackNo: trackNo,
-                Position: part.position,
-                Duration: part.Duration,
-                FilePath: part.FilePath,
-                RelativePath: part.relativePath,
-                FileDurationMs: part.fileDurationMs,
-                Skip: part.skip,
-                Trim: part.trim,
-                FadeIn: part.fadein,
-                FadeOut: part.fadeout);
+            var wavePartDoc = Core.Doc.WavePartDoc.FromFile(doc, file, trackNo);
             DocManager.Inst.StartUndoGroup("command.import.audio");
             DocManager.Inst.ExecuteCmd(new AddTrackCommand(newTrack, trackNo));
             DocManager.Inst.ExecuteCmd(new AddPartCommand(wavePartDoc));
