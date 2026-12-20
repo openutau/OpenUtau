@@ -374,6 +374,44 @@ namespace OpenUtau.Core.Doc {
         }
 
         /// <summary>
+        /// Adds the tracks and parts of other projects after the project's own, along with the expressions
+        /// they bring. An expression the project already defines keeps the project's definition.
+        /// </summary>
+        /// <param name="importTempo">Take the first other project's tempos and time signatures.</param>
+        public static ProjectDoc ImportTracks(ProjectDoc doc, IReadOnlyList<ProjectDoc> others, bool importTempo) {
+            ArgumentNullException.ThrowIfNull(doc);
+            ArgumentNullException.ThrowIfNull(others);
+            var expressions = doc.Expressions.ToBuilder();
+            var known = doc.Expressions.Select(kv => kv.Key).ToHashSet();
+            var tracks = doc.Tracks.ToBuilder();
+            var parts = doc.Parts.ToBuilder();
+            foreach (var other in others) {
+                expressions.AddRange(other.Expressions.Where(kv => known.Add(kv.Key)));
+                int trackNo = tracks.Count;
+                parts.AddRange(other.Parts.Select(p => p with { TrackNo = p.TrackNo + trackNo }));
+                tracks.AddRange(other.Tracks.Select((t, i) => t with { TrackNo = trackNo + i }));
+            }
+            return doc with {
+                Expressions = expressions.ToImmutable(),
+                Tracks = tracks.ToImmutable(),
+                Parts = parts.ToImmutable(),
+                TimeAxis = importTempo && others.Count > 0 ? others[0].TimeAxis : doc.TimeAxis,
+            };
+        }
+
+        /// <summary>Gives the project and everything in it new ids, as for a new project from a template.</summary>
+        public static ProjectDoc RegenerateIds(ProjectDoc doc) {
+            ArgumentNullException.ThrowIfNull(doc);
+            return doc with {
+                Id = Guid.NewGuid(),
+                Tracks = doc.Tracks.Select(t => t with { Id = Guid.NewGuid() }).ToImmutableArray(),
+                Parts = doc.Parts.Select(p => p is VoicePartDoc vp
+                    ? vp with { Id = Guid.NewGuid(), Notes = vp.Notes.Select(n => n with { Id = Guid.NewGuid() }).ToImmutableArray() }
+                    : p with { Id = Guid.NewGuid() }).ToImmutableArray(),
+            };
+        }
+
+        /// <summary>
         /// Gives the project, tracks, parts and notes non-empty ids that are unique within the
         /// project. The first holder of a duplicate id keeps it.
         /// </summary>

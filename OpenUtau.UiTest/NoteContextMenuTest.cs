@@ -20,7 +20,7 @@ namespace OpenUtau.UiTest {
         static void WithPianoRoll(Action<Window, PianoRollViewModel, Control, VoicePartDoc> test) => HeadlessUi.Run(() => {
             MainWindowTest.InitCore();
             var document = DocManager.Inst;
-            document.ExecuteCmd(new LoadProjectNotification(Core.Format.Ustx.Create()));
+            document.ExecuteCmd(new LoadProjectNotification(OpenUtau.Core.Doc.MutableProjectBridge.FromMutable(Core.Format.Ustx.Create())));
             var model = new PianoRollViewModel { PlaybackViewModel = new PlaybackViewModel() };
             var pianoRoll = new PianoRoll(model);
             var window = new Window { Width = 1280, Height = 800, Content = pianoRoll };
@@ -56,7 +56,7 @@ namespace OpenUtau.UiTest {
             } finally {
                 window.Close();
                 // Leave no unsaved edits behind for later tests, which share DocManager.
-                document.ExecuteCmd(new LoadProjectNotification(Core.Format.Ustx.Create()));
+                document.ExecuteCmd(new LoadProjectNotification(OpenUtau.Core.Doc.MutableProjectBridge.FromMutable(Core.Format.Ustx.Create())));
             }
         });
 

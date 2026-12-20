@@ -469,10 +469,10 @@ namespace OpenUtau.App.Views {
                 }
                 // Imports tempo for new projects, otherwise asks the user.
                 bool importTempo = DocManager.Inst.ProjectDoc.Parts.Length == 0;
-                if (!importTempo && loadedProjects[0].tempos.Count > 0) {
+                if (!importTempo) {
                     var tempoString = string.Join("\n",
-                        loadedProjects[0].tempos
-                            .Select(tempo => $"position: {tempo.position}, tempo: {tempo.bpm}")
+                        loadedProjects[0].TimeAxis.Tempos
+                            .Select(tempo => $"position: {tempo.Position}, tempo: {tempo.Bpm}")
                         );
                     // Ask the user
                     var result = await MessageBox.Show(
@@ -1241,10 +1241,10 @@ namespace OpenUtau.App.Views {
                             var loadedProjects = Formats.ReadProjects(projectFiles);
                             // Imports tempo for new projects, otherwise asks the user.
                             bool importTempo = DocManager.Inst.ProjectDoc.Parts.Length == 0;
-                            if (!importTempo && loadedProjects[0].tempos.Count > 0) {
+                            if (!importTempo) {
                                 var tempoString = string.Join("\n",
-                                    loadedProjects[0].tempos
-                                        .Select(tempo => $"position: {tempo.position}, tempo: {tempo.bpm}")
+                                    loadedProjects[0].TimeAxis.Tempos
+                                        .Select(tempo => $"position: {tempo.Position}, tempo: {tempo.Bpm}")
                                     );
                                 // Ask the user
                                 var result = await MessageBox.Show(

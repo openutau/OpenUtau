@@ -28,7 +28,7 @@ namespace OpenUtau.Core {
 
     public class DocManager : SingletonBase<DocManager> {
         DocManager() {
-            InstallMutableProject(new UProject());
+            InstallProject(Doc.MutableProjectBridge.FromMutable(new UProject()));
         }
 
 
@@ -49,9 +49,9 @@ namespace OpenUtau.Core {
         /// </summary>
         public Action<Action>? RequestFrame { get; set; }
 
-        private void InstallMutableProject(UProject project) {
+        private void InstallProject(Doc.ProjectDoc project) {
             var session = Execution.AppSession.Current;
-            var doc = Doc.ProjectDocReducers.NormalizeLoaded(Doc.MutableProjectBridge.FromMutable(project));
+            var doc = Doc.ProjectDocReducers.NormalizeLoaded(project);
             session.DocStore.Publish(Doc.ProjectDocReducers.RecomputeMuted(doc));
             RefreshSingerSnapshots();
         }
@@ -101,7 +101,7 @@ namespace OpenUtau.Core {
         /// </summary>
         internal UProject TakeProjectForTest(UProject project) {
             var previous = ExportMutableProject();
-            InstallMutableProject(project);
+            InstallProject(Doc.MutableProjectBridge.FromMutable(project));
             return previous;
         }
         public Plugin[] Plugins { get; private set; }
@@ -443,7 +443,7 @@ namespace OpenUtau.Core {
                     if (autoSaveCoalescer.IsValueCreated) {
                         autoSaveCoalescer.Value.CancelAll();
                     }
-                    InstallMutableProject(notification.project);
+                    InstallProject(notification.Project);
                     playPosTick = 0;
                     rangeStartTick = 0;
                     rangeEndTick = 0;

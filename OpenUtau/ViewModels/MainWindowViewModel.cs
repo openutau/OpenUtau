@@ -239,7 +239,8 @@ namespace OpenUtau.App.ViewModels {
                     DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
                 }
             }
-            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(Core.Format.Ustx.Create()));
+            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(
+                Core.Doc.MutableProjectBridge.FromMutable(Core.Format.Ustx.Create())));
             DocManager.Inst.Recovered = false;
         }
 
@@ -302,18 +303,8 @@ namespace OpenUtau.App.ViewModels {
             return saved;
         }
 
-        public void ImportTracks(UProject[] loadedProjects, bool importTempo){
-            if (loadedProjects == null || loadedProjects.Length < 1) {
-                return;
-            }
-            Core.Format.Formats.ImportTracks(DocManager.Inst.ExportMutableProject(), loadedProjects, importTempo);
-        }
-
-        public void ImportTracks(string[] files, bool importTempo) {
-            if (files == null) {
-                return;
-            }
-            Core.Format.Formats.ImportTracks(DocManager.Inst.ExportMutableProject(), files, importTempo);
+        public void ImportTracks(Core.Doc.ProjectDoc[] loadedProjects, bool importTempo) {
+            Core.Format.Formats.ImportTracks(loadedProjects, importTempo);
         }
 
         public void ImportAudio(string file) {
@@ -503,7 +494,7 @@ namespace OpenUtau.App.ViewModels {
             } else if (cmd is WarningNotification || cmd is ClearWarningsNotification) {
                 RefreshWarnings();
             } else if (cmd is LoadProjectNotification loadProject) {
-                Preferences.AddRecentFileIfEnabled(loadProject.project.FilePath);
+                Preferences.AddRecentFileIfEnabled(loadProject.Project.FilePath);
             } else if (cmd is SaveProjectNotification saveProject) {
                 Preferences.AddRecentFileIfEnabled(saveProject.Path);
             } else if (cmd is PackagesChangedNotification) {

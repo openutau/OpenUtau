@@ -106,6 +106,33 @@ namespace OpenUtau.Core.Doc.Tests {
             Assert.IsNotType<OpenUtau.Classic.ClassicRenderer>(Renderers.ResolveRenderer(track));
         }
 
+        [Fact]
+        public void ImportedTracksBringTheirExpressionsAndKeepTheirPhonemizers() {
+            ProjectDoc Sample(string phonemizer, string expression, double bpm) {
+                var (project, part) = NewProject();
+                project.tempos = new() { new UTempo(0, bpm) };
+                project.tracks[0].phonemizer = phonemizer;
+                project.RegisterExpression(new UExpressionDescriptor(expression, expression, 0, 100, 0) { type = UExpressionType.Curve });
+                part.curves.Add(Curve(expression));
+                return MutableProjectBridge.FromMutable(project);
+            }
+            var open = Sample("a", "one", 100);
+            var other = Sample("b", "two", 150);
+
+            var merged = ProjectDocReducers.ImportTracks(open, new[] { other, other }, importTempo: false);
+
+            Assert.Equal(new[] { "dyn", "vel", "one", "two" }, merged.Expressions.Select(kv => kv.Key));
+            Assert.Equal(new[] { "a", "b", "b" }, merged.Tracks.Select(t => t.PhonemizerName));
+            Assert.Equal(new[] { 0, 1, 2 }, merged.Tracks.Select(t => t.TrackNo));
+            Assert.Equal(new[] { 0, 1, 2 }, merged.Parts.Select(p => p.TrackNo));
+            Assert.Equal(100, merged.TimeAxis.Tempos[0].Bpm);
+            Assert.Equal(150, ProjectDocReducers.ImportTracks(open, new[] { other }, importTempo: true).TimeAxis.Tempos[0].Bpm);
+            // Imported expressions count as known, and the same project twice still gets unique ids.
+            var loaded = ProjectDocReducers.NormalizeLoaded(merged);
+            Assert.Equal(new[] { "one", "two", "two" }, loaded.Parts.Cast<VoicePartDoc>().Select(p => Assert.Single(p.Curves).Abbr));
+            Assert.Equal(3, loaded.Parts.Select(p => p.Id).Distinct().Count());
+        }
+
         static async Task<WorkGraph.WavePartData> WaitForWave(Guid partId) {
             var session = AppSession.Current;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
@@ -156,7 +183,7 @@ namespace OpenUtau.Core.Doc.Tests {
                 DocManager.Inst.Undo();
                 Assert.False((await WaitForWave(parts[0].Id)).Missing);
             } finally {
-                DocManager.Inst.ExecuteCmd(new LoadProjectNotification(Format.Ustx.Create()));
+                DocManager.Inst.ExecuteCmd(new LoadProjectNotification(MutableProjectBridge.FromMutable(Format.Ustx.Create())));
                 Directory.Delete(dir, true);
             }
         }

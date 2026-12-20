@@ -171,24 +171,5 @@ namespace OpenUtau.Core.Ustx {
                 : new Dictionary<string, string>(defaultExpressionGraphs);
             return project;
         }
-
-        /// <summary>
-        /// Assigns fresh UUIDs to the project and all of its tracks, parts, and notes.
-        /// Used when starting a new project from a template.
-        /// </summary>
-        public void RegenerateIds() {
-            id = Guid.NewGuid();
-            foreach (var track in tracks) {
-                track.Id = Guid.NewGuid();
-            }
-            foreach (var part in parts) {
-                part.Id = Guid.NewGuid();
-                if (part is UVoicePart voicePart) {
-                    foreach (var note in voicePart.notes) {
-                        note.Id = Guid.NewGuid();
-                    }
-                }
-            }
-        }
     }
 }
