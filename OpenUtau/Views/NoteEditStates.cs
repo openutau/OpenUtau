@@ -1066,7 +1066,7 @@ namespace OpenUtau.App.Views {
         }
         private void UpdateCurveExp(IPointer pointer, Point point, bool masked = false) {
             var notesVm = vm.NotesViewModel;
-            if (descriptor == null || notesVm.Part == null) {
+            if (descriptor == null || notesVm.CurrentPartDoc is not { } openPart) {
                 return;
             }
             // Masked curves keep fractional values; curves round to integers.
@@ -1094,7 +1094,7 @@ namespace OpenUtau.App.Views {
                 startValue = y;
             }
             if (masked) {
-                DocManager.Inst.ExecuteCmd(new SetMaskedCurveCommand(notesVm.Part, notesVm.PrimaryKey, lastX, (float)lastY, x, (float)y, withinPart: true));
+                DocManager.Inst.ExecuteCmd(new SetMaskedCurveCommand(openPart, notesVm.PrimaryKey, lastX, (float)lastY, x, (float)y, withinPart: true));
             } else if (strokeBuffer != null) {
                 strokeBuffer.AddSegment(x, y, lastX, lastY);
             } else if (notesVm.PartId is Guid partId) {
@@ -1141,9 +1141,9 @@ namespace OpenUtau.App.Views {
             if (descriptor.Type == UExpressionType.MaskedCurve) {
                 // Erasing removes the values: a masked curve has no default to reset to.
                 var notesVm = vm.NotesViewModel;
-                if (notesVm.Part != null) {
+                if (notesVm.PartId is Guid clearPartId) {
                     DocManager.Inst.ExecuteCmd(new ClearMaskedCurveCommand(
-                        notesVm.Part, notesVm.PrimaryKey, notesVm.PointToTick(lastPoint), notesVm.PointToTick(point)));
+                        clearPartId, notesVm.PrimaryKey, notesVm.PointToTick(lastPoint), notesVm.PointToTick(point)));
                 }
                 lastPoint = point;
                 return;
@@ -2043,9 +2043,9 @@ namespace OpenUtau.App.Views {
         public override void Update(IPointer pointer, Point point) {
             if (drawsOverride) {
                 // The pitch itself, in cents, wherever it's drawn.
-                if (vm.NotesViewModel.Part != null) {
+                if (vm.NotesViewModel.CurrentPartDoc is { } openPart) {
                     DocManager.Inst.ExecuteCmd(new SetMaskedCurveCommand(
-                        vm.NotesViewModel.Part,
+                        openPart,
                         Core.Format.Ustx.PITO,
                         vm.NotesViewModel.PointToTick(lastPoint),
                         (float)(vm.NotesViewModel.PointToToneDouble(lastPoint) * 100),
@@ -2133,7 +2133,7 @@ namespace OpenUtau.App.Views {
 
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
-            if (notesVm.Part == null) {
+            if (notesVm.PartId == null) {
                 prevPoint = point;
                 return;
             }
@@ -2190,6 +2190,12 @@ namespace OpenUtau.App.Views {
         public void Apply() {
             ApplyCurve();
             curveApplied = true;
+        }
+
+        /// <summary>Called by PianoRoll to apply the curve as it is and end the edit, as when another tool is picked.</summary>
+        public void Finish() {
+            Apply();
+            Cancel(null);
         }
 
         /// <summary>Called by PianoRoll to hide the preview after finalization.</summary>
@@ -2259,7 +2265,7 @@ namespace OpenUtau.App.Views {
 
         private void UpdatePreview(Point start, Point end) {
             var notesVm = vm.NotesViewModel;
-            if (notesVm.Part == null) return;
+            if (notesVm.PartId == null) return;
 
             var pts = new Points();
             foreach (var (tick, tone) in ComputeSamples(start, end, 1)) {
@@ -2270,7 +2276,7 @@ namespace OpenUtau.App.Views {
 
         private void ApplyCurve() {
             var notesVm = vm.NotesViewModel;
-            if (notesVm.Part == null) return;
+            if (notesVm.CurrentPartDoc is not { } openPart) return;
 
             int startTick = notesVm.PointToTick(firstPoint);
             int endTick = notesVm.PointToTick(endPoint);
@@ -2292,7 +2298,7 @@ namespace OpenUtau.App.Views {
                     .Select(s => (s.tick, (float)(s.tone * 100)))
                     .ToList();
                 if (values.Count > 0) {
-                    DocManager.Inst.ExecuteCmd(new SetMaskedCurveValuesCommand(notesVm.Part, Core.Format.Ustx.PITO, values, withinPart: true));
+                    DocManager.Inst.ExecuteCmd(new SetMaskedCurveValuesCommand(openPart, Core.Format.Ustx.PITO, values, withinPart: true));
                 }
                 return;
             }
@@ -2425,7 +2431,7 @@ namespace OpenUtau.App.Views {
         }
 
         private void ApplySinglePoint(NotesViewModel notesVm, Point point, Point lastPoint) {
-            var part = notesVm.Part;
+            var part = notesVm.CurrentPartDoc;
             if (part == null) return;
             if (drawsOverride) {
                 float cents = (float)(notesVm.PointToToneDouble(point) * 100);
@@ -2547,9 +2553,9 @@ namespace OpenUtau.App.Views {
         }
         /// <summary>Averages the pitch override's values under the brush with their neighbours that have values.</summary>
         private void SmoothenOverride(Point point) {
-            var part = vm.NotesViewModel.Part!;
-            var curve = part.maskedCurves.FirstOrDefault(c => c.abbr == Core.Format.Ustx.PITO);
-            if (curve == null) return;
+            var part = vm.NotesViewModel.CurrentPartDoc;
+            var curve = part?.FindMaskedCurve(Core.Format.Ustx.PITO);
+            if (part == null || curve == null) return;
             int center = (int)Math.Round(vm.NotesViewModel.PointToTick(point) / 5.0) * 5;
             var values = new List<(int x, float y)>();
             for (int tick = center - brushRadius * 5; tick <= center + brushRadius * 5; tick += 5) {
@@ -2632,13 +2638,11 @@ namespace OpenUtau.App.Views {
             }
             if (drawsOverride) {
                 // The override has no value where it's erased: the graph's fallback shows through.
-                if (vm.NotesViewModel.Part != null) {
-                    DocManager.Inst.ExecuteCmd(new ClearMaskedCurveCommand(
-                        vm.NotesViewModel.Part,
-                        Core.Format.Ustx.PITO,
-                        vm.NotesViewModel.PointToTick(lastPoint),
-                        vm.NotesViewModel.PointToTick(point)));
-                }
+                DocManager.Inst.ExecuteCmd(new ClearMaskedCurveCommand(
+                    partId,
+                    Core.Format.Ustx.PITO,
+                    vm.NotesViewModel.PointToTick(lastPoint),
+                    vm.NotesViewModel.PointToTick(point)));
                 lastPoint = point;
                 return;
             }

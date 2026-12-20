@@ -5,6 +5,7 @@ using System.Linq;
 using OpenUtau.Classic;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
+using Serilog;
 
 namespace OpenUtau.Core.Render {
     public readonly record struct RendererOption(string Id, string Name);
@@ -119,8 +120,26 @@ namespace OpenUtau.Core.Render {
         static readonly ConcurrentDictionary<string, IRenderer> rendererCache =
             new ConcurrentDictionary<string, IRenderer>();
 
-        public static IRenderer GetOrCreate(string renderer) {
-            return rendererCache.GetOrAdd(renderer ?? string.Empty, CreateRenderer);
+        public static IRenderer? GetOrCreate(string renderer) {
+            if (renderer != null && rendererCache.TryGetValue(renderer, out var cached)) {
+                return cached;
+            }
+            // Never cache a null: a renderer that isn't installed yet must be
+            // retryable once it is.
+            var created = CreateRenderer(renderer);
+            return created == null ? null : rendererCache.GetOrAdd(renderer, created);
+        }
+
+        /// <summary>
+        /// The id of the renderer the track is set to, or its singer's default when it has none set.
+        /// Null when it has neither.
+        /// </summary>
+        public static string GetRendererName(Doc.TrackDoc track) {
+            if (!string.IsNullOrEmpty(track.RendererSettings.Renderer)) {
+                return track.RendererSettings.Renderer;
+            }
+            var singer = !string.IsNullOrEmpty(track.SingerId) ? SingerManager.Inst.GetSinger(track.SingerId) : null;
+            return singer != null && singer.Found ? GetDefaultRenderer(singer.SingerType) : null;
         }
 
         public static IRenderer ResolveRenderer(Doc.TrackDoc track) {
@@ -133,11 +152,44 @@ namespace OpenUtau.Core.Render {
             if (singer == null || !singer.Found || !singer.Loaded) {
                 return Preferences.Default.PlaySineWhenNoSinger ? SineRenderer.Instance : null;
             }
-            string rendererName = track.RendererSettings?.Renderer;
-            if (string.IsNullOrEmpty(rendererName)) {
-                rendererName = GetDefaultRenderer(singer.SingerType);
+            var name = GetRendererName(track);
+            IRenderer? renderer = null;
+            try {
+                renderer = GetOrCreate(name);
+            } catch (Exception e) {
+                Log.Warning(e, "Renderer {Renderer} failed to load.", name);
             }
-            return string.IsNullOrEmpty(rendererName) ? null : GetOrCreate(rendererName);
+            if (renderer != null) {
+                return renderer;
+            }
+            // The requested renderer isn't installed (or failed to load): keep
+            // the project's saved id untouched so it self-heals once the
+            // renderer is installed, and render with the singer's default for
+            // this session. The track header surfaces the failure to the user.
+            var fallback = GetDefaultRenderer(singer.SingerType);
+            if (string.Equals(name, fallback, StringComparison.OrdinalIgnoreCase)) {
+                return null;
+            }
+            Log.Warning(
+                "Renderer {Renderer} is unavailable; using the default renderer {Fallback} for this session.",
+                name, fallback);
+            return GetOrCreate(fallback);
+        }
+
+        /// <summary>
+        /// The resampler and wavtool the classic renderer uses with these settings: the named ones if
+        /// installed, else the user's defaults, else the built-in ones.
+        /// </summary>
+        public static (string resampler, string wavtool) ResolveClassicTools(Doc.RenderSettingsDoc settings) {
+            string resampler = settings.Resampler;
+            if (string.IsNullOrEmpty(resampler)) {
+                Preferences.Default.DefaultResamplers.TryGetValue(CLASSIC, out resampler);
+            }
+            string wavtool = settings.Wavtool;
+            if (string.IsNullOrEmpty(wavtool)) {
+                Preferences.Default.DefaultWavtools.TryGetValue(CLASSIC, out wavtool);
+            }
+            return (ToolsManager.Inst.GetResampler(resampler).ToString(), ToolsManager.Inst.GetWavtool(wavtool).ToString());
         }
 
         readonly static ConcurrentDictionary<string, object> cacheLockMap

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Immutable;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
@@ -18,38 +20,47 @@ namespace OpenUtau.Core {
             public override System.Collections.Generic.IList<USubbank> Subbanks => new USubbank[0];
         }
 
-        static UTrack CreateTrack(UProject project) {
-            var track = new UTrack(project);
-            project.tracks.Add(track);
-            track.Singer = new MockLoadedSinger();
-            return track;
+        static TrackDoc CreateTrackDoc(string renderer) {
+            SingerManager.Inst.Singers["mock"] = new MockLoadedSinger();
+            return new TrackDoc(
+                Id: Guid.NewGuid(),
+                TrackNo: 0,
+                TrackName: "Track 1",
+                TrackColor: "Blue",
+                SingerId: "mock",
+                PhonemizerName: null,
+                RendererSettings: new RenderSettingsDoc(renderer, null, null),
+                Mute: false,
+                Solo: false,
+                Muted: false,
+                Volume: 0,
+                Pan: 0,
+                MixFx: null,
+                TrackExpressions: ImmutableArray<ExpressionDescriptorDoc>.Empty,
+                ExpressionGraph: null,
+                VoiceColorNames: ImmutableArray<string>.Empty);
         }
 
         [Fact]
-        public void FallsBackAndReportsWhenRendererIsMissing() {
-            var project = new UProject();
-            var track = CreateTrack(project);
-            track.RendererSettings.renderer = "org.example.missing-renderer";
+        public void FallsBackWhenRendererIsMissing() {
+            var track = CreateTrackDoc("org.example.missing-renderer");
 
-            track.RendererSettings.Validate(track);
+            var renderer = Renderers.ResolveRenderer(track);
 
-            // The track renders with a fallback renderer and reports why.
-            Assert.NotEqual("org.example.missing-renderer", Renderers.GetRendererId(track.RendererSettings.Renderer));
-            Assert.False(string.IsNullOrEmpty(track.RendererSettings.RendererLoadError));
+            // The track renders with a fallback renderer instead of failing.
+            Assert.NotNull(renderer);
+            Assert.NotEqual("org.example.missing-renderer", Renderers.GetRendererId(renderer));
             // The saved id is kept so the project self-heals once the renderer is installed.
-            Assert.Equal("org.example.missing-renderer", track.RendererSettings.renderer);
+            Assert.Equal("org.example.missing-renderer", track.RendererSettings.Renderer);
         }
 
         [Fact]
         public void RecoversWhenRendererIsAvailable() {
-            var project = new UProject();
-            var track = CreateTrack(project);
-            track.RendererSettings.renderer = Renderers.WORLDLINE_R;
+            var track = CreateTrackDoc(Renderers.WORLDLINE_R);
 
-            track.RendererSettings.Validate(track);
+            var renderer = Renderers.ResolveRenderer(track);
 
-            Assert.True(string.IsNullOrEmpty(track.RendererSettings.RendererLoadError));
-            Assert.Equal(Renderers.WORLDLINE_R, Renderers.GetRendererId(track.RendererSettings.Renderer));
+            Assert.Equal(Renderers.WORLDLINE_R, Renderers.GetRendererId(renderer));
         }
 
         [Fact]

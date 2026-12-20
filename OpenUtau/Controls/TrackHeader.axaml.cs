@@ -58,6 +58,22 @@ namespace OpenUtau.App.Controls {
 
         public TrackHeader() {
             InitializeComponent();
+            // A fader gesture, from press to release, is one undo step however many values it passes.
+            // Tunnel, with handled events too: the slider handles the press itself.
+            AddFaderGesture(VolumeSlider, "command.track.volume");
+            AddFaderGesture(PanSlider, "command.track.pan");
+        }
+
+        void AddFaderGesture(Slider slider, string nameKey) {
+            slider.AddHandler(PointerPressedEvent,
+                (_, _) => ViewModel?.BeginFaderGesture(nameKey),
+                RoutingStrategies.Tunnel, handledEventsToo: true);
+            slider.AddHandler(PointerReleasedEvent,
+                (_, _) => ViewModel?.EndFaderGesture(),
+                RoutingStrategies.Tunnel, handledEventsToo: true);
+            slider.AddHandler(PointerCaptureLostEvent,
+                (_, _) => ViewModel?.EndFaderGesture(),
+                RoutingStrategies.Direct | RoutingStrategies.Bubble, handledEventsToo: true);
         }
 
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change) {

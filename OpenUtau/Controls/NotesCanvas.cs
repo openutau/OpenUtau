@@ -272,7 +272,7 @@ namespace OpenUtau.App.Controls {
                 SetHoveredNote(null);
                 return;
             }
-            SetHoveredNote(viewModel.SelectableNote?.Id);
+            SetHoveredNote(viewModel.SelectableNoteId);
         }
 
         void SetHoveredNote(Guid? noteId) {

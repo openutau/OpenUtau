@@ -645,8 +645,8 @@ namespace OpenUtau.Core.Render {
             public bool SupportsRealCurve => renderer.SupportsRealCurve;
             public bool SupportsPhonemeEnvelope => renderer.SupportsPhonemeEnvelope;
             public string ExpressionGraphSlot => renderer.ExpressionGraphSlot;
-            public (double HeadMs, double TailMs) PhrasePadding(USinger singer, IEnumerable<UPhoneme> phonemes) =>
-                renderer.PhrasePadding(singer, phonemes);
+            public (double HeadMs, double TailMs) PhrasePadding(USinger singer) =>
+                renderer.PhrasePadding(singer);
             public bool ShouldMergePhrases(USinger singer, WorkGraph.PhonemeDoc prev, WorkGraph.PhonemeDoc next) =>
                 renderer.ShouldMergePhrases(singer, prev, next);
             public bool SupportsExpression(Doc.ExpressionDescriptorDoc expression) =>

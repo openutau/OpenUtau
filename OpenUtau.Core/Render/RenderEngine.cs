@@ -19,12 +19,13 @@ namespace OpenUtau.Core.Render {
         // Coalesced dispatch: at most one UI post is in flight; pings that
         // arrive while it is running only update the pending values.
         bool dispatchInFlight = false;
+        readonly object dispatchLock = new object();
         double pendingProgress;
         string pendingInfo = string.Empty;
 
         internal bool DispatchInFlight {
             get {
-                lock (this) {
+                lock (dispatchLock) {
                     return dispatchInFlight;
                 }
             }
@@ -44,7 +45,7 @@ namespace OpenUtau.Core.Render {
         }
 
         private void Notify(double progress, string info) {
-            lock (this) {
+            lock (dispatchLock) {
                 pendingProgress = progress;
                 pendingInfo = info;
                 if (!dispatchInFlight) {
@@ -68,14 +69,14 @@ namespace OpenUtau.Core.Render {
         private void Dispatch() {
             double progress;
             string info;
-            lock (this) {
+            lock (dispatchLock) {
                 progress = pendingProgress;
                 info = pendingInfo;
             }
             try {
                 DocManager.Inst.ExecuteCmd(new ProgressBarNotification(progress, info));
             } finally {
-                lock (this) {
+                lock (dispatchLock) {
                     // A newer update piled up while dispatching: this task's work is
                     // done, hand the slot to a follow-up. The restart decision lives
                     // here — inside the task — so no update can be lost in the

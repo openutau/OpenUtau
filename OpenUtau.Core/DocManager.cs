@@ -28,7 +28,7 @@ namespace OpenUtau.Core {
 
     public class DocManager : SingletonBase<DocManager> {
         DocManager() {
-            InstallMutableProject(new UProject());
+            InstallProject(Doc.MutableProjectBridge.FromMutable(new UProject()));
         }
 
 
@@ -49,9 +49,10 @@ namespace OpenUtau.Core {
         /// </summary>
         public Action<Action>? RequestFrame { get; set; }
 
-        private void InstallMutableProject(UProject project) {
+        private void InstallProject(Doc.ProjectDoc project) {
             var session = Execution.AppSession.Current;
-            session.DocStore.Publish(Doc.MutableProjectBridge.FromMutable(project));
+            var doc = Doc.ProjectDocReducers.NormalizeLoaded(project);
+            session.DocStore.Publish(Doc.ProjectDocReducers.RecomputeMuted(doc));
             RefreshSingerSnapshots();
         }
 
@@ -66,7 +67,8 @@ namespace OpenUtau.Core {
         private void PublishReducedDoc(Doc.ProjectDoc reduced) {
             var session = Execution.AppSession.Current;
             var previousParts = session.DocStore.Doc.Parts;
-            var published = session.DocStore.Publish(reduced);
+            // Muted follows from every track's Mute and Solo, whatever edit changed them.
+            var published = session.DocStore.Publish(Doc.ProjectDocReducers.RecomputeMuted(reduced));
             if (published.Doc.Parts != previousParts && previousParts.Length > 0) {
                 session.WorkGraph.PruneMissingParts(published.Doc);
             }
@@ -99,7 +101,7 @@ namespace OpenUtau.Core {
         /// </summary>
         internal UProject TakeProjectForTest(UProject project) {
             var previous = ExportMutableProject();
-            InstallMutableProject(project);
+            InstallProject(Doc.MutableProjectBridge.FromMutable(project));
             return previous;
         }
         public Plugin[] Plugins { get; private set; }
@@ -388,13 +390,8 @@ namespace OpenUtau.Core {
                 if (wp.FileDurationMs <= 0) {
                     continue;
                 }
-                double fileStartMs = doc.TimeAxis.TickPosToMsPos(wp.Position - wp.Skip);
-                int fileEnd = doc.TimeAxis.MsPosToTickPos(fileStartMs + wp.FileDurationMs);
-                int newDur = fileEnd - wp.Trim - wp.Position;
-                if (newDur <= 0) {
-                    newDur = wp.GetMinDurTick(doc);
-                }
-                if (newDur > 0 && newDur != wp.Duration) {
+                int newDur = wp.GetFileDurationTicks(doc);
+                if (newDur != wp.Duration) {
                     next = Doc.ProjectDocReducers.ResizePart(next, wp.Id, newDur);
                 }
             }
@@ -446,7 +443,7 @@ namespace OpenUtau.Core {
                     if (autoSaveCoalescer.IsValueCreated) {
                         autoSaveCoalescer.Value.CancelAll();
                     }
-                    InstallMutableProject(notification.project);
+                    InstallProject(notification.Project);
                     playPosTick = 0;
                     rangeStartTick = 0;
                     rangeEndTick = 0;
@@ -516,7 +513,7 @@ namespace OpenUtau.Core {
                 Log.Debug("ExecuteCmd {Command}", docCmd);
             }
             Publish(docCmd);
-            if (!undoGroup.DeferValidate) {
+            if (!undoGroup.DeferValidate && !docCmd.SkipsValidation) {
                 QueueValidate(docCmd.ValidateOptions);
                 ScheduleRealCurveRefresh(docCmd);
             }
@@ -754,6 +751,34 @@ namespace OpenUtau.Core {
             }
         }
 
+        /// <summary>
+        /// Records one undo step for an edit that was previewed live without undo steps, such as the
+        /// MixFx rack while its window is open. <paramref name="undoPreview"/> gives the document as it
+        /// was before the preview; <paramref name="command"/> is published now and on undo and redo,
+        /// so views refresh as for any other edit. False when there is nothing to record.
+        /// </summary>
+        public bool RecordPreviewedEdit(
+                Func<Doc.ProjectDoc, Doc.ProjectDoc> undoPreview, DocEditCommand command, string nameKey) {
+            ArgumentNullException.ThrowIfNull(undoPreview);
+            ArgumentNullException.ThrowIfNull(command);
+            Execution.ThreadGuard.AssertUi();
+            if (undoGroup != null) {
+                Log.Error("RecordPreviewedEdit inside an undo group.");
+                return false;
+            }
+            FlushValidation();
+            var current = ProjectDoc;
+            var before = undoPreview(current);
+            if (ReferenceEquals(before, current)) {
+                return false;
+            }
+            var group = new UCommandGroup(nameKey, deferValidate: false);
+            group.Commands.Add(command);
+            undoStack.Record(before, current, nameKey, group);
+            Publish(command);
+            return true;
+        }
+
         public void RollBackUndoGroup() {
             if (undoGroup == null) {
                 Log.Error("No active undoGroup to rollback.");
@@ -761,6 +786,9 @@ namespace OpenUtau.Core {
             }
             var currentDoc = ProjectDoc;
             var rollbackDoc = undoStack.RollbackGroup();
+            if (rollbackDoc != null) {
+                rollbackDoc = Doc.ProjectDocReducers.CarryOverNonUndoableState(rollbackDoc, currentDoc);
+            }
             if (rollbackDoc != null && !ReferenceEquals(rollbackDoc, currentDoc)) {
                 PublishReducedDoc(rollbackDoc);
                 ValidateAndRefresh();
@@ -798,7 +826,8 @@ namespace OpenUtau.Core {
 
         private void RestoreSnapshotEntry(Doc.ProjectDoc fromDoc, Doc.ProjectDoc toDoc, UCommandGroup? group, bool isUndo) {
             var groupCommands = group?.Commands;
-            PublishReducedDoc(toDoc);
+            // Undo history holds whole snapshots; keep what was edited outside of it.
+            PublishReducedDoc(Doc.ProjectDocReducers.CarryOverNonUndoableState(toDoc, ProjectDoc));
             ValidateAndRefresh();
             if (groupCommands != null && groupCommands.Count > 0) {
                 if (isUndo) {

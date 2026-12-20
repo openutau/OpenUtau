@@ -60,7 +60,7 @@ namespace OpenUtau.Core {
         }
 
         public USinger GetSinger(string name) {
-            Log.Information($"Attach singer to track: {name}");
+            Log.Debug("Attach singer to track: {Name}", name);
             name = name.Replace("%VOICE%", "");
             if (Singers.ContainsKey(name)) {
                 return Singers[name];
@@ -117,18 +117,6 @@ namespace OpenUtau.Core {
 
         //Check which singers are in use and free memory for those that are not.
         //UI thread only: it mutates the singer map the UI reads.
-        public void ReleaseSingersNotInUse(UProject project) {
-            Execution.ThreadGuard.AssertUi();
-            var singersInUse = new HashSet<USinger>();
-            foreach (var track in project.tracks) {
-                var singer = track.Singer;
-                if (singer != null && singer.Found && !singersInUse.Contains(singer)) {
-                    singersInUse.Add(singer);
-                }
-            }
-            ReleaseSingersNotInSet(singersInUse);
-        }
-
         public void ReleaseSingersNotInUse(Doc.ProjectDoc doc) {
             Execution.ThreadGuard.AssertUi();
             var singersInUse = new HashSet<USinger>();

@@ -58,7 +58,7 @@ namespace OpenUtau.App.ViewModels {
             if (doc.TryGetTrack(trackId, out var trackDoc)) {
                 initialRenderSettings = trackDoc.RendererSettings;
                 initialExpressionGraph = trackDoc.ExpressionGraph;
-                rendererName = trackDoc.RendererSettings.Renderer ?? string.Empty;
+                rendererName = Renderers.GetRendererName(trackDoc) ?? string.Empty;
             }
             if (!string.IsNullOrEmpty(rendererName)) {
                 var renderer = rendererName;

@@ -6,8 +6,10 @@ using System.Runtime.Loader;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using OpenUtau.Core;
 using OpenUtau.Classic;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Test.Core;
@@ -75,7 +77,7 @@ public class ExternalRendererRegistryTest {
             var renderer = ExternalRendererRegistry.CreateRenderer("org.test.forward");
             using var lifetime = (IDisposable)renderer;
             Assert.False(renderer.SupportsPhonemeEnvelope);
-            Assert.Equal((123d, 456d), renderer.PhrasePadding(null, Array.Empty<UPhoneme>()));
+            Assert.Equal((123d, 456d), renderer.PhrasePadding(null));
             Assert.True(renderer.ShouldMergePhrases(null, null, null));
             Assert.Equal("test-graph-slot", renderer.ExpressionGraphSlot);
         } finally { Directory.Delete(directory, true); }
@@ -158,41 +160,59 @@ public class ExternalRendererRegistryTest {
     }
 
     [Fact]
-    public void ValidationDoesNotAddExpressions() {
-        var project = new UProject();
-        var track = new UTrack { Singer = new TestSinger(), RendererSettings = new() {
-            renderer = "Conflict Renderer", Renderer = new TestRenderer("Conflict Renderer"),
-        } };
-        Assert.NotEmpty(track.RendererSettings.Renderer.GetSuggestedExpressions(track.Singer, track.RendererSettings));
-        track.Validate(new ValidateOptions(), project);
-        Assert.DoesNotContain("test-expression", project.expressions.Keys);
+    public void CommandConstructionDoesNotAddExpressions() {
+        var directory = CreateDirectory();
+        try {
+            File.Copy(typeof(TestRendererPlugin).Assembly.Location, Path.Combine(directory, "plugin.dll"));
+            ExternalRendererRegistry.Discover(directory);
+            var project = new UProject();
+            var track = new UTrack { Singer = new TestSinger() };
+            project.tracks.Add(track);
+
+            var command = new TrackChangeRenderSettingCommand(project, track,
+                new() { renderer = "org.openutau.test.renderer" });
+
+            // Collecting suggested expressions never mutates the project; only
+            // Reduce adds them.
+            Assert.DoesNotContain("test-expression", project.expressions.Keys);
+            TestCommandRunner.Apply(project, command);
+            Assert.Contains("test-expression", project.expressions.Keys);
+        } finally { Directory.Delete(directory, true); }
     }
+
     [Fact]
     public void FallbackPreservesRendererId() {
-        var track = new UTrack { Singer = new TestSinger() };
-        var settings = new URenderSettings {
-            renderer = "org.openutau.test.not-installed",
-        };
+        SingerManager.Inst.Singers["test-singer"] = new TestSinger();
+        var track = new TrackDoc(
+            Id: Guid.NewGuid(),
+            TrackNo: 0,
+            TrackName: "Track 1",
+            TrackColor: "Blue",
+            SingerId: "test-singer",
+            PhonemizerName: null,
+            RendererSettings: new RenderSettingsDoc("org.openutau.test.not-installed", null, null),
+            Mute: false, Solo: false, Muted: false, Volume: 0, Pan: 0,
+            MixFx: null,
+            TrackExpressions: ImmutableArray<ExpressionDescriptorDoc>.Empty,
+            ExpressionGraph: null,
+            VoiceColorNames: ImmutableArray<string>.Empty);
 
-        settings.Validate(track);
+        var renderer = Renderers.ResolveRenderer(track);
 
-        Assert.Equal("org.openutau.test.not-installed", settings.renderer);
-        Assert.NotNull(settings.Renderer);
-        Assert.Equal(Renderers.WORLDLINE_R, settings.Renderer.ToString());
-        Assert.Contains("not installed", settings.RendererLoadError);
+        Assert.NotNull(renderer);
+        Assert.NotEqual("org.openutau.test.not-installed", Renderers.GetRendererId(renderer));
+        Assert.Equal("org.openutau.test.not-installed", track.RendererSettings.Renderer);
     }
 
     [Fact]
     public void MissingSelectionFails() {
+        var project = new UProject();
         var track = new UTrack { Singer = new TestSinger() };
-        var settings = new URenderSettings {
-            renderer = "org.openutau.test.not-installed",
-        };
+        project.tracks.Add(track);
 
         Assert.Throws<KeyNotFoundException>(() =>
-            settings.Validate(track, fallbackUnavailableRenderer: false));
-
-        Assert.Null(settings.Renderer);
+            new TrackChangeRenderSettingCommand(project, track,
+                new() { renderer = "org.openutau.test.not-installed" }));
     }
 
     [Fact]
@@ -660,7 +680,7 @@ public sealed class TestRenderer : IRenderer, IDisposable {
     public void Dispose() { if (++DisposeCount > 1) throw new InvalidOperationException("Double disposal"); }
     public bool SupportsPhonemeEnvelope => name != "Forwarding Renderer";
     public string ExpressionGraphSlot => "test-graph-slot";
-    public (double HeadMs, double TailMs) PhrasePadding(USinger singer, IEnumerable<UPhoneme> phonemes) => (123, 456);
+    public (double HeadMs, double TailMs) PhrasePadding(USinger singer) => (123, 456);
     public bool ShouldMergePhrases(USinger singer, OpenUtau.Core.WorkGraph.PhonemeDoc prev, OpenUtau.Core.WorkGraph.PhonemeDoc next) => true;
     public bool SupportsRenderPitch => false;
     public bool SupportsExpression(OpenUtau.Core.Doc.ExpressionDescriptorDoc descriptor) => false;

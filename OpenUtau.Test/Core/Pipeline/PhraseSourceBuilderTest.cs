@@ -75,27 +75,13 @@ namespace OpenUtau.Core.Pipeline {
             note0.duration = 480;
             note0.tone = 60;
             note0.lyric = "a";
-            note0.ExtendedDuration = 480;
             var note1 = UNote.Create();
             note1.position = 480;
             note1.duration = 480;
             note1.tone = 62;
             note1.lyric = "u";
-            note1.ExtendedDuration = 480;
-            note0.Next = note1;
-            note1.Prev = note0;
             part.notes.Add(note0);
             part.notes.Add(note1);
-
-            var phoneme0 = new UPhoneme { position = 0, phoneme = "A", Parent = note0 };
-            var phoneme1 = new UPhoneme { position = 480, phoneme = "A", Parent = note1 };
-            part.phonemes.AddRange(new[] { phoneme0, phoneme1 });
-            phoneme0.Next = phoneme1;
-            phoneme1.Prev = phoneme0;
-            phoneme0.Validate(new ValidateOptions(), project, track, part, note0);
-            phoneme1.Validate(new ValidateOptions(), project, track, part, note1);
-            Assert.False(phoneme0.Error);
-            Assert.False(phoneme1.Error);
             return (project, track, part);
         }
 
@@ -122,7 +108,7 @@ namespace OpenUtau.Core.Pipeline {
                 if (!DocManager.Inst.ProjectDoc.TryGetPart(part.Id, out _)) {
                     return;
                 }
-                part.ApplyPhraseSourceResult(s, phrases);
+                WorkGraph.DocValidationPipeline.ApplyPhraseSourceResult(Execution.AppSession.Current.WorkGraph, s, phrases);
             });
         }
 
@@ -145,7 +131,7 @@ namespace OpenUtau.Core.Pipeline {
             part.trackNo = 0;
 
             long generation = Execution.AppSession.Current.NextPhraseGeneration();
-            var source = Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, generation);
+            var source = TestPhrases.Source(project, track, part, generation);
             Assert.NotNull(source);
             var expected = source.BuildPhrases()[0].hash;
             var workGraph = Execution.AppSession.Current.WorkGraph;
@@ -166,11 +152,11 @@ namespace OpenUtau.Core.Pipeline {
             part.trackNo = 0;
 
             long generation1 = Execution.AppSession.Current.NextPhraseGeneration();
-            var source1 = Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, generation1);
+            var source1 = TestPhrases.Source(project, track, part, generation1);
             // Edit the part and take a newer snapshot.
             part.notes.First().tone = 70;
             long generation2 = Execution.AppSession.Current.NextPhraseGeneration();
-            var source2 = Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, generation2);
+            var source2 = TestPhrases.Source(project, track, part, generation2);
             Assert.NotNull(source1);
             Assert.NotNull(source2);
             Assert.NotEqual(source1.BuildPhrases()[0].hash, source2.BuildPhrases()[0].hash);
@@ -192,7 +178,7 @@ namespace OpenUtau.Core.Pipeline {
         public void DropsResultForDeletedPart() {
             var (project, track, part) = BuildFixture();
             long generation = Execution.AppSession.Current.NextPhraseGeneration();
-            var source = Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, generation);
+            var source = TestPhrases.Source(project, track, part, generation);
             Assert.NotNull(source);
             // The part is not in the installed project, so the result is dropped.
             Assert.False(DocManager.Inst.ProjectDoc.TryGetPart(part.Id, out _));

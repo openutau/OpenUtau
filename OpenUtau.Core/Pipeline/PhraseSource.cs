@@ -229,7 +229,7 @@ namespace OpenUtau.Core.Pipeline {
         public IReadOnlyDictionary<string, float>? Driven { get; private set; }
 
         /// <summary>
-        /// The value of each of the track's per-phoneme expressions, as <see cref="UPhoneme.GetExpression"/>
+        /// The value of each of the track's per-phoneme expressions, as <see cref="PhonemeDoc.GetExpression"/>
         /// resolves it. Only copied when the track has an expression graph.
         /// </summary>
         public readonly IReadOnlyDictionary<string, float>? Values;
@@ -288,7 +288,7 @@ namespace OpenUtau.Core.Pipeline {
                 && !string.IsNullOrEmpty(engDescriptor.Options[eng])) {
                 Resampler = engDescriptor.Options[eng];
             }
-            Flags = UPhoneme.BuildResamplerFlags(flagExpressions, GetExp);
+            Flags = ExpressionDescriptorDoc.BuildResamplerFlags(flagExpressions, GetExp);
             string? voiceColor = null;
             if (voiceColors != null && voiceColors.Length > 0) {
                 int clrIdx = (int)GetExp(Format.Ustx.CLR);
@@ -399,7 +399,7 @@ namespace OpenUtau.Core.Pipeline {
                 copy.ModpRaw = Value(Format.Ustx.MODP);
             }
             if (driven.ContainsKey(Format.Ustx.VOL) || driven.ContainsKey(Format.Ustx.ATK) || driven.ContainsKey(Format.Ustx.DEC)) {
-                // The levels as UPhoneme.ValidateEnvelope sets them; the times don't depend on these values.
+                // The levels as DocValidationPipeline.ValidatePhonemes sets them; the times don't depend on these values.
                 float vol = Value(Format.Ustx.VOL);
                 float atk = Value(Format.Ustx.ATK);
                 float dec = Value(Format.Ustx.DEC);
@@ -410,7 +410,7 @@ namespace OpenUtau.Core.Pipeline {
                 copy.Envelope = envelope;
             }
             if (source.FlagExpressions.Any(d => driven.ContainsKey(d.Abbr))) {
-                copy.Flags = UPhoneme.BuildResamplerFlags(source.FlagExpressions, Value);
+                copy.Flags = ExpressionDescriptorDoc.BuildResamplerFlags(source.FlagExpressions, Value);
             }
             return copy;
         }
@@ -532,7 +532,9 @@ namespace OpenUtau.Core.Pipeline {
             CurveDescriptors = curveDescriptors.ToArray();
             Resolution = doc.Resolution;
             CurveDefaults = curveDefaults;
-            ExpressionGraph = OpenUtau.Core.ExpressionGraph.ExpressionGraphProgram.ForTrack(doc, track);
+            bool sine = renderer is SineRenderer;
+            // The graph belongs to the track's own renderer; the sine stand-in for a missing singer has none.
+            ExpressionGraph = sine ? null : OpenUtau.Core.ExpressionGraph.ExpressionGraphProgram.ForTrack(doc, track);
             FlagExpressions = flagExpressions.ToArray();
             List<ExpressionDescriptorDoc>? graphExpressions = null;
             if (ExpressionGraph != null) {
@@ -557,7 +559,6 @@ namespace OpenUtau.Core.Pipeline {
                     .ToDictionary(d => d.Abbr);
             }
 
-            bool sine = renderer is SineRenderer;
             if (sine) {
                 var sinePhonemes = new List<PhonemeSource>();
                 var phraseGroups = new List<(int Start, int End)>();
@@ -602,16 +603,13 @@ namespace OpenUtau.Core.Pipeline {
         }
 
         /// <summary>
-        /// Pure <see cref="ProjectDoc"/> entry point: builds an immutable <see cref="PhraseSource"/>
-        /// directly from <see cref="ProjectDoc"/>, <see cref="PartNoteLayout"/>, and <see cref="LivePhonemeSnapshot"/>
-        /// without reading mutable <c>UProject</c>/<c>UVoicePart</c>/<c>UPhoneme</c>.
+        /// Builds a part's phrase source from its document, note layout and validated phonemes; null when
+        /// there is nothing to render. Tests can stand in a singer or renderer that isn't registered.
         /// </summary>
         public static PhraseSource? FromDoc(
                 ProjectDoc doc, TrackDoc track, VoicePartDoc part,
                 PartNoteLayout layout, LivePhonemeSnapshot? livePhonemes, long generation,
-                USinger? singerOverride = null, IRenderer? rendererOverride = null,
-                string? resamplerOverride = null, string? wavtoolOverride = null,
-                string[]? voiceColorsOverride = null) {
+                USinger? singerOverride = null, IRenderer? rendererOverride = null) {
             var singer = singerOverride ?? (!string.IsNullOrEmpty(track.SingerId)
                 ? SingerManager.Inst.GetSinger(track.SingerId)
                 : null);
@@ -631,22 +629,14 @@ namespace OpenUtau.Core.Pipeline {
             if (sine ? part.Notes.Length == 0 : phonemes.Count == 0) {
                 return null;
             }
-            string? resampler = resamplerOverride ?? track.RendererSettings.Resampler;
-            string? wavtool = wavtoolOverride ?? track.RendererSettings.Wavtool;
-            if (!sine && resamplerOverride == null && wavtoolOverride == null && (track.RendererSettings.Renderer == Renderers.CLASSIC ||
-                (string.IsNullOrEmpty(track.RendererSettings.Renderer) && renderer is ClassicRenderer))) {
-                if (string.IsNullOrEmpty(resampler)) {
-                    Preferences.Default.DefaultResamplers.TryGetValue(Renderers.CLASSIC, out resampler);
-                }
-                resampler = ToolsManager.Inst.GetResampler(resampler)?.ToString() ?? resampler;
-                if (string.IsNullOrEmpty(wavtool)) {
-                    Preferences.Default.DefaultWavtools.TryGetValue(Renderers.CLASSIC, out wavtool);
-                }
-                wavtool = ToolsManager.Inst.GetWavtool(wavtool)?.ToString() ?? wavtool;
+            string? resampler = track.RendererSettings.Resampler;
+            string? wavtool = track.RendererSettings.Wavtool;
+            if (renderer is ClassicRenderer) {
+                (resampler, wavtool) = Renderers.ResolveClassicTools(track.RendererSettings);
             }
-            string[]? voiceColors = voiceColorsOverride ?? (singer != null && singer.Found && singer.Loaded && singer.Subbanks.Count > 0
+            string[]? voiceColors = singer != null && singer.Found && singer.Loaded && singer.Subbanks.Count > 0
                 ? singer.Subbanks.Select(s => s.Color).Distinct().OrderBy(c => c).ToArray()
-                : (!track.VoiceColorNames.IsDefaultOrEmpty ? track.VoiceColorNames.ToArray() : null));
+                : (!track.VoiceColorNames.IsDefaultOrEmpty ? track.VoiceColorNames.ToArray() : null);
 
             float maxMergeMs = Preferences.Default.MergePhrasesSec * 1000;
             var groups = new List<(int Start, int End)>();

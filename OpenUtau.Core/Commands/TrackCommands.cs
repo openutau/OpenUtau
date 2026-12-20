@@ -4,6 +4,8 @@ using System.Collections.Immutable;
 using System.Linq;
 using OpenUtau.Api;
 using OpenUtau.Core.Doc;
+using OpenUtau.Core.Render;
+using OpenUtau.Classic;
 using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.Core {
@@ -194,10 +196,22 @@ namespace OpenUtau.Core {
             TrackId = track.Id;
             var settings = newSettings.Clone();
             var added = ImmutableArray.CreateBuilder<KeyValuePair<string, ExpressionDescriptorDoc>>();
+            IRenderer? renderer = null;
             try {
-                settings.Validate(track, fallbackUnavailableRenderer: false);
-                if (settings.Renderer != null && track.Singer?.Found == true) {
-                    foreach (var descriptor in settings.Renderer.GetSuggestedExpressions(track.Singer, settings)
+                renderer = Renderers.CreateRenderer(settings.renderer);
+                if (renderer == null) {
+                    throw new KeyNotFoundException(
+                        $"Renderer '{settings.renderer}' is not installed.");
+                }
+                settings.Renderer = renderer;
+                settings.renderer = Renderers.GetRendererId(renderer);
+                if (renderer is ClassicRenderer) {
+                    var (resamplerName, _) = Renderers.ResolveClassicTools(
+                        new RenderSettingsDoc(settings.renderer, settings.resampler, settings.wavtool));
+                    settings.Resampler = ToolsManager.Inst.GetResampler(resamplerName);
+                }
+                if (track.Singer?.Found == true) {
+                    foreach (var descriptor in renderer.GetSuggestedExpressions(track.Singer, settings)
                             ?? Array.Empty<ExpressionDescriptorDoc>()) {
                         if (descriptor == null || string.IsNullOrWhiteSpace(descriptor.Abbr)) {
                             continue;
@@ -210,7 +224,7 @@ namespace OpenUtau.Core {
                     }
                 }
             } catch {
-                if (settings.Renderer is IDisposable disposable) disposable.Dispose();
+                if (renderer is IDisposable disposable) disposable.Dispose();
                 throw;
             }
             NewSettings = new RenderSettingsDoc(settings.renderer, settings.resampler, settings.wavtool,
@@ -222,7 +236,7 @@ namespace OpenUtau.Core {
 
         // Doc-only constructor for automatic renderer switches (singer change,
         // reset to default). Load failures surface permissively through
-        // URenderSettings.RendererLoadError instead of refusing the edit.
+        // Renderers.ResolveRenderer's fallback instead of refusing the edit.
         public TrackChangeRenderSettingCommand(Guid trackId, RenderSettingsDoc newSettings) {
             TrackId = trackId;
             NewSettings = newSettings;
@@ -244,5 +258,66 @@ namespace OpenUtau.Core {
             }
             return next;
         }
+    }
+
+    /// <summary>
+    /// A mixer edit. It is undone like any other edit, but phonemes and phrases don't depend on it,
+    /// so it skips validation; a fader drag runs one per pointer move.
+    /// </summary>
+    public abstract class TrackMixCommand : TrackCommand {
+        public override bool SkipsValidation => true;
+    }
+
+    public class SetTrackVolumeCommand : TrackMixCommand {
+        public double Volume { get; }
+        public SetTrackVolumeCommand(Guid trackId, double volume) {
+            TrackId = trackId;
+            Volume = volume;
+        }
+        public override string ToString() => "Change track volume";
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.UpdateTrack(doc, TrackId, t => t.Volume == Volume ? t : t with { Volume = Volume });
+        // A drag's steps collapse into its last, so undo republishes one command.
+        public override bool CanMerge(IList<UCommand> commands) =>
+            commands.All(c => c is SetTrackVolumeCommand v && v.TrackId == TrackId);
+        public override UCommand Merge(IList<UCommand> commands) => commands.Last();
+    }
+
+    public class SetTrackPanCommand : TrackMixCommand {
+        public double Pan { get; }
+        public SetTrackPanCommand(Guid trackId, double pan) {
+            TrackId = trackId;
+            Pan = pan;
+        }
+        public override string ToString() => "Change track pan";
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.UpdateTrack(doc, TrackId, t => t.Pan == Pan ? t : t with { Pan = Pan });
+        public override bool CanMerge(IList<UCommand> commands) =>
+            commands.All(c => c is SetTrackPanCommand p && p.TrackId == TrackId);
+        public override UCommand Merge(IList<UCommand> commands) => commands.Last();
+    }
+
+    /// <summary>Mutes, unmutes, solos or unsolos any number of tracks at once.</summary>
+    public class SetTracksMuteSoloCommand : TrackMixCommand {
+        readonly IReadOnlyDictionary<Guid, bool>? mutes;
+        readonly IReadOnlyDictionary<Guid, bool>? solos;
+        public SetTracksMuteSoloCommand(IReadOnlyDictionary<Guid, bool>? mutes, IReadOnlyDictionary<Guid, bool>? solos) {
+            this.mutes = mutes;
+            this.solos = solos;
+            TrackId = mutes?.Keys.FirstOrDefault() ?? solos?.Keys.FirstOrDefault() ?? Guid.Empty;
+        }
+        public override string ToString() => solos != null ? "Solo tracks" : "Mute tracks";
+        public override ProjectDoc Reduce(ProjectDoc doc) => ProjectDocReducers.SetTracksMuteSolo(doc, mutes, solos);
+    }
+
+    public class SetTrackMixFxCommand : TrackMixCommand {
+        public MixFxDoc? MixFx { get; }
+        public SetTrackMixFxCommand(Guid trackId, MixFxDoc? mixFx) {
+            TrackId = trackId;
+            MixFx = mixFx;
+        }
+        public override string ToString() => "Change track effects";
+        public override ProjectDoc Reduce(ProjectDoc doc) =>
+            ProjectDocReducers.UpdateTrack(doc, TrackId, t => Equals(t.MixFx, MixFx) ? t : t with { MixFx = MixFx });
     }
 }

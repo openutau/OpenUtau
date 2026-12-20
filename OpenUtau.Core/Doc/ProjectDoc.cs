@@ -74,30 +74,10 @@ namespace OpenUtau.Core.Doc {
             }
         }
 
-        public bool SoloTrackExist {
-            get {
-                for (int i = 0; i < Tracks.Length; i++) {
-                    if (Tracks[i].Solo) {
-                        return true;
-                    }
-                }
-                return false;
-            }
-        }
-
         // Self-validating lazy lookup caches: reused across `with` expressions
         // and incremental edits whenever Tracks/Parts didn't change.
         private volatile IndexCache<TrackDoc>? tracksIndex;
         private volatile IndexCache<PartDoc>? partsIndex;
-
-        internal void CarryIndexCachesFrom(ProjectDoc previous, bool tracksSame, bool partsSame) {
-            if (tracksSame) {
-                tracksIndex = previous.tracksIndex;
-            }
-            if (partsSame) {
-                partsIndex = previous.partsIndex;
-            }
-        }
 
         public bool TryGetTrack(Guid id, [NotNullWhen(true)] out TrackDoc? track) {
             var cache = tracksIndex;
@@ -400,6 +380,38 @@ namespace OpenUtau.Core.Doc {
         public int End => Position + Duration;
         public abstract int GetMinDurTick(ProjectDoc doc);
         public abstract int GetMaxPosiTick(ProjectDoc doc);
+
+        /// <summary>
+        /// Limits a line of curve values from (x0, y0) to (x1, y1) to the ticks of the part, from its
+        /// start to its end, cutting the line where it crosses them. False when the line lies wholly
+        /// outside the part, where values would have no effect.
+        /// </summary>
+        public bool ClipToPart(ref int x0, ref double y0, ref int x1, ref double y1) =>
+            ClipToSpan(Duration, ref x0, ref y0, ref x1, ref y1);
+
+        /// <summary>Whether a tick of the part lies within it.</summary>
+        public bool ContainsTick(int x) => 0 <= x && x <= Duration;
+
+        internal static bool ClipToSpan(int duration, ref int x0, ref double y0, ref int x1, ref double y1) {
+            int start = 0;
+            int end = duration;
+            if (Math.Max(x0, x1) < start || Math.Min(x0, x1) > end) {
+                return false;
+            }
+            (int ax, double ay, int bx, double by) = (x0, y0, x1, y1);
+            double At(int x) => ax == bx ? ay : ay + (by - ay) * (x - ax) / (bx - ax);
+            if (x0 < start) {
+                (x0, y0) = (start, At(start));
+            } else if (x0 > end) {
+                (x0, y0) = (end, At(end));
+            }
+            if (x1 < start) {
+                (x1, y1) = (start, At(start));
+            } else if (x1 > end) {
+                (x1, y1) = (end, At(end));
+            }
+            return true;
+        }
     }
 
     public sealed record VoicePartDoc(
@@ -423,11 +435,6 @@ namespace OpenUtau.Core.Doc {
             int maxStartTick = Position + (Notes.Length > 0 ? Notes[0].Position : Duration);
             doc.TimeAxis.TickPosToBarBeat(maxStartTick, out int bar, out int beat, out _);
             return doc.TimeAxis.BarBeatToTickPos(bar, beat - 1);
-        }
-
-        public int GetMinDurTickForNoteEdit(ProjectDoc doc, int noteEnd) {
-            doc.TimeAxis.TickPosToBarBeat(Position + noteEnd - 1, out int bar, out _, out _);
-            return doc.TimeAxis.BarBeatToTickPos(bar + 2, 0) - Position;
         }
 
         public NoteDoc? FindNote(Guid noteId) {
@@ -506,6 +513,32 @@ namespace OpenUtau.Core.Doc {
         public override int GetMinDurTick(ProjectDoc doc) => doc.Resolution;
         public double GetSkipMs(ProjectDoc doc) => doc.TimeAxis.MsBetweenTickPos(Position - Skip, Position);
         public override int GetMaxPosiTick(ProjectDoc doc) => End - doc.Resolution;
+
+        /// <summary>The ticks the part takes at its position, for the length of its file less the trim.</summary>
+        public int GetFileDurationTicks(ProjectDoc doc) {
+            double fileStartMs = doc.TimeAxis.TickPosToMsPos(Position - Skip);
+            int ticks = doc.TimeAxis.MsPosToTickPos(fileStartMs + FileDurationMs) - Trim - Position;
+            return ticks > 0 ? ticks : GetMinDurTick(doc);
+        }
+
+        /// <summary>A new part that plays the whole of an audio file.</summary>
+        public static WavePartDoc FromFile(ProjectDoc doc, string filePath, int trackNo, int position = 0) {
+            var part = new WavePartDoc(
+                Id: Guid.NewGuid(),
+                Name: System.IO.Path.GetFileName(filePath),
+                Comment: string.Empty,
+                TrackNo: trackNo,
+                Position: position,
+                Duration: 0,
+                FilePath: filePath,
+                RelativePath: string.Empty,
+                FileDurationMs: Format.Wave.GetDurationMs(filePath),
+                Skip: 0,
+                Trim: 0,
+                FadeIn: 0,
+                FadeOut: 0);
+            return part with { Duration = part.GetFileDurationTicks(doc) };
+        }
     }
 
     // --- Notes, Expressions & Curves ---
@@ -553,6 +586,31 @@ namespace OpenUtau.Core.Doc {
         string? Flag,
         ImmutableArray<string> Options,
         bool SkipOutputIfDefault) {
+        /// <summary>The resampler flags of the given expressions, from each expression's value.</summary>
+        public static Tuple<string, int?, string>[] BuildResamplerFlags(
+                IEnumerable<ExpressionDescriptorDoc> expressions, Func<string, float> getValue) {
+            var flags = new List<Tuple<string, int?, string>>();
+            foreach (var descriptor in expressions) {
+                if (descriptor.Type == UExpressionType.Numerical) {
+                    if (!string.IsNullOrEmpty(descriptor.Flag)) {
+                        int value = (int)getValue(descriptor.Abbr);
+                        if (descriptor.SkipOutputIfDefault && value == (int)descriptor.DefaultValue) {
+                            continue;
+                        }
+                        flags.Add(Tuple.Create<string, int?, string>(descriptor.Flag, value, descriptor.Abbr));
+                    }
+                } else if (descriptor.Type == UExpressionType.Options) {
+                    if (descriptor.IsFlag && !descriptor.Options.IsDefault) {
+                        int value = (int)getValue(descriptor.Abbr);
+                        if (value >= 0 && value < descriptor.Options.Length) {
+                            flags.Add(Tuple.Create<string, int?, string>(descriptor.Options[value], null, descriptor.Abbr));
+                        }
+                    }
+                }
+            }
+            return flags.ToArray();
+        }
+
         public static ExpressionDescriptorDoc CreateCurve(string name, string abbr, float min, float max, float defaultValue) =>
             new ExpressionDescriptorDoc(
                 Name: name,
@@ -626,7 +684,10 @@ namespace OpenUtau.Core.Doc {
         float? PreutterDelta,
         float? OverlapDelta,
         float? AttackTimeDelta,
-        float? ReleaseTimeDelta);
+        float? ReleaseTimeDelta) {
+        public bool IsEmpty => string.IsNullOrWhiteSpace(Phoneme) && !Offset.HasValue
+            && !PreutterDelta.HasValue && !OverlapDelta.HasValue && !AttackTimeDelta.HasValue && !ReleaseTimeDelta.HasValue;
+    }
 
     public readonly record struct PitchPointDoc(float X, float Y, PitchPointShape Shape);
 

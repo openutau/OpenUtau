@@ -411,26 +411,8 @@ namespace OpenUtau.Core.ExpressionGraph {
         /// The graph a track renders with: its override, else the project's default for its renderer.
         /// A graph made for another renderer is not used.
         /// </summary>
-        public static UExpressionGraph? GetEffectiveGraph(UProject project, UTrack track) {
-            string? renderer = track.RendererSettings?.renderer;
-            if (project.expressionGraphs == null || project.expressionGraphs.Count == 0 || string.IsNullOrEmpty(renderer)) {
-                return null;
-            }
-            string slot = Render.Renderers.GetExpressionGraphSlot(renderer);
-            string? id = track.ExpressionGraph;
-            if (id == null) {
-                project.defaultExpressionGraphs?.TryGetValue(slot, out id);
-            }
-            var graph = id == null ? null : project.expressionGraphs.FirstOrDefault(g => g.id == id);
-            return graph?.renderer != null && Render.Renderers.GetExpressionGraphSlot(graph.renderer) == slot ? graph : null;
-        }
-
-        /// <summary>
-        /// The graph a track renders with: its override, else the project's default for its renderer.
-        /// A graph made for another renderer is not used.
-        /// </summary>
         public static Doc.ExpressionGraphDoc? GetEffectiveGraph(Doc.ProjectDoc doc, Doc.TrackDoc track) {
-            string? renderer = track.RendererSettings.Renderer;
+            string? renderer = Render.Renderers.GetRendererName(track);
             if (doc.ExpressionGraphs.IsDefaultOrEmpty || string.IsNullOrEmpty(renderer)) {
                 return null;
             }
@@ -463,25 +445,10 @@ namespace OpenUtau.Core.ExpressionGraph {
             return Compile(graphDoc, out _) != null;
         }
 
-        /// <summary>
-        /// Whether the track draws and loads pitch into the pitch override (PITO) instead of PITD: its graph,
-        /// one that runs, prefers PITO. PITD otherwise, as without a graph.
-        /// </summary>
-        public static bool PrefersPitchOverride(UProject project, UTrack track) {
-            var graph = GetEffectiveGraph(project, track);
-            return graph?.preferredPitchCurve == Format.Ustx.PITO && Compile(graph, out _) != null;
-        }
-
         /// <summary>Compiles the track's effective graph, or null when it has none or it can't run.</summary>
         public static ExpressionGraphProgram? ForTrack(Doc.ProjectDoc doc, Doc.TrackDoc track) {
             var graphDoc = GetEffectiveGraph(doc, track);
             return graphDoc == null ? null : Compile(graphDoc, out _);
-        }
-
-        /// <summary>Compiles the track's effective graph, or null when it has none or it can't run.</summary>
-        public static ExpressionGraphProgram? ForTrack(UProject project, UTrack track) {
-            var graph = GetEffectiveGraph(project, track);
-            return graph == null ? null : Compile(graph, out _);
         }
 
         /// <summary>Logs every graph in the project that can't run.</summary>

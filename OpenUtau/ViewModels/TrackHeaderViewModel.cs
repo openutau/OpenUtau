@@ -66,8 +66,10 @@ namespace OpenUtau.App.ViewModels {
                     return null;
                 }
                 try {
-                    Core.Render.Renderers.GetOrCreate(td.RendererSettings.Renderer!);
-                    return null;
+                    var renderer = Core.Render.Renderers.GetOrCreate(td.RendererSettings.Renderer!);
+                    return renderer == null
+                        ? $"Renderer '{td.RendererSettings.Renderer}' is not installed."
+                        : null;
                 } catch (Exception e) {
                     return e.Message;
                 }
@@ -194,15 +196,16 @@ namespace OpenUtau.App.ViewModels {
                 Solo = initial.Solo;
                 MixFxEnabled = initial.MixFx?.Enabled ?? false;
             }
+            // Volume and pan are bound to the faders: a change made there is an edit, and a change
+            // that only follows the document (after undo, for example) finds nothing to record.
+            // Mute, Solo and Muted only follow the document; the methods below edit it.
             this.WhenAnyValue(x => x.Volume)
                 .Subscribe(volume => {
                     var td = CurrentTrack;
                     if (td == null) {
                         return;
                     }
-                    DocManager.Inst.ApplyTransientDocEdit(
-                        doc => ProjectDocReducers.UpdateTrack(doc, trackId, t => t.Volume == volume ? t : t with { Volume = volume }),
-                        notify: false);
+                    RunMixCommand(new SetTrackVolumeCommand(trackId, volume), "command.track.volume");
                     DocManager.Inst.ExecuteCmd(new VolumeChangeNotification(td.TrackNo, Muted ? -24 : volume));
                 });
             this.WhenAnyValue(x => x.Pan)
@@ -211,16 +214,8 @@ namespace OpenUtau.App.ViewModels {
                     if (td == null) {
                         return;
                     }
-                    DocManager.Inst.ApplyTransientDocEdit(
-                        doc => ProjectDocReducers.UpdateTrack(doc, trackId, t => t.Pan == pan ? t : t with { Pan = pan }),
-                        notify: false);
+                    RunMixCommand(new SetTrackPanCommand(trackId, pan), "command.track.pan");
                     DocManager.Inst.ExecuteCmd(new PanChangeNotification(td.TrackNo, pan));
-                });
-            this.WhenAnyValue(x => x.Mute)
-                .Subscribe(mute => {
-                    DocManager.Inst.ApplyTransientDocEdit(
-                        doc => ProjectDocReducers.UpdateTrack(doc, trackId, t => t.Mute == mute ? t : t with { Mute = mute }),
-                        notify: false);
                 });
             this.WhenAnyValue(x => x.Muted)
                 .Subscribe(muted => {
@@ -228,28 +223,16 @@ namespace OpenUtau.App.ViewModels {
                     if (td == null) {
                         return;
                     }
-                    DocManager.Inst.ApplyTransientDocEdit(
-                        doc => ProjectDocReducers.UpdateTrack(doc, trackId, t => t.Muted == muted ? t : t with { Muted = muted }),
-                        notify: false);
                     DocManager.Inst.ExecuteCmd(new VolumeChangeNotification(td.TrackNo, muted ? -24 : Volume));
-                });
-            this.WhenAnyValue(x => x.Solo)
-                .Subscribe(solo => {
-                    DocManager.Inst.ApplyTransientDocEdit(
-                        doc => ProjectDocReducers.UpdateTrack(doc, trackId, t => t.Solo == solo ? t : t with { Solo = solo }),
-                        notify: false);
                 });
             this.WhenAnyValue(x => x.MixFxEnabled)
                 .Skip(1)
                 .Subscribe(enabled => {
-                    DocManager.Inst.ApplyTransientDocEdit(
-                        doc => ProjectDocReducers.UpdateTrack(doc, trackId, t => {
-                            if (t.MixFx != null) {
-                                return t.MixFx.Enabled == enabled ? t : t with { MixFx = t.MixFx with { Enabled = enabled } };
-                            }
-                            return enabled ? t with { MixFx = MixFxDoc.CreateDefault(enabled: true) } : t;
-                        }),
-                        notify: false);
+                    var mixFx = CurrentTrack?.MixFx;
+                    var next = mixFx != null
+                        ? (mixFx.Enabled == enabled ? mixFx : mixFx with { Enabled = enabled })
+                        : (enabled ? MixFxDoc.CreateDefault(enabled: true) : null);
+                    RunMixCommand(new SetTrackMixFxCommand(trackId, next), "command.track.mixfx");
                 });
             this.WhenAnyValue(x => x.IsSelected)
                 .Subscribe(_ => RefreshSelectionStyle());
@@ -283,46 +266,81 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void ToggleMute() {
-            if (!Mute) {
-                Mute = true;
-            } else {
-                Mute = false;
+            var td = CurrentTrack;
+            if (td != null) {
+                SetMutes(_ => null, !td.Mute);
             }
-            this.RaisePropertyChanged(nameof(Mute));
-            JudgeMuted();
-        }
-
-        public void ToggleMuteWithBool(bool mute) {
-            Mute = mute;
-            this.RaisePropertyChanged(nameof(Mute));
-            JudgeMuted();
         }
 
         public void MuteOnly() {
-            MessageBus.Current.SendMessage(new TracksMuteEvent(-1, false));
-            ToggleMute();
+            SetMutes(_ => false, true);
         }
 
         public void MuteAllOthers() {
-            MessageBus.Current.SendMessage(new TracksMuteEvent(-1, true));
-            ToggleMute();
+            SetMutes(_ => true, false);
         }
 
         public void UnmuteAll() {
-            MessageBus.Current.SendMessage(new TracksMuteEvent(-1, false));
+            SetMutes(_ => false, null);
         }
 
-        public void JudgeMuted() {
-            if (Solo) {
-                Muted = false;
-            } else if (Mute) {
-                Muted = true;
-            } else if (DocManager.Inst.ProjectDoc.Tracks.Any(t => t.Solo)) {
-                Muted = true;
-            } else {
-                Muted = false;
+        /// <summary>One undo step: <paramref name="others"/> for the other tracks (null keeps theirs), <paramref name="self"/> for this one.</summary>
+        private void SetMutes(Func<TrackDoc, bool?> others, bool? self) {
+            var mutes = new Dictionary<Guid, bool>();
+            foreach (var t in DocManager.Inst.ProjectDoc.Tracks) {
+                if ((t.Id == trackId ? self : others(t)) is bool mute) {
+                    mutes[t.Id] = mute;
+                }
             }
-            this.RaisePropertyChanged(nameof(Muted));
+            RunMixCommand(new SetTracksMuteSoloCommand(mutes, null), "command.track.mute");
+        }
+
+        /// <summary>
+        /// Runs a mixer command as one undo step, or as part of the step of an open gesture such as a
+        /// fader drag. Does nothing when the document already holds what it sets, so following the
+        /// document never records a step.
+        /// </summary>
+        public static void RunMixCommand(TrackMixCommand command, string nameKey) {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (ReferenceEquals(command.Reduce(doc), doc)) {
+                return;
+            }
+            if (DocManager.Inst.HasOpenUndoGroup) {
+                DocManager.Inst.ExecuteCmd(command);
+                return;
+            }
+            DocManager.Inst.StartUndoGroup(nameKey);
+            DocManager.Inst.ExecuteCmd(command);
+            DocManager.Inst.EndUndoGroup();
+        }
+
+        private bool faderGestureOpen;
+
+        /// <summary>A fader drag starts: every value it sets until <see cref="EndFaderGesture"/> is one undo step.</summary>
+        public void BeginFaderGesture(string nameKey) {
+            if (faderGestureOpen || DocManager.Inst.HasOpenUndoGroup) {
+                return;
+            }
+            DocManager.Inst.StartUndoGroup(nameKey);
+            faderGestureOpen = true;
+        }
+
+        public void EndFaderGesture() {
+            if (!faderGestureOpen) {
+                return;
+            }
+            faderGestureOpen = false;
+            DocManager.Inst.EndUndoGroup();
+        }
+
+        /// <summary>Follows the document's mute state, which is derived from every track's Mute and Solo.</summary>
+        public void JudgeMuted() {
+            var td = CurrentTrack;
+            if (td != null) {
+                Mute = td.Mute;
+                Solo = td.Solo;
+                Muted = td.Muted;
+            }
         }
 
         private void ApplySingerToTrack(TrackDoc targetTrack, USinger? singer) {
@@ -483,13 +501,14 @@ namespace OpenUtau.App.ViewModels {
             this.RaisePropertyChanged(nameof(Renderer));
             this.RaisePropertyChanged(nameof(RendererLoadError));
             this.RaisePropertyChanged(nameof(HasRendererLoadError));
-            this.RaisePropertyChanged(nameof(Mute));
-            this.RaisePropertyChanged(nameof(Muted));
-            this.RaisePropertyChanged(nameof(Solo));
+            Mute = td.Mute;
+            Solo = td.Solo;
+            Muted = td.Muted;
             MixFxEnabled = td.MixFx?.Enabled ?? false;
-            this.RaisePropertyChanged(nameof(MixFxEnabled));
-            this.RaisePropertyChanged(nameof(Volume));
-            this.RaisePropertyChanged(nameof(Pan));
+            if (!faderGestureOpen) {
+                Volume = td.Volume;
+                Pan = td.Pan;
+            }
             RefreshAvatar();
         }
 

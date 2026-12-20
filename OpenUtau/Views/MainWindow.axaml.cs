@@ -469,10 +469,10 @@ namespace OpenUtau.App.Views {
                 }
                 // Imports tempo for new projects, otherwise asks the user.
                 bool importTempo = DocManager.Inst.ProjectDoc.Parts.Length == 0;
-                if (!importTempo && loadedProjects[0].tempos.Count > 0) {
+                if (!importTempo) {
                     var tempoString = string.Join("\n",
-                        loadedProjects[0].tempos
-                            .Select(tempo => $"position: {tempo.position}, tempo: {tempo.bpm}")
+                        loadedProjects[0].TimeAxis.Tempos
+                            .Select(tempo => $"position: {tempo.Position}, tempo: {tempo.Bpm}")
                         );
                     // Ask the user
                     var result = await MessageBox.Show(
@@ -618,7 +618,8 @@ namespace OpenUtau.App.Views {
                     var part = project.parts[i];
                     if (part is UVoicePart voicePart) {
                         var savePath = PathManager.Inst.GetPartSavePath(path, voicePart.DisplayName, i);
-                        Ust.SavePart(project, voicePart, savePath);
+                        Ust.SavePart(project, voicePart, savePath,
+                            Ust.CollectPhonemes(DocManager.Inst.ProjectDoc, voicePart.Id));
                         DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"{savePath}."));
                     }
                 }
@@ -634,7 +635,8 @@ namespace OpenUtau.App.Views {
                     var part = project.parts[i];
                     if (part is UVoicePart voicePart) {
                         var savePath = PathManager.Inst.GetPartSavePath(file, voicePart.DisplayName, i);
-                        Ust.SavePart(project, voicePart, savePath);
+                        Ust.SavePart(project, voicePart, savePath,
+                            Ust.CollectPhonemes(DocManager.Inst.ProjectDoc, voicePart.Id));
                         DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"{savePath}."));
                     }
                 }
@@ -1127,11 +1129,13 @@ namespace OpenUtau.App.Views {
                             .ToList();
                         if (trackNos.Count > 0) {
                             bool allMuted = trackNos.All(n => tracks[n].Mute);
+                            DocManager.Inst.StartUndoGroup("command.track.mute");
                             foreach (int trackNo in trackNos) {
                                 if (allMuted || !tracks[trackNo].Mute) {
                                     MessageBus.Current.SendMessage(new TracksMuteEvent(trackNo, false));
                                 }
                             }
+                            DocManager.Inst.EndUndoGroup();
                         }
                         break;
                     }
@@ -1237,10 +1241,10 @@ namespace OpenUtau.App.Views {
                             var loadedProjects = Formats.ReadProjects(projectFiles);
                             // Imports tempo for new projects, otherwise asks the user.
                             bool importTempo = DocManager.Inst.ProjectDoc.Parts.Length == 0;
-                            if (!importTempo && loadedProjects[0].tempos.Count > 0) {
+                            if (!importTempo) {
                                 var tempoString = string.Join("\n",
-                                    loadedProjects[0].tempos
-                                        .Select(tempo => $"position: {tempo.position}, tempo: {tempo.bpm}")
+                                    loadedProjects[0].TimeAxis.Tempos
+                                        .Select(tempo => $"position: {tempo.Position}, tempo: {tempo.Bpm}")
                                     );
                                 // Ask the user
                                 var result = await MessageBox.Show(
@@ -1887,26 +1891,7 @@ namespace OpenUtau.App.Views {
             if (file == null) {
                 return;
             }
-            UWavePart newPart = new UWavePart() {
-                FilePath = file,
-                trackNo = part.TrackNo,
-                position = part.Position
-            };
-            newPart.Load(DocManager.Inst.ProjectDoc);
-            var wavePartDoc = new Core.Doc.WavePartDoc(
-                Id: newPart.Id,
-                Name: newPart.name,
-                Comment: newPart.comment ?? string.Empty,
-                TrackNo: newPart.trackNo,
-                Position: newPart.position,
-                Duration: newPart.Duration,
-                FilePath: newPart.FilePath,
-                RelativePath: newPart.relativePath,
-                FileDurationMs: newPart.fileDurationMs,
-                Skip: newPart.skip,
-                Trim: newPart.trim,
-                FadeIn: newPart.fadein,
-                FadeOut: newPart.fadeout);
+            var wavePartDoc = Core.Doc.WavePartDoc.FromFile(DocManager.Inst.ProjectDoc, file, part.TrackNo, part.Position);
             DocManager.Inst.StartUndoGroup("command.import.audio");
             DocManager.Inst.ExecuteCmd(new ReplacePartCommand(part.Id, wavePartDoc));
             DocManager.Inst.EndUndoGroup();

@@ -161,17 +161,7 @@ namespace OpenUtau.Core.Format {
         /// or corrupts existing files.
         /// </summary>
         public static void Save(string filePath, Doc.ProjectDoc doc) {
-            var snapshot = Doc.MutableProjectBridge.ToMutable(doc);
-            snapshot.ustxVersion = kUstxVersion;
-            string? projectDir = Path.GetDirectoryName(string.IsNullOrEmpty(snapshot.FilePath) ? filePath : snapshot.FilePath);
-            if (!string.IsNullOrEmpty(projectDir) && snapshot.waveParts != null) {
-                foreach (var wp in snapshot.waveParts) {
-                    if (!string.IsNullOrEmpty(wp.FilePath)) {
-                        wp.relativePath = Path.GetRelativePath(projectDir, wp.FilePath);
-                    }
-                }
-            }
-            string yaml = Yaml.DefaultSerializer.Serialize(snapshot);
+            string yaml = Serialize(doc, filePath);
             string normalizedPath = Path.GetFullPath(filePath);
             var pathLock = savePathLocks.GetOrAdd(normalizedPath, static _ => new object());
             lock (pathLock) {
@@ -190,6 +180,24 @@ namespace OpenUtau.Core.Format {
             }
         }
 
+        /// <summary>
+        /// The <c>.ustx</c> YAML of <paramref name="doc"/>, with wave paths relative to the project's
+        /// folder, or to <paramref name="filePath"/>'s when the project has no file yet.
+        /// </summary>
+        public static string Serialize(Doc.ProjectDoc doc, string filePath) {
+            var snapshot = Doc.MutableProjectBridge.ToMutable(doc);
+            snapshot.ustxVersion = kUstxVersion;
+            string? projectDir = Path.GetDirectoryName(string.IsNullOrEmpty(snapshot.FilePath) ? filePath : snapshot.FilePath);
+            if (!string.IsNullOrEmpty(projectDir) && snapshot.waveParts != null) {
+                foreach (var wp in snapshot.waveParts) {
+                    if (!string.IsNullOrEmpty(wp.FilePath)) {
+                        wp.relativePath = Path.GetRelativePath(projectDir, wp.FilePath);
+                    }
+                }
+            }
+            return Yaml.DefaultSerializer.Serialize(snapshot);
+        }
+
         public sealed class SaveProjectWorkUnit : Execution.IWorkUnit<(string FilePath, Doc.ProjectDoc Doc)> {
             public static SaveProjectWorkUnit Shared { get; } = new SaveProjectWorkUnit();
             public Execution.WorkLaneId Lane => Execution.WorkLaneId.Save;
@@ -202,13 +210,27 @@ namespace OpenUtau.Core.Format {
         }
 
         public static UProject Load(string filePath) {
-            string text = File.ReadAllText(filePath, Encoding.UTF8);
-            UProject project = Yaml.DefaultDeserializer.Deserialize<UProject>(text);
+            return Deserialize(File.ReadAllText(filePath, Encoding.UTF8), filePath);
+        }
+
+        /// <summary>
+        /// Reads <c>.ustx</c> YAML, upgrading it from older versions. Wave paths are relative to
+        /// <paramref name="filePath"/>'s folder.
+        /// </summary>
+        public static UProject Deserialize(string yaml, string filePath) {
+            UProject project = Yaml.DefaultDeserializer.Deserialize<UProject>(yaml);
             AddDefaultExpressions(project);
             project.FilePath = filePath;
             project.Saved = true;
-            project.AfterLoad();
-            project.ValidateFull();
+            project.parts.AddRange(project.voiceParts ?? new List<UVoicePart>());
+            project.voiceParts = null;
+            foreach (var wave in project.waveParts ?? new List<UWavePart>()) {
+                wave.FilePath = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(filePath) ?? string.Empty, wave.relativePath ?? string.Empty));
+                wave.fileDurationMs = Wave.GetDurationMs(wave.FilePath, wave.fileDurationMs);
+                project.parts.Add(wave);
+            }
+            project.waveParts = null;
+            ExpressionGraph.ExpressionGraphProgram.LogProblems(project);
             if (project.ustxVersion > kUstxVersion) {
                 throw new MessageCustomizableException($"Project file is newer than software: {filePath}", $"<translate:errors.failed.opennewerproject>:\n{filePath}", new FileFormatException("Project file is newer than software."));
             }
@@ -229,7 +251,6 @@ namespace OpenUtau.Core.Format {
                         .Where(exp => exp.abbr == "acc")
                         .ToList()
                         .ForEach(exp => exp.abbr = ATK);
-                    project.ValidateFull();
                 }
             }
             if (project.ustxVersion < new Version(0, 5)) {
@@ -240,14 +261,12 @@ namespace OpenUtau.Core.Format {
                     .Where(note => note.lyric.StartsWith("..."))
                     .ToList()
                     .ForEach(note => note.lyric = note.lyric.Replace("...", "+"));
-                project.ValidateFull();
             }
             if (project.ustxVersion < new Version(0, 6)) {
 #pragma warning disable CS0612 // Type or member is obsolete
                 project.timeSignatures = new List<UTimeSignature> { new UTimeSignature(0, project.beatPerBar, project.beatUnit) };
                 project.tempos = new List<UTempo> { new UTempo(0, project.bpm) };
 #pragma warning restore CS0612 // Type or member is obsolete
-                project.ValidateFull();
             }
             if (project.ustxVersion < new Version(0, 7)) {
                 var expSelectors = new UProject().expSelectors;

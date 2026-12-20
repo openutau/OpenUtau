@@ -207,7 +207,7 @@ namespace OpenUtau.Classic {
 
                     if (lag != 0) {
                         int minLag = -seg.origSkipSamples;
-                        int maxLag = Math.Max(0, seg.rawSamples.Length - seg.origSkipSamples - 1);
+                        int maxLag = Math.Max(minLag, seg.rawSamples.Length - seg.origSkipSamples - 1);
                         int appliedLag = Math.Clamp(lag, minLag, maxLag);
                         seg.skipSamples = seg.origSkipSamples + appliedLag;
 
@@ -231,9 +231,10 @@ namespace OpenUtau.Classic {
                 int xfEnd = ovStart;
                 float y0 = 0f;
                 float y1 = 1f;
-                if (seg.envelope != null && seg.envelope.Count >= 2) {
-                    xfStart = Math.Clamp(rawOriginInPhrase + (int)Math.Round(seg.envelope[0].X), ovStart, Math.Min(ovEnd, s1));
-                    xfEnd = Math.Clamp(rawOriginInPhrase + (int)Math.Round(seg.envelope[1].X), xfStart, Math.Min(ovEnd, s1));
+                int ovLimit = Math.Min(ovEnd, s1);
+                if (ovLimit > ovStart && seg.envelope != null && seg.envelope.Count >= 2) {
+                    xfStart = Math.Clamp(rawOriginInPhrase + (int)Math.Round(seg.envelope[0].X), ovStart, ovLimit);
+                    xfEnd = Math.Clamp(rawOriginInPhrase + (int)Math.Round(seg.envelope[1].X), xfStart, ovLimit);
                     y0 = seg.envelope[0].Y;
                     y1 = seg.envelope[1].Y;
                 }

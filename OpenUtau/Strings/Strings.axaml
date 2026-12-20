@@ -61,10 +61,15 @@
   <system:String x:Key="command.track.delete">Delete track</system:String>
   <system:String x:Key="command.track.duplicate">Duplicate track</system:String>
   <system:String x:Key="command.track.exp">Edit track expressions</system:String>
+  <system:String x:Key="command.track.mixfx">Change track effects</system:String>
+  <system:String x:Key="command.track.mute">Mute track</system:String>
   <system:String x:Key="command.track.order">Edit track order</system:String>
+  <system:String x:Key="command.track.pan">Change track pan</system:String>
   <system:String x:Key="command.track.remapvc">Remap voice color</system:String>
   <system:String x:Key="command.track.setting">Change track setting</system:String>
   <system:String x:Key="command.track.singer">Change track singer</system:String>
+  <system:String x:Key="command.track.solo">Solo track</system:String>
+  <system:String x:Key="command.track.volume">Change track volume</system:String>
   <system:String x:Key="command.vibrato.edit">Edit vibrato</system:String>
 
   <system:String x:Key="context.note.clearcache">Clear cache of phrase</system:String>

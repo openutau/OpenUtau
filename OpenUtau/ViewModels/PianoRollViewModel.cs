@@ -220,7 +220,8 @@ namespace OpenUtau.App.ViewModels {
                         last = part.notes.FirstOrDefault(n => n.Id == lastId) ?? part.notes.Last();
                     }
                     var runner = PluginRunner.from(PathManager.Inst, DocManager.Inst);
-                    await runner.Execute(exportedProject, part, first, last, plugin);
+                    await runner.Execute(exportedProject, part, first, last, plugin,
+                        Ust.CollectPhonemes(DocManager.Inst.ProjectDoc, partId));
 
                 } catch (Exception e) {
                     DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));

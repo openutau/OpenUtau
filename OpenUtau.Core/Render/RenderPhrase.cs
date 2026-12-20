@@ -623,17 +623,6 @@ namespace OpenUtau.Core.Render {
             return variant;
         }
 
-        /// <summary>
-        /// Synchronous snapshot + build, for script and test callers.
-        /// </summary>
-        public static List<RenderPhrase> FromPart(UProject project, UTrack track, UVoicePart part) {
-            var source = Doc.MutableProjectBridge.BuildPhraseSource(project, track, part, 0);
-            if (source == null) {
-                return new List<RenderPhrase>();
-            }
-            return source.BuildPhrases().ToList();
-        }
-
         public void AddCacheFile(string file) {
             if (string.IsNullOrWhiteSpace(file)) return;
             var filename = Path.GetFileNameWithoutExtension(file);

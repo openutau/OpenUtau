@@ -239,7 +239,8 @@ namespace OpenUtau.App.ViewModels {
                     DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
                 }
             }
-            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(Core.Format.Ustx.Create()));
+            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(
+                Core.Doc.MutableProjectBridge.FromMutable(Core.Format.Ustx.Create())));
             DocManager.Inst.Recovered = false;
         }
 
@@ -302,18 +303,8 @@ namespace OpenUtau.App.ViewModels {
             return saved;
         }
 
-        public void ImportTracks(UProject[] loadedProjects, bool importTempo){
-            if (loadedProjects == null || loadedProjects.Length < 1) {
-                return;
-            }
-            Core.Format.Formats.ImportTracks(DocManager.Inst.ExportMutableProject(), loadedProjects, importTempo);
-        }
-
-        public void ImportTracks(string[] files, bool importTempo) {
-            if (files == null) {
-                return;
-            }
-            Core.Format.Formats.ImportTracks(DocManager.Inst.ExportMutableProject(), files, importTempo);
+        public void ImportTracks(Core.Doc.ProjectDoc[] loadedProjects, bool importTempo) {
+            Core.Format.Formats.ImportTracks(loadedProjects, importTempo);
         }
 
         public void ImportAudio(string file) {
@@ -321,27 +312,9 @@ namespace OpenUtau.App.ViewModels {
                 return;
             }
             var doc = DocManager.Inst.ProjectDoc;
-            UWavePart part = new UWavePart() {
-                FilePath = file,
-            };
-            part.Load(doc);
             int trackNo = doc.Tracks.Length;
-            part.trackNo = trackNo;
             var newTrack = Core.Doc.TrackDoc.CreateDefault(doc, trackNo);
-            var wavePartDoc = new Core.Doc.WavePartDoc(
-                Id: part.Id,
-                Name: part.name,
-                Comment: part.comment ?? string.Empty,
-                TrackNo: trackNo,
-                Position: part.position,
-                Duration: part.Duration,
-                FilePath: part.FilePath,
-                RelativePath: part.relativePath,
-                FileDurationMs: part.fileDurationMs,
-                Skip: part.skip,
-                Trim: part.trim,
-                FadeIn: part.fadein,
-                FadeOut: part.fadeout);
+            var wavePartDoc = Core.Doc.WavePartDoc.FromFile(doc, file, trackNo);
             DocManager.Inst.StartUndoGroup("command.import.audio");
             DocManager.Inst.ExecuteCmd(new AddTrackCommand(newTrack, trackNo));
             DocManager.Inst.ExecuteCmd(new AddPartCommand(wavePartDoc));
@@ -521,7 +494,7 @@ namespace OpenUtau.App.ViewModels {
             } else if (cmd is WarningNotification || cmd is ClearWarningsNotification) {
                 RefreshWarnings();
             } else if (cmd is LoadProjectNotification loadProject) {
-                Preferences.AddRecentFileIfEnabled(loadProject.project.FilePath);
+                Preferences.AddRecentFileIfEnabled(loadProject.Project.FilePath);
             } else if (cmd is SaveProjectNotification saveProject) {
                 Preferences.AddRecentFileIfEnabled(saveProject.Path);
             } else if (cmd is PackagesChangedNotification) {
