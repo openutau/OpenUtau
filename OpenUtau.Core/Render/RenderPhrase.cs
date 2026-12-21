@@ -61,7 +61,10 @@ namespace OpenUtau.Core.Render {
 
         public readonly string phoneme;
         public readonly int tone;
-        /// <summary>Index of the owning note in the part's note list, or -1.</summary>
+        /// <summary>
+        /// Index of the owning note in the part's note list (same as PhonemeSource.NoteIndex), or -1.
+        /// Not an index into RenderPhrase.notes; map with RenderPhrase.noteIndexes.
+        /// </summary>
         public readonly int noteIndex;
         public readonly double tempo;
         public readonly UTempo[] tempos;
@@ -83,7 +86,7 @@ namespace OpenUtau.Core.Render {
         /// <summary>The per-phoneme values the expression graph drove, for display. Not part of the hash.</summary>
         public readonly IReadOnlyDictionary<string, float>? drivenExpressions;
 
-        // voicevox & enunu args
+        // voicevox & enunu & neutrino args
         public readonly int toneShift;
 
         public UOto oto { get; private set; }
@@ -191,6 +194,11 @@ namespace OpenUtau.Core.Render {
         public readonly double leadingMs;
 
         public readonly RenderNote[] notes;
+        /// <summary>
+        /// Part-level note index of each entry in <see cref="notes"/>, the same
+        /// index space as <see cref="RenderPhone.noteIndex"/>.
+        /// </summary>
+        public readonly int[] noteIndexes;
         public RenderPhone[] phones { get; private set; }
 
         public readonly float[] pitches;
@@ -255,6 +263,7 @@ namespace OpenUtau.Core.Render {
             notes = uNotes
                 .Select(n => new RenderNote(notesOf[n], timeAxis, source.PartPosition, position))
                 .ToArray();
+            noteIndexes = uNotes.ToArray();
             phones = phrasePhonemes
                 .Select(p => new RenderPhone(source, p, position))
                 .ToArray();
