@@ -1,4 +1,4 @@
-using OpenUtau.Core.DiffSinger;
+﻿using OpenUtau.Core.DiffSinger;
 using OpenUtau.Core.Doc;
 using OpenUtau.Core.Format;
 using OpenUtau.Core.Render;
@@ -36,7 +36,6 @@ namespace OpenUtau.Test.Core.USTx {
         }
 
         [Theory]
-        [InlineData(Ustx.XSY)]
         [InlineData(Ustx.GRWC)]
         public void ClassicDefaultCurvesAreNotImportedModes(string abbr) {
             // Default project curves for other renderers, left on a track that switched to a DiffSinger singer.

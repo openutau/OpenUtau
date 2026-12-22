@@ -16,6 +16,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using DynamicData;
 using OpenUtau.App.Controls;
 using OpenUtau.App.ViewModels;
 using OpenUtau.Classic;
@@ -2242,16 +2243,317 @@ namespace OpenUtau.App.Views {
                 var tracks = DocManager.Inst.ProjectDoc.Tracks;
                 for (int i = 0; i < tracks.Length; i++) {
                     var track = tracks[i];
+                    await RemapLegacyXsyAndClryAsync(track);
                     if (TryValidateTrackVoiceColor(track, out var oldColors, out var newColors)) {
                         await VoiceColorRemappingAsync(track, oldColors, newColors);
                     }
                     await RemapImportedVocalModesAsync(track);
                 }
+
+                CleanupLegacyExpressions();
             } finally {
                 // Must close the group even if a remapping dialog or an import threw, otherwise
                 // the undo stack stays inside a group nobody ends.
                 DocManager.Inst.EndUndoGroup();
             }
+        }
+
+        async Task RemapLegacyXsyAndClryAsync(Core.Doc.TrackDoc track) {
+            var doc = DocManager.Inst.ProjectDoc;
+            var voiceParts = doc.Parts
+                .OfType<Core.Doc.VoicePartDoc>()
+                .Where(p => p.TrackNo == track.TrackNo)
+                .ToList();
+
+            // Fast-path exit if this track contains no legacy curves or parameters
+            bool hasLegacyParams = voiceParts.Any(p =>
+                p.Curves.Any(c => c.Abbr == "xsy") ||
+                p.Notes.Any(n => n.PhonemeExpressions.Any(e => e.Abbr == "clry")));
+
+            if (!hasLegacyParams) {
+                return;
+            }
+
+            // 1. Get the authoritative unique colors exactly as GetSuggestedExpressions does
+            var uniqueColors = new List<string>();
+            var singer = !string.IsNullOrEmpty(track.SingerId) ? SingerManager.Inst.GetSinger(track.SingerId) : null;
+            if (singer != null) {
+                singer.EnsureLoaded();
+                if (singer.Loaded && singer.Subbanks != null) {
+                    uniqueColors = singer.Subbanks
+                        .Select(s => s.Color)
+                        .Where(c => !string.IsNullOrEmpty(c))
+                        .Distinct()
+                        .ToList();
+                }
+            }
+
+            // 2. Identify the source color list that 'clry' was indexed against
+            string[] sourceOptions = track.VoiceColorNames.Length > 0
+                ? track.VoiceColorNames.ToArray()
+                : Array.Empty<string>();
+            if (sourceOptions.Length == 0
+                && doc.TryGetExpression("clry", out var clryDesc)
+                && clryDesc.Options.Length > 0) {
+                sourceOptions = clryDesc.Options.ToArray();
+            }
+
+            // 3. Build a lookup: raw clry int -> target curve index (cl01, cl02, etc.)
+            var rawToTargetIndexMap = new Dictionary<int, int>();
+
+            int ResolveTargetIndex(int rawIdx) {
+                if (rawToTargetIndexMap.TryGetValue(rawIdx, out int cached)) {
+                    return cached;
+                }
+
+                int targetIdx = -1;
+
+                if (rawIdx >= 0 && rawIdx < sourceOptions.Length && !string.IsNullOrEmpty(sourceOptions[rawIdx])) {
+                    string colorName = sourceOptions[rawIdx];
+                    int match = uniqueColors.FindIndex(c => string.Equals(c, colorName, StringComparison.OrdinalIgnoreCase));
+                    if (match >= 0) {
+                        targetIdx = match + 1;
+                    }
+                }
+
+                if (targetIdx == -1 && rawIdx > 0 && rawIdx <= uniqueColors.Count) {
+                    targetIdx = rawIdx;
+                }
+
+                rawToTargetIndexMap[rawIdx] = targetIdx;
+                return targetIdx;
+            }
+
+            var targetDescriptors = new Dictionary<int, Core.Doc.ExpressionDescriptorDoc>();
+            var newDescriptors = new List<Core.Doc.ExpressionDescriptorDoc>();
+            for (int i = 0; i < uniqueColors.Count; i++) {
+                int colorIdx = i + 1;
+                string colorName = uniqueColors[i];
+                string abbr = $"cl{colorIdx:D2}";
+
+                if (!doc.TryGetExpression(abbr, out var desc)) {
+                    desc = new Core.Doc.ExpressionDescriptorDoc(
+                        Name: $"voice color {colorIdx:D2} {colorName}",
+                        Abbr: abbr,
+                        Type: UExpressionType.MorphingCurve,
+                        Min: 0,
+                        Max: 100,
+                        DefaultValue: 0,
+                        CustomDefaultValue: 0,
+                        IsFlag: false,
+                        Flag: string.Empty,
+                        Options: ImmutableArray<string>.Empty,
+                        SkipOutputIfDefault: false);
+                    newDescriptors.Add(desc);
+                }
+                targetDescriptors[colorIdx] = desc;
+            }
+
+            // Offload point zipping and curve segmentation
+            var processedParts = await Task.Run(() => {
+                var results = new List<(Guid PartId, Dictionary<int, (List<int> Xs, List<int> Ys)> ColorData)>();
+                const int DefaultCrossfadeTicks = 120; // ~60-80ms at 120 BPM
+
+                foreach (var part in voiceParts) {
+                    var xsyCurve = part.FindCurve("xsy");
+                    if (xsyCurve == null || xsyCurve.IsEmpty || part.Notes.Length == 0) {
+                        results.Add((part.Id, new Dictionary<int, (List<int>, List<int>)>()));
+                        continue;
+                    }
+
+                    var noteList = part.Notes.OrderBy(n => n.Position).ToList();
+                    var noteSegments = new List<(int startTick, int endTick, int targetColorIndex)>();
+
+                    for (int i = 0; i < noteList.Count; i++) {
+                        var note = noteList[i];
+                        var clryExp = note.PhonemeExpressions.FirstOrDefault(e => e.Abbr == "clry");
+                        int rawIdx = clryExp.Abbr == "clry" ? (int)clryExp.Value : 0;
+                        int targetIdx = ResolveTargetIndex(rawIdx);
+                        noteSegments.Add((note.Position, note.End, targetIdx));
+                    }
+
+                    var rawPoints = xsyCurve.Xs
+                        .Zip(xsyCurve.Ys, (x, y) => (x, y))
+                        .OrderBy(p => p.x)
+                        .ToList();
+
+                    int SampleXsy(int tick) {
+                        if (rawPoints.Count == 0) return 0;
+                        if (tick <= rawPoints[0].x) return rawPoints[0].y;
+                        if (tick >= rawPoints[^1].x) return rawPoints[^1].y;
+
+                        int idx = rawPoints.BinarySearch((tick, 0), Comparer<(int x, int y)>.Create((a, b) => a.x.CompareTo(b.x)));
+                        if (idx >= 0) return rawPoints[idx].y;
+
+                        idx = ~idx;
+                        var p0 = rawPoints[idx - 1];
+                        var p1 = rawPoints[idx];
+                        double t = (double)(tick - p0.x) / (p1.x - p0.x);
+                        return (int)Math.Round(p0.y + t * (p1.y - p0.y));
+                    }
+
+                    var colorCurves = new Dictionary<int, (List<int> Xs, List<int> Ys)>();
+
+                    void AddPoint(int colorIdx, int x, int y) {
+                        if (colorIdx <= 0 || !targetDescriptors.ContainsKey(colorIdx)) return;
+                        if (!colorCurves.TryGetValue(colorIdx, out var curveData)) {
+                            curveData = (new List<int>(), new List<int>());
+                            colorCurves[colorIdx] = curveData;
+                        }
+                        if (curveData.Xs.Count > 0 && curveData.Xs[^1] == x) {
+                            curveData.Ys[^1] = y;
+                        } else {
+                            curveData.Xs.Add(x);
+                            curveData.Ys.Add(y);
+                        }
+                    }
+
+                    for (int i = 0; i < noteSegments.Count; i++) {
+                        var cur = noteSegments[i];
+                        if (cur.targetColorIndex <= 0) {
+                            continue;
+                        }
+
+                        int prevColor = (i > 0) ? noteSegments[i - 1].targetColorIndex : -1;
+                        int nextColor = (i < noteSegments.Count - 1) ? noteSegments[i + 1].targetColorIndex : -1;
+
+                        int gapFromPrev = (i > 0) ? cur.startTick - noteSegments[i - 1].endTick : int.MaxValue;
+                        int gapToNext = (i < noteSegments.Count - 1) ? noteSegments[i + 1].startTick - cur.endTick : int.MaxValue;
+
+                        const int MinGapTicks = 15; // ignore tiny quantization gaps
+                        bool shouldFadeIn = (prevColor != cur.targetColorIndex) || gapFromPrev > MinGapTicks;
+                        bool shouldFadeOut = (nextColor != cur.targetColorIndex) || gapToNext > MinGapTicks;
+
+                        int fadeLen = Math.Min(DefaultCrossfadeTicks, Math.Max(20, (cur.endTick - cur.startTick) / 3));
+
+                        int fadeInStart = cur.startTick;
+                        int fadeInEnd = cur.startTick;
+                        if (shouldFadeIn) {
+                            if (i > 0 && gapFromPrev < DefaultCrossfadeTicks) {
+                                fadeInStart = (noteSegments[i - 1].endTick + cur.startTick) / 2 - fadeLen / 2;
+                                fadeInEnd = fadeInStart + fadeLen;
+                            } else {
+                                fadeInStart = Math.Max(0, cur.startTick - fadeLen / 2);
+                                fadeInEnd = cur.startTick;
+                            }
+                        }
+
+                        int fadeOutStart = cur.endTick;
+                        int fadeOutEnd = cur.endTick;
+                        if (shouldFadeOut) {
+                            if (i < noteSegments.Count - 1 && gapToNext < DefaultCrossfadeTicks) {
+                                fadeOutStart = (cur.endTick + noteSegments[i + 1].startTick) / 2 - fadeLen / 2;
+                                fadeOutEnd = fadeOutStart + fadeLen;
+                            } else {
+                                fadeOutStart = cur.endTick;
+                                fadeOutEnd = cur.endTick + fadeLen / 2;
+                            }
+                        }
+
+                        if (shouldFadeIn) {
+                            AddPoint(cur.targetColorIndex, fadeInStart, 0);
+                            for (int x = fadeInStart + 10; x < fadeInEnd; x += 15) {
+                                double factor = (double)(x - fadeInStart) / Math.Max(1, fadeInEnd - fadeInStart);
+                                AddPoint(cur.targetColorIndex, x, (int)Math.Round(SampleXsy(x) * factor));
+                            }
+                        }
+
+                        int bodyStart = shouldFadeIn ? fadeInEnd : cur.startTick;
+                        int bodyEnd = shouldFadeOut ? fadeOutStart : cur.endTick;
+                        var bodyPoints = rawPoints.Where(p => p.x >= bodyStart && p.x <= bodyEnd);
+                        foreach (var pt in bodyPoints) {
+                            AddPoint(cur.targetColorIndex, pt.x, pt.y);
+                        }
+
+                        if (shouldFadeOut) {
+                            for (int x = fadeOutStart + 10; x < fadeOutEnd; x += 15) {
+                                double factor = 1.0 - (double)(x - fadeOutStart) / Math.Max(1, fadeOutEnd - fadeOutStart);
+                                AddPoint(cur.targetColorIndex, x, (int)Math.Round(SampleXsy(x) * factor));
+                            }
+                            AddPoint(cur.targetColorIndex, fadeOutEnd, 0);
+                        }
+                    }
+
+                    results.Add((part.Id, colorCurves));
+                }
+
+                return results;
+            });
+
+            // Apply curves and clean up legacy expressions via ProjectDoc reducer
+            DocManager.Inst.ExecuteDocEdit(current => {
+                var next = current;
+                foreach (var desc in newDescriptors) {
+                    if (!next.TryGetExpression(desc.Abbr, out _)) {
+                        next = next with {
+                            Expressions = next.Expressions.Add(
+                                new KeyValuePair<string, Core.Doc.ExpressionDescriptorDoc>(desc.Abbr, desc)),
+                        };
+                    }
+                }
+
+                foreach (var (partId, colorData) in processedParts) {
+                    next = Core.Doc.ProjectDocReducers.UpdateVoicePart(next, partId, vp => {
+                        var curves = vp.Curves.Where(c => c.Abbr != "xsy").ToList();
+                        foreach (var (colorIdx, data) in colorData) {
+                            if (!targetDescriptors.TryGetValue(colorIdx, out var descriptor)) {
+                                continue;
+                            }
+                            curves.RemoveAll(c => c.Abbr == descriptor.Abbr);
+                            curves.Add(new Core.Doc.CurveDoc(
+                                descriptor.Abbr,
+                                ImmutableArray.CreateRange(data.Xs),
+                                ImmutableArray.CreateRange(data.Ys)));
+                        }
+
+                        var notes = vp.Notes
+                            .Select(n => n.PhonemeExpressions.Any(e => e.Abbr == "clry")
+                                ? n with {
+                                    PhonemeExpressions = n.PhonemeExpressions
+                                        .Where(e => e.Abbr != "clry")
+                                        .ToImmutableArray()
+                                }
+                                : n)
+                            .ToImmutableArray();
+
+                        return vp with {
+                            Curves = ImmutableArray.CreateRange(curves),
+                            Notes = notes,
+                        };
+                    });
+                }
+
+                return next;
+            }, nameKey: "command.track.remapvc");
+
+            var message = string.Format(
+                ThemeManager.GetString("dialogs.voicecolorremapping.legacyxsy.notif"),
+                track.TrackName);
+
+            await MessageBox.Show(
+                this,
+                message,
+                ThemeManager.GetString("dialogs.voicecolorremapping.caption") ?? "Voice Color Migration",
+                MessageBox.MessageBoxButtons.Ok);
+        }
+
+        void CleanupLegacyExpressions() {
+            var doc = DocManager.Inst.ProjectDoc;
+            bool hasXsy = doc.Parts.OfType<Core.Doc.VoicePartDoc>().Any(p => p.Curves.Any(c => c.Abbr == "xsy"));
+            bool hasClry = doc.Parts.OfType<Core.Doc.VoicePartDoc>().Any(p => p.Notes.Any(n => n.PhonemeExpressions.Any(e => e.Abbr == "clry")));
+
+            bool removeXsy = !hasXsy && doc.TryGetExpression("xsy", out _);
+            bool removeClry = !hasClry && doc.TryGetExpression("clry", out _);
+            if (!removeXsy && !removeClry) {
+                return;
+            }
+
+            DocManager.Inst.ExecuteDocEdit(current => {
+                var expressions = current.Expressions.RemoveAll(kv =>
+                    (removeXsy && kv.Key == "xsy") ||
+                    (removeClry && kv.Key == "clry"));
+                return current with { Expressions = expressions };
+            }, nameKey: "command.track.remapvc");
         }
 
         /// <summary>

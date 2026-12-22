@@ -1288,7 +1288,7 @@ namespace OpenUtau.App.Controls {
                 return;
             }
             if (point.Properties.IsLeftButtonPressed) {
-                if (descriptor.Type == UExpressionType.Curve) {
+                if (descriptor.Type == UExpressionType.Curve || descriptor.Type == UExpressionType.MorphingCurve) {
                     switch (ViewModel.CurveViewModel.CurveTool) {
                         case CurveTools.CurveSelectTool:
                             editState = new CurveSelectionState(control, ViewModel, this, descriptor);
@@ -1326,7 +1326,7 @@ namespace OpenUtau.App.Controls {
                 }
                 Cursor = null;
             } else if (point.Properties.IsRightButtonPressed) {
-                if (descriptor.Type == UExpressionType.Curve && ViewModel.CurveViewModel.CurveTool == CurveTools.CurveSelectTool) {
+                if ((descriptor.Type == UExpressionType.Curve || descriptor.Type == UExpressionType.MorphingCurve) && ViewModel.CurveViewModel.CurveTool == CurveTools.CurveSelectTool) {
                     ViewModel.CurveViewModel.ClearSelect();
                 } else {
                     ViewModel.CurveViewModel.ClearSelect();

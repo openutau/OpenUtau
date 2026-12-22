@@ -42,8 +42,6 @@ namespace OpenUtau.Classic {
             Ustx.DYN,
             Ustx.PITD,
             Ustx.CLR,
-            Ustx.CLRY,
-            Ustx.XSY,
             Ustx.SHFT,
             Ustx.VEL,
             Ustx.VOL,
@@ -62,7 +60,11 @@ namespace OpenUtau.Classic {
         public bool SupportsRenderPitch => false;
 
         public bool SupportsExpression(Core.Doc.ExpressionDescriptorDoc descriptor) {
-            return supportedExp.Contains(descriptor.Abbr);
+            return descriptor.IsFlag
+                || !string.IsNullOrEmpty(descriptor.Flag)
+                || supportedExp.Contains(descriptor.Abbr)
+                || descriptor.Type == UExpressionType.MorphingCurve
+                || descriptor.Abbr.StartsWith("cl", StringComparison.OrdinalIgnoreCase);
         }
 
         public RenderResult Layout(RenderPhrase phrase) {
@@ -255,7 +257,29 @@ namespace OpenUtau.Classic {
         }
 
         public Core.Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
-            return Array.Empty<Core.Doc.ExpressionDescriptorDoc>();
+            var expressions = new List<Core.Doc.ExpressionDescriptorDoc>();
+            if (singer?.Subbanks != null) {
+                var uniqueColors = singer.Subbanks
+                    .Select(s => s.Color)
+                    .Where(c => !string.IsNullOrEmpty(c))
+                    .Distinct()
+                    .ToList();
+                int colorIndex = 1;
+                foreach (var colorName in uniqueColors) {
+                    expressions.Add(Core.Doc.MutableProjectBridge.FromMutable(new UExpressionDescriptor {
+                        name = $"voice color {colorIndex:D2} {colorName}",
+                        abbr = $"cl{colorIndex:D2}",
+                        type = UExpressionType.MorphingCurve,
+                        min = 0,
+                        max = 100,
+                        defaultValue = 0,
+                        isFlag = false,
+                        flag = ""
+                    }));
+                    colorIndex++;
+                }
+            }
+            return expressions.ToArray();
         }
 
         // The Worldline-R variants render the same expressions, so share Worldline-R's graphs.
@@ -268,4 +292,3 @@ namespace OpenUtau.Classic {
         };
     }
 }
-
