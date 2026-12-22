@@ -63,7 +63,13 @@ namespace OpenUtau.Core.Format {
             project.RegisterExpression(new UExpressionDescriptor("normalize", NORM, 0, 100, 86, "P"));
             project.RegisterExpression(new UExpressionDescriptor("modulation", MOD, 0, 100, 0));
             project.RegisterExpression(new UExpressionDescriptor("modulation plus", MODP, 0, 100, 0));
-            project.RegisterExpression(new UExpressionDescriptor("alternate", ALT, 0, 16, 0));
+            project.RegisterExpression(new UExpressionDescriptor("alternate", ALT, -1, 16, -1));
+            if (project.expressions.TryGetValue(ALT, out var altExp) && altExp.min == 0) {
+                altExp.min = -1;
+                if (altExp.defaultValue == 0) {
+                    altExp.defaultValue = -1;
+                }
+            }
             project.RegisterExpression(new UExpressionDescriptor("direct", DIR, false, new string[] { "off", "on" }));
             project.RegisterExpression(new UExpressionDescriptor("tone shift", SHFT, -36, 36, 0));
             project.RegisterExpression(new UExpressionDescriptor("tone shift (curve)", SHFC, -1200, 1200, 0) { type = UExpressionType.Curve });
