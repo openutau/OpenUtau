@@ -601,7 +601,9 @@ namespace OpenUtau.App.ViewModels {
                     MessageBus.Current.SendMessage(new TracksRefreshEvent());
                     MessageBus.Current.SendMessage(new TrackSelectionEvent(Array.Empty<Guid>()));
                 } else if (cmd is ValidateProjectNotification) {
-                    var docParts = DocManager.Inst.ProjectDoc.Parts;
+                    var doc = DocManager.Inst.ProjectDoc;
+                    SyncTrackAndPartIds(doc);
+                    var docParts = doc.Parts;
                     for (int i = 0; i < docParts.Length; i++) {
                         MessageBus.Current.SendMessage(new PartRefreshEvent(docParts[i].Id));
                     }
@@ -624,6 +626,46 @@ namespace OpenUtau.App.ViewModels {
                     }
                 }
                 Notify();
+            }
+        }
+
+        private void SyncTrackAndPartIds(Core.Doc.ProjectDoc doc) {
+            bool tracksMatch = TrackIds.Count == doc.Tracks.Length;
+            if (tracksMatch) {
+                for (int i = 0; i < doc.Tracks.Length; i++) {
+                    if (TrackIds[i] != doc.Tracks[i].Id) {
+                        tracksMatch = false;
+                        break;
+                    }
+                }
+            }
+            bool partsMatch = PartIds.Count == doc.Parts.Length;
+            if (partsMatch) {
+                for (int i = 0; i < doc.Parts.Length; i++) {
+                    if (PartIds[i] != doc.Parts[i].Id) {
+                        partsMatch = false;
+                        break;
+                    }
+                }
+            }
+            if (!tracksMatch) {
+                TrackIds.Clear();
+                TrackIds.AddRange(doc.Tracks.Select(t => t.Id));
+                var validTracks = doc.Tracks.Select(t => t.Id).ToHashSet();
+                selectedTrackIds.RemoveWhere(id => !validTracks.Contains(id));
+                MessageBus.Current.SendMessage(new TracksRefreshEvent());
+                MessageBus.Current.SendMessage(new TrackSelectionEvent(selectedTrackIds));
+            }
+            if (!partsMatch) {
+                PartIds.Clear();
+                PartIds.AddRange(doc.Parts.Select(p => p.Id));
+                var validParts = doc.Parts.Select(p => p.Id).ToHashSet();
+                selectedPartIds.RemoveWhere(id => !validParts.Contains(id));
+                tempSelectedPartIds.RemoveWhere(id => !validParts.Contains(id));
+                if (PianoRollOpenPartId is Guid openId && !validParts.Contains(openId)) {
+                    PianoRollOpenPartId = null;
+                }
+                MessageBus.Current.SendMessage(new PartsSelectionEvent(selectedPartIds, tempSelectedPartIds));
             }
         }
 

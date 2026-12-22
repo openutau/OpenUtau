@@ -12,6 +12,7 @@ using Serilog;
 namespace OpenUtau.Core.Util {
 
     public static class Preferences {
+        private static readonly object saveLock = new object();
         public static SerializablePreferences Default { get; private set; }
 
         static Preferences() {
@@ -19,12 +20,21 @@ namespace OpenUtau.Core.Util {
         }
 
         public static void Save() {
-            try {
-                File.WriteAllText(PathManager.Inst.PrefsFilePath,
-                    Json.Serialize(Default, Json.WriteIndentedOptions),
-                    Encoding.UTF8);
-            } catch (Exception e) {
-                Log.Error(e, "Failed to save prefs.");
+            lock (saveLock) {
+                string path = PathManager.Inst.PrefsFilePath;
+                string tmpPath = $"{path}.{Guid.NewGuid():N}.tmp";
+                try {
+                    string json = Json.Serialize(Default, Json.WriteIndentedOptions);
+                    File.WriteAllText(tmpPath, json, Encoding.UTF8);
+                    File.Move(tmpPath, path, overwrite: true);
+                } catch (Exception e) {
+                    Log.Error(e, "Failed to save prefs.");
+                    try {
+                        if (File.Exists(tmpPath)) {
+                            File.Delete(tmpPath);
+                        }
+                    } catch { }
+                }
             }
         }
 

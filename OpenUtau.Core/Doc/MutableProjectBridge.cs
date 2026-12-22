@@ -215,7 +215,7 @@ namespace OpenUtau.Core.Doc {
 
         /// <summary>
         /// Materializes an isolated mutable <see cref="UProject"/> from an immutable
-        /// <see cref="ProjectDoc"/> for serialization (Save / AutoSave / CrashSave)
+        /// <see cref="ProjectDoc"/> for serialization (Save / history)
         /// without touching the live project instance.
         /// </summary>
         public static UProject ToMutable(ProjectDoc doc) {
