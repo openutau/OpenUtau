@@ -206,6 +206,8 @@ OpenUtau aims to be an open source editing environment for UTAU community, with 
   <system:String x:Key="dialogs.exportds.variance.hint">Enable DiffSinger Tensor Cache in Preferences to export variance curves.</system:String>
   <system:String x:Key="dialogs.importtracks.caption">Import tracks</system:String>
   <system:String x:Key="dialogs.importtracks.importtempo">The imported project contains the following tempo markers. Do you want to use them?</system:String>
+  <system:String x:Key="dialogs.exportustxcompat.caption">Exported a 0.9 compatible ustx</system:String>
+  <system:String x:Key="dialogs.exportustxcompat.dropped">The file can be opened by older OpenUtau releases. The following could not be kept, because ustx 0.9 has no form for it:</system:String>
   <system:String x:Key="dialogs.installdependency.caption">Installing dependency</system:String>
   <system:String x:Key="dialogs.installdependency.message">Installing </system:String>
   <system:String x:Key="dialogs.installdll.caption">Installing phonemizer</system:String>
@@ -489,6 +491,7 @@ Do you want to continue by splitting at the nearest position after current playh
   <system:String x:Key="menu.file.exportproject">Export Project</system:String>
   <system:String x:Key="menu.file.exportsvp">Export Svp File</system:String>
   <system:String x:Key="menu.file.exportsvpsv1">Export Svp File (SV1 Compatible)</system:String>
+  <system:String x:Key="menu.file.exportustxcompat">Export Ustx File (0.9 Compatible)</system:String>
   <system:String x:Key="menu.file.exportust">Export Ust Files</system:String>
   <system:String x:Key="menu.file.exportustto">Export Ust Files To...</system:String>
   <system:String x:Key="menu.file.exportwav">Export Wav Files</system:String>

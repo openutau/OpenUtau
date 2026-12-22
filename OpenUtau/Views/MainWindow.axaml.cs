@@ -669,6 +669,35 @@ namespace OpenUtau.App.Views {
             }
         }
 
+        async void OnMenuExportUstxCompat(object sender, RoutedEventArgs e) {
+            var file = await FilePicker.SaveFileAboutProject(
+                this, "menu.file.exportustxcompat", FilePicker.USTX);
+            if (string.IsNullOrEmpty(file)) {
+                return;
+            }
+            if (string.IsNullOrEmpty(Path.GetExtension(file))) {
+                file += ".ustx";
+            }
+            // Older dialect: masked curves and expression graphs do not exist before ustx 0.10,
+            // and an older release refuses a newer file outright, so they are dropped on export.
+            var dialect = UstxDialect.UpTo09;
+            try {
+                var dropped = Ustx.SaveCompatible(file, DocManager.Inst.ProjectDoc, dialect);
+                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Saved {file}."));
+                if (dropped.Count > 0) {
+                    await MessageBox.Show(
+                        this,
+                        $"{ThemeManager.GetString("dialogs.exportustxcompat.dropped")}\n\n{string.Join("\n", dropped.Select(item => $"• {item}"))}",
+                        ThemeManager.GetString("dialogs.exportustxcompat.caption"),
+                        MessageBox.MessageBoxButtons.Ok);
+                }
+            } catch (Exception ex) {
+                Log.Error(ex, $"Failed to export {dialect} compatible ustx");
+                _ = await MessageBox.ShowError(this, new MessageCustomizableException(
+                    $"Failed to export {file}", "<translate:errors.failed.save>", ex));
+            }
+        }
+
         async void OnMenuExportVvproj(object sender, RoutedEventArgs e) {
             var project = DocManager.Inst.ExportMutableProject();
             var file = await FilePicker.SaveFileAboutProject(
