@@ -1070,8 +1070,6 @@ namespace OpenUtau.App.Views {
                 args.Handled = true;
                 switch (args.Key) {
                     case Key.A: viewModel.TracksViewModel.SelectAllParts(); break;
-                    case Key.N: NewProject(); break;
-                    case Key.O: Open(); break;
                     case Key.S: _ = Save(); break;
                     case Key.Z: viewModel.Undo(); break;
                     case Key.Y: viewModel.Redo(); break;
