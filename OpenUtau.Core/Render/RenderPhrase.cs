@@ -224,53 +224,12 @@ namespace OpenUtau.Core.Render {
 
         private List<string> cacheFiles = new List<string>();
 
-        /// <summary>
-        /// The heavy phrase build over an immutable snapshot; pure over the
-        /// snapshot, safe off the UI thread.
-        /// </summary>
-        internal RenderPhrase(Pipeline.PhraseSource source, Pipeline.PhonemeSource[] phonemes, int phraseStart, int phraseEnd) {
-            var phrasePhonemes = phonemes
-                .Skip(phraseStart)
-                .Take(phraseEnd - phraseStart)
-                .ToList();
-            var notesOf = source.Notes;
-            var uNotes = source.PhraseNotes(phraseStart, phraseEnd);
-            if (notesOf[uNotes.First()].Prev != -1
-                && notesOf[notesOf[uNotes.First()].Prev].End == notesOf[uNotes.First()].Position) {
-                uNotes.Insert(0, notesOf[uNotes.First()].Prev);
-            }
-            if (notesOf[uNotes.Last()].Next != -1
-                && notesOf[uNotes.Last()].End == notesOf[notesOf[uNotes.Last()].Next].Position) {
-                uNotes.Add(notesOf[uNotes.Last()].Next);
-            }
-
-            singer = source.Singer;
-            renderer = source.Renderer;
-            wavtool = source.Wavtool;
-            rendererSettings = source.RendererSettings;
-            timeAxis = source.Axis;
-
-            position = source.PartPosition + phrasePhonemes.First().Position;
-            end = source.PartPosition + phrasePhonemes.Last().End;
-            duration = end - position;
-
-            notes = uNotes
-                .Select(n => new RenderNote(notesOf[n], timeAxis, source.PartPosition, position))
-                .ToArray();
-            phones = phrasePhonemes
-                .Select(p => new RenderPhone(source, p, position))
-                .ToArray();
-
-            leading = phones.First().leading;
-
-            positionMs = phones.First().positionMs;
-            endMs = phones.Last().endMs;
-            durationMs = endMs - positionMs;
-            leadingMs = phones.First().leadingMs;
-
-            const int pitchInterval = 5;
-            int pitchStart = position - source.PartPosition - leading;
-            pitches = new float[(end - source.PartPosition - pitchStart) / pitchInterval + 1];
+        // Shared with pitch transcription, which needs the note contour even before
+        // a new part has a singer, phonemes or rendered phrases.
+        internal static void BuildNotePitches(TimeAxis timeAxis, int partPosition,
+                Pipeline.NoteSource[] notesOf, IReadOnlyList<int> uNotes, int pitchStart,
+                float[] pitches, bool captureStages, out float[]? pitchesBeforeVibrato, out float[]? vibratoPitches) {
+            const int pitchInterval = UCurve.interval;
             int index = 0;
             // Create flat pitches
             foreach (int noteIdx in uNotes) {
@@ -287,7 +246,7 @@ namespace OpenUtau.Core.Render {
             }
             // The note pitch as steps, before vibrato and bends: for expression graphs to tell vibrato from pitch
             // bends, and where rendered pitch falls back to.
-            float[]? pitchesBeforeVibrato = source.ExpressionGraph != null ? pitches.ToArray() : null;
+            pitchesBeforeVibrato = captureStages ? pitches.ToArray() : null;
             // Vibrato
             foreach (int noteIdx in uNotes) {
                 var note = notesOf[noteIdx];
@@ -304,15 +263,15 @@ namespace OpenUtau.Core.Render {
                     pitches[i] = point.Y * 100;
                 }
             }
-            float[]? vibratoPitches = source.ExpressionGraph != null ? pitches.ToArray() : null;
+            vibratoPitches = captureStages ? pitches.ToArray() : null;
             // Pitch points
             foreach (int noteIdx in uNotes) {
                 var note = notesOf[noteIdx];
                 var pitchPoints = note.PitchPoints
                     .Select(point => {
-                        double nodePosMs = timeAxis.TickPosToMsPos(source.PartPosition + note.Position);
+                        double nodePosMs = timeAxis.TickPosToMsPos(partPosition + note.Position);
                         return new PitchPoint(
-                               timeAxis.MsPosToTickPos(nodePosMs + point.X) - source.PartPosition,
+                               timeAxis.MsPosToTickPos(nodePosMs + point.X) - partPosition,
                                point.Y * 10 + note.AdjustedTone * 100,
                                point.shape);
                     })
@@ -366,6 +325,57 @@ namespace OpenUtau.Core.Render {
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// The heavy phrase build over an immutable snapshot; pure over the
+        /// snapshot, safe off the UI thread.
+        /// </summary>
+        internal RenderPhrase(Pipeline.PhraseSource source, Pipeline.PhonemeSource[] phonemes, int phraseStart, int phraseEnd) {
+            var phrasePhonemes = phonemes
+                .Skip(phraseStart)
+                .Take(phraseEnd - phraseStart)
+                .ToList();
+            var notesOf = source.Notes;
+            var uNotes = source.PhraseNotes(phraseStart, phraseEnd);
+            if (notesOf[uNotes.First()].Prev != -1
+                && notesOf[notesOf[uNotes.First()].Prev].End == notesOf[uNotes.First()].Position) {
+                uNotes.Insert(0, notesOf[uNotes.First()].Prev);
+            }
+            if (notesOf[uNotes.Last()].Next != -1
+                && notesOf[uNotes.Last()].End == notesOf[notesOf[uNotes.Last()].Next].Position) {
+                uNotes.Add(notesOf[uNotes.Last()].Next);
+            }
+
+            singer = source.Singer;
+            renderer = source.Renderer;
+            wavtool = source.Wavtool;
+            rendererSettings = source.RendererSettings;
+            timeAxis = source.Axis;
+
+            position = source.PartPosition + phrasePhonemes.First().Position;
+            end = source.PartPosition + phrasePhonemes.Last().End;
+            duration = end - position;
+
+            notes = uNotes
+                .Select(n => new RenderNote(notesOf[n], timeAxis, source.PartPosition, position))
+                .ToArray();
+            phones = phrasePhonemes
+                .Select(p => new RenderPhone(source, p, position))
+                .ToArray();
+
+            leading = phones.First().leading;
+
+            positionMs = phones.First().positionMs;
+            endMs = phones.Last().endMs;
+            durationMs = endMs - positionMs;
+            leadingMs = phones.First().leadingMs;
+
+            const int pitchInterval = UCurve.interval;
+            int pitchStart = position - source.PartPosition - leading;
+            pitches = new float[(end - source.PartPosition - pitchStart) / pitchInterval + 1];
+            BuildNotePitches(timeAxis, source.PartPosition, notesOf, uNotes, pitchStart, pitches,
+                source.ExpressionGraph != null, out var pitchesBeforeVibrato, out var vibratoPitches);
             // Notes, pitch bends and vibrato, for expression graphs.
             float[]? parametricPitches = source.ExpressionGraph != null ? pitches.ToArray() : null;
             // Mod plus

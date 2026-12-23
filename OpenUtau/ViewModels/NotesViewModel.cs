@@ -1380,8 +1380,14 @@ namespace OpenUtau.App.ViewModels {
                         }
                     }
                 } else if (cmd is ValidateProjectNotification || cmd is SingersRefreshedNotification) {
-                    if (PartId != null) {
-                        LoadPortrait(PartId);
+                    if (PartId is Guid openPartId) {
+                        if (!DocManager.Inst.ProjectDoc.TryGetVoicePart(openPartId, out _)) {
+                            ClearActiveCurvePreview();
+                            UnloadPart();
+                            LoadPortrait(null);
+                        } else {
+                            LoadPortrait(openPartId);
+                        }
                     }
                     UpdateKey();
                     OnPartModified();

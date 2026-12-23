@@ -119,9 +119,7 @@ namespace OpenUtau.Core {
         public List<Type> ExternalBatchEditTypes { get; private set; } = new List<Type>();
 
         public void Initialize(Thread mainThread, Action<Action>? postToUi = null) {
-            AppDomain.CurrentDomain.UnhandledException += new UnhandledExceptionEventHandler((sender, args) => {
-                CrashSave();
-            });
+            WalEnabled = true;
             SearchAllPlugins();
             SearchAllLegacyPlugins();
             Execution.ThreadGuard.SetUiThread(mainThread);
@@ -167,6 +165,7 @@ namespace OpenUtau.Core {
                         continue;
                     }
                     assembly = Assembly.LoadFile(file);
+                    OnnxWorkloadRegistry.RegisterAssembly(assembly);
                     foreach (var type in assembly.GetExportedTypes()) {
                         if (!type.IsAbstract && type.IsSubclassOf(typeof(Phonemizer))) {
                             PhonemizerFactory.Get(type);
@@ -189,6 +188,7 @@ namespace OpenUtau.Core {
                     PhonemizerFactory.Get(type);
                 }
             }
+            OnnxWorkloadRegistry.EnsureCoreRegistered();
             try {
                 Js.JsPhonemizerFactory.RegisterInstalled();
             } catch (Exception e) {
@@ -232,8 +232,9 @@ namespace OpenUtau.Core {
         // Validation owed by the commands since the last frame, merged into one.
         ValidateOptions? pendingValidate;
         long savedEntryId = 0;
-        long autosavedEntryId = 0;
-        public bool Recovered { get; set; } = false; // Flag to not overwrite backup file
+        public bool Recovered { get; set; } = false;
+        private Doc.ProjectWalSession? walSession;
+        internal bool WalEnabled { get; set; } = false;
 
         public bool ChangesSaved {
             get {
@@ -244,25 +245,6 @@ namespace OpenUtau.Core {
             }
         }
 
-
-        private readonly Lazy<Execution.KeyedCoalescer<string>> autoSaveCoalescer =
-            new Lazy<Execution.KeyedCoalescer<string>>(
-                () => new Execution.KeyedCoalescer<string>(Execution.AppSession.Current.Lanes.Save));
-
-        private static string ResolveBackupPath(Doc.ProjectDoc doc, string suffix, out string filename) {
-            bool untitled = string.IsNullOrEmpty(doc.FilePath);
-            if (untitled) {
-                Directory.CreateDirectory(PathManager.Inst.BackupsPath);
-            }
-            string dir = untitled
-                ? PathManager.Inst.BackupsPath
-                : Path.GetDirectoryName(doc.FilePath);
-            filename = untitled
-                ? "Untitled"
-                : Path.GetFileNameWithoutExtension(doc.FilePath);
-            return Path.Join(dir, filename + suffix);
-        }
-
         public async Task<bool> SaveProjectAsync(string? path = null) {
             Execution.ThreadGuard.AssertUi();
             var currentDoc = ProjectDoc;
@@ -271,11 +253,30 @@ namespace OpenUtau.Core {
                 return false;
             }
             long capturedEntryId = undoStack.CurrentEntryId;
+            var pathComparison = OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+            bool isSaveAs = string.IsNullOrEmpty(currentDoc.FilePath)
+                || !string.Equals(
+                    Path.GetFullPath(targetPath),
+                    Path.GetFullPath(currentDoc.FilePath),
+                    pathComparison);
             var docToSave = currentDoc.FilePath == targetPath
                 ? currentDoc
                 : currentDoc with { FilePath = targetPath };
+            var activeWal = walSession;
+            (byte[] Utf8Bytes, byte[] Sha256) saveResult;
             try {
-                await Execution.AppSession.Current.Lanes.RunAsync(Format.Ustx.SaveProjectWorkUnit.Shared, (targetPath, docToSave)).ConfigureAwait(false);
+                if (activeWal != null) {
+                    saveResult = await activeWal.SaveAndCheckpointAsync(
+                        isSaveAs ? 0 : capturedEntryId,
+                        targetPath,
+                        docToSave).ConfigureAwait(false);
+                } else {
+                    saveResult = await Execution.AppSession.Current.Lanes.RunAsync(
+                        Format.Ustx.SaveProjectAndHashWorkUnit.Shared,
+                        (targetPath, docToSave)).ConfigureAwait(false);
+                }
             } catch (Exception ex) {
                 var e = new MessageCustomizableException($"Failed to save ustx: {targetPath}", $"<translate:errors.failed.save>: {targetPath}", ex);
                 ExecuteCmd(new ErrorMessageNotification(e));
@@ -288,82 +289,203 @@ namespace OpenUtau.Core {
                 if (latest.FilePath != targetPath || !latest.Saved) {
                     PublishReducedDoc(latest with { FilePath = targetPath, Saved = true });
                 }
+                if (isSaveAs) {
+                    bool hadConcurrentEdit = undoStack.CurrentEntryId != capturedEntryId;
+                    undoStack.Clear();
+                    savedEntryId = 0;
+                    if (hadConcurrentEdit && ProjectDoc.Id != Guid.Empty) {
+                        var staleWal = walSession;
+                        walSession = null;
+                        if (staleWal != null) {
+                            _ = staleWal.CloseAsync(discardUncommitted: true);
+                        }
+                        walSession = Doc.ProjectWalSession.CreateFresh(
+                            Execution.AppSession.Current.Lanes.Save,
+                            ProjectDoc,
+                            targetPath,
+                            saveResult.Sha256,
+                            onRecoveryTargetChanged: OnWalRecoveryTargetChanged);
+                    }
+                } else {
+                    savedEntryId = capturedEntryId;
+                }
+                if (walSession == null && ProjectDoc.Id != Guid.Empty) {
+                    walSession = Doc.ProjectWalSession.CreateFresh(
+                        Execution.AppSession.Current.Lanes.Save,
+                        ProjectDoc,
+                        targetPath,
+                        saveResult.Sha256,
+                        onRecoveryTargetChanged: OnWalRecoveryTargetChanged);
+                }
                 Recovered = false;
-                savedEntryId = capturedEntryId;
-                autosavedEntryId = capturedEntryId;
-                Preferences.Default.RecoveryPath = string.Empty;
-                Preferences.Save();
+                if (undoStack.CurrentEntryId == savedEntryId) {
+                    if (!string.IsNullOrEmpty(Preferences.Default.RecoveryPath)) {
+                        Preferences.Default.RecoveryPath = string.Empty;
+                        Preferences.Save();
+                    }
+                } else if (walSession != null) {
+                    OnWalRecoveryTargetChanged(walSession, walSession.RecoveryTarget);
+                }
                 Publish(new SaveProjectNotification(targetPath));
             }).ConfigureAwait(false);
             return true;
         }
 
-        private void CrashSave() {
-            try {
-                var doc = Execution.AppSession.Current.DocStore.Doc;
-                if (doc.Id == Guid.Empty) {
-                    Log.Warning("Crash save project is empty.");
-                    return;
-                }
-                string backup = ResolveBackupPath(doc, "-backup.ustx", out _);
-                Log.Information($"Saving backup {backup}.");
-                Format.Ustx.Save(backup, doc);
-                Preferences.Default.RecoveryPath = backup;
-                Preferences.Save();
-                Log.Information($"Saved backup {backup}.");
-            } catch (Exception e) {
-                Log.Error(e, "Save backup failed.");
+        public Task FlushHistoryAsync() {
+            return walSession?.FlushAsync() ?? Task.CompletedTask;
+        }
+
+        internal void FlushWalForReload(string ustxPath) {
+            var session = walSession;
+            if (session == null || string.IsNullOrEmpty(ustxPath)) {
+                return;
+            }
+            var comparison = OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+            string targetHistory = Doc.ProjectWalFormat.GetHistoryPath(ustxPath);
+            if (!string.IsNullOrEmpty(session.HistoryPath)
+                && string.Equals(Path.GetFullPath(session.HistoryPath), Path.GetFullPath(targetHistory), comparison)) {
+                session.FlushAsync().GetAwaiter().GetResult();
             }
         }
 
-        /// <returns>Returns translatable key for progress bar, or empty string.</returns>
-        public string AutoSave() {
-            if (undoStack.CurrentEntryId == autosavedEntryId) {
-                return string.Empty;
+        public async Task CloseProjectSessionAsync(bool discardUncommitted) {
+            var session = walSession;
+            walSession = null;
+            if (session != null) {
+                await session.CloseAsync(discardUncommitted).ConfigureAwait(false);
             }
-            Doc.PublishedDoc published;
-            string backup;
-            long capturedEntryId;
-            try {
-                published = Execution.AppSession.Current.DocStore.Current;
-                if (published.Doc.Id == Guid.Empty) {
-                    return string.Empty;
-                }
-                backup = ResolveBackupPath(published.Doc, "-autosave.ustx", out string filename);
-                if (filename.EndsWith("-autosave")) {
-                    Log.Information("Editing autosave file, not autosaving.");
-                    return "errors.failed.autosave.isautosavefile";
-                }
-                capturedEntryId = undoStack.CurrentEntryId;
-            } catch (Exception e) {
-                Log.Error(e, "Failed to prepare autosave.");
-                return string.Empty;
+        }
+
+        internal void AttachWalHistory(
+            Doc.WalReadResult wal,
+            string? ustxPath,
+            string historyPath,
+            bool recovered,
+            byte[]? missingCheckpointHash = null) {
+            Execution.ThreadGuard.AssertUi();
+            var prev = walSession;
+            walSession = null;
+            if (prev != null) {
+                _ = prev.CloseAsync(discardUncommitted: true);
             }
 
-            var doc = published.Doc;
-            var capturedProjectId = doc.Id;
-            _ = autoSaveCoalescer.Value.EnqueueAsync("autosave", published.Version, async ct => {
-                try {
-                    Log.Information($"Autosave {backup}.");
-                    await Execution.AppSession.Current.Lanes.RunAsync(Format.Ustx.SaveProjectWorkUnit.Shared, (backup, doc), ct).ConfigureAwait(false);
-                    if (Execution.AppSession.Current.DocStore.Doc.Id != capturedProjectId) {
-                        return;
-                    }
-                    Preferences.Default.RecoveryPath = backup;
-                    Preferences.Save();
-                    Log.Information($"Autosaved {backup}.");
-                    await Execution.AppSession.Current.Lanes.Ui.RunAsync(() => {
-                        if (ProjectDoc.Id == capturedProjectId) {
-                            autosavedEntryId = capturedEntryId;
-                        }
-                    }).ConfigureAwait(false);
-                } catch (OperationCanceledException) {
-                    throw;
-                } catch (Exception e) {
-                    Log.Error(e, $"Failed to autosave: {backup}");
+            var currentDoc = ProjectDoc;
+            bool isSavedFile = !string.IsNullOrEmpty(ustxPath);
+            string effectivePath = ustxPath ?? string.Empty;
+            var docRefs = new Dictionary<long, Doc.LazyDocRef> {
+                [wal.HeadEntryId] = new Doc.LazyDocRef(currentDoc),
+            };
+            Doc.LazyDocRef GetRef(long entryId) {
+                if (!docRefs.TryGetValue(entryId, out var r)) {
+                    r = new Doc.LazyDocRef(() => Format.Ustx.DeserializeDoc(
+                        wal.ReconstructYaml(entryId),
+                        effectivePath,
+                        saved: isSavedFile));
+                    docRefs[entryId] = r;
                 }
-            });
-            return string.Empty;
+                return r;
+            }
+
+            var undoList = new List<Doc.DocUndoEntry>(wal.UndoEntryIds.Count);
+            foreach (long id in wal.UndoEntryIds) {
+                var rec = wal.Entries[id];
+                undoList.Add(new Doc.DocUndoEntry(
+                    GetRef(rec.ParentEntryId),
+                    GetRef(rec.EntryId),
+                    rec.NameKey,
+                    rec.EntryId,
+                    Tag: null,
+                    ParentId: rec.ParentEntryId));
+            }
+            var redoList = new List<Doc.DocUndoEntry>(wal.RedoEntryIds.Count);
+            foreach (long id in wal.RedoEntryIds) {
+                var rec = wal.Entries[id];
+                redoList.Add(new Doc.DocUndoEntry(
+                    GetRef(rec.ParentEntryId),
+                    GetRef(rec.EntryId),
+                    rec.NameKey,
+                    rec.EntryId,
+                    Tag: null,
+                    ParentId: rec.ParentEntryId));
+            }
+
+            long baseEntryId = undoList.Count > 0
+                ? undoList[0].ParentId
+                : wal.HeadEntryId;
+            undoStack.RestoreHistory(baseEntryId, undoList, redoList, wal.MaxEntryId);
+
+            if (missingCheckpointHash != null) {
+                savedEntryId = wal.HeadEntryId;
+                Recovered = false;
+            } else {
+                savedEntryId = wal.LastCheckpoint?.SavedEntryId ?? baseEntryId;
+                Recovered = recovered;
+            }
+
+            walSession = Doc.ProjectWalSession.AttachExisting(
+                Execution.AppSession.Current.Lanes.Save,
+                currentDoc,
+                ustxPath,
+                historyPath,
+                wal,
+                onRecoveryTargetChanged: OnWalRecoveryTargetChanged);
+
+            if (missingCheckpointHash != null) {
+                _ = walSession.RecordRecoveredCheckpointAsync(wal.HeadEntryId, missingCheckpointHash);
+            }
+        }
+
+        private void StartFreshWalSession(Doc.ProjectDoc doc) {
+            var prev = walSession;
+            walSession = null;
+            bool hasFilePath = !string.IsNullOrEmpty(doc.FilePath);
+            if (prev != null) {
+                var comparison = OperatingSystem.IsWindows()
+                    ? StringComparison.OrdinalIgnoreCase
+                    : StringComparison.Ordinal;
+                bool sameHistoryFile = hasFilePath
+                    && !string.IsNullOrEmpty(prev.HistoryPath)
+                    && string.Equals(
+                        Path.GetFullPath(prev.HistoryPath),
+                        Path.GetFullPath(Doc.ProjectWalFormat.GetHistoryPath(doc.FilePath)),
+                        comparison);
+                // When reloading/recovering the same file, Formats.LoadProject already decided
+                // whether to keep or discard its history; only flush & detach the old handle.
+                _ = prev.CloseAsync(discardUncommitted: !sameHistoryFile);
+            }
+            if (doc.Id == Guid.Empty) {
+                return;
+            }
+            if (!hasFilePath && !WalEnabled) {
+                return;
+            }
+            walSession = Doc.ProjectWalSession.CreateFresh(
+                Execution.AppSession.Current.Lanes.Save,
+                doc,
+                hasFilePath ? doc.FilePath : null,
+                onRecoveryTargetChanged: OnWalRecoveryTargetChanged);
+        }
+
+        private void OnWalRecoveryTargetChanged(Doc.ProjectWalSession session, string target) {
+            if (!WalEnabled || string.IsNullOrEmpty(target)) {
+                return;
+            }
+            void ApplyOnUi() {
+                if (!ReferenceEquals(walSession, session)) {
+                    return;
+                }
+                if (!string.Equals(Preferences.Default.RecoveryPath, target, StringComparison.Ordinal)) {
+                    Preferences.Default.RecoveryPath = target;
+                    Preferences.Save();
+                }
+            }
+            if (Volatile.Read(ref hasUiPoster) && !Execution.ThreadGuard.IsOnLane(Execution.WorkLaneId.Ui)) {
+                Execution.AppSession.Current.Lanes.Ui.TryPost(ApplyOnUi);
+            } else {
+                ApplyOnUi();
+            }
         }
 
         private void ValidateProjectInternal(ValidateOptions options) {
@@ -439,10 +561,7 @@ namespace OpenUtau.Core {
                     undoGroup = null;
                     pendingValidate = null;
                     savedEntryId = 0;
-                    autosavedEntryId = 0;
-                    if (autoSaveCoalescer.IsValueCreated) {
-                        autoSaveCoalescer.Value.CancelAll();
-                    }
+                    Recovered = false;
                     InstallProject(notification.Project);
                     playPosTick = 0;
                     rangeStartTick = 0;
@@ -451,6 +570,7 @@ namespace OpenUtau.Core {
                     RenderView.Inst.ForgetAll();
                     Execution.AppSession.Current.WorkGraph.ClearForProject(ProjectDoc);
                     ValidateProjectInternal(new ValidateOptions());
+                    StartFreshWalSession(ProjectDoc);
                     DiffSingerRealCurveScheduler.CancelAll();
                 } else if (cmd is SetPlayPosTickNotification setPlayPosTickNotif) {
                     playPosTick = setPlayPosTickNotif.playPosTick;
@@ -556,7 +676,9 @@ namespace OpenUtau.Core {
                 } else {
                     ValidateAndRefresh();
                 }
-                undoStack.Record(before, ProjectDoc, nameKey);
+                if (undoStack.Record(before, ProjectDoc, out var committed, nameKey) && committed.Id > 0) {
+                    walSession?.RecordEntry(committed.Id, committed.ParentId, committed.NameKey, ProjectDoc);
+                }
                 Publish(notification ?? new ValidateProjectNotification());
                 ExecuteCmd(new PreRenderNotification());
             }
@@ -671,9 +793,13 @@ namespace OpenUtau.Core {
                     }
                 }
                 Log.Information("Undo group {Name}: {Commands}", undoGroup.NameKey, DescribeCommands(undoGroup.Commands));
-                undoStack.CommitGroup(ProjectDoc, tag: undoGroup, recordIfUnchanged: true);
+                if (undoStack.CommitGroup(ProjectDoc, out var committed, tag: undoGroup, recordIfUnchanged: true)) {
+                    walSession?.RecordEntry(committed.Id, committed.ParentId, committed.NameKey, ProjectDoc);
+                }
             } else if (undoGroup.HasDirectDocEdits) {
-                undoStack.CommitGroup(ProjectDoc);
+                if (undoStack.CommitGroup(ProjectDoc, out var committed)) {
+                    walSession?.RecordEntry(committed.Id, committed.ParentId, committed.NameKey, ProjectDoc);
+                }
             } else {
                 undoStack.RollbackGroup();
             }
@@ -774,7 +900,9 @@ namespace OpenUtau.Core {
             }
             var group = new UCommandGroup(nameKey, deferValidate: false);
             group.Commands.Add(command);
-            undoStack.Record(before, current, nameKey, group);
+            if (undoStack.Record(before, current, out var committed, nameKey, group) && committed.Id > 0) {
+                walSession?.RecordEntry(committed.Id, committed.ParentId, committed.NameKey, current);
+            }
             Publish(command);
             return true;
         }
@@ -814,6 +942,7 @@ namespace OpenUtau.Core {
                 return;
             }
             RestoreSnapshotEntry(entry.After, entry.Before, entry.Tag as UCommandGroup, isUndo: true);
+            walSession?.RecordMoveHead(undoStack.CurrentEntryId, ProjectDoc);
         }
 
         public void Redo() {
@@ -822,6 +951,7 @@ namespace OpenUtau.Core {
                 return;
             }
             RestoreSnapshotEntry(entry.Before, entry.After, entry.Tag as UCommandGroup, isUndo: false);
+            walSession?.RecordMoveHead(undoStack.CurrentEntryId, ProjectDoc);
         }
 
         private void RestoreSnapshotEntry(Doc.ProjectDoc fromDoc, Doc.ProjectDoc toDoc, UCommandGroup? group, bool isUndo) {
