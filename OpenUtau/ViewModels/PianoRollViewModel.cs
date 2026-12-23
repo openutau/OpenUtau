@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia.Input;
@@ -126,6 +126,23 @@ namespace OpenUtau.App.ViewModels {
 
             this.WhenAnyValue(vm => vm.ToolIndex)
                 .Subscribe(index => EditTool.BaseTool = index);
+            this.WhenAnyValue(
+                    vm => vm.NotesViewModel.ShowToolbar,
+                    vm => vm.NotesViewModel.ShowCurveTools,
+                    vm => vm.CurveViewModel.CurveToolIndex)
+                .Subscribe(t => {
+                    var (showToolbar, showCurveTools, _) = t;
+                    if (!showToolbar || showCurveTools) {
+                        return;
+                    }
+                    switch (CurveViewModel.CurveTool) {
+                        case CurveTools.CurveLineTool:
+                        case CurveTools.CurveHorizontalStretchTool:
+                        case CurveTools.CurveHorizontalShiftTool:
+                            CurveViewModel.CurveToolIndex = (int)CurveTools.CurvePenTool;
+                            break;
+                    }
+                });
             this.WhenAnyValue(vm => vm.PenToolIndex)
                 .Subscribe(index => EditTool.PenToolVariation = index);
             this.WhenAnyValue(vm => vm.PitchOverwrite)
