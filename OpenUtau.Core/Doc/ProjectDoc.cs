@@ -240,8 +240,15 @@ namespace OpenUtau.Core.Doc {
 
     // --- Tracks ---
 
-    public sealed record RenderSettingsDoc(string? Renderer, string? Resampler, string? Wavtool) {
+    public sealed record RenderSettingsDoc(
+        string? Renderer,
+        string? Resampler,
+        string? Wavtool,
+        ImmutableDictionary<string, string>? RendererSettings = null) {
         public static RenderSettingsDoc Empty { get; } = new RenderSettingsDoc(null, null, null);
+        /// <summary>Per-renderer settings; empty when absent.</summary>
+        public ImmutableDictionary<string, string> Settings =>
+            RendererSettings ?? ImmutableDictionary<string, string>.Empty;
     }
 
     public sealed record MixFxDoc(

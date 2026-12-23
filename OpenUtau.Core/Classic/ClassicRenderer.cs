@@ -14,6 +14,15 @@ using Serilog;
 
 namespace OpenUtau.Classic {
     public class ClassicRenderer : IRenderer {
+        readonly IResampler? resamplerOverride;
+        readonly string rendererName;
+
+        public ClassicRenderer() : this(null, Renderers.CLASSIC) { }
+
+        public ClassicRenderer(IResampler? resampler, string rendererName) {
+            resamplerOverride = resampler;
+            this.rendererName = rendererName;
+        }
         static readonly HashSet<string> supportedExp = new HashSet<string>(){
             Ustx.DYN,
             Ustx.PITD,
@@ -54,10 +63,13 @@ namespace OpenUtau.Classic {
             };
         }
 
-        public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender, RenderPhraseEvents? renderEvents = null) {
-            if (phrase.wavtool == SharpWavtool.nameConvergence ||
-                phrase.wavtool == SharpWavtool.nameSimple ||
-                phrase.wavtool == SharpWavtoolCoalesce.nameCoalesce) {
+        public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo,
+                CancellationTokenSource cancellation, bool isPreRender,
+                RenderPhraseEvents? renderEvents = null) {
+            if (resamplerOverride != null ||
+                    phrase.wavtool == SharpWavtool.nameConvergence ||
+                    phrase.wavtool == SharpWavtool.nameSimple ||
+                    phrase.wavtool == SharpWavtoolCoalesce.nameCoalesce) {
                 return RenderInternal(phrase, progress, trackNo, cancellation, isPreRender);
             } else {
                 return RenderExternal(phrase, progress, trackNo, cancellation, isPreRender);
@@ -67,7 +79,7 @@ namespace OpenUtau.Classic {
         public RenderResult RenderInternal(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender) {
             var resamplerItems = new List<ResamplerItem>();
             foreach (var phone in phrase.phones) {
-                resamplerItems.Add(new ResamplerItem(phrase, phone));
+                resamplerItems.Add(new ResamplerItem(phrase, phone, resamplerOverride));
             }
             int maxParallelism = Math.Max(1, Preferences.Default.NumRenderThreads / RenderEngine.CurrentCpuBatchConcurrency);
             Parallel.ForEach(source: resamplerItems, parallelOptions: new ParallelOptions() {
@@ -104,7 +116,7 @@ namespace OpenUtau.Classic {
         public RenderResult RenderExternal(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender) {
             var resamplerItems = new List<ResamplerItem>();
             foreach (var phone in phrase.phones) {
-                resamplerItems.Add(new ResamplerItem(phrase, phone));
+                resamplerItems.Add(new ResamplerItem(phrase, phone, resamplerOverride));
             }
             string progressInfo = $"Track {trackNo + 1} : {phrase.wavtool} \"{string.Join(" ", phrase.phones.Select(p => p.phoneme))}\"";
             progress.Complete(0, progressInfo);
@@ -142,13 +154,13 @@ namespace OpenUtau.Classic {
         }
 
         public Core.Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
-            var manifest = renderSettings.Resampler?.Manifest;
+            var manifest = resamplerOverride?.Manifest ?? renderSettings.Resampler?.Manifest;
             if (manifest == null) {
                 return Array.Empty<Core.Doc.ExpressionDescriptorDoc>();
             }
             return manifest.expressions.Values.Select(d => Core.Doc.MutableProjectBridge.FromMutable(d)).ToArray();
         }
 
-        public override string ToString() => Renderers.CLASSIC;
+        public override string ToString() => rendererName;
     }
 }

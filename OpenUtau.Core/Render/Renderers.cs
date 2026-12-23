@@ -5,8 +5,11 @@ using System.Linq;
 using OpenUtau.Classic;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
+using Serilog;
 
 namespace OpenUtau.Core.Render {
+    public readonly record struct RendererOption(string Id, string Name);
+
     public static class Renderers {
         public const string CLASSIC = "CLASSIC";
         public const string WORLDLINE_R = "WORLDLINE-R";
@@ -23,31 +26,48 @@ namespace OpenUtau.Core.Render {
         static readonly string[] diffSingerRenderers = new[] { DIFFSINGER };
         static readonly string[] voicevoxRenderers = new[] { VOICEVOX };
         static readonly string[] noRenderers = new string[0];
+        internal static readonly string[] BuiltInIds = {
+            CLASSIC, WORLDLINE_R, WORLDLINE_R2, WORLDLINE_R11, ENUNU, VOGEN, DIFFSINGER, VOICEVOX,
+        };
 
         public static string[] GetSupportedRenderers(USingerType singerType) {
+            return GetSupportedRendererOptions(singerType).Select(option => option.Id).ToArray();
+        }
+
+        public static RendererOption[] GetSupportedRendererOptions(USingerType singerType) {
+            string[] names;
             switch (singerType) {
                 case USingerType.Classic:
-                    return classicRenderers;
+                    names = classicRenderers; break;
                 case USingerType.Enunu:
-                    return enunuRenderers;
+                    names = enunuRenderers; break;
                 case USingerType.Vogen:
-                    return vogenRenderers;
+                    names = vogenRenderers; break;
                 case USingerType.DiffSinger:
-                    return diffSingerRenderers;
+                    names = diffSingerRenderers; break;
                 case USingerType.Voicevox:
-                    return voicevoxRenderers;
+                    names = voicevoxRenderers; break;
                 default:
-                    return noRenderers;
+                    names = noRenderers; break;
             }
+            return names.Select(name => new RendererOption(name, name)).Concat(
+                ExternalRendererRegistry.Renderers.Where(renderer => renderer.SingerType == singerType)
+                    .Select(renderer => new RendererOption(renderer.Id, renderer.Name))).ToArray();
         }
 
         public static List<string> getRendererOptions() {
-            return new List<string> { WORLDLINE_R, WORLDLINE_R11, CLASSIC };
+            var options = new List<string> { WORLDLINE_R, WORLDLINE_R11, CLASSIC };
+            options.AddRange(ExternalRendererRegistry.Renderers.Select(renderer => renderer.Id));
+            return options;
         }
 
         public static string GetDefaultRenderer(USingerType singerType) {
-            if (singerType == USingerType.Classic && classicRenderers.Contains(Preferences.Default.DefaultRenderer)) {
-                return Preferences.Default.DefaultRenderer;
+            // The preference may name an external renderer as well as a built-in
+            // classic one; honor it whenever it is a valid option for this singer type.
+            var preferred = Preferences.Default.DefaultRenderer;
+            if (singerType == USingerType.Classic && !string.IsNullOrEmpty(preferred)
+                    && GetSupportedRenderers(singerType).Contains(preferred)) {
+                return preferred;
             } else {
                 return GetSupportedRenderers(singerType)[0];
             }
@@ -78,7 +98,19 @@ namespace OpenUtau.Core.Render {
             } else if (renderer == VOICEVOX) {
                 return new Voicevox.VoicevoxRenderer();
             }
-            return null;
+            return ExternalRendererRegistry.CreateRenderer(renderer);
+        }
+
+        public static string GetRendererId(IRenderer renderer) =>
+            renderer is IExternalRendererIdentity external ? external.Id : renderer?.ToString();
+
+        public static bool IsRenderer(string idOrName, IRenderer renderer) {
+            if (renderer == null) return false;
+            if (renderer is IExternalRendererIdentity external) {
+                return string.Equals(idOrName, external.Id, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(idOrName, external.Name, StringComparison.OrdinalIgnoreCase);
+            }
+            return string.Equals(idOrName, renderer.ToString(), StringComparison.Ordinal);
         }
 
         // One instance per renderer id. Renderers are stateless or globally
@@ -88,8 +120,14 @@ namespace OpenUtau.Core.Render {
         static readonly ConcurrentDictionary<string, IRenderer> rendererCache =
             new ConcurrentDictionary<string, IRenderer>();
 
-        public static IRenderer GetOrCreate(string renderer) {
-            return rendererCache.GetOrAdd(renderer ?? string.Empty, CreateRenderer);
+        public static IRenderer? GetOrCreate(string renderer) {
+            if (renderer != null && rendererCache.TryGetValue(renderer, out var cached)) {
+                return cached;
+            }
+            // Never cache a null: a renderer that isn't installed yet must be
+            // retryable once it is.
+            var created = CreateRenderer(renderer);
+            return created == null ? null : rendererCache.GetOrAdd(renderer, created);
         }
 
         /// <summary>
@@ -114,7 +152,28 @@ namespace OpenUtau.Core.Render {
             if (singer == null || !singer.Found || !singer.Loaded) {
                 return Preferences.Default.PlaySineWhenNoSinger ? SineRenderer.Instance : null;
             }
-            return GetOrCreate(GetRendererName(track));
+            var name = GetRendererName(track);
+            IRenderer? renderer = null;
+            try {
+                renderer = GetOrCreate(name);
+            } catch (Exception e) {
+                Log.Warning(e, "Renderer {Renderer} failed to load.", name);
+            }
+            if (renderer != null) {
+                return renderer;
+            }
+            // The requested renderer isn't installed (or failed to load): keep
+            // the project's saved id untouched so it self-heals once the
+            // renderer is installed, and render with the singer's default for
+            // this session. The track header surfaces the failure to the user.
+            var fallback = GetDefaultRenderer(singer.SingerType);
+            if (string.Equals(name, fallback, StringComparison.OrdinalIgnoreCase)) {
+                return null;
+            }
+            Log.Warning(
+                "Renderer {Renderer} is unavailable; using the default renderer {Fallback} for this session.",
+                name, fallback);
+            return GetOrCreate(fallback);
         }
 
         /// <summary>

@@ -12,15 +12,19 @@ namespace OpenUtau.Core.Ustx {
         public string renderer;
         public string resampler;
         public string wavtool;
+        public Dictionary<string, string>? rendererSettings;
 
         [YamlIgnore] public IRenderer Renderer { get; set; }
         [YamlIgnore] public IResampler Resampler { get; set; }
 
         public URenderSettings Clone() {
+            // Copy configuration only. The clone does not own or borrow the
+            // current Renderer; validating it must never dispose that instance.
             return new URenderSettings {
                 renderer = renderer,
                 resampler = resampler,
                 wavtool = wavtool,
+                rendererSettings = rendererSettings == null ? null : new Dictionary<string, string>(rendererSettings),
             };
         }
     }
