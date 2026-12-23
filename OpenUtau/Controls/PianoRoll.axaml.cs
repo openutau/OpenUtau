@@ -203,7 +203,7 @@ namespace OpenUtau.App.Controls {
             }));
             try {
                 ViewModel.ExternalBatchEdits.AddRange(
-                    DocManager.Inst.ExternalBatchEditTypes
+                    DocManager.Inst.DllPlugins.BatchEditTypes
                         .Select(type => Activator.CreateInstance(type) as BatchEdit)
                         .Where(edit => edit != null)
                         .Select(edit => new MenuItemViewModel() {

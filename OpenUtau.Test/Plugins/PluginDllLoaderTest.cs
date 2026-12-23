@@ -1,21 +1,22 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using OpenUtau.Core;
 using OpenUtau.Core.Doc;
 using OpenUtau.Core.Editing;
+using OpenUtau.Core.Plugins;
 using Xunit;
 
-namespace OpenUtau.Test {
+namespace OpenUtau.Test.Plugins {
     /// <summary>
     /// A package entry point points at an assembly; these cases cover resolving that path safely and
     /// reading what the assembly exports, which is all the loader does.
     /// </summary>
-    public class PluginDllTest : IDisposable {
+    public class PluginDllLoaderTest : IDisposable {
         readonly string package = Path.Combine(Path.GetTempPath(), "openutau-package-" + Guid.NewGuid().ToString("N"));
 
-        public PluginDllTest() {
+        public PluginDllLoaderTest() {
             Directory.CreateDirectory(package);
         }
 
@@ -38,7 +39,7 @@ namespace OpenUtau.Test {
         public void ResolveFindsTheFile() {
             var expected = Touch("lib", "MyPlugin.dll");
 
-            Assert.Equal(Path.GetFullPath(expected), PluginDll.Resolve(package, Path.Combine("lib", "MyPlugin.dll")));
+            Assert.Equal(Path.GetFullPath(expected), PluginDllLoader.Resolve(package, Path.Combine("lib", "MyPlugin.dll")));
         }
 
         [Theory]
@@ -47,38 +48,35 @@ namespace OpenUtau.Test {
         public void ResolveRefusesPathsOutsideThePackage(string relative) {
             File.WriteAllText(Path.Combine(Path.GetDirectoryName(package)!, "outside.dll"), "");
 
-            Assert.Throws<ArgumentException>(() => PluginDll.Resolve(package, relative));
+            Assert.Throws<ArgumentException>(() => PluginDllLoader.Resolve(package, relative));
         }
 
         [Fact]
         public void ResolveRefusesAMissingFile() {
-            Assert.Throws<FileNotFoundException>(() => PluginDll.Resolve(package, "lib/Missing.dll"));
+            Assert.Throws<FileNotFoundException>(() => PluginDllLoader.Resolve(package, "lib/Missing.dll"));
         }
 
         [Fact]
         public void InspectFindsBatchEdits() {
             var assembly = typeof(SampleBatchEdit).Assembly.Location;
 
-            var contents = PluginDll.Inspect(assembly);
+            var contents = PluginDllLoader.Inspect(assembly);
 
             // Compared by name: Assembly.LoadFile gives these types their own identity.
             Assert.Contains(typeof(SampleBatchEdit).FullName, contents.BatchEditTypes.Select(type => type.FullName));
         }
 
         [Fact]
-        public void InspectIgnoresBatchEditsOfTheBuiltinAssembly() {
-            var assembly = typeof(SampleBatchEdit).Assembly.Location;
-
-            var contents = PluginDll.Inspect(assembly, isBuiltin: true);
-
-            Assert.Empty(contents.BatchEditTypes);
+        public void IsBuiltinRecognisesTheInTreeAssembly() {
+            Assert.True(PluginDllLoader.IsBuiltin(Path.Combine("app", PluginDllLoader.BuiltinAssemblyName)));
+            Assert.False(PluginDllLoader.IsBuiltin(Path.Combine("packages", "lib", "MyPlugin.dll")));
         }
 
         [Fact]
         public void InspectOfSomethingThatIsNotAnAssemblyIsEmpty() {
             var file = Touch("not-an-assembly.dll");
 
-            var contents = PluginDll.Inspect(file);
+            var contents = PluginDllLoader.Inspect(file);
 
             Assert.Empty(contents.BatchEditTypes);
             Assert.Empty(contents.PhonemizerTypes);
