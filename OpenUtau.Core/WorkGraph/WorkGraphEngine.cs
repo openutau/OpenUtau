@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -113,6 +113,11 @@ namespace OpenUtau.Core.WorkGraph {
             }
             var partId = request.partId;
             request.resolveTrackPhonemizer = () => GetOrCreateTrackPhonemizer(request.trackId, request.trackPhonemizerId);
+            // Shares the per-track pool: the key already includes the phonemizer id, so two stages of
+            // one track are two entries and never the same instance twice.
+            request.resolveTrackPrePhonemizer = () => string.IsNullOrEmpty(request.trackPrePhonemizerId)
+                ? null
+                : GetOrCreateTrackPhonemizer(request.trackId, request.trackPrePhonemizerId);
             request.resolveOverridePhonemizer = name => GetOrCreateOverridePhonemizer(partId, name);
             _ = phonemizeCoalescer.EnqueueAsync(partId, async ct => {
                 var response = await PhonemizeWorkUnit.Shared.RunAsync(request, ct);
@@ -494,6 +499,9 @@ namespace OpenUtau.Core.WorkGraph {
             var activeTrackPhonemizers = new HashSet<(Guid, string)>(doc.Tracks.Length);
             for (int i = 0; i < doc.Tracks.Length; i++) {
                 activeTrackPhonemizers.Add((doc.Tracks[i].Id, doc.Tracks[i].PhonemizerName ?? string.Empty));
+                if (!string.IsNullOrEmpty(doc.Tracks[i].PrePhonemizerName)) {
+                    activeTrackPhonemizers.Add((doc.Tracks[i].Id, doc.Tracks[i].PrePhonemizerName!));
+                }
             }
             foreach (var key in trackPhonemizers.Keys) {
                 if (!activeTrackPhonemizers.Contains(key)) {

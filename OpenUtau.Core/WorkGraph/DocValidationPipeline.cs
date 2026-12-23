@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -220,6 +220,7 @@ namespace OpenUtau.Core.WorkGraph {
                 trackId = track.Id,
                 trackNo = track.TrackNo,
                 trackPhonemizerId = track.PhonemizerName,
+                trackPrePhonemizerId = track.PrePhonemizerName,
                 notePhonemizerOverrides = notePhonemizerOverrides.ToArray(),
                 timeAxis = doc.TimeAxis.CloneTimeAxis(),
                 doc = doc,

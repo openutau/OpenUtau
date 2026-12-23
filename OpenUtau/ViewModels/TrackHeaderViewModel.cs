@@ -38,7 +38,22 @@ namespace OpenUtau.App.ViewModels {
             }
         }
         public string Phonemizer => CurrentPhonemizerFactory?.ToString() ?? string.Empty;
-        public string PhonemizerTag => CurrentPhonemizerFactory?.tag ?? string.Empty;
+        /// <summary>
+        /// The track header shows the whole chain when there is one, "pre → main", so a two-stage
+        /// track can be told apart at a glance.
+        /// </summary>
+        public string PhonemizerTag {
+            get {
+                string main = CurrentPhonemizerFactory?.tag ?? string.Empty;
+                string? pre = PrePhonemizerTag;
+                return string.IsNullOrEmpty(pre) ? main : $"{pre} → {main}";
+            }
+        }
+        public string? PrePhonemizerId => CurrentTrack?.PrePhonemizerName;
+        public string? PrePhonemizerTag => PrePhonemizerId is { } id
+            ? PhonemizerFactory.Get(id)?.tag ?? id
+            : null;
+        public bool HasPrePhonemizer => !string.IsNullOrEmpty(PrePhonemizerId);
         public Core.Render.IRenderer? Renderer {
             get {
                 var td = CurrentTrack;
@@ -57,6 +72,10 @@ namespace OpenUtau.App.ViewModels {
             }
         }
         public ReactiveCommand<USinger, RxVoid> SelectSingerCommand { get; }
+        public ReactiveCommand<PhonemizerFactory, RxVoid> SelectPrePhonemizerCommand { get; }
+        /// <summary>Puts the track back to a single phonemizer; a separate command because a null
+        /// command parameter is not something menu commands should rely on.</summary>
+        public ReactiveCommand<RxVoid, RxVoid> ClearPrePhonemizerCommand { get; }
         public IReadOnlyList<MenuItemViewModel>? PhonemizerMenuItems { get; set; }
         public ReactiveCommand<PhonemizerFactory, RxVoid> SelectPhonemizerCommand { get; }
         public IReadOnlyList<MenuItemViewModel>? RenderersMenuItems { get; set; }
@@ -87,6 +106,8 @@ namespace OpenUtau.App.ViewModels {
             SelectSingerCommand = ReactiveCommand.Create<USinger>(_ => { });
             SelectPhonemizerCommand = ReactiveCommand.Create<PhonemizerFactory>(_ => { });
             SelectRendererCommand = ReactiveCommand.Create<string>(_ => { });
+            SelectPrePhonemizerCommand = ReactiveCommand.Create<PhonemizerFactory>(_ => { });
+            ClearPrePhonemizerCommand = ReactiveCommand.Create(() => { });
             Activator = new ViewModelActivator();
             trackId = Guid.Empty;
             this.WhenAnyValue(x => x.IsSelected)
@@ -134,6 +155,8 @@ namespace OpenUtau.App.ViewModels {
                 this.RaisePropertyChanged(nameof(Phonemizer));
                 this.RaisePropertyChanged(nameof(PhonemizerTag));
             });
+            SelectPrePhonemizerCommand = ReactiveCommand.Create<PhonemizerFactory>(factory => SetPrePhonemizer(factory.Id));
+            ClearPrePhonemizerCommand = ReactiveCommand.Create(() => SetPrePhonemizer(null));
             SelectRendererCommand = ReactiveCommand.Create<string>(name => {
                 var settings = new RenderSettingsDoc(name, null, null);
                 DocManager.Inst.StartUndoGroup("command.track.setting");
@@ -404,8 +427,57 @@ namespace OpenUtau.App.ViewModels {
                     }).ToArray(),
                 }).ToArray()
             });
+            //First stage, for tracks that need two phonemizers in a row
+            items.Add(new MenuItemViewModel() {
+                Header = ThemeManager.GetString("tracks.prephonemizer"),
+                Items = BuildPrePhonemizerMenuItems(),
+            });
             PhonemizerMenuItems = items.ToArray();
             this.RaisePropertyChanged(nameof(PhonemizerMenuItems));
+        }
+
+        /// <summary>
+        /// Sets or clears the first stage of the track's phonemizers.
+        /// </summary>
+        void SetPrePhonemizer(string? id) {
+            var td = CurrentTrack;
+            if (td != null && td.PrePhonemizerName != id) {
+                DocManager.Inst.StartUndoGroup("command.track.setting");
+                Log.Information($"Loading pre phonemizer: {id ?? "(none)"}");
+                DocManager.Inst.ExecuteCmd(new TrackChangePrePhonemizerCommand(trackId, id));
+                DocManager.Inst.EndUndoGroup();
+            }
+            this.RaisePropertyChanged(nameof(PrePhonemizerId));
+            this.RaisePropertyChanged(nameof(PrePhonemizerTag));
+            this.RaisePropertyChanged(nameof(HasPrePhonemizer));
+            this.RaisePropertyChanged(nameof(PhonemizerTag));
+        }
+
+        /// <summary>
+        /// The first-stage submenu: a "none" entry, then the installed phonemizers grouped by the
+        /// singing language they declare, the same way the main list is grouped.
+        /// </summary>
+        IList<MenuItemViewModel> BuildPrePhonemizerMenuItems() {
+            var items = new List<MenuItemViewModel> {
+                new MenuItemViewModel(!HasPrePhonemizer) {
+                    Header = ThemeManager.GetString("tracks.prephonemizer.none"),
+                    Command = ClearPrePhonemizerCommand,
+                }
+            };
+            items.AddRange(PhonemizerFactory.GetAll()
+                .Where(factory => factory.Id != CurrentPhonemizerFactory?.Id)
+                .GroupBy(factory => factory.language)
+                .OrderBy(group => group.Key)
+                .Select(group => new MenuItemViewModel() {
+                    Header = GetPhonemizerGroupHeader(group.Key),
+                    Items = group.Select(factory => new MenuItemViewModel(
+                            string.Equals(factory.Id, PrePhonemizerId, StringComparison.Ordinal)) {
+                        Header = factory.ToString(),
+                        Command = SelectPrePhonemizerCommand,
+                        CommandParameter = factory,
+                    }).ToArray(),
+                }));
+            return items;
         }
 
         public void RefreshRenderers() {

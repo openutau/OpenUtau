@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics;
@@ -368,6 +368,8 @@ namespace OpenUtau.Core.WorkGraph {
     public readonly struct PhonemeKey : IEquatable<PhonemeKey> {
         public readonly PartNoteLayout Layout;
         public readonly string? PhonemizerName;
+        /// <summary>First-stage phonemizer, part of the key because it changes the phonemes.</summary>
+        public readonly string? PrePhonemizerName;
         public readonly SingerSnapshot? Singer;
         public readonly ProjectExpressionsKey ProjectExpressions;
         public readonly ImmutableArray<ExpressionDescriptorDoc> TrackExpressions;
@@ -377,6 +379,7 @@ namespace OpenUtau.Core.WorkGraph {
                 ProjectDoc? doc = null, TrackDoc? track = null) {
             Layout = layout;
             PhonemizerName = phonemizerName;
+            PrePhonemizerName = track?.PrePhonemizerName;
             Singer = singer;
             ProjectExpressions = doc != null ? new ProjectExpressionsKey(doc) : default;
             TrackExpressions = track?.TrackExpressions ?? default;
@@ -386,6 +389,7 @@ namespace OpenUtau.Core.WorkGraph {
         public bool Equals(PhonemeKey other) {
             return ReferenceEquals(Layout, other.Layout) &&
                 string.Equals(PhonemizerName, other.PhonemizerName, StringComparison.Ordinal) &&
+                string.Equals(PrePhonemizerName, other.PrePhonemizerName, StringComparison.Ordinal) &&
                 ReferenceEquals(Singer, other.Singer) &&
                 ProjectExpressions.Equals(other.ProjectExpressions) &&
                 TrackExpressions == other.TrackExpressions &&
@@ -398,6 +402,7 @@ namespace OpenUtau.Core.WorkGraph {
             return HashCode.Combine(
                 RuntimeHelpers.GetHashCode(Layout),
                 PhonemizerName != null ? StringComparer.Ordinal.GetHashCode(PhonemizerName) : 0,
+                PrePhonemizerName != null ? StringComparer.Ordinal.GetHashCode(PrePhonemizerName) : 0,
                 Singer != null ? RuntimeHelpers.GetHashCode(Singer) : 0,
                 ProjectExpressions,
                 TrackExpressions.GetHashCode(),

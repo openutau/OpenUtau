@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 using System;
 using System.Collections.Immutable;
 using System.Threading;
@@ -133,6 +133,7 @@ namespace OpenUtau.Core.WorkGraph.Tests {
                 TrackColor: "Blue",
                 SingerId: "singer-a",
                 PhonemizerName: "Default",
+                PrePhonemizerName: null,
                 RendererSettings: RenderSettingsDoc.Empty,
                 Mute: false,
                 Solo: false,
