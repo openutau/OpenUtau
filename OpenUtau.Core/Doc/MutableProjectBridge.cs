@@ -361,7 +361,9 @@ namespace OpenUtau.Core.Doc {
                     renderer = trackDoc.RendererSettings.Renderer,
                     resampler = trackDoc.RendererSettings.Resampler,
                     wavtool = trackDoc.RendererSettings.Wavtool,
-                    rendererSettings = new Dictionary<string, string>(trackDoc.RendererSettings.Settings),
+                    rendererSettings = trackDoc.RendererSettings.Settings.Count > 0
+                        ? new Dictionary<string, string>(trackDoc.RendererSettings.Settings)
+                        : null,
                     Renderer = Render.Renderers.ResolveRenderer(trackDoc),
                 },
                 Mute = trackDoc.Mute,
