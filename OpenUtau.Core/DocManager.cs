@@ -116,7 +116,11 @@ namespace OpenUtau.Core {
         public List<Doc.PartDoc>? PartsClipboard { get; set; }
         public List<Doc.NoteDoc>? NotesClipboard { get; set; }
         public CurveSelection? CurvesClipboard { get; set; }
-        public List<Type> ExternalBatchEditTypes { get; private set; } = new List<Type>();
+        /// <summary>
+        /// The plugin assemblies of the plugin folder and of the installed packages. The note menu
+        /// offers what it collected through <see cref="OpenUtau.Core.Plugins.PluginDllLoader.BatchEditTypes"/>.
+        /// </summary>
+        public OpenUtau.Core.Plugins.PluginDllLoader DllPlugins { get; } = new OpenUtau.Core.Plugins.PluginDllLoader();
 
         public void Initialize(Thread mainThread, Action<Action>? postToUi = null) {
             WalEnabled = true;
@@ -143,45 +147,11 @@ namespace OpenUtau.Core {
         }
 
         public void SearchAllPlugins() {
-            const string kBuiltin = "OpenUtau.Plugin.Builtin.dll";
             var stopWatch = Stopwatch.StartNew();
-            var files = new List<string>();
             try {
-                files.Add(Path.Combine(Path.GetDirectoryName(AppContext.BaseDirectory), kBuiltin));
-                Directory.CreateDirectory(PathManager.Inst.PluginsPath);
-                string oldBuiltin = Path.Combine(PathManager.Inst.PluginsPath, kBuiltin);
-                if (File.Exists(oldBuiltin)) {
-                    File.Delete(oldBuiltin);
-                }
-                SearchPluginInternal(PathManager.Inst.PluginsPath, files);
+                DllPlugins.LoadStartup();
             } catch (Exception e) {
                 Log.Error(e, "Failed to search plugins.");
-            }
-            foreach (var file in files) {
-                Assembly assembly;
-                try {
-                    if (!LibraryLoader.IsManagedAssembly(file)) {
-                        Log.Information($"Skipping {file}");
-                        continue;
-                    }
-                    assembly = Assembly.LoadFile(file);
-                    OnnxWorkloadRegistry.RegisterAssembly(assembly);
-                    foreach (var type in assembly.GetExportedTypes()) {
-                        if (!type.IsAbstract && type.IsSubclassOf(typeof(Phonemizer))) {
-                            PhonemizerFactory.Get(type);
-                        }
-                        if (Path.GetFileName(file) != kBuiltin
-                            && typeof(BatchEdit).IsAssignableFrom(type)
-                            && !type.IsInterface
-                            && !type.IsAbstract
-                            && type.GetConstructor(Type.EmptyTypes) != null) {
-                            ExternalBatchEditTypes.Add(type);
-                        }
-                    }
-                } catch (Exception e) {
-                    Log.Warning(e, $"Failed to load {file}.");
-                    continue;
-                }
             }
             foreach (var type in GetType().Assembly.GetExportedTypes()) {
                 if (!type.IsAbstract && type.IsSubclassOf(typeof(Phonemizer))) {
@@ -212,17 +182,6 @@ namespace OpenUtau.Core {
             }
             PhonemizerFactory.BuildList();
             Execution.AppSession.Current.WorkGraph.ResetPhonemizers();
-        }
-
-        private void SearchPluginInternal(string path, List<string> result) {
-            if (Directory.EnumerateFiles(path, "plugin.txt", SearchOption.TopDirectoryOnly).Any()) {
-                return;
-            }
-            result.AddRange(Directory.EnumerateFiles(path, "*.dll", SearchOption.TopDirectoryOnly));
-            var directories = Directory.EnumerateDirectories(path, "*", SearchOption.TopDirectoryOnly);
-            foreach (var directory in directories) {
-                SearchPluginInternal(directory, result);
-            }
         }
 
         #region Command Queue
