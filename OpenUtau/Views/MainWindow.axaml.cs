@@ -1753,7 +1753,6 @@ namespace OpenUtau.App.Views {
                 double srcSkipMs = source.GetSkipMs(doc);
                 double targetStartMs = doc.TimeAxis.TickPosToMsPos(target.Position);
                 double targetEndMs = doc.TimeAxis.TickPosToMsPos(target.End);
-                double targetDurMs = targetEndMs - targetStartMs;
                 double fileDurationMs = source.FileDurationMs > 0
                     ? source.FileDurationMs
                     : (waveData.Channels > 0 && waveData.SampleRate > 0
@@ -1784,48 +1783,27 @@ namespace OpenUtau.App.Views {
                 });
 
                 if (srcResult != null && !cancelled) {
-                    var frameMs = srcResult.TimeStepSeconds * 1000.0;
-                    int targetFrames = (int)Math.Ceiling(targetDurMs / frameMs) + 1;
-                    var targetMidi = new float[targetFrames];
-
-                    for (int i = 0; i < targetFrames; i++) {
-                        double currentTargetMs = i * frameMs;
-                        double absMs = targetStartMs + currentTargetMs;
-                        double srcFileMs = absMs - srcStartMs + srcSkipMs;
-
-                        int srcIdx = (int)Math.Round((srcFileMs - startSrcFileMs) / frameMs);
-                        if (srcIdx >= 0 && srcIdx < srcResult.MidiPitch.Length) {
-                            targetMidi[i] = srcResult.MidiPitch[srcIdx];
+                    var currentDoc = DocManager.Inst.ProjectDoc;
+                    if (currentDoc.TryGetPart(targetId, out var latestPart) && latestPart is Core.Doc.VoicePartDoc latestTarget) {
+                        // The result covers only the analyzed audio, so notes beyond it keep their pitch.
+                        double offsetMs = srcStartMs - srcSkipMs + startSrcFileMs - targetStartMs;
+                        var pitdCurve = srcResult.BuildPitchCurveDoc(currentDoc, latestTarget, offsetMs);
+                        if (pitdCurve == null) {
+                            await Dispatcher.UIThread.InvokeAsync(() => MessageBox.Show(
+                                this,
+                                ThemeManager.GetString("context.part.nopitchdetected"),
+                                ThemeManager.GetString("errors.caption"),
+                                MessageBox.MessageBoxButtons.Ok));
                         } else {
-                            targetMidi[i] = float.NaN;
-                        }
-                    }
-
-                    if (targetMidi.All(float.IsNaN)) {
-                        await Dispatcher.UIThread.InvokeAsync(() => MessageBox.Show(
-                            this,
-                            ThemeManager.GetString("context.part.nopitchdetected"),
-                            ThemeManager.GetString("errors.caption"),
-                            MessageBox.MessageBoxButtons.Ok));
-                    } else {
-                        var targetResult = new RmvpeResult {
-                            TimeStepSeconds = srcResult.TimeStepSeconds,
-                            MidiPitch = targetMidi
-                        };
-                        var currentDoc = DocManager.Inst.ProjectDoc;
-                        if (currentDoc.TryGetPart(targetId, out var latestPart) && latestPart is Core.Doc.VoicePartDoc latestTarget) {
-                            var pitdCurve = targetResult.BuildPitchCurveDoc(currentDoc, latestTarget);
-                            if (pitdCurve != null) {
-                                DocManager.Inst.ExecuteDocEdit(
-                                    d => Core.Doc.ProjectDocReducers.UpdateVoicePart(d, targetId, vp => vp.WithCurve(pitdCurve)),
-                                    nameKey: "context.part.applypitch",
-                                    validateOptions: new ValidateOptions {
-                                        SkipTiming = true,
-                                        PartId = targetId,
-                                        SkipPhonemizer = true,
-                                        SkipPhoneme = true,
-                                    });
-                            }
+                            DocManager.Inst.ExecuteDocEdit(
+                                d => Core.Doc.ProjectDocReducers.UpdateVoicePart(d, targetId, vp => vp.WithCurve(pitdCurve)),
+                                nameKey: "context.part.applypitch",
+                                validateOptions: new ValidateOptions {
+                                    SkipTiming = true,
+                                    PartId = targetId,
+                                    SkipPhonemizer = true,
+                                    SkipPhoneme = true,
+                                });
                         }
                     }
                 }
