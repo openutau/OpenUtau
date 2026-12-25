@@ -34,6 +34,15 @@ namespace OpenUtau.Core.G2p {
         }
 
         [Fact]
+        public void GermanMarzipanG2pTest() {
+            var g2p = new GermanMarzipanG2p();
+            // Out-of-dictionary words containing ö, ü, and ß rely on the ONNX model.
+            Assert.Equal("t oeh n ex", string.Join(' ', g2p.Query("töne")));
+            Assert.Equal("b r ueh d er", string.Join(' ', g2p.Query("brüder")));
+            Assert.Equal("g r oeh s ex", string.Join(' ', g2p.Query("größe")));
+        }
+
+        [Fact]
         public void JapaneseMonophoneG2pTest() {
             var g2p = new JapaneseMonophoneG2p();
             Assert.True(g2p.CaseSensitive);
