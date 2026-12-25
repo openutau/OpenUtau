@@ -21,6 +21,7 @@ using OpenUtau.App.ViewModels;
 using OpenUtau.Classic;
 using OpenUtau.Core;
 using OpenUtau.Core.Analysis;
+using OpenUtau.Core.DataBackup;
 using OpenUtau.Core.DawIntegration;
 using OpenUtau.Core.DiffSinger;
 using OpenUtau.Core.Format;
@@ -890,6 +891,55 @@ namespace OpenUtau.App.Views {
                 DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, ThemeManager.GetString("progress.cachecleared")));
             });
             partsCanvas.SetAllRenderPhrases(false);
+        }
+
+        async void OnMenuBackupData(object sender, RoutedEventArgs args) {
+            var file = await FilePicker.SaveFile(this, "menu.file.backupdata", null,
+                $"OpenUtau-data-{DateTime.Now:yyyyMMdd}.zip", FilePicker.ZIP);
+            if (string.IsNullOrEmpty(file)) {
+                return;
+            }
+            if (string.IsNullOrEmpty(Path.GetExtension(file))) {
+                file += ".zip";
+            }
+            try {
+                var result = await Task.Run(() => DataFolderBackup.Create(
+                    PathManager.Inst.DataPath, file,
+                    relative => DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, relative))));
+                await MessageBox.Show(this,
+                    string.Format(ThemeManager.GetString("dialogs.backupdata.done"), result.Files, result.Bytes / 1024 / 1024, file),
+                    ThemeManager.GetString("menu.file.backupdata"),
+                    MessageBox.MessageBoxButtons.Ok);
+            } catch (Exception e) {
+                Log.Error(e, "Failed to back up the data folder");
+                await MessageBox.ShowError(this, e);
+            }
+        }
+
+        async void OnMenuRestoreData(object sender, RoutedEventArgs args) {
+            var files = await FilePicker.OpenFiles(this, "menu.file.restoredata", null, FilePicker.ZIP);
+            if (files == null || files.Length == 0) {
+                return;
+            }
+            var confirm = await MessageBox.Show(this,
+                ThemeManager.GetString("dialogs.restoredata.confirm"),
+                ThemeManager.GetString("menu.file.restoredata"),
+                MessageBox.MessageBoxButtons.OkCancel);
+            if (confirm != MessageBox.MessageBoxResult.Ok) {
+                return;
+            }
+            try {
+                var result = await Task.Run(() => DataFolderBackup.Restore(
+                    files[0], PathManager.Inst.DataPath,
+                    relative => DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, relative))));
+                await MessageBox.Show(this,
+                    string.Format(ThemeManager.GetString("dialogs.restoredata.done"), result.Files),
+                    ThemeManager.GetString("menu.file.restoredata"),
+                    MessageBox.MessageBoxButtons.Ok);
+            } catch (Exception e) {
+                Log.Error(e, "Failed to restore the data folder");
+                await MessageBox.ShowError(this, e);
+            }
         }
 
         void OnMenuDeveloperWindow(object sender, RoutedEventArgs args) {
