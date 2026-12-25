@@ -84,6 +84,24 @@ namespace OpenUtau.Core {
         }
 
         [Fact]
+        public void EnglishTakesGiveCPlusVAliases() {
+            string[] Aliases(string name) => OtoGenerator.Generate("x.wav",
+                TakeLabeler.LabelEnglish(FakeKa(), name).Phonemes, BankStyle.EnglishCPlusV)
+                .Select(e => e.Alias).ToArray();
+            Assert.Equal(new[] { "- k", "k", "ax", "ax -" }, Aliases("k_ax"));
+            Assert.Equal(new[] { "- ay", "ay", "ay-", "ay -" }, Aliases("ay"));
+        }
+
+        [Fact]
+        public void EnglishVowelToConsonant() {
+            var labels = LabFile.Parse(new[] { "0.1 0.2 b", "0.2 0.5 ax", "0.5 0.65 b" });
+            var entries = OtoGenerator.Generate("x.wav", labels, BankStyle.EnglishCPlusV);
+            Assert.Equal(new[] { "- b", "b", "ax", "ax b", "b -" }, entries.Select(e => e.Alias));
+            Assert.True(entries.All(e => e.Offset >= 0 && e.Cutoff < 0 && e.Overlap <= e.Preutter
+                && e.Consonant <= -e.Cutoff + 0.001));
+        }
+
+        [Fact]
         public void OtoTimingFollowsLabels() {
             var labels = LabFile.Parse(new[] { "0.1 0.2 k", "0.2 0.5 a" });
             var ka = OtoGenerator.Generate("x.wav", labels, BankStyle.JapaneseCv)[0];

@@ -5,7 +5,7 @@ using System.Linq;
 using System.Text;
 
 namespace OpenUtau.Core.VoiceCreator {
-    public enum BankStyle { JapaneseCv, JapaneseVcv, JapaneseCvvc }
+    public enum BankStyle { JapaneseCv, JapaneseVcv, JapaneseCvvc, EnglishCPlusV }
 
     public record OtoEntry(string Wav, string Alias, double Offset, double Consonant,
         double Cutoff, double Preutter, double Overlap) {
@@ -14,8 +14,8 @@ namespace OpenUtau.Core.VoiceCreator {
             Wav, Alias, Offset, Consonant, Cutoff, Preutter, Overlap);
     }
 
-    /// <summary>Builds oto.ini entries from labeled Japanese audio.</summary>
-    public static class OtoGenerator {
+    /// <summary>Builds oto.ini entries from labeled audio.</summary>
+    public static partial class OtoGenerator {
         static readonly HashSet<string> vowels = new HashSet<string> { "a", "i", "u", "e", "o", "N" };
         static readonly HashSet<string> rests = new HashSet<string> { "sil", "pau", "br", "cl", "q", "R" };
 
@@ -41,6 +41,10 @@ namespace OpenUtau.Core.VoiceCreator {
                 alias += suffix;
                 // A negative cutoff is the length counted from the offset.
                 result.Add(new OtoEntry(wav, alias, offset, consonant, -(end - offset), preutter, overlap));
+            }
+            if (style == BankStyle.EnglishCPlusV) {
+                AddEnglish(phonemes, Add);
+                return result;
             }
 
             Mora? previous = null;

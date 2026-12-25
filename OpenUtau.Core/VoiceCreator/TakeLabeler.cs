@@ -48,5 +48,50 @@ namespace OpenUtau.Core.VoiceCreator {
             }
             return result;
         }
+
+        /// <summary>
+        /// Labels a recording named by its ARPAbet sounds, such as "b_ax_b" or "ae_ng".
+        /// <c>Estimated</c> is true if a boundary could not be heard and was guessed,
+        /// which is usual for voiced consonants. Those entries are worth checking by ear.
+        /// </summary>
+        public static (List<Phoneme> Phonemes, bool Estimated) LabelEnglish(WavAudio audio, string name) {
+            var symbols = name.ToLowerInvariant().Split('_', StringSplitOptions.RemoveEmptyEntries);
+            var vowelAt = Array.FindIndex(symbols, OtoGenerator.IsEnglishVowel);
+            if (vowelAt < 0 || vowelAt > 1 || symbols.Length - vowelAt > 2) {
+                throw new ArgumentException($"\"{name}\" is not a C_V, V_C or C_V_C recording name.");
+            }
+            bool hasOnset = vowelAt == 1;
+            bool hasCoda = symbols.Length - vowelAt == 2;
+            var parts = Segmenter.Segment(audio);
+            var voiced = parts.Where(p => p.Symbol != Segmenter.Silence).ToList();
+            var vowel = parts.Where(p => p.Symbol == Segmenter.Vowel).OrderByDescending(p => p.LengthMs).FirstOrDefault()
+                ?? throw new InvalidOperationException($"No vowel found in \"{name}\". Please record it again.");
+            double start = voiced[0].StartMs;
+            double end = voiced[^1].EndMs;
+            double total = end - start;
+            bool estimated = false;
+            double vowelStart = hasOnset ? vowel.StartMs : start;
+            double vowelEnd = hasCoda ? vowel.EndMs : end;
+            if (hasOnset && vowelStart - start < 30) {
+                vowelStart = start + Math.Min(100, total * 0.25);
+                estimated = true;
+            }
+            if (hasCoda && end - vowelEnd < 30) {
+                vowelEnd = end - Math.Min(150, total * 0.3);
+                estimated = true;
+            }
+            if (vowelEnd - vowelStart < 50) {
+                throw new InvalidOperationException($"The vowel of \"{name}\" is too short. Please record it again.");
+            }
+            var result = new List<Phoneme>();
+            if (hasOnset) {
+                result.Add(new Phoneme(symbols[0], start, vowelStart));
+            }
+            result.Add(new Phoneme(symbols[vowelAt], vowelStart, vowelEnd));
+            if (hasCoda) {
+                result.Add(new Phoneme(symbols[^1], vowelEnd, end));
+            }
+            return (result, estimated);
+        }
     }
 }
