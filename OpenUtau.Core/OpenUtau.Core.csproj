@@ -71,7 +71,13 @@
          resolved upward to 1.24.x through NU1603. -->
     <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.23.0" Condition="'$(OnnxRuntimeProvider)' != 'CUDA' and '$(OnnxRuntimeProvider)' != 'CUDA11'" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu.Windows" Version="1.24.4" Condition="'$(OnnxRuntimeProvider)' == 'CUDA'" />
-    <!-- ORT 1.15.1 includes CUDA kernels for Maxwell 5.2 and newer GPUs. -->
+    <!-- Legacy CUDA artifact: ORT 1.15.1 (CUDA 11.8 build) ships kernels for
+         sm_52/60/61/70/75/80, covering Maxwell 5.2 through Ada 8.9 in one binary.
+         Newer ORT CUDA 12.x packages only carry sm_75/86/89 without PTX, which
+         breaks Pascal at inference time (cudaErrorNoKernelImageForDevice). The
+         detector enforces the compute capability range [5.2, 8.x] so Hopper and
+         Blackwell fall back to CPU instead of failing mid-render. Requires the
+         CUDA 11.8 runtime DLLs and cuDNN 8. -->
     <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu" Version="1.15.1" Condition="'$(OnnxRuntimeProvider)' == 'CUDA11'" />
   </ItemGroup>
   <ItemGroup Condition="'$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Linux)))' == 'true'">
