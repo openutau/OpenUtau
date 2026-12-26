@@ -120,7 +120,7 @@ namespace OpenUtau.Core.DiffSinger {
             var withPhonemes = phrase.phones
                 .Select(phone => phone.noteIndex)
                 .ToHashSet();
-            // UVoicePart.Validate resolves Extends to the root of the chain, so one
+            // PartNoteLayout.Build resolves Extends to the root of the chain, so one
             // level is enough.
             return phrase.notes
                 .Where(note => withPhonemes.Contains(note.noteIndex)

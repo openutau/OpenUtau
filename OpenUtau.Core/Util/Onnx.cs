@@ -2,6 +2,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.ML.OnnxRuntime;
@@ -23,18 +24,32 @@ namespace OpenUtau.Core {
         CPU,
     }
 
+    public readonly record struct OnnxResolvedTarget(string Runner, int DeviceId);
+
     public class Onnx {
+        public const string CpuRunner = "CPU";
+        public const string DirectMlRunner = "DirectML";
+        public const string CudaRunner = "CUDA";
+        public const string WebGpuRunner = "WebGPU";
+        public const string NnapiRunner = "NNAPI";
+
+        private static readonly Lazy<bool> linuxCudaAvailable = new Lazy<bool>(() =>
+            OS.IsLinux() && CudaGpuDetector.IsCudaAvailable() && CudaGpuDetector.IsCuDnnAvailable());
 
 #if ONNXRUNTIME_CUDA
-#if ONNXRUNTIME_CUDA_LEGACY
-        private static bool cudaAvailable = CudaGpuDetector.IsCudaAvailable(11, 0) && CudaGpuDetector.IsCuDnnAvailable() && CudaGpuDetector.IsCudaRuntimeAvailable();
+        /// <summary>Windows CUDA builds (CUDA 12.8 and legacy CUDA 11.8 alike) read the
+        /// startup probe cached in OnnxCoreLoader; Linux keeps the direct probe.</summary>
+        private static bool cudaAvailable {
+            get {
+                if (OS.IsWindows()) {
+                    OnnxCoreLoader.EnsureInitialized();
+                    return OnnxCoreLoader.CudaStatus.IsAvailable;
+                }
+                return linuxCudaAvailable.Value;
+            }
+        }
 #else
-        private static bool cudaAvailable = OS.IsWindows()
-            ? CudaGpuDetector.IsCudaAvailable(12, 8) && CudaGpuDetector.IsCuDnnAvailable() && CudaGpuDetector.IsCudaRuntimeAvailable()
-            : OS.IsLinux() && CudaGpuDetector.IsCudaAvailable() && CudaGpuDetector.IsCuDnnAvailable();
-#endif
-#else
-        private static bool cudaAvailable = OS.IsLinux() && CudaGpuDetector.IsCudaAvailable() && CudaGpuDetector.IsCuDnnAvailable();
+        private static bool cudaAvailable => linuxCudaAvailable.Value;
 #endif
 
 #if !ONNXRUNTIME_CUDA_LEGACY
@@ -50,14 +65,12 @@ namespace OpenUtau.Core {
                 .Where(x => !WindowsGpuDetector.IsIndirectDisplayAdapter(x.device.HardwareDevice.Metadata.Entries))
                 .ToDictionary(x => x.index, x => x.device);
         }
-#endif
 
         // ---- WebGPU plugin execution provider ----------------------------------
         // The native WebGPU EP ships as a plugin library that has to be registered
         // with OrtEnv before its devices show up in GetEpDevices(). It is only
         // packaged for macOS here, so every other platform reports it unavailable.
 
-#if !ONNXRUNTIME_CUDA_LEGACY
         /// <summary>EP name reported by the WebGPU plugin library.</summary>
         private const string WebGpuEpName = "WebGpuExecutionProvider";
         /// <summary>Registration name is arbitrary, only used to unregister.</summary>
@@ -175,37 +188,81 @@ namespace OpenUtau.Core {
         public static List<string> getRunnerOptions() {
             if (OS.IsWindows()) {
 #if ONNXRUNTIME_CUDA
+                // The CUDA build exists because the user wants CUDA: when the startup probe
+                // says it is usable, empty preferences resolve to CUDA. Otherwise the only
+                // option is CPU and the preferences page shows why.
                 return cudaAvailable
-                    ? new List<string> { "CUDA", "CPU" }
-                    : new List<string> { "CPU" };
+                    ? new List<string> { CudaRunner, CpuRunner }
+                    : new List<string> { CpuRunner };
 #else
                 return new List<string> {
-                "CPU",
-                "DirectML"
+                    CpuRunner,
+                    DirectMlRunner
                 };
 #endif
             } else if (OS.IsMacOS()) {
-                var options = new List<string> { "CPU" };
-#if !ONNXRUNTIME_CUDA_LEGACY
+                var options = new List<string> { CpuRunner };
                 if (IsWebGpuAvailable()) {
-                    options.Add("WebGPU");
+                    options.Add(WebGpuRunner);
                 }
-#endif
                 return options;
             } else if (cudaAvailable) {
                 return new List<string> {
-                "CPU",
-                "CUDA"
+                    CpuRunner,
+                    CudaRunner
                 };
             } else if (OS.IsAndroid()) {
                 return new List<string> {
-                "CPU",
-                "NNAPI"
+                    CpuRunner,
+                    NnapiRunner
                 };
             }
             return new List<string> {
-                "CPU"
+                CpuRunner
             };
+        }
+
+        public static bool BackendSupportsDeviceSelection(string? runner) {
+            return runner == DirectMlRunner || runner == CudaRunner || runner == WebGpuRunner;
+        }
+
+        public static List<GpuInfo> GetDevices(string? runner) {
+            switch (runner) {
+                case CudaRunner:
+                    return cudaAvailable ? CudaGpuDetector.GetCudaDevices() : new List<GpuInfo>();
+#if !ONNXRUNTIME_CUDA_LEGACY
+                case DirectMlRunner:
+                    // devices already excludes virtual display adapters (upstream #2549), so a
+                    // key is the original enumeration index and the numbering may have gaps.
+                    return devices
+                        .Select(entry => new GpuInfo {
+                            deviceId = entry.Key,
+                            description = describe(entry.Value),
+                        })
+                        .ToList();
+                case WebGpuRunner:
+                    if (!IsWebGpuAvailable()) {
+                        return new List<GpuInfo>();
+                    }
+                    // Every enumerated device is offered. Which index actually works is not
+                    // stable across machines (there are reports of the second entry rendering
+                    // while the first does not), so the picker must not assume index 0 is the
+                    // good one. A device that cannot be used aborts the process inside the
+                    // plugin (ep::adapter::CreateTensorFromApiValue -> std::terminate,
+                    // microsoft/onnxruntime#33557), which no managed fallback can catch, so
+                    // the list is logged in full - see RegisterWebGpu - to make the next
+                    // report diagnosable.
+                    return webGpuDevices
+                        .Select((device, index) => new GpuInfo { deviceId = index, description = describe(device) })
+                        .ToList();
+#endif
+                case NnapiRunner:
+                    return OS.IsAndroid()
+                        ? new List<GpuInfo> { new GpuInfo { deviceId = 0 } }
+                        : new List<GpuInfo>();
+                default:
+                    return new List<GpuInfo>();
+            }
         }
 
 #if !ONNXRUNTIME_CUDA_LEGACY
@@ -221,67 +278,130 @@ namespace OpenUtau.Core {
 
         public static List<GpuInfo> getGpuInfo() {
             if (cudaAvailable) {
-                return CudaGpuDetector.GetCudaDevices();
+                return GetDevices(CudaRunner);
             }
-
             if (OS.IsAndroid()) {
-                return new List<GpuInfo>{new GpuInfo {
-                    deviceId = 0, // eliminate exception of taking OnnxGpuOptions[0]
-                }};
+                return GetDevices(NnapiRunner);
             }
-
- #if !ONNXRUNTIME_CUDA_LEGACY
             if (OS.IsMacOS()) {
-                if (!IsWebGpuAvailable()) {
-                    return new List<GpuInfo>();
-                }
-                // Every enumerated device is offered. Which index actually works is not
-                // stable across machines (there are reports of the second entry rendering
-                // while the first does not), so the picker must not assume index 0 is the
-                // good one. A device that cannot be used aborts the process inside the
-                // plugin (ep::adapter::CreateTensorFromApiValue -> std::terminate,
-                // microsoft/onnxruntime#33557), which no managed fallback can catch, so
-                // the list is logged in full - see RegisterWebGpu - to make the next
-                // report diagnosable.
-                return webGpuDevices
-                    .Select((device, index) => new GpuInfo { deviceId = index, description = describe(device) })
-                    .ToList();
+                return GetDevices(WebGpuRunner);
             }
-#endif
-
-            List<GpuInfo> gpuList = new List<GpuInfo>();
-#if !ONNXRUNTIME_CUDA_LEGACY
-            // devices already excludes virtual display adapters (upstream #2549), so a
-            // key is the original enumeration index and the numbering may have gaps.
-            foreach (var entry in devices) {
-                gpuList.Add(new GpuInfo {
-                    deviceId = entry.Key,
-                    description = describe(entry.Value),
-                });
-            }
-#endif
-            return gpuList;
+            return GetDevices(DirectMlRunner);
         }
 
-        /// <summary>The runner the preference resolves to, always one of <see cref="getRunnerOptions"/>.</summary>
-        private static string getRunner() {
-            List<string> runnerOptions = getRunnerOptions();
-            string runner = Preferences.Default.OnnxRunner;
-            if (String.IsNullOrEmpty(runner)) {
-                runner = runnerOptions[0];
+        private static readonly ConcurrentDictionary<string, byte> loggedUnavailableRunners = new();
+
+        /// <summary>The runner and device a workload asks for, which may not be available.</summary>
+        private static (string? runner, int deviceId) GetRequestedTarget(
+            string? defaultRunnerPref,
+            int defaultDeviceIdPref,
+            IReadOnlyDictionary<string, Preferences.OnnxWorkloadConfig>? workloadConfigs,
+            string? workloadId,
+            OnnxWorkloadDescriptor? descriptor) {
+            if (!string.IsNullOrWhiteSpace(workloadId)) {
+                string key = workloadId.Trim();
+                if (workloadConfigs != null && workloadConfigs.TryGetValue(key, out var cfg) && cfg != null && cfg.Enabled) {
+                    return (cfg.Runner, cfg.DeviceId);
+                }
+                if (descriptor != null && descriptor.DefaultToCpu) {
+                    return (CpuRunner, 0);
+                }
             }
-            if (!runnerOptions.Contains(runner)) {
-                // Happens after a runner is dropped, e.g. CoreML on macOS.
-                runner = runnerOptions[0];
-                Log.Information("Machine learning runner \"{PreviousRunner}\" is no longer available, using {Runner}.",
-                    Preferences.Default.OnnxRunner, runner);
+            return (defaultRunnerPref, defaultDeviceIdPref);
+        }
+
+        private static string GetAvailableRunner(IReadOnlyList<string> runnerOptions, string? requestedRunner) {
+            string runner = string.IsNullOrEmpty(requestedRunner)
+                ? (runnerOptions.Count > 0 ? runnerOptions[0] : CpuRunner)
+                : requestedRunner;
+            if (runnerOptions.Contains(runner)) {
+                return runner;
             }
-            return runner;
+            // Happens after a runner is dropped, e.g. CoreML on macOS, or while a GPU driver is missing.
+            // Logged once, because this runs for every DiffSinger inference.
+            if (loggedUnavailableRunners.TryAdd(runner, 0)) {
+                Log.Information("Machine learning runner \"{Runner}\" is not available, using CPU.", runner);
+            }
+            return CpuRunner;
+        }
+
+        internal static OnnxResolvedTarget ResolveTarget(
+            IReadOnlyList<string> runnerOptions,
+            Func<string, IReadOnlyList<GpuInfo>> getDevices,
+            string? defaultRunnerPref,
+            int defaultDeviceIdPref,
+            IReadOnlyDictionary<string, Preferences.OnnxWorkloadConfig>? workloadConfigs,
+            string? workloadId,
+            OnnxWorkloadDescriptor? descriptor) {
+            var (requestedRunner, requestedDeviceId) = GetRequestedTarget(
+                defaultRunnerPref, defaultDeviceIdPref, workloadConfigs, workloadId, descriptor);
+            string runner = GetAvailableRunner(runnerOptions, requestedRunner);
+            if (!BackendSupportsDeviceSelection(runner)) {
+                return new OnnxResolvedTarget(runner, 0);
+            }
+            var availableDevices = getDevices(runner);
+            if (availableDevices.Count == 0) {
+                return new OnnxResolvedTarget(runner, Math.Max(requestedDeviceId, 0));
+            }
+            var matched = availableDevices.FirstOrDefault(d => d.deviceId == requestedDeviceId);
+            return new OnnxResolvedTarget(runner, matched != null ? matched.deviceId : availableDevices[0].deviceId);
+        }
+
+        /// <summary>Like <see cref="ResolveTarget(string)"/>, without asking the driver for its devices.</summary>
+        private static string ResolveRunner(string? workloadId) {
+            OnnxWorkloadRegistry.TryGet(workloadId, out var descriptor);
+            return GetAvailableRunner(getRunnerOptions(), GetRequestedTarget(
+                Preferences.Default.OnnxRunner,
+                Preferences.Default.OnnxGpu,
+                Preferences.Default.OnnxWorkloads,
+                workloadId,
+                descriptor).runner);
+        }
+
+        public static OnnxResolvedTarget ResolveDefaultTarget() {
+            return ResolveTarget(
+                getRunnerOptions(),
+                GetDevices,
+                Preferences.Default.OnnxRunner,
+                Preferences.Default.OnnxGpu,
+                Preferences.Default.OnnxWorkloads,
+                workloadId: null,
+                descriptor: null);
+        }
+
+        public static OnnxResolvedTarget ResolveTarget(string? workloadId) {
+            OnnxWorkloadDescriptor? descriptor = null;
+            if (!string.IsNullOrWhiteSpace(workloadId)) {
+                OnnxWorkloadRegistry.TryGet(workloadId, out descriptor);
+            }
+            return ResolveTarget(
+                getRunnerOptions(),
+                GetDevices,
+                Preferences.Default.OnnxRunner,
+                Preferences.Default.OnnxGpu,
+                Preferences.Default.OnnxWorkloads,
+                workloadId,
+                descriptor);
+        }
+
+        private static bool IsAnyDmlConfigured() {
+            if (ResolveRunner(null) == DirectMlRunner) {
+                return true;
+            }
+            var configs = Preferences.Default.OnnxWorkloads;
+            if (configs != null) {
+                foreach (var kvp in configs) {
+                    if (kvp.Value != null && kvp.Value.Enabled && kvp.Value.Runner == DirectMlRunner) {
+                        return getRunnerOptions().Contains(DirectMlRunner);
+                    }
+                }
+            }
+            return false;
         }
 
         /// <summary>Whether a session created now runs on CPU, and so allows concurrent inference calls.</summary>
-        public static bool IsCpuRunner() {
-            return getRunner() == "CPU";
+        public static bool IsCpuRunner(string? workloadId = null) {
+            return ResolveRunner(workloadId) == CpuRunner;
         }
 
         /// <summary>Serializes DirectML session creation, inference and disposal. The Windows
@@ -290,17 +410,17 @@ namespace OpenUtau.Core {
         public static readonly object DmlLock = new object();
 
         /// <summary>Whether sessions created now run on the DirectML execution provider.</summary>
-        public static bool IsDmlRunner() {
-            return getRunner() == "DirectML";
+        public static bool IsDmlRunner(string? workloadId = null) {
+            return ResolveRunner(workloadId) == DirectMlRunner;
         }
 
-        public static bool IsCudaRunner() {
-            return getRunner() == "CUDA";
+        public static bool IsCudaRunner(string? workloadId = null) {
+            return ResolveRunner(workloadId) == CudaRunner;
         }
 
         /// <summary>Whether sessions created now run on the WebGPU plugin execution provider.</summary>
-        public static bool IsWebGpuRunner() {
-            return getRunner() == "WebGPU";
+        public static bool IsWebGpuRunner(string? workloadId = null) {
+            return ResolveRunner(workloadId) == WebGpuRunner;
         }
 
         private readonly struct DmlScope : IDisposable {
@@ -315,7 +435,7 @@ namespace OpenUtau.Core {
 
         private static readonly DmlScope NoDmlScope = new DmlScope(false);
 
-        /// <summary>Set when DirectML is or was in use in this process. Sessions are cached and
+        /// <summary>Set once a DirectML session has been created in this process. Sessions are cached and
         /// stay on DirectML even after the preference moves to CPU, so the lock has to stay
         /// engaged for them; a process that never used DirectML keeps the no-op scope.</summary>
         private static volatile bool dmlInUse;
@@ -332,11 +452,10 @@ namespace OpenUtau.Core {
             // afterwards, which would leave the following DirectML work outside the lock.
             System.Threading.Monitor.Enter(DmlLock);
             try {
-                if (!IsDmlRunner() && !dmlInUse) {
+                if (!dmlInUse && !IsAnyDmlConfigured()) {
                     System.Threading.Monitor.Exit(DmlLock);
                     return NoDmlScope;
                 }
-                dmlInUse = true;
                 return new DmlScope(true);
             } catch {
                 System.Threading.Monitor.Exit(DmlLock);
@@ -344,52 +463,84 @@ namespace OpenUtau.Core {
             }
         }
 
+        /// <summary>The same scope for Run or disposal of sessions that already exist, given the runner
+        /// they were created with (the actualRunner of getInferenceSession). Only DirectML sessions need
+        /// the lock; a session on another runner must not wait for DirectML work, or hold it up.</summary>
+        public static IDisposable EnterSessionScope(string actualRunner) {
+            if (actualRunner != DirectMlRunner) {
+                return NoDmlScope;
+            }
+            System.Threading.Monitor.Enter(DmlLock);
+            return new DmlScope(true);
+        }
+
         /// <summary>Creates a session with the selected execution provider. A GPU provider
         /// failure falls back to CPU: the DirectML graph compiler rejects some models it cannot
         /// run, and the WebGPU EP can fail to build a pipeline for a model or a device.</summary>
-        private static InferenceSession createSession(Func<InferenceSession> withProvider, Func<InferenceSession> cpu) {
-            if (IsDmlRunner()) {
-                // Before creating: whatever later runs on that session must keep the lock even if the
-                // preference switches to CPU while the session is cached.
-                dmlInUse = true;
-                lock (DmlLock) {
+        private static InferenceSession createSession(
+            OnnxResolvedTarget target,
+            Func<InferenceSession> withProvider,
+            Func<InferenceSession> cpu,
+            out string actualRunner) {
+            switch (target.Runner) {
+                case DirectMlRunner:
+                    lock (DmlLock) {
+                        try {
+                            actualRunner = DirectMlRunner;
+                            var session = withProvider();
+                            // Before releasing the lock: whatever later runs on that session must keep the
+                            // lock even if the preference switches to CPU while the session is cached.
+                            dmlInUse = true;
+                            return session;
+                        } catch (Exception e) {
+                            Log.Warning(e, "Failed to create a DirectML inference session, falling back to CPU.");
+                            actualRunner = CpuRunner;
+                            return cpu();
+                        }
+                    }
+                case CudaRunner:
                     try {
+                        actualRunner = CudaRunner;
                         return withProvider();
                     } catch (Exception e) {
-                        Log.Warning(e, "Failed to create a DirectML inference session, falling back to CPU.");
+                        Log.Warning(e, "Failed to create a CUDA inference session, falling back to CPU.");
+                        actualRunner = CpuRunner;
                         return cpu();
                     }
-                }
-            }
-            if (IsCudaRunner()) {
-                try {
-                    return withProvider();
-                } catch (Exception e) {
-                    Log.Warning(e, "Failed to create a CUDA inference session, falling back to CPU.");
+                case WebGpuRunner:
+                    // The WebGPU EP has no thread safety contract yet (concurrent Run across
+                    // sessions crashes natively, microsoft/onnxruntime#32561), so only failures
+                    // that surface as managed exceptions can be caught and degraded here.
+                    try {
+                        actualRunner = WebGpuRunner;
+                        return withProvider();
+                    } catch (Exception e) {
+                        Log.Warning(e, "Failed to create a WebGPU inference session, falling back to CPU.");
+                        actualRunner = CpuRunner;
+                        return cpu();
+                    }
+                case NnapiRunner:
+                    try {
+                        actualRunner = NnapiRunner;
+                        return withProvider();
+                    } catch (Exception e) {
+                        Log.Warning(e, "Failed to create an NNAPI inference session, falling back to CPU.");
+                        actualRunner = CpuRunner;
+                        return cpu();
+                    }
+                default:
+                    actualRunner = CpuRunner;
                     return cpu();
-                }
             }
-            if (IsWebGpuRunner()) {
-                // The WebGPU EP has no thread safety contract yet (concurrent Run across
-                // sessions crashes natively, microsoft/onnxruntime#32561), so only failures
-                // that surface as managed exceptions can be caught and degraded here.
-                try {
-                    return withProvider();
-                } catch (Exception e) {
-                    Log.Warning(e, "Failed to create a WebGPU inference session, falling back to CPU.");
-                    return cpu();
-                }
-            }
-            return withProvider();
         }
 
 #if !ONNXRUNTIME_CUDA_LEGACY
-        private static OrtEpDevice getWebGpuDevice() {
+        private static OrtEpDevice getWebGpuDevice(int deviceId) {
             EnsureWebGpuInitialized();
             if (webGpuDevices.Count == 0) {
                 throw new InvalidOperationException("The WebGPU execution provider has no device.");
             }
-            int index = Preferences.Default.OnnxGpu;
+            int index = deviceId;
             if (index < 0 || index >= webGpuDevices.Count) {
                 index = 0;
             }
@@ -405,13 +556,15 @@ namespace OpenUtau.Core {
             return options;
         }
 
-        private static SessionOptions getOnnxSessionOptions(bool allowSpinning) {
+        private static SessionOptions getOnnxSessionOptions(OnnxResolvedTarget target, bool allowSpinning) {
             SessionOptions options = getBaseSessionOptions(allowSpinning);
-            string runner = getRunner();
-            switch (runner) {
+            switch (target.Runner) {
 #if !ONNXRUNTIME_CUDA_LEGACY
-                case "DirectML":
-                    var d = devices.TryGetValue(Preferences.Default.OnnxGpu, out var selected)
+                case DirectMlRunner:
+                    if (devices.Count == 0) {
+                        throw new InvalidOperationException("No DirectML GPU device is available.");
+                    }
+                    var d = devices.TryGetValue(target.DeviceId, out var selected)
                         ? selected : devices.Values.First();
                     options.AppendExecutionProvider(
                         OrtEnv.Instance(),
@@ -419,19 +572,19 @@ namespace OpenUtau.Core {
                         new Dictionary<string, string> { }
                      );
                     break;
-                case "WebGPU":
+                case WebGpuRunner:
                     options.AppendExecutionProvider(
                         OrtEnv.Instance(),
-                        new List<OrtEpDevice> { getWebGpuDevice() },
+                        new List<OrtEpDevice> { getWebGpuDevice(target.DeviceId) },
                         new Dictionary<string, string> { }
                      );
                     break;
 #endif
-                case "CUDA":
+                case CudaRunner:
                     options.AppendExecutionProvider_CUDA(
-                        CudaGpuDetector.ResolveDeviceId(CudaGpuDetector.GetCudaDevices(), Preferences.Default.OnnxGpu));
+                        CudaGpuDetector.ResolveDeviceId(CudaGpuDetector.GetCudaDevices(), target.DeviceId));
                     break;
-                case "NNAPI":
+                case NnapiRunner:
                     options.AppendExecutionProvider_Nnapi();
                     break;
             }
@@ -460,26 +613,97 @@ namespace OpenUtau.Core {
             return modelPath;
         }
 
-        public static InferenceSession getInferenceSession(byte[] model, OnnxRunnerChoice runnerChoice = OnnxRunnerChoice.Default, bool allowSpinning = false) {
-            if (runnerChoice == OnnxRunnerChoice.CPU) {
-                using var cpuOptions = getBaseSessionOptions(allowSpinning);
-                return new InferenceSession(model, cpuOptions);
-            }
+        public static InferenceSession getInferenceSession(
+            byte[] model,
+            string workloadId,
+            out string actualRunner,
+            bool? allowSpinning = null,
+            bool defaultToCpu = false) {
+            var descriptor = OnnxWorkloadRegistry.GetOrAutoRegister(
+                workloadId,
+                defaultToCpu: defaultToCpu,
+                allowSpinning: allowSpinning ?? false);
+            bool spinning = allowSpinning ?? descriptor.AllowSpinning;
+            var target = ResolveTarget(descriptor.Id);
             // The usings hold the SessionOptions alive across the native session creation: the
             // binding passes options.Handle as a raw pointer and never looks at options again,
             // so a GC could otherwise finalize the managed options and free the native ones
             // while the native call is still running.
             return createSession(
+                target,
                 () => {
-                    using var options = getOnnxSessionOptions(allowSpinning);
-                    return IsCudaRunner()
+                    using var options = getOnnxSessionOptions(target, spinning);
+                    return target.Runner == CudaRunner
+                        ? new InferenceSession(getCachedModelPath(model), options)
+                        : new InferenceSession(model, options);
+                },
+                () => {
+                    using var options = getBaseSessionOptions(spinning);
+                    return new InferenceSession(model, options);
+                },
+                out actualRunner);
+        }
+
+        public static InferenceSession getInferenceSession(
+            byte[] model,
+            string workloadId,
+            bool? allowSpinning = null,
+            bool defaultToCpu = false) {
+            return getInferenceSession(model, workloadId, out _, allowSpinning, defaultToCpu);
+        }
+
+        public static InferenceSession getInferenceSession(
+            string modelPath,
+            string workloadId,
+            out string actualRunner,
+            bool? allowSpinning = null,
+            bool defaultToCpu = false) {
+            var descriptor = OnnxWorkloadRegistry.GetOrAutoRegister(
+                workloadId,
+                defaultToCpu: defaultToCpu,
+                allowSpinning: allowSpinning ?? false);
+            bool spinning = allowSpinning ?? descriptor.AllowSpinning;
+            var target = ResolveTarget(descriptor.Id);
+            return createSession(
+                target,
+                () => {
+                    using var options = getOnnxSessionOptions(target, spinning);
+                    return new InferenceSession(modelPath, options);
+                },
+                () => {
+                    using var options = getBaseSessionOptions(spinning);
+                    return new InferenceSession(modelPath, options);
+                },
+                out actualRunner);
+        }
+
+        public static InferenceSession getInferenceSession(
+            string modelPath,
+            string workloadId,
+            bool? allowSpinning = null,
+            bool defaultToCpu = false) {
+            return getInferenceSession(modelPath, workloadId, out _, allowSpinning, defaultToCpu);
+        }
+
+        public static InferenceSession getInferenceSession(byte[] model, OnnxRunnerChoice runnerChoice = OnnxRunnerChoice.Default, bool allowSpinning = false) {
+            if (runnerChoice == OnnxRunnerChoice.CPU) {
+                using var cpuOptions = getBaseSessionOptions(allowSpinning);
+                return new InferenceSession(model, cpuOptions);
+            }
+            var target = ResolveDefaultTarget();
+            return createSession(
+                target,
+                () => {
+                    using var options = getOnnxSessionOptions(target, allowSpinning);
+                    return target.Runner == CudaRunner
                         ? new InferenceSession(getCachedModelPath(model), options)
                         : new InferenceSession(model, options);
                 },
                 () => {
                     using var options = getBaseSessionOptions(allowSpinning);
                     return new InferenceSession(model, options);
-                });
+                },
+                out _);
         }
 
         public static InferenceSession getInferenceSession(string modelPath, OnnxRunnerChoice runnerChoice = OnnxRunnerChoice.Default, bool allowSpinning = false) {
@@ -487,15 +711,18 @@ namespace OpenUtau.Core {
                 using var cpuOptions = getBaseSessionOptions(allowSpinning);
                 return new InferenceSession(modelPath, cpuOptions);
             }
+            var target = ResolveDefaultTarget();
             return createSession(
+                target,
                 () => {
-                    using var options = getOnnxSessionOptions(allowSpinning);
+                    using var options = getOnnxSessionOptions(target, allowSpinning);
                     return new InferenceSession(modelPath, options);
                 },
                 () => {
                     using var options = getBaseSessionOptions(allowSpinning);
                     return new InferenceSession(modelPath, options);
-                });
+                },
+                out _);
         }
 
         public static void VerifyInputNames(InferenceSession session, IEnumerable<NamedOnnxValue> inputs) {

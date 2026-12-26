@@ -57,8 +57,7 @@ namespace OpenUtau.App.Views {
         private const double RangeSelectThreshold = 5; // pixels
 
         private readonly DispatcherTimer timer;
-        private readonly DispatcherTimer autosaveTimer;
-        private bool forceClose;
+        private bool closePrepared;
 
         private bool shouldOpenPartsContextMenu;
 
@@ -74,7 +73,8 @@ namespace OpenUtau.App.Views {
             // Set before InitializeComponent, so bindings to the window's view model resolve on first evaluation.
             DataContext = viewModel = new MainWindowViewModel {
                 // give the viewmodel a way to prompt/save using the view's existing method
-                AskIfSaveAndContinue = AskIfSaveAndContinue
+                AskIfSaveAndContinue = AskIfSaveAndContinue,
+                AskRecoverHistory = AskRecoverHistory
             };
             InitializeComponent();
             Log.Information("Initialized main window component.");
@@ -110,17 +110,6 @@ namespace OpenUtau.App.Views {
                     pvm.RaisePropertyChanged(nameof(pvm.ShowPlayPosHighlight));
                 });
             timer.Start();
-
-            autosaveTimer = new DispatcherTimer(
-                TimeSpan.FromSeconds(30),
-                DispatcherPriority.Normal,
-                (_, _) => {
-                    string result = DocManager.Inst.AutoSave();
-                    if (!string.IsNullOrEmpty(result)) {
-                        DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, ThemeManager.GetString(result)));
-                    }
-                });
-            autosaveTimer.Start();
 
             notificationManager = new WindowNotificationManager(this) {
                 Position = NotificationPosition.BottomCenter,
@@ -322,7 +311,7 @@ namespace OpenUtau.App.Views {
                 return;
             }
             try {
-                viewModel.OpenProject(files);
+                await viewModel.OpenProjectAsync(files);
                 viewModel.Page = 1;
             } catch (Exception e) {
                 Log.Error(e, $"Failed to open files {string.Join("\n", files)}");
@@ -469,10 +458,10 @@ namespace OpenUtau.App.Views {
                 }
                 // Imports tempo for new projects, otherwise asks the user.
                 bool importTempo = DocManager.Inst.ProjectDoc.Parts.Length == 0;
-                if (!importTempo && loadedProjects[0].tempos.Count > 0) {
+                if (!importTempo) {
                     var tempoString = string.Join("\n",
-                        loadedProjects[0].tempos
-                            .Select(tempo => $"position: {tempo.position}, tempo: {tempo.bpm}")
+                        loadedProjects[0].TimeAxis.Tempos
+                            .Select(tempo => $"position: {tempo.Position}, tempo: {tempo.Bpm}")
                         );
                     // Ask the user
                     var result = await MessageBox.Show(
@@ -1229,7 +1218,7 @@ namespace OpenUtau.App.Views {
 
                     if (asNewProject) {
                         try {
-                            viewModel.OpenProject(projectFiles);
+                            await viewModel.OpenProjectAsync(projectFiles);
                         } catch (Exception e) {
                             Log.Error(e, $"Failed to open files {string.Join("\n", projectFiles)}");
                             _ = await MessageBox.ShowError(this, 
@@ -1241,10 +1230,10 @@ namespace OpenUtau.App.Views {
                             var loadedProjects = Formats.ReadProjects(projectFiles);
                             // Imports tempo for new projects, otherwise asks the user.
                             bool importTempo = DocManager.Inst.ProjectDoc.Parts.Length == 0;
-                            if (!importTempo && loadedProjects[0].tempos.Count > 0) {
+                            if (!importTempo) {
                                 var tempoString = string.Join("\n",
-                                    loadedProjects[0].tempos
-                                        .Select(tempo => $"position: {tempo.position}, tempo: {tempo.bpm}")
+                                    loadedProjects[0].TimeAxis.Tempos
+                                        .Select(tempo => $"position: {tempo.Position}, tempo: {tempo.Bpm}")
                                     );
                                 // Ask the user
                                 var result = await MessageBox.Show(
@@ -1764,7 +1753,6 @@ namespace OpenUtau.App.Views {
                 double srcSkipMs = source.GetSkipMs(doc);
                 double targetStartMs = doc.TimeAxis.TickPosToMsPos(target.Position);
                 double targetEndMs = doc.TimeAxis.TickPosToMsPos(target.End);
-                double targetDurMs = targetEndMs - targetStartMs;
                 double fileDurationMs = source.FileDurationMs > 0
                     ? source.FileDurationMs
                     : (waveData.Channels > 0 && waveData.SampleRate > 0
@@ -1795,48 +1783,27 @@ namespace OpenUtau.App.Views {
                 });
 
                 if (srcResult != null && !cancelled) {
-                    var frameMs = srcResult.TimeStepSeconds * 1000.0;
-                    int targetFrames = (int)Math.Ceiling(targetDurMs / frameMs) + 1;
-                    var targetMidi = new float[targetFrames];
-
-                    for (int i = 0; i < targetFrames; i++) {
-                        double currentTargetMs = i * frameMs;
-                        double absMs = targetStartMs + currentTargetMs;
-                        double srcFileMs = absMs - srcStartMs + srcSkipMs;
-
-                        int srcIdx = (int)Math.Round((srcFileMs - startSrcFileMs) / frameMs);
-                        if (srcIdx >= 0 && srcIdx < srcResult.MidiPitch.Length) {
-                            targetMidi[i] = srcResult.MidiPitch[srcIdx];
+                    var currentDoc = DocManager.Inst.ProjectDoc;
+                    if (currentDoc.TryGetPart(targetId, out var latestPart) && latestPart is Core.Doc.VoicePartDoc latestTarget) {
+                        // The result covers only the analyzed audio, so notes beyond it keep their pitch.
+                        double offsetMs = srcStartMs - srcSkipMs + startSrcFileMs - targetStartMs;
+                        var pitdCurve = srcResult.BuildPitchCurveDoc(currentDoc, latestTarget, offsetMs);
+                        if (pitdCurve == null) {
+                            await Dispatcher.UIThread.InvokeAsync(() => MessageBox.Show(
+                                this,
+                                ThemeManager.GetString("context.part.nopitchdetected"),
+                                ThemeManager.GetString("errors.caption"),
+                                MessageBox.MessageBoxButtons.Ok));
                         } else {
-                            targetMidi[i] = float.NaN;
-                        }
-                    }
-
-                    if (targetMidi.All(float.IsNaN)) {
-                        await Dispatcher.UIThread.InvokeAsync(() => MessageBox.Show(
-                            this,
-                            ThemeManager.GetString("context.part.nopitchdetected"),
-                            ThemeManager.GetString("errors.caption"),
-                            MessageBox.MessageBoxButtons.Ok));
-                    } else {
-                        var targetResult = new RmvpeResult {
-                            TimeStepSeconds = srcResult.TimeStepSeconds,
-                            MidiPitch = targetMidi
-                        };
-                        var currentDoc = DocManager.Inst.ProjectDoc;
-                        if (currentDoc.TryGetPart(targetId, out var latestPart) && latestPart is Core.Doc.VoicePartDoc latestTarget) {
-                            var pitdCurve = targetResult.BuildPitchCurveDoc(currentDoc, latestTarget);
-                            if (pitdCurve != null) {
-                                DocManager.Inst.ExecuteDocEdit(
-                                    d => Core.Doc.ProjectDocReducers.UpdateVoicePart(d, targetId, vp => vp.WithCurve(pitdCurve)),
-                                    nameKey: "context.part.applypitch",
-                                    validateOptions: new ValidateOptions {
-                                        SkipTiming = true,
-                                        PartId = targetId,
-                                        SkipPhonemizer = true,
-                                        SkipPhoneme = true,
-                                    });
-                            }
+                            DocManager.Inst.ExecuteDocEdit(
+                                d => Core.Doc.ProjectDocReducers.UpdateVoicePart(d, targetId, vp => vp.WithCurve(pitdCurve)),
+                                nameKey: "context.part.applypitch",
+                                validateOptions: new ValidateOptions {
+                                    SkipTiming = true,
+                                    PartId = targetId,
+                                    SkipPhonemizer = true,
+                                    SkipPhoneme = true,
+                                });
                         }
                     }
                 }
@@ -1891,26 +1858,7 @@ namespace OpenUtau.App.Views {
             if (file == null) {
                 return;
             }
-            UWavePart newPart = new UWavePart() {
-                FilePath = file,
-                trackNo = part.TrackNo,
-                position = part.Position
-            };
-            newPart.Load(DocManager.Inst.ProjectDoc);
-            var wavePartDoc = new Core.Doc.WavePartDoc(
-                Id: newPart.Id,
-                Name: newPart.name,
-                Comment: newPart.comment ?? string.Empty,
-                TrackNo: newPart.trackNo,
-                Position: newPart.position,
-                Duration: newPart.Duration,
-                FilePath: newPart.FilePath,
-                RelativePath: newPart.relativePath,
-                FileDurationMs: newPart.fileDurationMs,
-                Skip: newPart.skip,
-                Trim: newPart.trim,
-                FadeIn: newPart.fadein,
-                FadeOut: newPart.fadeout);
+            var wavePartDoc = Core.Doc.WavePartDoc.FromFile(DocManager.Inst.ProjectDoc, file, part.TrackNo, part.Position);
             DocManager.Inst.StartUndoGroup("command.import.audio");
             DocManager.Inst.ExecuteCmd(new ReplacePartCommand(part.Id, wavePartDoc));
             DocManager.Inst.EndUndoGroup();
@@ -2077,8 +2025,18 @@ namespace OpenUtau.App.Views {
         }
 
         public void OnWelcomeRecovery(object sender, RoutedEventArgs args) {
-            viewModel.OpenProject(new string[] { viewModel.RecoveryPath });
-            viewModel.Page = 1;
+            string path = viewModel.RecoveryPath;
+            try {
+                if (viewModel.RecoverProject(path)) {
+                    viewModel.Page = 1;
+                }
+            } catch (Exception e) {
+                Log.Error(e, $"Failed to recover project {path}");
+                _ = MessageBox.ShowError(this, new MessageCustomizableException(
+                    $"Failed to recover project {path}",
+                    $"<translate:errors.failed.openfile>:\n{path}",
+                    e));
+            }
         }
 
         void MergePart(Core.Doc.PartDoc part) {
@@ -2233,7 +2191,7 @@ namespace OpenUtau.App.Views {
                 if (!DocManager.Inst.ChangesSaved && !await AskIfSaveAndContinue()) {
                     return;
                 }
-                viewModel.OpenRecent(fileInfo.PathName);
+                await viewModel.OpenRecentAsync(fileInfo.PathName);
             }
         }
 
@@ -2449,27 +2407,70 @@ namespace OpenUtau.App.Views {
         }
 
         public void WindowClosing(object? sender, WindowClosingEventArgs e) {
-            if (forceClose || DocManager.Inst.ChangesSaved) {
-                if (Preferences.Default.ClearCacheOnQuit) {
-                    Log.Information("Clearing cache...");
-                    PathManager.Inst.ClearCache();
-                    Log.Information("Cache cleared.");
-                }
-                PlaybackManager.Inst.StopPlayback();
-                Preferences.Default.MainWindowSize.Set(Width, Height, Position.X, Position.Y, (int)WindowState);
-                Preferences.Default.RecoveryPath = string.Empty;
-                Preferences.Save();
+            if (closePrepared) {
+                return;
+            }
+            if (DocManager.Inst.ChangesSaved && DocManager.Inst.FlushHistoryAsync().IsCompleted) {
+                _ = DocManager.Inst.CloseProjectSessionAsync(discardUncommitted: false);
+                FinishClosingCleanup();
+                closePrepared = true;
                 return;
             }
             e.Cancel = true;
-            AskIfSaveAndContinue().ContinueWith(t => {
-                if (!t.Result) {
-                    return;
+            _ = CloseWithCleanupAsync();
+        }
+
+        private async Task CloseWithCleanupAsync() {
+            bool discard = false;
+            if (!DocManager.Inst.ChangesSaved) {
+                var result = await MessageBox.Show(
+                    this,
+                    ThemeManager.GetString("dialogs.exitsave.message"),
+                    ThemeManager.GetString("dialogs.exitsave.caption"),
+                    MessageBox.MessageBoxButtons.YesNoCancel);
+                switch (result) {
+                    case MessageBox.MessageBoxResult.Yes:
+                        if (!await Save()) {
+                            return;
+                        }
+                        break;
+                    case MessageBox.MessageBoxResult.No:
+                        discard = true;
+                        break;
+                    default:
+                        return;
                 }
-                pianoRollWindow?.Close();
-                forceClose = true;
-                Close();
-            }, TaskScheduler.FromCurrentSynchronizationContext());
+            }
+            try {
+                await DocManager.Inst.CloseProjectSessionAsync(discard);
+            } catch (Exception ex) {
+                Log.Warning(ex, "Failed to flush project history on exit.");
+            }
+            FinishClosingCleanup();
+            pianoRollWindow?.Close();
+            closePrepared = true;
+            Close();
+        }
+
+        private void FinishClosingCleanup() {
+            if (Preferences.Default.ClearCacheOnQuit) {
+                Log.Information("Clearing cache...");
+                PathManager.Inst.ClearCache();
+                Log.Information("Cache cleared.");
+            }
+            PlaybackManager.Inst.StopPlayback();
+            Preferences.Default.MainWindowSize.Set(Width, Height, Position.X, Position.Y, (int)WindowState);
+            Preferences.Default.RecoveryPath = string.Empty;
+            Preferences.Save();
+        }
+
+        private async Task<bool> AskRecoverHistory(string filePath) {
+            var result = await MessageBox.Show(
+                this,
+                $"{ThemeManager.GetString("dialogs.recovery.prompt")}\n{filePath}",
+                ThemeManager.GetString("dialogs.recovery.caption"),
+                MessageBox.MessageBoxButtons.YesNo);
+            return result == MessageBox.MessageBoxResult.Yes;
         }
 
         private async Task<bool> AskIfSaveAndContinue() {

@@ -130,7 +130,7 @@ namespace OpenUtau.Core.Render {
         /// How much (ms) this renderer pads the rendered audio before the first
         /// phoneme (head) and after the last phoneme (tail) of a phrase.
         /// </summary>
-        (double HeadMs, double TailMs) PhrasePadding(USinger singer, IEnumerable<UPhoneme> phonemes) { return (0, 0); }
+        (double HeadMs, double TailMs) PhrasePadding(USinger singer) { return (0, 0); }
 
         /// <summary>
         /// Whether two adjacent phoneme groups (prev then next, separated by a
@@ -149,7 +149,7 @@ namespace OpenUtau.Core.Render {
                 return false;
             }
             double gapMs = next.PositionMs - prev.EndMs;
-            var (headMs, tailMs) = renderer.PhrasePadding(singer, Array.Empty<UPhoneme>());
+            var (headMs, tailMs) = renderer.PhrasePadding(singer);
             return gapMs < headMs + tailMs;
         }
 

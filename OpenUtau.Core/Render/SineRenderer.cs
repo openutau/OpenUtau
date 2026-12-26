@@ -26,14 +26,6 @@ namespace OpenUtau.Core.Render {
 
         SineRenderer() { }
 
-        public static bool IsFallbackActive(UTrack track) {
-            return track.Singer == null || !track.Singer.Found || !track.Singer.Loaded;
-        }
-
-        public static IRenderer RendererFor(UTrack track) {
-            return IsFallbackActive(track) && Preferences.Default.PlaySineWhenNoSinger ? Instance : null;
-        }
-
         public USingerType SingerType => USingerType.Classic;
 
         public bool SupportsRenderPitch => false;

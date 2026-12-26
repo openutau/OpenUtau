@@ -668,8 +668,7 @@ namespace OpenUtau.Core.DawIntegration {
 
         /// <summary>
         /// Serializes the open project to USTX YAML — byte-identical to what <c>Ustx.Save</c>
-        /// writes. <see cref="DawUstx.Serialize"/> runs <c>BeforeSave</c>/<c>AfterSave</c>, which
-        /// mutate the project, so it has to happen on the document thread.
+        /// writes.
         /// </summary>
         private Task<string> SerializeProjectAsync() {
             return OnDocumentThreadAsync(() => DawUstx.Serialize(ProjectSource()));
@@ -861,8 +860,7 @@ namespace OpenUtau.Core.DawIntegration {
             }
             switch (kind) {
                 case DawSyncKind.Ustx: {
-                    // Serialize once: BeforeSave/AfterSave mutate the project's serialization
-                    // views, so N connections must not mean N mutation round trips.
+                    // Serialize once, however many connections there are.
                     var payload = new UpdateUstxNotification { Ustx = await SerializeProjectAsync() };
                     await BroadcastAsync(live, (conn, token) =>
                         conn.Transport!.SendNotificationAsync(DawMessageKind.UpdateUstx, payload, token),

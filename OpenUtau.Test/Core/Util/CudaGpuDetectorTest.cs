@@ -54,11 +54,16 @@ namespace OpenUtau.Core.Util {
             Assert.Equal((5, 2), CudaGpuDetector.WindowsComputeCapabilityMinimum);
             Assert.True(CudaGpuDetector.IsSupportedWindowsComputeCapability(5, 2));
             Assert.False(CudaGpuDetector.IsSupportedWindowsComputeCapability(5, 0));
+            Assert.True(CudaGpuDetector.IsSupportedWindowsComputeCapability(8, 9));
+            // Hopper and Blackwell have no kernel in the ORT 1.15.1 binary.
+            Assert.False(CudaGpuDetector.IsSupportedWindowsComputeCapability(9, 0));
+            Assert.False(CudaGpuDetector.IsSupportedWindowsComputeCapability(12, 0));
 #elif ONNXRUNTIME_CUDA
             Assert.Equal((12, 8), CudaGpuDetector.WindowsCudaRuntimeMinimum);
             Assert.Equal((7, 5), CudaGpuDetector.WindowsComputeCapabilityMinimum);
             Assert.False(CudaGpuDetector.IsSupportedWindowsComputeCapability(6, 1));
             Assert.True(CudaGpuDetector.IsSupportedWindowsComputeCapability(7, 5));
+            Assert.True(CudaGpuDetector.IsSupportedWindowsComputeCapability(12, 0));
 #endif
         }
 #endif
