@@ -12,12 +12,7 @@ namespace OpenUtau.App.Controls {
             if (trackDoc == null) {
                 return true;
             }
-            var rendererName = trackDoc.RendererSettings.Renderer;
-            if (string.IsNullOrEmpty(rendererName) &&
-                !string.IsNullOrEmpty(trackDoc.SingerId) &&
-                Core.Execution.AppSession.Current.Singers.TryGet(trackDoc.SingerId, out var singerSnap)) {
-                rendererName = Core.Render.Renderers.GetDefaultRenderer(singerSnap.SingerType);
-            }
+            var rendererName = Core.Render.Renderers.GetRendererName(trackDoc);
             return (string.IsNullOrEmpty(rendererName) ? null : Core.Render.Renderers.GetOrCreate(rendererName))?.SupportsPhonemeEnvelope ?? true;
         }
 

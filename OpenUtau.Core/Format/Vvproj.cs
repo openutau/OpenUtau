@@ -50,7 +50,6 @@ namespace OpenUtau.Core.Format {
             var song = file.song;
             if (song == null) {
                 // 只有朗读条目、没有歌唱工程的 vvproj，导出一个空工程即可。
-                project.ValidateFull();
                 return project;
             }
 
@@ -104,11 +103,9 @@ namespace OpenUtau.Core.Format {
                     part.notes.Add(note);
                 }
                 part.Duration = Math.Max(1, part.notes.Max(n => n.End));
-                part.AfterLoad(project, track);
                 project.parts.Add(part);
             }
 
-            project.ValidateFull();
             return project;
         }
 

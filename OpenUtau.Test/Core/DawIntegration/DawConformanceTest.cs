@@ -140,16 +140,9 @@ namespace OpenUtau.Core.DawIntegration {
             note.duration = dur;
             note.tone = 60;
             note.lyric = "a";
-            note.ExtendedDuration = dur;
             part.notes.Add(note);
-            var phoneme = new UPhoneme { position = pos, phoneme = "A", Parent = note };
-            part.phonemes.Add(phoneme);
-            phoneme.Validate(new ValidateOptions(), project, track, part, note);
-            if (phoneme.Error) {
-                throw new Exception($"phoneme failed to validate: {phoneme.ErrorException}");
-            }
             OpenUtau.Core.Execution.AppSession.Current.WorkGraph.PublishRenderPhrases(
-                part.Id, System.Collections.Immutable.ImmutableArray.CreateRange(RenderPhrase.FromPart(project, track, part)));
+                part.Id, System.Collections.Immutable.ImmutableArray.CreateRange(TestPhrases.Build(project, track, part)));
         }
 
         /// <summary>

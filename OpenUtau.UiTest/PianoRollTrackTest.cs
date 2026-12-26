@@ -108,7 +108,7 @@ namespace OpenUtau.UiTest {
             project.tracks[0].singer = testSinger.Id;
             project.tracks[0].Phonemizer = new DefaultPhonemizer();
             project.tracks[0].phonemizer = typeof(DefaultPhonemizer).FullName;
-            document.ExecuteCmd(new LoadProjectNotification(project));
+            document.ExecuteCmd(new LoadProjectNotification(OpenUtau.Core.Doc.MutableProjectBridge.FromMutable(project)));
             HeadlessUi.Errors.Clear();
             // The test singer has no audio to render.
             var preRender = Core.Util.Preferences.Default.PreRender;
@@ -138,7 +138,7 @@ namespace OpenUtau.UiTest {
                 HeadlessUi.SaveScreenshot(window, $"{nameof(PianoRollTrackTest)}-{name}");
                 window.Close();
                 // Leave no unsaved edits behind for later tests, which share DocManager.
-                document.ExecuteCmd(new LoadProjectNotification(Core.Format.Ustx.Create()));
+                document.ExecuteCmd(new LoadProjectNotification(OpenUtau.Core.Doc.MutableProjectBridge.FromMutable(Core.Format.Ustx.Create())));
                 SingerManager.Inst.Singers.Remove(testSinger.Id);
                 Core.Util.Preferences.Default.PreRender = preRender;
             }
@@ -373,7 +373,7 @@ namespace OpenUtau.UiTest {
             project.tracks[0].singer = testSinger.Id;
             project.tracks[0].Phonemizer = new DefaultPhonemizer();
             project.tracks[0].phonemizer = typeof(DefaultPhonemizer).FullName;
-            document.ExecuteCmd(new LoadProjectNotification(project));
+            document.ExecuteCmd(new LoadProjectNotification(OpenUtau.Core.Doc.MutableProjectBridge.FromMutable(project)));
             var preRender = Core.Util.Preferences.Default.PreRender;
             Core.Util.Preferences.Default.PreRender = false;
             var mainWindow = new App.Views.MainWindow { Width = 1280, Height = 800 };
@@ -412,7 +412,7 @@ namespace OpenUtau.UiTest {
             } finally {
                 pianoRollWindow.Close();
                 mainWindow.Close();
-                document.ExecuteCmd(new LoadProjectNotification(Core.Format.Ustx.Create()));
+                document.ExecuteCmd(new LoadProjectNotification(OpenUtau.Core.Doc.MutableProjectBridge.FromMutable(Core.Format.Ustx.Create())));
                 SingerManager.Inst.Singers.Remove(testSinger.Id);
                 Core.Util.Preferences.Default.PreRender = preRender;
             }

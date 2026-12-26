@@ -112,7 +112,7 @@ namespace OpenUtau.Core.WorkGraph {
         }
 
         /// <summary>
-        /// Pure note layout computation matching <c>UVoicePart.Validate</c> and <c>UNote.Validate</c>.
+        /// Computes the part's note layout: links between notes, extender chains, timing and errors.
         /// </summary>
         public static PartNoteLayout Build(VoicePartDoc part, TimeAxisDoc timeAxis, SingerSnapshot? singer) {
             ArgumentNullException.ThrowIfNull(part);
@@ -125,14 +125,14 @@ namespace OpenUtau.Core.WorkGraph {
                 return new PartNoteLayout(part.Id, key, ImmutableArray<NoteLayoutEntry>.Empty);
             }
 
-            // First pass: clamped durations and extender chains (exact match to UVoicePart.Validate).
+            // First pass: clamped durations and extender chains.
             var clampedDur = new int[count];
             var extendsIdx = new int[count];
             var extendedDur = new int[count];
 
             for (int i = 0; i < count; i++) {
                 var note = part.Notes[i];
-                int dur = Math.Max(10, note.Duration);
+                int dur = Math.Max(ProjectDocReducers.MinNoteDuration, note.Duration);
                 clampedDur[i] = dur;
                 extendedDur[i] = dur;
 
@@ -328,75 +328,6 @@ namespace OpenUtau.Core.WorkGraph {
             prev = null;
             next = null;
             return false;
-        }
-
-        public static LivePhonemeSnapshot FromPart(Ustx.UVoicePart part) {
-            ArgumentNullException.ThrowIfNull(part);
-            var builder = ImmutableArray.CreateBuilder<PhonemeDoc>(part.phonemes.Count);
-            for (int i = 0; i < part.phonemes.Count; i++) {
-                var p = part.phonemes[i];
-                var note = p.Parent;
-                if (note == null) {
-                    continue;
-                }
-                var envData = p.envelope?.data;
-                var env = envData != null && envData.Count >= 5
-                    ? ImmutableArray.Create(envData[0], envData[1], envData[2], envData[3], envData[4])
-                    : ImmutableArray<Vector2>.Empty;
-                ImmutableArray<NoteExpressionDoc> phonemizerExps = ImmutableArray<NoteExpressionDoc>.Empty;
-                var ownerNote = note.Extends ?? note;
-                if (ownerNote.phonemizerExpressions.Count > 0) {
-                    var expBuilder = ImmutableArray.CreateBuilder<NoteExpressionDoc>();
-                    for (int e = 0; e < ownerNote.phonemizerExpressions.Count; e++) {
-                        var exp = ownerNote.phonemizerExpressions[e];
-                        if (exp.index == p.index && exp.descriptor != null) {
-                            expBuilder.Add(new NoteExpressionDoc(exp.index, exp.descriptor.abbr, exp.value));
-                        }
-                    }
-                    if (expBuilder.Count > 0) {
-                        phonemizerExps = expBuilder.ToImmutable();
-                    }
-                }
-                builder.Add(new PhonemeDoc(
-                    NoteId: note.Id,
-                    NoteIndex: 0,
-                    PhonemeIndex: p.index,
-                    Phoneme: p.phoneme ?? string.Empty,
-                    PhonemeMapped: p.phonemeMapped ?? string.Empty,
-                    Position: p.position,
-                    Duration: p.Duration,
-                    PositionMs: p.PositionMs,
-                    DurationMs: p.DurationMs,
-                    Preutter: p.preutter,
-                    Overlap: p.overlap,
-                    TailIntrude: p.tailIntrude,
-                    TailOverlap: p.tailOverlap,
-                    Error: p.Error,
-                    Oto: null,
-                    RawPosition: p.rawPosition,
-                    IsOverridden: p.phoneme != p.rawPhoneme,
-                    ParentOverlapError: note.OverlapError,
-                    Adjacent: p.adjacent,
-                    HasPreutterDelta: p.preutterDelta.HasValue,
-                    HasAttackTimeDelta: p.attackTimeDelta.HasValue,
-                    HasReleaseTimeDelta: p.releaseTimeDelta.HasValue,
-                    HasOverlapDelta: p.overlapDelta.HasValue,
-                    Envelope: env,
-                    RawPhoneme: p.rawPhoneme ?? string.Empty,
-                    AutoPreutter: p.autoPreutter,
-                    AutoOverlap: p.autoOverlap,
-                    MaxOtoPreutter: p.maxOtoPreutter,
-                    PhonemizerExpressions: phonemizerExps,
-                    FadeIn: p.GetFadeIn(),
-                    FadeOut: p.GetFadeOut(),
-                    MaxFilePreutter: p.maxFilePreutter,
-                    PreutterDelta: p.preutterDelta,
-                    OverlapDelta: p.overlapDelta,
-                    AttackTimeDelta: p.attackTimeDelta,
-                    ReleaseTimeDelta: p.releaseTimeDelta,
-                    ErrorException: p.ErrorException));
-            }
-            return new LivePhonemeSnapshot(part.Id, builder.ToImmutable());
         }
     }
 
