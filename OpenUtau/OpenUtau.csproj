@@ -16,6 +16,9 @@
     <DebugType>embedded</DebugType>
     <StartupObject />
   </PropertyGroup>
+  <PropertyGroup Condition="'$(OnnxRuntimeProvider)' == 'CUDA11' and '$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Windows)))' == 'true'">
+    <DefineConstants>$(DefineConstants);ONNXRUNTIME_CUDA_LEGACY</DefineConstants>
+  </PropertyGroup>
   <PropertyGroup>
     <CFBundleName>OpenUtau</CFBundleName>
     <CFBundleDisplayName>OpenUtau</CFBundleDisplayName>

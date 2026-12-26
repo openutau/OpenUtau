@@ -1,4 +1,9 @@
 using System.Collections.Generic;
+#if ONNXRUNTIME_CUDA_LEGACY
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+#endif
 using Xunit;
 
 namespace OpenUtau.Core.Util {
@@ -43,5 +48,58 @@ namespace OpenUtau.Core.Util {
             Assert.Equal(0, CudaGpuDetector.ResolveDeviceId(Devices(), -1));
             Assert.Equal(2, CudaGpuDetector.ResolveDeviceId(Devices(), 2));
         }
+
+#if ONNXRUNTIME_CUDA_LEGACY
+        [Theory]
+        [InlineData(11080, 11, 8, true)]
+        [InlineData(11070, 11, 8, false)]
+        [InlineData(12080, 12, 8, true)]
+        [InlineData(12070, 12, 8, false)]
+        public void RuntimeMustMeetRequiredMinimum(int version, int minMajor, int minMinor, bool expected) {
+            Assert.Equal(expected, CudaGpuDetector.IsCudaRuntimeVersionSupported(version, minMajor, minMinor));
+        }
+
+        [Theory]
+        [InlineData(6, 0, 6, 0, true)]
+        [InlineData(6, 1, 6, 0, true)]
+        [InlineData(6, 1, 7, 5, false)]
+        [InlineData(7, 5, 7, 5, true)]
+        [InlineData(8, 0, 7, 5, true)]
+        public void DeviceMustMeetSelectedProviderMinimum(
+            int major, int minor, int minMajor, int minMinor, bool expected) {
+            Assert.Equal(expected, CudaGpuDetector.IsComputeCapabilitySupported(
+                major, minor, minMajor, minMinor));
+        }
+
+        [Fact]
+        public void BuildUsesExpectedLegacyRequirements() {
+            Assert.Equal((11, 8), CudaGpuDetector.WindowsCudaRuntimeMinimum);
+            Assert.Equal((5, 2), CudaGpuDetector.WindowsComputeCapabilityMinimum);
+            Assert.True(CudaGpuDetector.IsSupportedWindowsComputeCapability(5, 2));
+            Assert.False(CudaGpuDetector.IsSupportedWindowsComputeCapability(5, 0));
+            Assert.True(CudaGpuDetector.IsSupportedWindowsComputeCapability(8, 9));
+            // Hopper and Blackwell have no kernel in the ORT 1.15.1 binary.
+            Assert.False(CudaGpuDetector.IsSupportedWindowsComputeCapability(9, 0));
+            Assert.False(CudaGpuDetector.IsSupportedWindowsComputeCapability(12, 0));
+        }
+
+        [Fact]
+        public void CoreLoaderProbeReturnsStableStatus() {
+            OnnxCoreLoader.Initialize();
+            var results = Task.WhenAll(
+                Enumerable.Range(0, 4)
+                    .Select(_ => Task.Run(() => OnnxCoreLoader.CudaStatus)))
+                .GetAwaiter().GetResult();
+            Assert.All(results, status => Assert.Same(OnnxCoreLoader.CudaStatus, status));
+        }
+
+        [Fact]
+        public void UpdaterRidMatchesLegacyVariant() {
+            if (!OS.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64) {
+                return;
+            }
+            Assert.Equal("win-x64-cuda-legacy", OS.GetUpdaterRid());
+        }
+#endif
     }
 }
