@@ -369,7 +369,7 @@ namespace OpenUtau.App.ViewModels {
         public static bool OnnxRestartPending { get; set; }
         public List<OnnxWorkloadRowViewModel> OnnxWorkloadRows { get; }
         [Reactive] public partial bool OnnxSettingsChanged { get; set; }
-        public bool ShowOnnxCudaStatus => OS.IsWindows() && OnnxCoreLoader.IsCudaBuild;
+        public bool ShowOnnxCudaStatus => OS.IsWindows() && OnnxCoreLoader.IsLegacyCudaBuild;
         public string OnnxCudaStatus => OnnxCoreLoader.CudaStatus.GetSummary();
 
         public List<string> MergePhrasesSecs { get; } = new List<string> { "Auto", "2.5", "5", "7.5", "10" };

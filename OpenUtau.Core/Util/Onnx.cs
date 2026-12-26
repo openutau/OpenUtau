@@ -33,23 +33,22 @@ namespace OpenUtau.Core {
         public const string WebGpuRunner = "WebGPU";
         public const string NnapiRunner = "NNAPI";
 
-        private static readonly Lazy<bool> linuxCudaAvailable = new Lazy<bool>(() =>
-            OS.IsLinux() && CudaGpuDetector.IsCudaAvailable() && CudaGpuDetector.IsCuDnnAvailable());
-
 #if ONNXRUNTIME_CUDA
-        /// <summary>Windows CUDA builds (CUDA 12.8 and legacy CUDA 11.8 alike) read the
-        /// startup probe cached in OnnxCoreLoader; Linux keeps the direct probe.</summary>
+#if ONNXRUNTIME_CUDA_LEGACY
+        /// <summary>Legacy CUDA build: read the startup probe cached in OnnxCoreLoader.</summary>
         private static bool cudaAvailable {
             get {
-                if (OS.IsWindows()) {
-                    OnnxCoreLoader.EnsureInitialized();
-                    return OnnxCoreLoader.CudaStatus.IsAvailable;
-                }
-                return linuxCudaAvailable.Value;
+                OnnxCoreLoader.EnsureInitialized();
+                return OnnxCoreLoader.CudaStatus.IsAvailable;
             }
         }
 #else
-        private static bool cudaAvailable => linuxCudaAvailable.Value;
+        private static bool cudaAvailable = OS.IsWindows()
+            ? CudaGpuDetector.IsCudaAvailable(12, 8) && CudaGpuDetector.IsCuDnnAvailable() && CudaGpuDetector.IsCudaRuntimeAvailable()
+            : OS.IsLinux() && CudaGpuDetector.IsCudaAvailable() && CudaGpuDetector.IsCuDnnAvailable();
+#endif
+#else
+        private static bool cudaAvailable = OS.IsLinux() && CudaGpuDetector.IsCudaAvailable() && CudaGpuDetector.IsCuDnnAvailable();
 #endif
 
 #if !ONNXRUNTIME_CUDA_LEGACY
@@ -188,12 +187,18 @@ namespace OpenUtau.Core {
         public static List<string> getRunnerOptions() {
             if (OS.IsWindows()) {
 #if ONNXRUNTIME_CUDA
-                // The CUDA build exists because the user wants CUDA: when the startup probe
-                // says it is usable, empty preferences resolve to CUDA. Otherwise the only
-                // option is CPU and the preferences page shows why.
+#if ONNXRUNTIME_CUDA_LEGACY
+                // Legacy CUDA build: when the startup probe says CUDA is usable, empty
+                // preferences resolve to CUDA; otherwise the only option is CPU and the
+                // preferences page shows why.
                 return cudaAvailable
                     ? new List<string> { CudaRunner, CpuRunner }
                     : new List<string> { CpuRunner };
+#else
+                return cudaAvailable
+                    ? new List<string> { CpuRunner, CudaRunner }
+                    : new List<string> { CpuRunner };
+#endif
 #else
                 return new List<string> {
                     CpuRunner,

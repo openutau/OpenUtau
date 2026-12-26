@@ -69,14 +69,13 @@ namespace OpenUtau.Core.Util {
 
         private static long CuDnnGetVersion() => OS.IsWindows() ? cudnnGetVersionWindows() : cudnnGetVersionLinux();
 
-        // The two CUDA artifacts pin different ONNX Runtime generations with different
-        // CUDA/cuDNN requirements and kernel coverage. The thresholds below are the single
-        // source of truth for the detector, the preferences summary and the tests.
+        // The legacy CUDA artifact pins ONNX Runtime 1.15.1 (CUDA 11.8 build), whose
+        // kernels are sm_52/60/61/70/75/80: Maxwell 5.2 through Ada 8.9 work, while
+        // Hopper/Blackwell have no kernel in this binary and must fall back to CPU
+        // instead of failing mid-render with cudaErrorNoKernelImageForDevice.
+        // The modern CUDA artifact keeps the upstream ORT 1.24.4 requirements; the
+        // constants below only describe them for the shared tests.
 #if ONNXRUNTIME_CUDA_LEGACY
-        // ORT 1.15.1 (CUDA 11.8 build): kernels ship for sm_52/60/61/70/75/80, so
-        // Maxwell 5.2 through Ada 8.9 work. GPUs beyond Ada (Hopper/Blackwell) have no
-        // kernel in this binary and must fall back to CPU instead of failing mid-render
-        // with cudaErrorNoKernelImageForDevice.
         internal const int WindowsMinCudaRuntimeMajor = 11;
         internal const int WindowsMinCudaRuntimeMinor = 0;
         internal const int WindowsMinComputeCapabilityMajor = 5;
@@ -90,7 +89,6 @@ namespace OpenUtau.Core.Util {
             "cufft64_10.dll",
         };
 #else
-        // ORT 1.24.4 (CUDA 12.8 build): kernels ship for sm_75/86/89, so Turing and newer.
         internal const int WindowsMinCudaRuntimeMajor = 12;
         internal const int WindowsMinCudaRuntimeMinor = 8;
         internal const int WindowsMinComputeCapabilityMajor = 7;
@@ -140,6 +138,7 @@ namespace OpenUtau.Core.Util {
         internal static int GetCuDnnMajorVersion(long version) =>
             version >= 10000 ? (int)(version / 10000) : (int)(version / 1000);
 
+#if ONNXRUNTIME_CUDA_LEGACY
         public static bool IsCudaRuntimeAvailable() {
             if (!OS.IsWindows()) {
                 return true;
@@ -147,7 +146,7 @@ namespace OpenUtau.Core.Util {
             try {
                 foreach (var library in WindowsRuntimeLibraries) {
                     if (!NativeLibrary.TryLoad(library, out var handle)) {
-                        Log.Warning($"[CUDA DETECTOR] CUDA runtime library {library} not found, install the matching CUDA Toolkit and add it to PATH");
+                        Log.Warning($"[CUDA DETECTOR] CUDA runtime library {library} not found, install the matching CUDA 11.8 Toolkit and add it to PATH");
                         return false;
                     }
                     NativeLibrary.Free(handle);
@@ -258,6 +257,30 @@ namespace OpenUtau.Core.Util {
             Log.Information("[CUDA DETECTOR] {Status}", status.GetSummary());
             return status;
         }
+#else
+        public static bool IsCudaRuntimeAvailable() {
+            if (!OS.IsWindows()) {
+                return true;
+            }
+            foreach (var library in WindowsRuntimeLibraries) {
+                if (!NativeLibrary.TryLoad(library, out var handle)) {
+                    Log.Warning($"[CUDA DETECTOR] CUDA runtime library {library} not found, install the CUDA Toolkit and add it to PATH");
+                    return false;
+                }
+                NativeLibrary.Free(handle);
+            }
+            return true;
+        }
+
+        public static CudaSupportStatus DetectWindowsCuda() {
+            if (!OS.IsWindows()) {
+                return CudaSupportStatus.AssessWindowsRequirements(
+                    null, null, null, WindowsRuntimeLibraries, Array.Empty<CudaDeviceCapabilities>());
+            }
+            return CudaSupportStatus.AssessWindowsRequirements(
+                null, null, null, WindowsRuntimeLibraries, Array.Empty<CudaDeviceCapabilities>());
+        }
+#endif
 
         public static int ResolveDeviceId(IReadOnlyList<GpuInfo> devices, int preferred) {
             if (devices.Count == 0 || devices.Any(device => device.deviceId == preferred)) {
@@ -267,11 +290,13 @@ namespace OpenUtau.Core.Util {
         }
 
         public static bool IsCudaAvailable(int minMajor = 12, int minMinor = 0) {
+#if ONNXRUNTIME_CUDA_LEGACY
             if (OS.IsWindows()) {
                 var status = DetectWindowsCuda();
                 return status.IsAvailable
                     && IsCudaVersionSupported(status.DriverVersion!.Value, minMajor, minMinor);
             }
+#endif
             try {
                 int res = CuInit(0);
                 Log.Debug($"[CUDA DETECTOR] cuInit -> {res}");
@@ -288,6 +313,7 @@ namespace OpenUtau.Core.Util {
                 return IsDriverVersionSupported(version, minMajor, minMinor);
             } catch (DllNotFoundException ex) {
                 // Not an error: most machines do not have an NVIDIA driver.
+                // Same level as a missing runtime library above.
                 Log.Warning($"[CUDA DETECTOR] CUDA driver library not found: {ex.Message}");
                 return false;
             } catch (Exception ex) {
@@ -299,10 +325,8 @@ namespace OpenUtau.Core.Util {
         public static bool IsCuDnnAvailable() {
             try {
                 long version = CuDnnGetVersion();
-                int major = GetCuDnnMajorVersion(version);
-                int minor = version >= 10000
-                    ? (int)((version / 100) % 100)
-                    : (int)((version % 1000) / 100);
+                int major = (int)(version / 1000);
+                int minor = (int)((version % 1000) / 100);
                 Log.Information($"[CUDA DETECTOR] cuDNN version {major}.{minor} (raw {version})");
 
                 return major >= WindowsMinCuDnnMajor;
@@ -317,6 +341,7 @@ namespace OpenUtau.Core.Util {
         }
 
         public static List<GpuInfo> GetCudaDevices() {
+#if ONNXRUNTIME_CUDA_LEGACY
             if (OS.IsWindows()) {
                 return DetectWindowsCuda().SupportedDevices
                     .Select(device => new GpuInfo {
@@ -325,6 +350,7 @@ namespace OpenUtau.Core.Util {
                     })
                     .ToList();
             }
+#endif
             var list = new List<GpuInfo>();
             try {
                 int res = CuDeviceGetCount(out int count);

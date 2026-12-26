@@ -4,11 +4,12 @@ using OpenUtau.Core.Util;
 using Serilog;
 
 namespace OpenUtau.Core {
-    /// <summary>Runs the CUDA environment detection once at startup and caches the
-    /// structured result for the preferences UI and the runner resolution.
+    /// <summary>Runs the legacy CUDA environment detection once at startup and caches
+    /// the structured result for the preferences UI and the runner resolution.
     ///
-    /// Only the OnnxRuntimeProvider=CUDA build has a CUDA core, so on other builds this
-    /// class is a no-op (IsCudaBuild is false and the cached status stays unavailable).
+    /// Only the legacy CUDA build (OnnxRuntimeProvider=CUDA11) uses this probe; every
+    /// other build keeps the upstream direct checks, so this class is a no-op there
+    /// (IsLegacyCudaBuild is false and the cached status stays unavailable).
     /// Detection uses raw P/Invoke (nvcuda / cudart / cudnn) and never touches ONNX
     /// Runtime, which keeps it safe to run before any ORT type is initialized.
     ///
@@ -19,9 +20,9 @@ namespace OpenUtau.Core {
         private static readonly object gate = new object();
         private static bool initialized;
 
-        /// <summary>Whether this build ships the CUDA core (OnnxRuntimeProvider=CUDA).</summary>
-        public static bool IsCudaBuild {
-#if ONNXRUNTIME_CUDA
+        /// <summary>Whether this build ships the legacy CUDA core (OnnxRuntimeProvider=CUDA11).</summary>
+        public static bool IsLegacyCudaBuild {
+#if ONNXRUNTIME_CUDA_LEGACY
             get => true;
 #else
             get => false;
@@ -38,7 +39,7 @@ namespace OpenUtau.Core {
                     return;
                 }
                 initialized = true;
-                if (!IsCudaBuild) {
+                if (!IsLegacyCudaBuild) {
                     return;
                 }
                 if (!OS.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64) {
