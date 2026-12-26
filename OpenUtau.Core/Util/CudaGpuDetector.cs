@@ -26,8 +26,10 @@ namespace OpenUtau.Core.Util {
         [DllImport("libcuda.so", EntryPoint = "cuDeviceGetCount")]
         private static extern int cuDeviceGetCountLinux(out int count);
 
+#if ONNXRUNTIME_CUDA_LEGACY
         [DllImport("nvcuda.dll", EntryPoint = "cuDeviceComputeCapability")]
         private static extern int cuDeviceComputeCapabilityWindows(out int major, out int minor, int device);
+#endif
 
         [DllImport("nvcuda.dll", EntryPoint = "cuDeviceGetName")]
         private static extern int cuDeviceGetNameWindows(byte[] name, int len, int dev);
@@ -45,10 +47,8 @@ namespace OpenUtau.Core.Util {
 
 #if ONNXRUNTIME_CUDA_LEGACY
         [DllImport("cudart64_110.dll", EntryPoint = "cudaRuntimeGetVersion")]
-#else
-        [DllImport("cudart64_12.dll", EntryPoint = "cudaRuntimeGetVersion")]
-#endif
         private static extern int cudaRuntimeGetVersionWindows(out int version);
+#endif
 
         [DllImport("libcudnn.so", EntryPoint = "cudnnGetVersion", SetLastError = true)]
         private static extern long cudnnGetVersionLinux();
@@ -69,13 +69,11 @@ namespace OpenUtau.Core.Util {
 
         private static long CuDnnGetVersion() => OS.IsWindows() ? cudnnGetVersionWindows() : cudnnGetVersionLinux();
 
-        // The legacy CUDA artifact pins ONNX Runtime 1.15.1 (CUDA 11.8 build), whose
-        // kernels are sm_52/60/61/70/75/80: Maxwell 5.2 through Ada 8.9 work, while
-        // Hopper/Blackwell have no kernel in this binary and must fall back to CPU
-        // instead of failing mid-render with cudaErrorNoKernelImageForDevice.
-        // The modern CUDA artifact keeps the upstream ORT 1.24.4 requirements; the
-        // constants below only describe them for the shared tests.
 #if ONNXRUNTIME_CUDA_LEGACY
+        // ORT 1.15.1 (CUDA 11.8 build) ships kernels for sm_52/60/61/70/75/80, so Maxwell
+        // 5.2 through Ada 8.9 work. GPUs beyond Ada (Hopper/Blackwell) have no kernel in
+        // this binary and must fall back to CPU instead of failing mid-render with
+        // cudaErrorNoKernelImageForDevice.
         internal const int WindowsMinCudaRuntimeMajor = 11;
         internal const int WindowsMinCudaRuntimeMinor = 8;
         internal const int WindowsMinComputeCapabilityMajor = 5;
@@ -88,20 +86,6 @@ namespace OpenUtau.Core.Util {
             "cublasLt64_11.dll",
             "cufft64_10.dll",
         };
-#else
-        internal const int WindowsMinCudaRuntimeMajor = 12;
-        internal const int WindowsMinCudaRuntimeMinor = 8;
-        internal const int WindowsMinComputeCapabilityMajor = 7;
-        internal const int WindowsMinComputeCapabilityMinor = 5;
-        internal const int WindowsMaxComputeCapabilityMajor = int.MaxValue;
-        internal const int WindowsMinCuDnnMajor = 9;
-        internal static readonly string[] WindowsRuntimeLibraries = {
-            "cudart64_12.dll",
-            "cublas64_12.dll",
-            "cublasLt64_12.dll",
-            "cufft64_11.dll",
-        };
-#endif
 
         internal static (int Major, int Minor) WindowsComputeCapabilityMinimum =>
             (WindowsMinComputeCapabilityMajor, WindowsMinComputeCapabilityMinor);
@@ -109,21 +93,13 @@ namespace OpenUtau.Core.Util {
         internal static (int Major, int Minor) WindowsCudaRuntimeMinimum =>
             (WindowsMinCudaRuntimeMajor, WindowsMinCudaRuntimeMinor);
 
-        public static bool IsDriverVersionSupported(int version, int minMajor, int minMinor) {
-            return IsCudaVersionSupported(version, minMajor, minMinor);
-        }
-
-        public static bool IsCudaRuntimeVersionSupported(int version, int minMajor, int minMinor) {
-            return IsCudaVersionSupported(version, minMajor, minMinor);
-        }
-
-        internal static bool IsCudaVersionSupported(int version, int minMajor, int minMinor) {
+        internal static bool IsCudaRuntimeVersionSupported(int version, int minMajor, int minMinor) {
             int major = version / 1000;
             int minor = (version % 1000) / 10;
             return major > minMajor || (major == minMajor && minor >= minMinor);
         }
 
-        public static bool IsComputeCapabilitySupported(int major, int minor, int minMajor, int minMinor) {
+        internal static bool IsComputeCapabilitySupported(int major, int minor, int minMajor, int minMinor) {
             return major > minMajor || (major == minMajor && minor >= minMinor);
         }
 
@@ -137,6 +113,20 @@ namespace OpenUtau.Core.Util {
 
         internal static int GetCuDnnMajorVersion(long version) =>
             version >= 10000 ? (int)(version / 10000) : (int)(version / 1000);
+#else
+        private static readonly string[] WindowsRuntimeLibraries = {
+            "cudart64_12.dll",
+            "cublas64_12.dll",
+            "cublasLt64_12.dll",
+            "cufft64_11.dll",
+        };
+#endif
+
+        public static bool IsDriverVersionSupported(int version, int minMajor, int minMinor) {
+            int major = version / 1000;
+            int minor = (version % 1000) / 10;
+            return major > minMajor || (major == minMajor && minor >= minMinor);
+        }
 
 #if ONNXRUNTIME_CUDA_LEGACY
         public static bool IsCudaRuntimeAvailable() {
@@ -321,8 +311,11 @@ namespace OpenUtau.Core.Util {
                 int major = (int)(version / 1000);
                 int minor = (int)((version % 1000) / 100);
                 Log.Information($"[CUDA DETECTOR] cuDNN version {major}.{minor} (raw {version})");
-
-                return major >= WindowsMinCuDnnMajor;
+#if ONNXRUNTIME_CUDA_LEGACY
+                return major >= 8;
+#else
+                return major >= 9;
+#endif
             } catch (DllNotFoundException ex) {
                 // Optional dependency, shipped separately: absent is the normal case.
                 Log.Warning($"[CUDA DETECTOR] cuDNN library not found: {ex.Message}");

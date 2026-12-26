@@ -1,13 +1,11 @@
-﻿using System;
-using OpenUtau.Core;
+﻿#if ONNXRUNTIME_CUDA_LEGACY
+using System;
 using Xunit;
 
 namespace OpenUtau.Core.Util {
     public class CudaSupportStatusTest {
-        // The thresholds are build constants (the legacy CUDA build ships the CUDA 11.8 /
-        // cuDNN 8 generation, the modern CUDA and DirectML builds document the CUDA 12.8 /
-        // cuDNN 9 requirements), so every assertion derives from them and holds in every
-        // configuration.
+        // The thresholds are build constants of the legacy CUDA build (CUDA 11.8 /
+        // cuDNN 8), so every assertion derives from them.
         private static readonly int DriverAtMin =
             CudaGpuDetector.WindowsMinCudaRuntimeMajor * 1000 + CudaGpuDetector.WindowsMinCudaRuntimeMinor * 10;
         private static readonly int DriverBelowMin =
@@ -90,3 +88,4 @@ namespace OpenUtau.Core.Util {
         }
     }
 }
+#endif

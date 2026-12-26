@@ -308,7 +308,7 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-          <TextBlock Text="{Binding OnnxCudaStatus}" IsVisible="{Binding ShowOnnxCudaStatus}"
+          <TextBlock x:Name="OnnxCudaStatusText" IsVisible="False"
                      FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"/>
           <TextBlock Text="{DynamicResource prefs.rendering.gamebackend}" Margin="0,10,0,0"/>
           <ComboBox ItemsSource="{Binding GameBackendOptions}" SelectedItem="{Binding GameBackend}"/>

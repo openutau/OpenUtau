@@ -1,4 +1,5 @@
-﻿using System;
+﻿#if ONNXRUNTIME_CUDA_LEGACY
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -74,13 +75,6 @@ namespace OpenUtau.Core.Util {
             return string.Join(". ", details) + ".";
         }
 
-        internal CudaSupportStatus WithIssue(CudaUnavailableReason reason, string detail) {
-            var issues = new List<CudaSupportIssue>(Issues) {
-                new CudaSupportIssue(reason, detail),
-            };
-            return new CudaSupportStatus(DriverVersion, RuntimeVersion, CuDnnVersion, Devices, issues);
-        }
-
         internal static CudaSupportStatus Unavailable(CudaUnavailableReason reason, string detail) {
             return new CudaSupportStatus(
                 null, null, null,
@@ -99,7 +93,7 @@ namespace OpenUtau.Core.Util {
                 issues.Add(new CudaSupportIssue(
                     CudaUnavailableReason.DriverUnavailable,
                     "NVIDIA driver API could not be queried."));
-            } else if (!CudaGpuDetector.IsCudaVersionSupported(
+            } else if (!CudaGpuDetector.IsDriverVersionSupported(
                 driverVersion.Value,
                 CudaGpuDetector.WindowsMinCudaRuntimeMajor,
                 CudaGpuDetector.WindowsMinCudaRuntimeMinor)) {
@@ -116,7 +110,7 @@ namespace OpenUtau.Core.Util {
                 issues.Add(new CudaSupportIssue(
                     CudaUnavailableReason.RuntimeUnavailable,
                     "CUDA runtime version could not be queried."));
-            } else if (!CudaGpuDetector.IsCudaVersionSupported(
+            } else if (!CudaGpuDetector.IsDriverVersionSupported(
                 runtimeVersion.Value,
                 CudaGpuDetector.WindowsMinCudaRuntimeMajor,
                 CudaGpuDetector.WindowsMinCudaRuntimeMinor)) {
@@ -140,12 +134,9 @@ namespace OpenUtau.Core.Util {
             } else if (!devices.Any(device => CudaGpuDetector.IsSupportedWindowsComputeCapability(
                 device.ComputeCapabilityMajor,
                 device.ComputeCapabilityMinor))) {
-                string range = CudaGpuDetector.WindowsMaxComputeCapabilityMajor == int.MaxValue
-                    ? $"{CudaGpuDetector.WindowsMinComputeCapabilityMajor}.{CudaGpuDetector.WindowsMinComputeCapabilityMinor} or newer"
-                    : $"{CudaGpuDetector.WindowsMinComputeCapabilityMajor}.{CudaGpuDetector.WindowsMinComputeCapabilityMinor} to {CudaGpuDetector.WindowsMaxComputeCapabilityMajor}.x";
                 issues.Add(new CudaSupportIssue(
                     CudaUnavailableReason.NoSupportedDevices,
-                    $"No GPU with a supported compute capability ({range}) was found."));
+                    $"No GPU with a supported compute capability ({CudaGpuDetector.WindowsMinComputeCapabilityMajor}.{CudaGpuDetector.WindowsMinComputeCapabilityMinor} to {CudaGpuDetector.WindowsMaxComputeCapabilityMajor}.x) was found."));
             }
             return new CudaSupportStatus(driverVersion, runtimeVersion, cuDnnVersion, devices, issues);
         }
@@ -161,3 +152,4 @@ namespace OpenUtau.Core.Util {
         }
     }
 }
+#endif

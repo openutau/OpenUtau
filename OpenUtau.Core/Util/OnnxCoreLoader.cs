@@ -1,16 +1,14 @@
-﻿using System;
+﻿#if ONNXRUNTIME_CUDA_LEGACY
+using System;
 using System.Runtime.InteropServices;
 using OpenUtau.Core.Util;
 using Serilog;
 
 namespace OpenUtau.Core {
-    /// <summary>Runs the legacy CUDA environment detection once at startup and caches
-    /// the structured result for the preferences UI and the runner resolution.
+    /// <summary>Runs the legacy CUDA environment detection once and caches the structured
+    /// result for the preferences UI and the runner resolution. Only compiled into the
+    /// legacy CUDA build (OnnxRuntimeProvider=CUDA11).
     ///
-    /// Only the legacy CUDA build (OnnxRuntimeProvider=CUDA11) uses this probe; every
-    /// other build keeps the upstream direct checks, so this class is a no-op there
-    /// (IsLegacyCudaBuild is false and the cached status only says the provider is not
-    /// part of this build).
     /// Detection uses raw P/Invoke (nvcuda / cudart / cudnn) and never touches ONNX
     /// Runtime, which keeps it safe to run before any ORT type is initialized.
     ///
@@ -21,22 +19,11 @@ namespace OpenUtau.Core {
         private static readonly Lazy<CudaSupportStatus> cudaStatus =
             new Lazy<CudaSupportStatus>(Probe);
 
-        /// <summary>Whether this build ships the legacy CUDA core (OnnxRuntimeProvider=CUDA11).</summary>
-        public static bool IsLegacyCudaBuild {
-#if ONNXRUNTIME_CUDA_LEGACY
-            get => true;
-#else
-            get => false;
-#endif
-        }
-
         public static CudaSupportStatus CudaStatus => cudaStatus.Value;
 
-        /// <summary>Starts the probe at startup on the legacy CUDA build; no-op elsewhere.</summary>
+        /// <summary>Starts the probe at startup.</summary>
         public static void Initialize() {
-            if (IsLegacyCudaBuild) {
-                _ = cudaStatus.Value;
-            }
+            _ = cudaStatus.Value;
         }
 
         public static void EnsureInitialized() {
@@ -44,18 +31,12 @@ namespace OpenUtau.Core {
         }
 
         private static CudaSupportStatus Probe() {
-            if (!IsLegacyCudaBuild) {
-                return CudaSupportStatus.Unavailable(
-                    CudaUnavailableReason.CoreFilesMissing,
-                    "This build does not include the legacy CUDA execution provider.");
-            }
             if (!OS.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64) {
                 Log.Information("[ONNX CORE] CUDA is unavailable for this process architecture.");
                 return CudaSupportStatus.Unavailable(
                     CudaUnavailableReason.CoreFilesMissing,
                     "The CUDA execution provider is only available in the Windows x64 build.");
             }
-#if ONNXRUNTIME_CUDA_LEGACY
             try {
                 return CudaGpuDetector.DetectWindowsCuda();
             } catch (Exception ex) {
@@ -64,11 +45,7 @@ namespace OpenUtau.Core {
                     CudaUnavailableReason.CoreLoadFailed,
                     $"CUDA detection failed: {ex.Message}");
             }
-#else
-            return CudaSupportStatus.Unavailable(
-                CudaUnavailableReason.CoreFilesMissing,
-                "This build does not include the legacy CUDA execution provider.");
-#endif
         }
     }
 }
+#endif

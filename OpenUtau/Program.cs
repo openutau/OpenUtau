@@ -39,9 +39,9 @@ namespace OpenUtau.App {
             Log.Information($"Data path = {PathManager.Inst.DataPath}");
             Log.Information($"Cache path = {PathManager.Inst.CachePath}");
             Log.Information($"System encoding = {Encoding.GetEncoding(0)?.WebName ?? "null"}");
-            // This project does not define ONNX constants; OnnxCoreLoader runs the probe
-            // only when the legacy CUDA provider was compiled into OpenUtau.Core.
+#if ONNXRUNTIME_CUDA_LEGACY
             OnnxCoreLoader.Initialize();
+#endif
             try {
                 Run(args);
                 Log.Information($"Exiting.");
