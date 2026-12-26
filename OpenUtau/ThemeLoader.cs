@@ -27,11 +27,14 @@ public static class OudepLoaderRegistry {
     public static void EnsureRegistered() {
         Register("ThemeLoader", () => new ThemeLoader());
         Register(Core.Js.JsPhonemizerFactory.LoaderName, () => new CoreLoader());
+        // Stem separators (e.g. a vocal remover) are manifests of an external command.
+        Register(SeparatorLoader.LoaderName, () => new SeparatorLoader());
     }
 
     public static async Task LoadAllAsync() {
         OudepLoaderRegistry.EnsureRegistered();
         CustomTheme.ClearPackageThemes();
+        Core.Analysis.StemSeparatorRegistry.Clear();
         var entrypoints = await PackageManager.Inst.GetInstalledEntrypointsAsync();
         foreach (var ep in entrypoints) {
             var loader = OudepLoaderRegistry.Create(ep.Entrypoint.loader);

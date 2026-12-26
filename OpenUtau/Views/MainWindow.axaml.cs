@@ -1953,74 +1953,117 @@ namespace OpenUtau.App.Views {
         async Task RunTranscribe(Core.Doc.WavePartDoc wavePart, Core.WorkGraph.WavePartData waveData,
                 TranscribeViewModel transcribeVm, CancellationTokenSource cts,
                 Func<bool> confirmLongChunk, string midiText, string pitchText, string partName, MessageBox? msgbox) {
-            var docSnapshot = DocManager.Inst.ProjectDoc;
-            Core.Doc.VoicePartDoc? voicePart;
-            if (transcribeVm.SelectedAlgorithm == TranscribeAlgorithm.SOME) {
-                voicePart = await Task.Run(() => {
-                    using (var some = new Some()) {
-                        using (cts.Token.Register(() => some.Interrupt())) {
-                            if (cts.Token.IsCancellationRequested) {
-                                return null;
-                            }
-                            return some.Transcribe(docSnapshot, wavePart, waveData,
-                                null, null,
-                                confirmLongChunk,
-                                (processedS, totalS) => {
-                                    msgbox?.SetText(string.Format("{0} {1}\n{2}s / {3}s", midiText, partName, processedS, totalS));
-                                });
-                        }
+            // Optionally strip the accompaniment first: the recognizer and RMVPE then only see the
+            // singing voice, which is what they were trained on. The vocals are loaded through the
+            // same work unit as any other wave part, so the doc-based transcribers below see
+            // nothing unusual: only the file behind the part changes.
+            string? separated = null;
+            var detectPart = wavePart;
+            var detectData = waveData;
+            if (transcribeVm.RemoveAccompaniment && StemSeparatorRegistry.Default is { } separator) {
+                string separatorText = ThemeManager.GetString("context.part.removingaccompaniment");
+                msgbox?.SetText($"{separatorText} {partName}");
+                try {
+                    string vocalsPath = await Task.Run(
+                        () => StemSeparator.SeparateVocalsAsync(separator, wavePart.FilePath, cts.Token));
+                    var vocalsDoc = wavePart with { FilePath = vocalsPath };
+                    var loaded = await Core.Execution.AppSession.Current.Lanes.RunAsync(
+                        Core.WorkGraph.WaveLoadWorkUnit.Shared, vocalsDoc, cts.Token);
+                    if (loaded.Missing || loaded.Samples.IsEmpty) {
+                        StemSeparator.Cleanup(vocalsPath);
+                        throw new InvalidOperationException(
+                            $"Could not read the separated vocals of {wavePart.FilePath}.");
                     }
-                });
-            } else {
-                var gameOptions = transcribeVm.BuildGameOptions();
-                var batchingStrategy = transcribeVm.BuildBatchingStrategy();
-                voicePart = await Task.Run(() => {
-                    using (var game = new Game()) {
-                        using (cts.Token.Register(() => game.Interrupt())) {
-                            if (cts.Token.IsCancellationRequested) {
-                                return null;
-                            }
-                            return game.Transcribe(docSnapshot, wavePart, waveData,
-                                gameOptions, batchingStrategy,
-                                confirmLongChunk,
-                                (processedS, totalS) => {
-                                    msgbox?.SetText(string.Format("{0} {1}\n{2}s / {3}s", midiText, partName, processedS, totalS));
-                                });
-                        }
-                    }
-                });
-            }
-            RmvpeResult? rmvpeResult = null;
-            if (voicePart != null && transcribeVm.PredictPitd) {
-                msgbox?.SetText($"{pitchText} {partName}");
-                rmvpeResult = await Task.Run(() => {
-                    using var rmvpe = new RmvpeTranscriber();
-                    using (cts.Token.Register(() => rmvpe.Interrupt())) {
-                        if (cts.Token.IsCancellationRequested) {
-                            return null;
-                        }
-                        return rmvpe.Infer(waveData);
-                    }
-                });
-            }
-            if (voicePart != null) {
-                var currentDoc = DocManager.Inst.ProjectDoc;
-                int trackNo = currentDoc.Tracks.Length;
-                var track = Core.Doc.TrackDoc.CreateDefault(currentDoc, trackNo);
-                var nextPart = voicePart with { TrackNo = trackNo };
-                if (rmvpeResult != null) {
-                    var wavePosMs = currentDoc.TimeAxis.TickPosToMsPos(wavePart.Position);
-                    var voicePosMs = currentDoc.TimeAxis.TickPosToMsPos(nextPart.Position);
-                    var skipMs = wavePart.GetSkipMs(currentDoc);
-                    var pitdCurve = rmvpeResult.BuildPitchCurveDoc(currentDoc, nextPart, wavePosMs - voicePosMs - skipMs);
-                    if (pitdCurve != null) {
-                        nextPart = nextPart.WithCurve(pitdCurve);
-                    }
+                    separated = vocalsPath;
+                    detectPart = vocalsDoc;
+                    detectData = loaded;
+                    Log.Information($"Removed accompaniment with {separator.DisplayName} before transcribing {partName}");
+                } catch (OperationCanceledException) {
+                    return;
+                } catch (Exception e) {
+                    // A broken separator must not block transcription; fall back to the mix.
+                    Log.Error(e, "Stem separation failed, transcribing the original audio");
+                    // Wait for the dialog: the transcription continues below and would
+                    // otherwise update the progress box behind an open error window.
+                    await MessageBox.ShowError(this, e);
+                    detectPart = wavePart;
+                    detectData = waveData;
                 }
-                DocManager.Inst.StartUndoGroup("command.part.transcribe");
-                DocManager.Inst.ExecuteCmd(new AddTrackCommand(track, trackNo));
-                DocManager.Inst.ExecuteCmd(new AddPartCommand(nextPart));
-                DocManager.Inst.EndUndoGroup();
+            }
+            try {
+                var docSnapshot = DocManager.Inst.ProjectDoc;
+                Core.Doc.VoicePartDoc? voicePart;
+                if (transcribeVm.SelectedAlgorithm == TranscribeAlgorithm.SOME) {
+                    voicePart = await Task.Run(() => {
+                        using (var some = new Some()) {
+                            using (cts.Token.Register(() => some.Interrupt())) {
+                                if (cts.Token.IsCancellationRequested) {
+                                    return null;
+                                }
+                                return some.Transcribe(docSnapshot, detectPart, detectData,
+                                    null, null,
+                                    confirmLongChunk,
+                                    (processedS, totalS) => {
+                                        msgbox?.SetText(string.Format("{0} {1}\n{2}s / {3}s", midiText, partName, processedS, totalS));
+                                    });
+                            }
+                        }
+                    });
+                } else {
+                    var gameOptions = transcribeVm.BuildGameOptions();
+                    var batchingStrategy = transcribeVm.BuildBatchingStrategy();
+                    voicePart = await Task.Run(() => {
+                        using (var game = new Game()) {
+                            using (cts.Token.Register(() => game.Interrupt())) {
+                                if (cts.Token.IsCancellationRequested) {
+                                    return null;
+                                }
+                                return game.Transcribe(docSnapshot, detectPart, detectData,
+                                    gameOptions, batchingStrategy,
+                                    confirmLongChunk,
+                                    (processedS, totalS) => {
+                                        msgbox?.SetText(string.Format("{0} {1}\n{2}s / {3}s", midiText, partName, processedS, totalS));
+                                    });
+                            }
+                        }
+                    });
+                }
+                RmvpeResult? rmvpeResult = null;
+                if (voicePart != null && transcribeVm.PredictPitd) {
+                    msgbox?.SetText($"{pitchText} {partName}");
+                    rmvpeResult = await Task.Run(() => {
+                        using var rmvpe = new RmvpeTranscriber();
+                        using (cts.Token.Register(() => rmvpe.Interrupt())) {
+                            if (cts.Token.IsCancellationRequested) {
+                                return null;
+                            }
+                            return rmvpe.Infer(detectData);
+                        }
+                    });
+                }
+                if (voicePart != null) {
+                    var currentDoc = DocManager.Inst.ProjectDoc;
+                    int trackNo = currentDoc.Tracks.Length;
+                    var track = Core.Doc.TrackDoc.CreateDefault(currentDoc, trackNo);
+                    var nextPart = voicePart with { TrackNo = trackNo };
+                    if (rmvpeResult != null) {
+                        var wavePosMs = currentDoc.TimeAxis.TickPosToMsPos(detectPart.Position);
+                        var voicePosMs = currentDoc.TimeAxis.TickPosToMsPos(nextPart.Position);
+                        var skipMs = detectPart.GetSkipMs(currentDoc);
+                        var pitdCurve = rmvpeResult.BuildPitchCurveDoc(currentDoc, nextPart, wavePosMs - voicePosMs - skipMs);
+                        if (pitdCurve != null) {
+                            nextPart = nextPart.WithCurve(pitdCurve);
+                        }
+                    }
+                    DocManager.Inst.StartUndoGroup("command.part.transcribe");
+                    DocManager.Inst.ExecuteCmd(new AddTrackCommand(track, trackNo));
+                    DocManager.Inst.ExecuteCmd(new AddPartCommand(nextPart));
+                    DocManager.Inst.EndUndoGroup();
+                }
+            } finally {
+                if (separated != null) {
+                    StemSeparator.Cleanup(separated);
+                }
             }
         }
 
