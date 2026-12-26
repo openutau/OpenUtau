@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace OpenUtau.Core.Util {
@@ -50,7 +52,7 @@ namespace OpenUtau.Core.Util {
         [Fact]
         public void BuildUsesExpectedWindowsCudaRequirements() {
 #if ONNXRUNTIME_CUDA_LEGACY
-            Assert.Equal((11, 0), CudaGpuDetector.WindowsCudaRuntimeMinimum);
+            Assert.Equal((11, 8), CudaGpuDetector.WindowsCudaRuntimeMinimum);
             Assert.Equal((5, 2), CudaGpuDetector.WindowsComputeCapabilityMinimum);
             Assert.True(CudaGpuDetector.IsSupportedWindowsComputeCapability(5, 2));
             Assert.False(CudaGpuDetector.IsSupportedWindowsComputeCapability(5, 0));
@@ -67,6 +69,22 @@ namespace OpenUtau.Core.Util {
 #endif
         }
 #endif
+
+        [Fact]
+        public void CoreLoaderProbeMatchesBuildAndReturnsStableStatus() {
+            OnnxCoreLoader.Initialize();
+#if ONNXRUNTIME_CUDA_LEGACY
+            Assert.True(OnnxCoreLoader.IsLegacyCudaBuild);
+#else
+            Assert.False(OnnxCoreLoader.IsLegacyCudaBuild);
+            Assert.False(OnnxCoreLoader.CudaStatus.IsAvailable);
+#endif
+            var results = Task.WhenAll(
+                Enumerable.Range(0, 4)
+                    .Select(_ => Task.Run(() => OnnxCoreLoader.CudaStatus)))
+                .GetAwaiter().GetResult();
+            Assert.All(results, status => Assert.Same(OnnxCoreLoader.CudaStatus, status));
+        }
 
         [Fact]
         public void UpdaterRidMatchesCudaVariant() {

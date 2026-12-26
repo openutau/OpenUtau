@@ -81,6 +81,13 @@ namespace OpenUtau.Core.Util {
             return new CudaSupportStatus(DriverVersion, RuntimeVersion, CuDnnVersion, Devices, issues);
         }
 
+        internal static CudaSupportStatus Unavailable(CudaUnavailableReason reason, string detail) {
+            return new CudaSupportStatus(
+                null, null, null,
+                Array.Empty<CudaDeviceCapabilities>(),
+                new[] { new CudaSupportIssue(reason, detail) });
+        }
+
         internal static CudaSupportStatus AssessWindowsRequirements(
             int? driverVersion,
             int? runtimeVersion,
@@ -121,10 +128,10 @@ namespace OpenUtau.Core.Util {
                 issues.Add(new CudaSupportIssue(
                     CudaUnavailableReason.CuDnnUnavailable,
                     $"cuDNN {CudaGpuDetector.WindowsMinCuDnnMajor} could not be loaded."));
-            } else if (GetCuDnnMajorVersion(cuDnnVersion.Value) < CudaGpuDetector.WindowsMinCuDnnMajor) {
+            } else if (CudaGpuDetector.GetCuDnnMajorVersion(cuDnnVersion.Value) < CudaGpuDetector.WindowsMinCuDnnMajor) {
                 issues.Add(new CudaSupportIssue(
                     CudaUnavailableReason.CuDnnTooOld,
-                    $"cuDNN {GetCuDnnMajorVersion(cuDnnVersion.Value)} is installed; cuDNN {CudaGpuDetector.WindowsMinCuDnnMajor} or newer is required."));
+                    $"cuDNN {CudaGpuDetector.GetCuDnnMajorVersion(cuDnnVersion.Value)} is installed; cuDNN {CudaGpuDetector.WindowsMinCuDnnMajor} or newer is required."));
             }
             if (devices.Count == 0) {
                 issues.Add(new CudaSupportIssue(
@@ -145,9 +152,6 @@ namespace OpenUtau.Core.Util {
 
         private static string FormatCudaVersion(int version) =>
             $"{version / 1000}.{(version % 1000) / 10}";
-
-        private static int GetCuDnnMajorVersion(long version) =>
-            version >= 10000 ? (int)(version / 10000) : (int)(version / 1000);
 
         private static string FormatCuDnnVersion(long version) {
             if (version >= 10000) {

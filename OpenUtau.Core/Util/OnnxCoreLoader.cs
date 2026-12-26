@@ -9,7 +9,8 @@ namespace OpenUtau.Core {
     ///
     /// Only the legacy CUDA build (OnnxRuntimeProvider=CUDA11) uses this probe; every
     /// other build keeps the upstream direct checks, so this class is a no-op there
-    /// (IsLegacyCudaBuild is false and the cached status stays unavailable).
+    /// (IsLegacyCudaBuild is false and the cached status only says the provider is not
+    /// part of this build).
     /// Detection uses raw P/Invoke (nvcuda / cudart / cudnn) and never touches ONNX
     /// Runtime, which keeps it safe to run before any ORT type is initialized.
     ///
@@ -17,8 +18,8 @@ namespace OpenUtau.Core {
     /// GPU layout, so the managed bindings resolve them through the default loader
     /// search and no manual preloading is needed.</summary>
     public static class OnnxCoreLoader {
-        private static readonly object gate = new object();
-        private static bool initialized;
+        private static readonly Lazy<CudaSupportStatus> cudaStatus =
+            new Lazy<CudaSupportStatus>(Probe);
 
         /// <summary>Whether this build ships the legacy CUDA core (OnnxRuntimeProvider=CUDA11).</summary>
         public static bool IsLegacyCudaBuild {
@@ -29,34 +30,45 @@ namespace OpenUtau.Core {
 #endif
         }
 
-        public static CudaSupportStatus CudaStatus { get; private set; } =
-            CudaSupportStatus.AssessWindowsRequirements(
-                null, null, null, Array.Empty<string>(), Array.Empty<CudaDeviceCapabilities>());
+        public static CudaSupportStatus CudaStatus => cudaStatus.Value;
 
+        /// <summary>Starts the probe at startup on the legacy CUDA build; no-op elsewhere.</summary>
         public static void Initialize() {
-            lock (gate) {
-                if (initialized) {
-                    return;
-                }
-                initialized = true;
-                if (!IsLegacyCudaBuild) {
-                    return;
-                }
-                if (!OS.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64) {
-                    CudaStatus = CudaStatus.WithIssue(
-                        CudaUnavailableReason.CoreFilesMissing,
-                        "The CUDA execution provider is only available in the Windows x64 build.");
-                    Log.Information("[ONNX CORE] CUDA is unavailable for this process architecture.");
-                    return;
-                }
-                CudaStatus = CudaGpuDetector.DetectWindowsCuda();
+            if (IsLegacyCudaBuild) {
+                _ = cudaStatus.Value;
             }
         }
 
         public static void EnsureInitialized() {
-            if (!initialized) {
-                Initialize();
+            _ = cudaStatus.Value;
+        }
+
+        private static CudaSupportStatus Probe() {
+            if (!IsLegacyCudaBuild) {
+                return CudaSupportStatus.Unavailable(
+                    CudaUnavailableReason.CoreFilesMissing,
+                    "This build does not include the legacy CUDA execution provider.");
             }
+            if (!OS.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64) {
+                Log.Information("[ONNX CORE] CUDA is unavailable for this process architecture.");
+                return CudaSupportStatus.Unavailable(
+                    CudaUnavailableReason.CoreFilesMissing,
+                    "The CUDA execution provider is only available in the Windows x64 build.");
+            }
+#if ONNXRUNTIME_CUDA_LEGACY
+            try {
+                return CudaGpuDetector.DetectWindowsCuda();
+            } catch (Exception ex) {
+                Log.Error(ex, "[ONNX CORE] CUDA probe failed.");
+                return CudaSupportStatus.Unavailable(
+                    CudaUnavailableReason.CoreLoadFailed,
+                    $"CUDA detection failed: {ex.Message}");
+            }
+#else
+            return CudaSupportStatus.Unavailable(
+                CudaUnavailableReason.CoreFilesMissing,
+                "This build does not include the legacy CUDA execution provider.");
+#endif
         }
     }
 }

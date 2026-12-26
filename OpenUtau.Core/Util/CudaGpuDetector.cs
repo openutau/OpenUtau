@@ -77,7 +77,7 @@ namespace OpenUtau.Core.Util {
         // constants below only describe them for the shared tests.
 #if ONNXRUNTIME_CUDA_LEGACY
         internal const int WindowsMinCudaRuntimeMajor = 11;
-        internal const int WindowsMinCudaRuntimeMinor = 0;
+        internal const int WindowsMinCudaRuntimeMinor = 8;
         internal const int WindowsMinComputeCapabilityMajor = 5;
         internal const int WindowsMinComputeCapabilityMinor = 2;
         internal const int WindowsMaxComputeCapabilityMajor = 8;
@@ -271,15 +271,6 @@ namespace OpenUtau.Core.Util {
             }
             return true;
         }
-
-        public static CudaSupportStatus DetectWindowsCuda() {
-            if (!OS.IsWindows()) {
-                return CudaSupportStatus.AssessWindowsRequirements(
-                    null, null, null, WindowsRuntimeLibraries, Array.Empty<CudaDeviceCapabilities>());
-            }
-            return CudaSupportStatus.AssessWindowsRequirements(
-                null, null, null, WindowsRuntimeLibraries, Array.Empty<CudaDeviceCapabilities>());
-        }
 #endif
 
         public static int ResolveDeviceId(IReadOnlyList<GpuInfo> devices, int preferred) {
@@ -292,9 +283,11 @@ namespace OpenUtau.Core.Util {
         public static bool IsCudaAvailable(int minMajor = 12, int minMinor = 0) {
 #if ONNXRUNTIME_CUDA_LEGACY
             if (OS.IsWindows()) {
-                var status = DetectWindowsCuda();
-                return status.IsAvailable
-                    && IsCudaVersionSupported(status.DriverVersion!.Value, minMajor, minMinor);
+                // The legacy build's requirements are pinned by its constants and enforced
+                // by the startup probe; the upstream minMajor/minMinor arguments describe
+                // the modern CUDA 12.8 stack and do not apply here.
+                OnnxCoreLoader.EnsureInitialized();
+                return OnnxCoreLoader.CudaStatus.IsAvailable;
             }
 #endif
             try {
@@ -343,7 +336,8 @@ namespace OpenUtau.Core.Util {
         public static List<GpuInfo> GetCudaDevices() {
 #if ONNXRUNTIME_CUDA_LEGACY
             if (OS.IsWindows()) {
-                return DetectWindowsCuda().SupportedDevices
+                OnnxCoreLoader.EnsureInitialized();
+                return OnnxCoreLoader.CudaStatus.SupportedDevices
                     .Select(device => new GpuInfo {
                         deviceId = device.DeviceId,
                         description = device.Name,
