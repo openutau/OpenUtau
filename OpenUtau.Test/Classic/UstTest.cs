@@ -90,6 +90,7 @@ PBY=-20.7,
         [InlineData("t10g50")]
         [InlineData("g50t10")]
         public void TuningFlagDoesNotDropOtherFlags(string flags) {
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
             string ust = $@"
 [#SETTING]
 Tempo=128.00
