@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -8,6 +9,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.Interactivity;
@@ -33,12 +35,49 @@ namespace OpenUtau.App {
         public override void OnFrameworkInitializationCompleted() {
             Log.Information("Framework initialization completed.");
             RegisterUnhandledExceptionHandlers();
+            RegisterFileActivation();
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) {
                 desktop.MainWindow = new SplashWindow();
             }
 
             base.OnFrameworkInitializationCompleted();
             UiFontManager.Apply();
+        }
+
+        private readonly TaskCompletionSource<MainWindow> mainWindowReady = new();
+
+        /// <summary>
+        /// Lets files the OS asked to open during startup be opened in the main window.
+        /// </summary>
+        public void SetMainWindowReady(MainWindow mainWindow) => mainWindowReady.TrySetResult(mainWindow);
+
+        // macOS passes the files of "Open With" and double clicks as events, not as command line
+        // arguments. On a cold launch the event can come before or after the main window is created.
+        // Other desktop platforms do not have this feature and only use the arguments.
+        void RegisterFileActivation() {
+            if (this.TryGetFeature<IActivatableLifetime>() is not { } lifetime) {
+                return;
+            }
+            // AppKit also reports each command line argument as an opened file, which under
+            // "dotnet OpenUtau.dll" includes the dll. InitProject handles the arguments, so each is
+            // skipped once here.
+            var launchFiles = Environment.GetCommandLineArgs().ToList();
+            lifetime.Activated += async (sender, args) => {
+                if (args is not FileActivatedEventArgs fileArgs) {
+                    return;
+                }
+                var files = fileArgs.Files
+                    .Select(file => file.TryGetLocalPath())
+                    .OfType<string>()
+                    .Where(file => !launchFiles.Remove(file))
+                    .Where(File.Exists)
+                    .ToArray();
+                Log.Information($"Asked by the OS to open {files.Length} file(s).");
+                if (files.Length > 0) {
+                    var mainWindow = await mainWindowReady.Task;
+                    mainWindow.OpenRequestedFiles(files);
+                }
+            };
         }
 
         // Program.InitLogging() only hooks AppDomain.UnhandledException, which can log but can not
