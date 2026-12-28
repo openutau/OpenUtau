@@ -78,6 +78,8 @@ namespace OpenUtau.Core.DiffSinger
 
         private bool _executeSetSinger(USinger singer) {
             this.singer = singer;
+            //Built from the previous singer's dsconfig, so it must be recreated.
+            speakerEmbedManager = null;
             if (singer == null) {
                 throw new Exception("Singer is null.");
             }

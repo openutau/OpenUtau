@@ -89,6 +89,9 @@ namespace OpenUtau.Core.Pipeline {
         readonly UProject previousProject;
 
         public PhraseSourceBuilderTest() {
+            // Phonemizer tests running in parallel can trigger a singer reload, whose notification
+            // validates the installed project and replaces this test's phrases.
+            DocManager.Inst.CommandSink = _ => { };
             var workGraph = Execution.AppSession.Current.WorkGraph;
             previousBackgroundEnabled = workGraph.BackgroundDocWorkerEnabled;
             workGraph.BackgroundDocWorkerEnabled = true;
@@ -101,6 +104,7 @@ namespace OpenUtau.Core.Pipeline {
             var workGraph = Execution.AppSession.Current.WorkGraph;
             workGraph.BackgroundDocWorkerEnabled = previousBackgroundEnabled;
             workGraph.ClearAll();
+            DocManager.Inst.CommandSink = null;
         }
 
         static bool PushPhraseBuild(PhraseSource source, UVoicePart part) {
