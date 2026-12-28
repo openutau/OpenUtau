@@ -20,14 +20,13 @@ namespace OpenUtau.Core.Voicevox {
         public Supported_features supported_features;
         public string name = string.Empty;
         public string speaker_uuid = string.Empty;
-        public List<Styles> styles;
+        public List<Styles> styles = new List<Styles>();
         public string version = string.Empty;
         public string policy = string.Empty;
         public string portraitPath = string.Empty;
 
-        public List<Style_infos> style_infos;
-        //Prepare for future additions of Teacher Singer.
-        public List<(string name, Styles styles)> base_singer_style;
+        public List<Style_infos> style_infos = new List<Style_infos>();
+        public List<(string name, Styles styles)> base_singer_style = new List<(string name, Styles styles)>();
         public string base_singer_name = string.Empty;
         public string base_singer_style_name = string.Empty;
 
@@ -122,45 +121,45 @@ namespace OpenUtau.Core.Voicevox {
 
     public class Engine_manifest {
         public class Update_infos {
-            public string version;
-            public IList<string> descriptions;
-            public IList<string> contributors;
+            public string version = string.Empty;
+            public IList<string> descriptions = new List<string>();
+            public IList<string> contributors = new List<string>();
 
         }
         public class Dependency_licenses {
-            public string name;
-            public string version;
-            public string license;
-            public string text;
+            public string name = string.Empty;
+            public string version = string.Empty;
+            public string license = string.Empty;
+            public string text = string.Empty;
 
         }
         public class Supported_features {
-            public bool adjust_mora_pitch;
-            public bool adjust_phoneme_length;
-            public bool adjust_speed_scale;
-            public bool adjust_pitch_scale;
-            public bool adjust_intonation_scale;
-            public bool adjust_volume_scale;
-            public bool interrogative_upspeak;
-            public bool synthesis_morphing;
-            public bool sing;
-            public bool manage_library;
+            public bool adjust_mora_pitch = false;
+            public bool adjust_phoneme_length = false;
+            public bool adjust_speed_scale = false;
+            public bool adjust_pitch_scale = false;
+            public bool adjust_intonation_scale = false;
+            public bool adjust_volume_scale = false;
+            public bool interrogative_upspeak = false;
+            public bool synthesis_morphing = false;
+            public bool sing = false;
+            public bool manage_library = false;
 
         }
 
-        public string manifest_version;
-        public string name;
-        public string brand_name;
-        public string uuid;
-        public string url;
-        public string icon;
-        public int default_sampling_rate;
-        public double frame_rate;
-        public string terms_of_service;
-        public IList<Update_infos> update_infos;
-        public IList<Dependency_licenses> dependency_licenses;
-        public string supported_vvlib_manifest_version;
-        public Supported_features supported_features;
+        public string manifest_version = string.Empty;
+        public string name = string.Empty;
+        public string brand_name = string.Empty;
+        public string uuid = string.Empty;
+        public string url = string.Empty;
+        public string icon = string.Empty;
+        public int default_sampling_rate = 0;
+        public double frame_rate = 0.0;
+        public string terms_of_service = string.Empty;
+        public IList<Update_infos> update_infos = new List<Update_infos>();
+        public IList<Dependency_licenses> dependency_licenses = new List<Dependency_licenses>();
+        public string supported_vvlib_manifest_version = string.Empty;
+        public Supported_features supported_features = new Supported_features();
 
         const string VersionFileName = "manifest_version.txt";
 
@@ -267,19 +266,19 @@ namespace OpenUtau.Core.Voicevox {
 
     }
     public class Styles {
-        public string name;
+        public string name = string.Empty;
         public int id;
-        public string type;
+        public string type = string.Empty;
 
     }
     class RawVoicevoxConfig {
         public Supported_features supported_features;
-        public string name;
-        public string speaker_uuid;
-        public List<Styles> styles;
-        public string version;
-        public string base_singer_name;
-        public string base_singer_style_name;
+        public string name = string.Empty;
+        public string speaker_uuid = string.Empty;
+        public List<Styles> styles = new List<Styles>();
+        public string version = string.Empty;
+        public string base_singer_name = string.Empty;
+        public string base_singer_style_name = string.Empty;
 
         public VoicevoxConfig Convert() {
             VoicevoxConfig voicevoxConfig = new VoicevoxConfig();
