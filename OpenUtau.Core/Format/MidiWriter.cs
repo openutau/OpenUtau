@@ -170,17 +170,17 @@ namespace OpenUtau.Core.Format {
                 if (firstTimeSignatureTime > 0) {
                     UTimeSignatureList.Add(lastUTimeSignature);
                 }
-                int lastTime = 0;
+                long lastTime = 0;
                 foreach (var change in changes) {
                     var timeSignature = change.Value;
-                    var time = (int)(change.Time) / PPQ;
+                    var bars = (change.Time - lastTime) * lastUTimeSignature.beatUnit / (4.0 * PPQ * lastUTimeSignature.beatPerBar);
                     lastUTimeSignature = new UTimeSignature {
-                        barPosition = lastUTimeSignature.barPosition + (time - lastTime) * lastUTimeSignature.beatUnit / 4 / lastUTimeSignature.beatPerBar,
+                        barPosition = lastUTimeSignature.barPosition + (int)Math.Round(bars),
                         beatPerBar = timeSignature.Numerator,
                         beatUnit = timeSignature.Denominator
                     };
                     UTimeSignatureList.Add(lastUTimeSignature);
-                    lastTime = time;
+                    lastTime = change.Time;
                 }
             } else {
                 UTimeSignatureList.Add(lastUTimeSignature);
@@ -304,7 +304,7 @@ namespace OpenUtau.Core.Format {
                 };
                 int lastTime = 0;
                 foreach (UTimeSignature uTimeSignature in project.timeSignatures) {
-                    var time = lastTime + (uTimeSignature.barPosition - lastUTimeSignature.barPosition) * lastUTimeSignature.beatPerBar * 4 / lastUTimeSignature.beatUnit * project.resolution;
+                    var time = lastTime + (uTimeSignature.barPosition - lastUTimeSignature.barPosition) * lastUTimeSignature.beatPerBar * (4 * project.resolution / lastUTimeSignature.beatUnit);
                     tempoMapManager.SetTimeSignature(time, new TimeSignature(uTimeSignature.beatPerBar, uTimeSignature.beatUnit));
                     lastUTimeSignature = uTimeSignature;
                     lastTime = time;
