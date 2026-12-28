@@ -145,28 +145,17 @@ namespace OpenUtau.Core.Voicevox {
             }
 
             subbanks.Clear();
-            subbanks.Add(new USubbank(new Subbank() {
-                Prefix = string.Empty,
-                Suffix = string.Empty,
-                ToneRanges = new[] { "C1-B7" },
-                Color = ""
-            })); ;
-            voicevoxConfig.styles.ForEach(style => {
-                if (style.type.Equals("frame_decode")) {
-                    subbanks.Add(new USubbank(new Subbank() {
-                        Prefix = string.Empty,
-                        Suffix = style.name,
-                        ToneRanges = new[] { "C1-B7" },
-                        Color = style.name
-                    }));
-                } else {
-                    subbanks.Add(new USubbank(new Subbank() {
-                        Prefix = string.Empty,
-                        Suffix = style.name + "_" + style.type,
-                        ToneRanges = new[] { "C1-B7" },
-                        Color = style.name + "_" + style.type
-                    }));
-                }
+            //Colors are sorted by name and the first is the default, so number them with frame_decode styles first.
+            var styles = voicevoxConfig.styles.OrderBy(style => style.type == "frame_decode" ? 0 : 1).ToList();
+            for (int i = 0; i < styles.Count; i++) {
+                string name = styles[i].type == "frame_decode" ? styles[i].name : $"{styles[i].name}_{styles[i].type}";
+                subbanks.Add(new USubbank(new Subbank() {
+                    Prefix = string.Empty,
+                    Suffix = name,
+                    ToneRanges = new[] { "C1-B7" },
+                    Color = $"{i:D2}: {name}"
+                }));
+            }
 
             foreach (var phone in phonemes) {
                 otos.Add(UOto.OfDummy(phone));
