@@ -92,6 +92,14 @@ namespace OpenUtau.Core.Voicevox {
                     }
                     vvList.Add(voicevoxConfig);
                 }
+                //Set teachers for all Voicebacks singers
+                var teachers = vvList
+                    .SelectMany(vv => vv.styles.Select(s => (vv.name, styles: s)))
+                    .Where(t => t.styles.type == "sing" || t.styles.type == "singing_teacher")
+                    .OrderBy(t => t.styles.id.ToString() == VoicevoxUtils.defaultID ? 0 : 1)
+                    .ThenBy(t => t.styles.id)
+                    .ToList();
+                vvList.ForEach(vv => vv.base_singer_style = teachers);
                 return vvList.Where(vv => vv.name.Equals(singer.Name)).ToList()[0];
             } catch (Exception e) {
                 var errorMessage = "Could not load VOICEVOX singer.";

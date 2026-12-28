@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using OpenUtau.Core.Render;
 using Serilog;
 
@@ -19,6 +20,10 @@ namespace OpenUtau.Core.Voicevox {
         public VoicevoxException(string message, Exception innerException) : base(message, innerException) { }
     }
 
+    public class VoicevoxResponseException : VoicevoxException {
+        public VoicevoxResponseException(string message) : base(message) { }
+    }
+
     public struct VoicevoxNote {
         public string lyric;
         public double positionMs;
@@ -26,20 +31,31 @@ namespace OpenUtau.Core.Voicevox {
         public int tone;
     }
 
+    public class Seeding {
+        public int seed;
+        public int offset;
+    }
+
     public class Phonemes {
         public string phoneme;
         public int frame_length;
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Seeding? seeding;
 
         public Phonemes Clone() {
             return new Phonemes {
                 phoneme = this.phoneme,
-                frame_length = this.frame_length
+                frame_length = this.frame_length,
+                seeding = this.seeding == null ? null : new Seeding { seed = this.seeding.seed, offset = this.seeding.offset }
             };
         }
     }
     public class VoicevoxSynthParams {
         public List<double> f0 = new List<double>();
         public List<double> volume = new List<double>();
+        //tension and Phonemes.seeding are null before engine 0.27.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<double>? tension;
         public List<Phonemes> phonemes = new List<Phonemes>();
         public double volumeScale = 1;
         public int outputSamplingRate = 24000;
@@ -49,6 +65,7 @@ namespace OpenUtau.Core.Voicevox {
             return new VoicevoxSynthParams() {
                 f0 = new List<double>(this.f0),
                 volume = new List<double>(this.volume),
+                tension = this.tension == null ? null : new List<double>(this.tension),
                 phonemes = this.phonemes.Select(p => p.Clone()).ToList(),
                 volumeScale = this.volumeScale,
                 outputSamplingRate = this.outputSamplingRate,
@@ -167,6 +184,8 @@ namespace OpenUtau.Core.Voicevox {
         public const string VOLC = "volc";
         public const string REPM = "repm";
         public const string SMOC = "smoc";
+        public const string SEED = "seed";
+        public const string TEAC = "teac";
         // phoneme replace mode
         public const string REPLACE = "replace";
         public const string OVERWRITE = "overwrite";
@@ -177,6 +196,8 @@ namespace OpenUtau.Core.Voicevox {
         public const string defaultID = "6000";
         // Minimum number of frames the engine needs in order to synthesize a segment.
         public const int minFrames = 2;
+        // -100..100 to the official editor's -3..3.
+        public const double TensionScale = 0.03;
         // Phonemes and dictionaries
         public static Dictionary_list dic = new Dictionary_list();
         public static Phoneme_list phoneme_List = new Phoneme_list();
@@ -198,11 +219,44 @@ namespace OpenUtau.Core.Voicevox {
                         return false;
                     }
                     return true;
-                } else {
-                    return true;
+        //Depends only on the note itself, so editing a note keeps the seeds of the others.
+        internal static int DeriveSeed(int source, int notePosition, int phonemeIndex) {
+            unchecked {
+                uint h = 0x9E3779B9;
+                foreach (int v in new[] { source, notePosition, phonemeIndex }) {
+                    h ^= (uint)v;
+                    h = (h ^ (h >> 16)) * 0x85EBCA6B;
+                    h = (h ^ (h >> 13)) * 0xC2B2AE35;
+                    h ^= h >> 16;
+                }
+                return (int)h;
+            }
+        }
+
+        //Returns the vqnindex for each phoneme. Every note ends with a vowel, pau or cl.
+        internal static int[] MapPhonemesToNotes(VoicevoxQueryMain vqMain, IReadOnlyList<Phonemes> phonemes) {
+            var result = new int[phonemes.Count];
+            int n = 0;
+            for (int i = 0; i < phonemes.Count; i++) {
+                result[i] = n < vqMain.notes.Count ? vqMain.notes[n].vqnindex : -1;
+                if (IsVowel(phonemes[i].phoneme)) {
+                    n++;
                 }
             }
-            return false;
+            return result;
+        }
+
+        //keys are null for the head and tail pau.
+        internal static void AssignSeeds(IReadOnlyList<Phonemes> phonemes, IReadOnlyList<(int source, int notePosition)?> keys) {
+            int index = 0;
+            for (int i = 0; i < phonemes.Count; i++) {
+                if (keys[i] is (int source, int notePosition)) {
+                    index = i > 0 && keys[i - 1]?.notePosition == notePosition ? index + 1 : 0;
+                    phonemes[i].seeding = new Seeding { seed = DeriveSeed(source, notePosition, index) };
+                } else {
+                    phonemes[i].seeding = new Seeding { seed = DeriveSeed(0, i == 0 ? -1 : -2, 0) };
+                }
+            }
         }
 
         public static VoicevoxSynthParams VoicevoxVoiceBase(VoicevoxQueryMain vqMain, string id) {
@@ -499,11 +553,18 @@ namespace OpenUtau.Core.Voicevox {
             return phoneme_List.paus.ContainsKey(s);
         }
 
-        public static string getBaseSingerID(VoicevoxSinger singer) {
+        public static string getBaseSingerID(VoicevoxSinger singer, int? teacherID = null) {
             if (singer.voicevoxConfig == null) {
                 return defaultID;
             }
             if (singer.voicevoxConfig.base_singer_style == null) {
+                return defaultID;
+            }
+            if (teacherID != null) {
+                if (singer.voicevoxConfig.base_singer_style.Any(s => s.styles.id == teacherID)) {
+                    return teacherID.Value.ToString();
+                }
+                Log.Warning($"Teacher {teacherID} is not available in the VOICEVOX engine. Using the default teacher.");
                 return defaultID;
             }
             foreach (var s in singer.voicevoxConfig.base_singer_style) {

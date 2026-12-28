@@ -9,7 +9,7 @@ namespace OpenUtau.Core.Voicevox {
     public class VoicevoxPhonemizer : MachineLearningPhonemizer {
 
         protected VoicevoxSinger? singer;
-        VoicevoxConfig? config;
+        string teacherID = VoicevoxUtils.defaultID;
 
         public override void SetSinger(USinger singer) {
             this.singer = singer as VoicevoxSinger;
@@ -23,8 +23,13 @@ namespace OpenUtau.Core.Voicevox {
                 // The engine may have been started after OpenUtau. VoicevoxClient's cooldown keeps this cheap while it is down.
                 singer.Reload();
             }
-            config = singer.voicevoxConfig
-                ?? throw new VoicevoxException("Could not connect to the VOICEVOX engine. Please start the engine.");
+            if (singer.voicevoxConfig == null) {
+                throw new VoicevoxException("Could not connect to the VOICEVOX engine. Please start the engine.");
+            }
+            int? teacher = track.TryGetExpDescriptor(project, VoicevoxUtils.TEAC, out var descriptor)
+                ? (int)descriptor.CustomDefaultValue
+                : null;
+            teacherID = VoicevoxUtils.getBaseSingerID(singer, teacher);
             // Splits the part into phrases at rests and calls ProcessPart for each,
             // the same way the renderer queries the engine per phrase.
             base.SetUp(groups, project, track);
@@ -55,23 +60,7 @@ namespace OpenUtau.Core.Voicevox {
                 };
             }
             VoicevoxQueryMain vqMain = VoicevoxUtils.NoteGroupsToVQuery(vNotes, timeAxis);
-            VoicevoxSynthParams vsParams = new VoicevoxSynthParams();
-            string singerID = VoicevoxUtils.defaultID;
-            if (config.base_singer_style != null) {
-                foreach (var s in config.base_singer_style) {
-                    if (s.name.Equals(config.base_singer_name)) {
-                        vsParams = VoicevoxUtils.VoicevoxVoiceBase(vqMain, s.styles.id.ToString());
-                        if (s.styles.name.Equals(config.base_singer_style_name)) {
-                            break;
-                        }
-                    } else {
-                        vsParams = VoicevoxUtils.VoicevoxVoiceBase(vqMain, singerID);
-                        break;
-                    }
-                }
-            } else {
-                vsParams = VoicevoxUtils.VoicevoxVoiceBase(vqMain, singerID);
-            }
+            VoicevoxSynthParams vsParams = VoicevoxUtils.VoicevoxVoiceBase(vqMain, teacherID);
 
             List<Phonemes> list = vsParams.phonemes;
             foreach (var note in vqMain.notes) {
