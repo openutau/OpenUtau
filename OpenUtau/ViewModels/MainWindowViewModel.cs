@@ -488,12 +488,6 @@ namespace OpenUtau.App.ViewModels {
                     DocManager.Inst.ExecuteCmd(new MovePartCommand(part.Id, partNewStartTick, part.TrackNo));
                 }
                 if (part is Core.Doc.VoicePartDoc voicePart) {
-                    var partOldDuration = voicePart.Duration;
-                    var partNewDuration = RemapTickPos(partOldStartTick + voicePart.Duration, oldTimeAxis, newTimeAxis) - partNewStartTick;
-                    if (partNewDuration != partOldDuration) {
-                        DocManager.Inst.ExecuteCmd(new ResizeVoicePartCommand(
-                            voicePart.Id, partNewDuration - partOldDuration, false));
-                    }
                     var noteCommands = new List<UCommand>();
                     foreach (var note in voicePart.Notes) {
                         var noteOldStartTick = note.Position + partOldStartTick;
@@ -514,6 +508,14 @@ namespace OpenUtau.App.ViewModels {
                     }
                     foreach (var command in noteCommands) {
                         DocManager.Inst.ExecuteCmd(command);
+                    }
+                    // Moving or resizing a note can extend its part. Restore the mapped end
+                    // after those edits, using the duration in the latest snapshot.
+                    var partNewDuration = RemapTickPos(voicePart.End, oldTimeAxis, newTimeAxis) - partNewStartTick;
+                    if (DocManager.Inst.ProjectDoc.TryGetVoicePart(voicePart.Id, out var currentPart)
+                            && currentPart.Duration != partNewDuration) {
+                        DocManager.Inst.ExecuteCmd(new ResizeVoicePartCommand(
+                            voicePart.Id, partNewDuration - currentPart.Duration, false));
                     }
                 }
             }
