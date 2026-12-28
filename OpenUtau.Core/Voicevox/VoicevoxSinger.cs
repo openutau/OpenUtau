@@ -118,7 +118,7 @@ namespace OpenUtau.Core.Voicevox {
         }
 
         void Load() {
-            if (voicevoxConfig.version.Equals("0.17.0")) {
+            if (!voicevoxConfig.version.Equals("0.17.0")) {
                 Log.Error("It differs from the supported version.");
             }
             voicevoxConfig.LoadInfo(Location);
