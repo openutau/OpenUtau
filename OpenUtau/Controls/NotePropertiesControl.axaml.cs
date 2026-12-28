@@ -7,7 +7,6 @@ using Avalonia.LogicalTree;
 using OpenUtau.App.ViewModels;
 using OpenUtau.App.Views;
 using OpenUtau.Core;
-using OpenUtau.Core.Ustx;
 using ReactiveUI;
 using ReactiveUI.Primitives;
 using Serilog;
@@ -33,22 +32,22 @@ foreach (var box in this.GetLogicalDescendants().OfType<TextBox>()) {
           
             MessageBus.Current.Listen<PianorollRefreshEvent>()
                 .Subscribe(e => {
-                    if(e.refreshItem == "Part") {
-                        LoadPart(ViewModel.Part);
+                    if (e.refreshItem == "Part") {
+                        LoadPart(ViewModel.PartId);
                     }
                 });
 
             DocManager.Inst.AddSubscriber(this);
         }
 
-        private void LoadPart(UPart? part) {
+        private void LoadPart(Guid? partId) {
             if (NotePropertiesViewModel.PanelControlPressed) {
                 NotePropertiesViewModel.PanelControlPressed = false;
                 DocManager.Inst.EndUndoGroup();
             }
             NotePropertiesViewModel.NoteLoading = true;
 
-            ViewModel.LoadPart(part);
+            ViewModel.LoadPart(partId);
             ExpressionsPanel.Children.Clear();
             foreach (NotePropertyExpViewModel expVM in ViewModel.Expressions) {
                 var control = new NotePropertyExpression() { DataContext = expVM };
@@ -155,24 +154,30 @@ foreach (var box in this.GetLogicalDescendants().OfType<TextBox>()) {
 
         public void OnNext(UCommand cmd, bool isUndo) {
             if (cmd is UNotification notif) {
-                if (cmd is LoadPartNotification) {
-                    LoadPart(notif.part);
+                if (cmd is LoadPartNotification loadPart) {
+                    LoadPart(loadPart.PartId);
                 } else if (cmd is LoadProjectNotification) {
                     LoadPart(null);
-                } else if (cmd is SingersRefreshedNotification srn && srn.singer != null && ViewModel.Part != null) {
-                    var singer = DocManager.Inst.Project.tracks[ViewModel.Part.trackNo].Singer;
-                    if (singer != null && singer == srn.singer) {
-                        LoadPart(ViewModel.Part);
+                } else if (cmd is SingersRefreshedNotification srn && srn.singer != null &&
+                    ViewModel.PartId is Guid openPartId &&
+                    DocManager.Inst.ProjectDoc.TryGetVoicePart(openPartId, out var partDoc)) {
+                    var trackDoc = DocManager.Inst.ProjectDoc.GetTrackByNo(partDoc.TrackNo);
+                    if (trackDoc != null && trackDoc.SingerId == srn.singer.Id) {
+                        LoadPart(openPartId);
                     }
                 }
             } else if (cmd is TrackCommand) {
-                if (cmd is RemoveTrackCommand removeTrack && ViewModel.Part != null && removeTrack.removedParts.Contains(ViewModel.Part)) {
+                if (cmd is RemoveTrackCommand removeTrack && ViewModel.PartId is Guid openPartId && removeTrack.RemovedPartIds.Contains(openPartId)) {
                     LoadPart(null);
-                } else if (cmd is TrackChangeRenderSettingCommand changeRenderer && ViewModel.Part != null && changeRenderer.track.TrackNo == ViewModel.Part.trackNo) {
-                    LoadPart(ViewModel.Part);
+                } else if (cmd is TrackChangeRenderSettingCommand changeRenderer &&
+                    ViewModel.PartId is Guid currentPartId &&
+                    DocManager.Inst.ProjectDoc.TryGetVoicePart(currentPartId, out var partDoc) &&
+                    DocManager.Inst.ProjectDoc.TryGetTrack(changeRenderer.TrackId, out var td) &&
+                    td.TrackNo == partDoc.TrackNo) {
+                    LoadPart(currentPartId);
                 }
-            } else if (cmd is ConfigureExpressionsCommand && ViewModel.Part != null) {
-                LoadPart(ViewModel.Part);
+            } else if (cmd is ConfigureExpressionsCommand && ViewModel.PartId is Guid configuredPartId) {
+                LoadPart(configuredPartId);
             }
         }
 

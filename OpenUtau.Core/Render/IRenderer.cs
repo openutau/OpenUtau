@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using OpenUtau.Core;
+using OpenUtau.Core.Execution;
 using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.Core.Render {
@@ -91,6 +92,15 @@ namespace OpenUtau.Core.Render {
         }
     }
 
+    public readonly record struct RenderPhraseWorkInput(
+        RenderPhrase Phrase,
+        Progress Progress,
+        int TrackNo,
+        CancellationTokenSource Cancellation,
+        bool IsPreRender,
+        RenderPhraseEvents? Events = null,
+        int CpuBatchConcurrency = 1);
+
     /// <summary>
     /// How expensive pitch generation is when it runs automatically after edits (live pitch).
     /// </summary>
@@ -111,8 +121,22 @@ namespace OpenUtau.Core.Render {
     /// <summary>
     /// Interface of phrase-based renderer.
     /// </summary>
-    public interface IRenderer {
+    public interface IRenderer : IWorkUnit<RenderPhraseWorkInput, RenderResult> {
         USingerType SingerType { get; }
+        WorkLaneId IWorkUnit<RenderPhraseWorkInput, RenderResult>.Lane =>
+            SingerType == USingerType.Classic ? WorkLaneId.CpuRender : WorkLaneId.Inference;
+
+        ValueTask<RenderResult> IWorkUnit<RenderPhraseWorkInput, RenderResult>.RunAsync(
+                RenderPhraseWorkInput input,
+                CancellationToken ct) {
+            ThreadGuard.AssertLane(((IWorkUnit<RenderPhraseWorkInput, RenderResult>)this).Lane);
+            ct.ThrowIfCancellationRequested();
+            using (RenderEngine.EnterCpuBatchConcurrency(input.CpuBatchConcurrency)) {
+                return ValueTask.FromResult(
+                    Render(input.Phrase, input.Progress, input.TrackNo, input.Cancellation, input.IsPreRender, input.Events));
+            }
+        }
+
         bool SupportsRenderPitch => false;
         bool SupportsRealCurve => false;
         bool SupportsPhonemeEnvelope => true;
@@ -122,44 +146,49 @@ namespace OpenUtau.Core.Render {
         /// When false, Fast mode runs as Normal for this renderer.
         /// </summary>
         bool SupportsFastLivePitch => false;
-        bool SupportsExpression(UExpressionDescriptor descriptor);
+        /// <summary>
+        /// Whether <see cref="LoadRenderedPitch(RenderPhrase, HashSet{int})"/> regenerates only the selected notes.
+        /// When false, the whole phrase is regenerated and only the selected notes are written back.
+        /// </summary>
+        bool SupportsPartialRetake => false;
+        bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor);
         RenderResult Layout(RenderPhrase phrase);
 
         /// <summary>
         /// How much (ms) this renderer pads the rendered audio before the first
         /// phoneme (head) and after the last phoneme (tail) of a phrase.
         /// </summary>
-        (double HeadMs, double TailMs) PhrasePadding(USinger singer, IEnumerable<UPhoneme> phonemes) { return (0, 0); }
+        (double HeadMs, double TailMs) PhrasePadding(USinger singer) { return (0, 0); }
 
         /// <summary>
         /// Whether two adjacent phoneme groups (prev then next, separated by a
         /// gap) should stay in one phrase because their padded audio overlaps.
         /// </summary>
-        bool ShouldMergePhrases(UProject project, UTrack track, UPhoneme prev, UPhoneme next)
-            => GapOverlapsPadding(this, track, prev, next);
+        bool ShouldMergePhrases(USinger singer, WorkGraph.PhonemeDoc prev, WorkGraph.PhonemeDoc next)
+            => GapOverlapsPadding(this, singer, prev, next);
 
         /// <summary>
         /// Shared test behind <see cref="ShouldMergePhrases"/>: true when the gap
         /// between two phoneme groups is smaller than the renderer's tail + head
         /// padding, so their padded audio would overlap.
         /// </summary>
-        static bool GapOverlapsPadding(IRenderer renderer, UTrack track, UPhoneme prev, UPhoneme next) {
+        static bool GapOverlapsPadding(IRenderer renderer, USinger singer, WorkGraph.PhonemeDoc prev, WorkGraph.PhonemeDoc next) {
             if (prev == null || next == null) {
                 return false;
             }
             double gapMs = next.PositionMs - prev.EndMs;
-            var (_, tailMs) = renderer.PhrasePadding(track.Singer, new[] { prev });
-            var (headMs, _) = renderer.PhrasePadding(track.Singer, new[] { next });
+            var (headMs, tailMs) = renderer.PhrasePadding(singer);
             return gapMs < headMs + tailMs;
         }
 
-        Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender = false, RenderPhraseEvents? renderEvents = null);
+        RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender = false, RenderPhraseEvents? renderEvents = null);
         RenderPitchResult LoadRenderedPitch(RenderPhrase phrase);
         RenderPitchResult LoadRenderedPitch(RenderPhrase phrase, HashSet<int> selectedNotePositions) { return LoadRenderedPitch(phrase); }
         RenderPitchResult LoadRenderedPitch(RenderPhrase phrase, HashSet<int> selectedNotePositions, PitchGenerationOptions options) { return LoadRenderedPitch(phrase, selectedNotePositions); }
         List<RenderRealCurveResult> LoadRenderedRealCurves(RenderPhrase phrase) { return new List<RenderRealCurveResult>(0);}
         void ScheduleRealCurveRefresh(UProject project, UVoicePart part, UCommand command) { }
-        UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings);
+        void ScheduleRealCurveRefresh(Doc.ProjectDoc doc, Guid partId, UCommand command) { }
+        Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings);
 
         /// <summary>
         /// The renderer id whose expression graphs this renderer uses: its own by default.

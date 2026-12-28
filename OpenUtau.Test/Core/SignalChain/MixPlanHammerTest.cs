@@ -33,10 +33,10 @@ namespace OpenUtau.Core.SignalChain {
         [Fact]
         public void MixUnderChurnStaysConsistentAndWithinBudget() {
             var planner = new MixPlanner();
-            var part = new UVoicePart { trackNo = 0 };
+            var partId = Guid.NewGuid();
             var specs = new List<MixPlanner.SlotSpec>();
             for (int i = 0; i < Phrases; ++i) {
-                specs.Add(new MixPlanner.SlotSpec(part, 0, (ulong)(i + 1), i * PhraseMs, PhraseMs, 1));
+                specs.Add(new MixPlanner.SlotSpec(partId, 0, (ulong)(i + 1), i * PhraseMs, PhraseMs, 1));
             }
             planner.BeginSession(specs);
 
@@ -95,10 +95,10 @@ namespace OpenUtau.Core.SignalChain {
                         var pcm = new float[PhraseSamples];
                         float tag = 1.0f + versions[i] * 0.00001f;
                         Array.Fill(pcm, tag);
-                        planner.RegisterPcm(part, (ulong)(i + 1), i * PhraseMs, PhraseMs, 1, pcm);
+                        planner.RegisterPcm(partId, (ulong)(i + 1), i * PhraseMs, PhraseMs, 1, pcm);
                     }
                     if (cycle % 37 == 0) {
-                        planner.EvictPart(part);
+                        planner.EvictPart(partId);
                     } else if (cycle % 73 == 0) {
                         planner.Clear();
                         planner.BeginSession(specs);

@@ -26,11 +26,14 @@ namespace OpenUtau.Core.Render {
     }
 
     public static class RealCurveUpdater {
-        public static RealCurveUpdate[] LoadPhraseUpdates(UVoicePart part, RenderPhrase phrase) {
+        public static RealCurveUpdate[] LoadPhraseUpdates(UVoicePart part, RenderPhrase phrase) =>
+            LoadPhraseUpdates(part.position, phrase);
+
+        public static RealCurveUpdate[] LoadPhraseUpdates(int partPosition, RenderPhrase phrase) {
             if (!phrase.renderer.SupportsRealCurve) {
                 return Array.Empty<RealCurveUpdate>();
             }
-            return BuildUpdates(part, phrase, phrase.renderer.LoadRenderedRealCurves(phrase));
+            return BuildUpdates(partPosition, phrase.position, phrase.hash, phrase.renderer.LoadRenderedRealCurves(phrase));
         }
 
         internal static RealCurveUpdate[] BuildUpdates(
@@ -79,11 +82,106 @@ namespace OpenUtau.Core.Render {
             return updates.ToArray();
         }
 
+        public static Doc.ProjectDoc Apply(Doc.ProjectDoc doc, Guid partId, IReadOnlyList<RealCurveUpdate> updates) {
+            if (updates.Count == 0 || !doc.TryGetVoicePart(partId, out _)) {
+                return doc;
+            }
+            if (!Execution.AppSession.Current.WorkGraph.TryGetRenderPhrases(partId, out var phrases) || phrases.IsDefaultOrEmpty) {
+                return doc;
+            }
+            var phraseHashes = new HashSet<ulong>(phrases.Length);
+            for (int i = 0; i < phrases.Length; i++) {
+                phraseHashes.Add(phrases[i].hash);
+            }
+            return Doc.ProjectDocReducers.UpdateVoicePart(doc, partId, vp => {
+                var curves = vp.Curves;
+                bool changed = false;
+                for (int u = 0; u < updates.Count; u++) {
+                    var update = updates[u];
+                    if (!update.IsValid || !phraseHashes.Contains(update.phraseHash)) {
+                        continue;
+                    }
+                    int idx = -1;
+                    for (int c = 0; c < curves.Length; c++) {
+                        if (curves[c].Abbr == update.abbr) {
+                            idx = c;
+                            break;
+                        }
+                    }
+                    if (idx < 0 && !doc.TryGetTrackExpression(vp.TrackNo, update.abbr, out _)) {
+                        continue;
+                    }
+                    var existing = idx >= 0 ? curves[idx] : new Doc.CurveDoc(update.abbr, System.Collections.Immutable.ImmutableArray<int>.Empty, System.Collections.Immutable.ImmutableArray<int>.Empty);
+                    var rxs = existing.RealXs.IsDefaultOrEmpty ? new List<int>() : new List<int>(existing.RealXs);
+                    var rys = existing.RealYs.IsDefaultOrEmpty ? new List<int>() : new List<int>(existing.RealYs);
+                    RemoveRange(rxs, rys, update.startTick, update.endTick);
+                    InsertRange(rxs, rys, update.xs, update.ys);
+                    var updated = existing with {
+                        RealXs = System.Collections.Immutable.ImmutableArray.CreateRange(rxs),
+                        RealYs = System.Collections.Immutable.ImmutableArray.CreateRange(rys),
+                    };
+                    curves = idx >= 0 ? curves.SetItem(idx, updated) : curves.Add(updated);
+                    changed = true;
+                }
+                return changed ? vp with { Curves = curves } : vp;
+            });
+        }
+
+        public static Doc.ProjectDoc TrimToCoverage(
+            Doc.ProjectDoc doc, Guid partId, IReadOnlyList<(int start, int end)> ranges) {
+            if (ranges.Count == 0 || !doc.TryGetVoicePart(partId, out _)) {
+                return doc;
+            }
+            var merged = MergeRanges(ranges);
+            return Doc.ProjectDocReducers.UpdateVoicePart(doc, partId, vp => {
+                var curves = vp.Curves;
+                bool changed = false;
+                for (int c = 0; c < curves.Length; c++) {
+                    var curve = curves[c];
+                    if (curve.RealXs.IsDefaultOrEmpty) {
+                        continue;
+                    }
+                    List<int>? newXs = null;
+                    List<int>? newYs = null;
+                    int ri = 0;
+                    for (int i = 0; i < curve.RealXs.Length; i++) {
+                        int x = curve.RealXs[i];
+                        while (ri < merged.Count && merged[ri].end < x) {
+                            ri++;
+                        }
+                        bool keep = ri < merged.Count && x >= merged[ri].start;
+                        if (keep) {
+                            newXs?.Add(x);
+                            newYs?.Add(curve.RealYs[i]);
+                        } else if (newXs == null) {
+                            newXs = new List<int>(curve.RealXs.Length);
+                            newYs = new List<int>(curve.RealYs.Length);
+                            for (int j = 0; j < i; j++) {
+                                newXs.Add(curve.RealXs[j]);
+                                newYs.Add(curve.RealYs[j]);
+                            }
+                        }
+                    }
+                    if (newXs != null) {
+                        curves = curves.SetItem(c, curve with {
+                            RealXs = System.Collections.Immutable.ImmutableArray.CreateRange(newXs),
+                            RealYs = System.Collections.Immutable.ImmutableArray.CreateRange(newYs!),
+                        });
+                        changed = true;
+                    }
+                }
+                return changed ? vp with { Curves = curves } : vp;
+            });
+        }
+
         public static bool Apply(UProject project, UVoicePart part, IReadOnlyList<RealCurveUpdate> updates) {
             if (updates.Count == 0 || !project.parts.Contains(part)) {
                 return false;
             }
-            var phraseHashes = part.renderPhrases.Select(phrase => phrase.hash).ToHashSet();
+            var phraseHashes = Execution.AppSession.Current.WorkGraph
+                .GetRenderPhrases(part)
+                .Select(phrase => phrase.hash)
+                .ToHashSet();
             return Apply(project, part, updates, phraseHashes);
         }
 

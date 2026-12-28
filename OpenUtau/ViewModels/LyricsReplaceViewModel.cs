@@ -4,7 +4,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using DynamicData.Binding;
 using OpenUtau.Core;
-using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Doc;
 using ReactiveUI;
 using ReactiveUI.Primitives;
 using ReactiveUI.SourceGenerators;
@@ -25,14 +25,14 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial ReplacePreset SelectedPreset { get; set; } = new ReplacePreset();
         public string[] Lyrics { get; private set; }
 
-        private UVoicePart part;
-        private UNote[] notes;
-        private string[] startLyrics;
+        private readonly Guid partId;
+        private readonly NoteDoc[] notes;
+        private readonly string[] startLyrics;
 
-        public LyricsReplaceViewModel(UVoicePart part, UNote[] notes) {
-            this.part = part;
+        public LyricsReplaceViewModel(Guid partId, NoteDoc[] notes) {
+            this.partId = partId;
             this.notes = notes;
-            startLyrics = notes.Select(n => n.lyric).ToArray();
+            startLyrics = notes.Select(n => n.Lyric).ToArray();
             Preview = string.Join(", ", startLyrics);
             Lyrics = (string[])startLyrics.Clone();
 
@@ -69,13 +69,19 @@ namespace OpenUtau.App.ViewModels {
                 return false;
             }
 
-            DocManager.Inst.StartUndoGroup("command.batch.lyric");
+            var changedIds = new List<Guid>();
+            var changedLyrics = new List<string>();
             for (int i = 0; i < Lyrics.Length && i < notes.Length; ++i) {
-                if (notes[i].lyric != Lyrics[i]) {
-                    DocManager.Inst.ExecuteCmd(new ChangeNoteLyricCommand(part, notes[i], Lyrics[i]));
+                if (notes[i].Lyric != Lyrics[i]) {
+                    changedIds.Add(notes[i].Id);
+                    changedLyrics.Add(Lyrics[i]);
                 }
             }
-            DocManager.Inst.EndUndoGroup();
+            if (changedIds.Count > 0) {
+                DocManager.Inst.StartUndoGroup("command.batch.lyric");
+                DocManager.Inst.ExecuteCmd(new ChangeNoteLyricCommand(partId, changedIds.ToArray(), changedLyrics.ToArray()));
+                DocManager.Inst.EndUndoGroup();
+            }
             return true;
         }
     }

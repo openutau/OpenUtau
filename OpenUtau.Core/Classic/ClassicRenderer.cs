@@ -40,10 +40,10 @@ namespace OpenUtau.Classic {
         public USingerType SingerType => USingerType.Classic;
 
         public bool SupportsRenderPitch => false;
-        public bool SupportsExpression(UExpressionDescriptor descriptor) {
-            return descriptor.isFlag
-                || !string.IsNullOrEmpty(descriptor.flag)
-                || supportedExp.Contains(descriptor.abbr);
+        public bool SupportsExpression(Core.Doc.ExpressionDescriptorDoc descriptor) {
+            return descriptor.IsFlag
+                || !string.IsNullOrEmpty(descriptor.Flag)
+                || supportedExp.Contains(descriptor.Abbr);
         }
 
         public RenderResult Layout(RenderPhrase phrase) {
@@ -54,23 +54,25 @@ namespace OpenUtau.Classic {
             };
         }
 
-        public Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender, RenderPhraseEvents? renderEvents = null) {
-            if (phrase.wavtool == SharpWavtool.nameConvergence || phrase.wavtool == SharpWavtool.nameSimple) {
+        public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender, RenderPhraseEvents? renderEvents = null) {
+            if (phrase.wavtool == SharpWavtool.nameConvergence ||
+                phrase.wavtool == SharpWavtool.nameSimple ||
+                phrase.wavtool == SharpWavtoolCoalesce.nameCoalesce) {
                 return RenderInternal(phrase, progress, trackNo, cancellation, isPreRender);
             } else {
                 return RenderExternal(phrase, progress, trackNo, cancellation, isPreRender);
             }
         }
 
-        public Task<RenderResult> RenderInternal(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender) {
+        public RenderResult RenderInternal(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender) {
             var resamplerItems = new List<ResamplerItem>();
             foreach (var phone in phrase.phones) {
                 resamplerItems.Add(new ResamplerItem(phrase, phone));
             }
-            var task = Task.Run(() => {
-                Parallel.ForEach(source: resamplerItems, parallelOptions: new ParallelOptions() {
-                    MaxDegreeOfParallelism = Preferences.Default.NumRenderThreads
-                }, body: item => {
+            int maxParallelism = Math.Max(1, Preferences.Default.NumRenderThreads / RenderEngine.CurrentCpuBatchConcurrency);
+            Parallel.ForEach(source: resamplerItems, parallelOptions: new ParallelOptions() {
+                MaxDegreeOfParallelism = maxParallelism
+            }, body: item => {
                     if (!cancellation.IsCancellationRequested && !File.Exists(item.outputFile)) {
                         if (!(item.resampler is WorldlineResampler or HifisamplerResampler)) {
                             VoicebankFiles.Inst.CopySourceTemp(item.inputFile, item.inputTemp, item.resampler);
@@ -80,7 +82,7 @@ namespace OpenUtau.Classic {
                                 item.resampler.DoResamplerReturnsFile(item, Log.Logger);
                             }
                             if (!File.Exists(item.outputFile)) {
-                                DocManager.Inst.Project.timeAxis.TickPosToBarBeat(item.phrase.position + item.phone.position, out int bar, out int beat, out int tick);
+                                item.phrase.timeAxis.TickPosToBarBeat(item.phrase.position + item.phone.position, out int bar, out int beat, out int tick);
                                 throw new InvalidDataException($"{item.resampler} failed to resample \"{item.phone.phoneme}\" at {bar}:{beat}.{string.Format("{0:000}", tick)}");
                             }
                         }
@@ -91,65 +93,60 @@ namespace OpenUtau.Classic {
                     progress.Complete(1, $"Track {trackNo + 1}: {item.resampler} \"{item.phone.phoneme}\"");
                 });
                 var result = Layout(phrase);
-                var wavtool = new SharpWavtool(true);
+                var wavtool = ToolsManager.Inst.GetWavtool(phrase.wavtool);
                 result.samples = wavtool.Concatenate(resamplerItems, string.Empty, cancellation);
                 if (result.samples != null) {
                     Renderers.ApplyDynamics(phrase, result);
                 }
                 return result;
-            });
-            return task;
         }
 
-        public Task<RenderResult> RenderExternal(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender) {
+        public RenderResult RenderExternal(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender) {
             var resamplerItems = new List<ResamplerItem>();
             foreach (var phone in phrase.phones) {
                 resamplerItems.Add(new ResamplerItem(phrase, phone));
             }
-            var task = Task.Run(() => {
-                string progressInfo = $"Track {trackNo + 1} : {phrase.wavtool} \"{string.Join(" ", phrase.phones.Select(p => p.phoneme))}\"";
-                progress.Complete(0, progressInfo);
-                var wavPath = Path.Join(PathManager.Inst.CachePath, $"cat-{phrase.hash:x16}.wav");
-                phrase.AddCacheFile(wavPath);
-                var result = Layout(phrase);
-                if (File.Exists(wavPath)) {
-                    try {
-                        using (var waveStream = Wave.OpenFile(wavPath)) {
-                            result.samples = Wave.GetSamples(waveStream.ToSampleProvider().ToMono(1, 0));
-                        }
-                    } catch (Exception e) {
-                        Log.Error(e, $"Failed to render: failed to open {wavPath}");
+            string progressInfo = $"Track {trackNo + 1} : {phrase.wavtool} \"{string.Join(" ", phrase.phones.Select(p => p.phoneme))}\"";
+            progress.Complete(0, progressInfo);
+            var wavPath = Path.Join(PathManager.Inst.CachePath, $"cat-{phrase.hash:x16}.wav");
+            phrase.AddCacheFile(wavPath);
+            var result = Layout(phrase);
+            if (File.Exists(wavPath)) {
+                try {
+                    using (var waveStream = Wave.OpenFile(wavPath)) {
+                        result.samples = Wave.GetSamples(waveStream.ToSampleProvider().ToMono(1, 0));
                     }
+                } catch (Exception e) {
+                    Log.Error(e, $"Failed to render: failed to open {wavPath}");
                 }
-                if (result.samples == null) {
-                    foreach (var item in resamplerItems) {
-                        VoicebankFiles.Inst.CopySourceTemp(item.inputFile, item.inputTemp, item.resampler);
-                    }
-                    var wavtool = ToolsManager.Inst.GetWavtool(phrase.wavtool);
-                    result.samples = wavtool.Concatenate(resamplerItems, wavPath, cancellation);
-                    foreach (var item in resamplerItems) {
-                        VoicebankFiles.Inst.CopyBackMetaFiles(item.inputFile, item.inputTemp, item.resampler);
-                    }
+            }
+            if (result.samples == null) {
+                foreach (var item in resamplerItems) {
+                    VoicebankFiles.Inst.CopySourceTemp(item.inputFile, item.inputTemp, item.resampler);
                 }
-                progress.Complete(phrase.phones.Length, progressInfo);
-                if (result.samples != null) {
-                    Renderers.ApplyDynamics(phrase, result);
+                var wavtool = ToolsManager.Inst.GetWavtool(phrase.wavtool);
+                result.samples = wavtool.Concatenate(resamplerItems, wavPath, cancellation);
+                foreach (var item in resamplerItems) {
+                    VoicebankFiles.Inst.CopyBackMetaFiles(item.inputFile, item.inputTemp, item.resampler);
                 }
-                return result;
-            });
-            return task;
+            }
+            progress.Complete(phrase.phones.Length, progressInfo);
+            if (result.samples != null) {
+                Renderers.ApplyDynamics(phrase, result);
+            }
+            return result;
         }
 
         public RenderPitchResult LoadRenderedPitch(RenderPhrase phrase) {
             return null;
         }
 
-        public UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
-            var manifest = renderSettings.Resampler.Manifest;
+        public Core.Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
+            var manifest = renderSettings.Resampler?.Manifest;
             if (manifest == null) {
-                return new UExpressionDescriptor[] { };
+                return Array.Empty<Core.Doc.ExpressionDescriptorDoc>();
             }
-            return manifest.expressions.Values.ToArray();
+            return manifest.expressions.Values.Select(d => Core.Doc.MutableProjectBridge.FromMutable(d)).ToArray();
         }
 
         public override string ToString() => Renderers.CLASSIC;

@@ -5,7 +5,7 @@ using System.Reactive.Linq;
 using Avalonia.Media;
 using OpenUtau.App.Controls;
 using OpenUtau.Core;
-using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Doc;
 using ReactiveUI;
 using ReactiveUI.Primitives;
 using ReactiveUI.SourceGenerators;
@@ -15,21 +15,14 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial int Index { get; set; }
         [Reactive] public partial int SelectedIndex { get; set; }
         [Reactive] public partial ExpDisMode DisplayMode { get; set; }
-        [Reactive] public partial UExpressionDescriptor? Descriptor { get; set; }
-        public string Abbr {
-            get{
-                if (Descriptor == null) {
-                    return "";
-                }
-                return Descriptor.abbr;
-            }
-        }
-        public ObservableCollection<UExpressionDescriptor> Descriptors => descriptors;
+        [Reactive] public partial ExpressionDescriptorDoc? Descriptor { get; set; }
+        public string Abbr => Descriptor?.Abbr ?? "";
+        public ObservableCollection<ExpressionDescriptorDoc> Descriptors => descriptors;
         public string Header => header.Value;
         [Reactive] public partial IBrush TagBrush { get; set; }
         [Reactive] public partial IBrush Background { get; set; }
 
-        ObservableCollection<UExpressionDescriptor> descriptors = new ObservableCollection<UExpressionDescriptor>();
+        ObservableCollection<ExpressionDescriptorDoc> descriptors = new ObservableCollection<ExpressionDescriptorDoc>();
         ObservableAsPropertyHelper<string> header;
 
         public ExpSelectorViewModel() {
@@ -37,14 +30,17 @@ namespace OpenUtau.App.ViewModels {
             this.WhenAnyValue(x => x.DisplayMode)
                 .Subscribe(_ => RefreshBrushes());
             this.WhenAnyValue(x => x.Descriptor)
-                .Select(descriptor => descriptor == null ? string.Empty : descriptor.abbr.ToUpperInvariant())
+                .Select(descriptor => descriptor == null ? string.Empty : descriptor.Abbr.ToUpperInvariant())
                 .ToProperty(this, x => x.Header, out header);
             this.WhenAnyValue(x => x.Descriptor)
-                .OfType<UExpressionDescriptor>()
+                .OfType<ExpressionDescriptorDoc>()
                 .Subscribe(SelectionChanged);
             this.WhenAnyValue(x => x.Index, x => x.Descriptors)
                 .Subscribe(tuple => {
-                    SetExp(DocManager.Inst.Project.expSelectors[tuple.Item1]);
+                    var selectors = DocManager.Inst.ProjectDoc.ExpSelectors;
+                    if (tuple.Item1 >= 0 && tuple.Item1 < selectors.Length) {
+                        SetExp(selectors[tuple.Item1]);
+                    }
                 });
             MessageBus.Current.Listen<ThemeChangedEvent>()
                 .Subscribe(_ => RefreshBrushes());
@@ -54,34 +50,40 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public bool SetExp(string abbr) {
-            if(Descriptors.Any(d => d.abbr == abbr)) {
-                Descriptor = Descriptors.First(d => d.abbr == abbr);
+            var match = Descriptors.FirstOrDefault(d => d.Abbr == abbr);
+            if (match != null) {
+                Descriptor = match;
                 return true;
-            } else {
-                if (Descriptors != null && Descriptors.Count > Index) {
-                    Descriptor = Descriptors[Index];
-                }
-                return false;
             }
+            if (Descriptors != null && Descriptors.Count > Index) {
+                Descriptor = Descriptors[Index];
+            }
+            return false;
         }
 
         public void OnSelected(bool store) {
             if (DisplayMode != ExpDisMode.Visible && Descriptor != null) {
-                DocManager.Inst.ExecuteCmd(new SelectExpressionNotification(Descriptor.abbr, Index, true));
+                DocManager.Inst.ExecuteCmd(new SelectExpressionNotification(Descriptor.Abbr, Index, true));
             }
-            if(store) {
-                var project = DocManager.Inst.Project;
-                project.expSecondary = project.expPrimary;
-                project.expPrimary = Index;
+            if (store) {
+                DocManager.Inst.ApplyTransientDocEdit(
+                    doc => doc.ExpSecondary == doc.ExpPrimary && doc.ExpPrimary == Index
+                        ? doc
+                        : doc with { ExpSecondary = doc.ExpPrimary, ExpPrimary = Index },
+                    notify: false);
             }
         }
 
-        void SelectionChanged(UExpressionDescriptor? descriptor) {
+        void SelectionChanged(ExpressionDescriptorDoc? descriptor) {
             if (descriptor != null) {
-                DocManager.Inst.ExecuteCmd(new SelectExpressionNotification(descriptor.abbr, Index, DisplayMode != ExpDisMode.Visible));
+                DocManager.Inst.ExecuteCmd(new SelectExpressionNotification(descriptor.Abbr, Index, DisplayMode != ExpDisMode.Visible));
             }
             if (!string.IsNullOrEmpty(Abbr)) {
-                DocManager.Inst.Project.expSelectors[Index] = Abbr;
+                DocManager.Inst.ApplyTransientDocEdit(
+                    doc => Index >= 0 && Index < doc.ExpSelectors.Length && doc.ExpSelectors[Index] != Abbr
+                        ? doc with { ExpSelectors = doc.ExpSelectors.SetItem(Index, Abbr) }
+                        : doc,
+                    notify: false);
             }
         }
 
@@ -98,7 +100,9 @@ namespace OpenUtau.App.ViewModels {
         private void OnListChange() {
             var selectedIndex = SelectedIndex;
             Descriptors.Clear();
-            DocManager.Inst.Project.expressions.Values.ToList().ForEach(Descriptors.Add);
+            foreach (var kv in DocManager.Inst.ProjectDoc.Expressions) {
+                Descriptors.Add(kv.Value);
+            }
             if (selectedIndex >= descriptors.Count) {
                 selectedIndex = Index;
             }
@@ -110,8 +114,11 @@ namespace OpenUtau.App.ViewModels {
                 return;
             }
             if (cmd.SelectorIndex == Index) {
-                if (Descriptors[SelectedIndex].abbr != cmd.ExpKey) {
-                    SelectedIndex = Descriptors.IndexOf(Descriptors.First(d => d.abbr == cmd.ExpKey));
+                if (Descriptors[SelectedIndex].Abbr != cmd.ExpKey) {
+                    var target = Descriptors.FirstOrDefault(d => d.Abbr == cmd.ExpKey);
+                    if (target != null) {
+                        SelectedIndex = Descriptors.IndexOf(target);
+                    }
                 }
                 DisplayMode = ExpDisMode.Visible;
             } else if (cmd.UpdateShadow) {

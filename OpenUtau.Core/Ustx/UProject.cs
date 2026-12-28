@@ -33,6 +33,16 @@ namespace OpenUtau.Core.Ustx {
     }
 
     public class UProject {
+        private Guid id = Guid.NewGuid();
+        /// <summary>
+        /// Stable UUID for this project, saved in the .ustx file. Preserved across Save As
+        /// (same project saved to a new path); regenerated when starting from a template.
+        /// </summary>
+        [YamlMember(Order = -1)]
+        public Guid Id {
+            get => id;
+            set => id = value == Guid.Empty ? Guid.NewGuid() : value;
+        }
         public string name = "New Project";
         public string comment = string.Empty;
         public string outputDir = "Vocal";
@@ -58,7 +68,6 @@ namespace OpenUtau.Core.Ustx {
         public List<UTempo> tempos;
         public List<UTrack> tracks;
         [YamlIgnore] public List<UPart> parts;
-        [YamlIgnore] public bool SoloTrackExist { get => tracks.Any(t => t.Solo); }
 
         /// <summary>
         /// Transient field used for serialization.
@@ -125,7 +134,7 @@ namespace OpenUtau.Core.Ustx {
             }
         }
 
-        public UNote CreateNote() {
+        public static UNote CreateDefaultNote() {
             UNote note = UNote.Create();
             int start = NotePresets.Default.DefaultPortamento.PortamentoStart;
             int length = NotePresets.Default.DefaultPortamento.PortamentoLength;
@@ -135,34 +144,17 @@ namespace OpenUtau.Core.Ustx {
             return note;
         }
 
-        public UNote CreateNote(int noteNum, int posTick, int durTick) {
-            var note = CreateNote();
+        public static UNote CreateDefaultNote(int noteNum, int posTick, int durTick) {
+            var note = CreateDefaultNote();
             note.tone = noteNum;
             note.position = posTick;
             note.duration = durTick;
             return note;
         }
 
-        public void BeforeSave() {
-            foreach (var track in tracks) {
-                track.BeforeSave();
-            }
-            foreach (var part in parts) {
-                part.BeforeSave(this, tracks[part.trackNo]);
-            }
-            voiceParts = parts
-                .Where(part => part is UVoicePart)
-                .OfType<UVoicePart>()
-                .OrderBy(part => part.trackNo)
-                .ThenBy(part => part.position)
-                .ToList();
-            waveParts = parts
-                .Where(part => part is UWavePart)
-                .OfType<UWavePart>()
-                .OrderBy(part => part.trackNo)
-                .ThenBy(part => part.position)
-                .ToList();
-        }
+        public UNote CreateNote() => CreateDefaultNote();
+
+        public UNote CreateNote(int noteNum, int posTick, int durTick) => CreateDefaultNote(noteNum, posTick, durTick);
 
         public UProject CloneAsTemplate() {
             var project = new UProject() {
@@ -178,51 +170,6 @@ namespace OpenUtau.Core.Ustx {
                 ? null
                 : new Dictionary<string, string>(defaultExpressionGraphs);
             return project;
-        }
-
-        public void AfterSave() {
-            voiceParts = null;
-            waveParts = null;
-        }
-
-        public void AfterLoad() {
-            foreach (var track in tracks) {
-                track.AfterLoad(this);
-            }
-            if (voiceParts != null) {
-                parts.AddRange(voiceParts);
-                voiceParts = null;
-            }
-            if (waveParts != null) {
-                parts.AddRange(waveParts);
-                waveParts = null;
-            }
-            foreach (var part in parts) {
-                part.AfterLoad(this, tracks[part.trackNo]);
-            }
-            ExpressionGraph.ExpressionGraphProgram.LogProblems(this);
-        }
-
-        public void Validate(ValidateOptions options) {
-            if (!options.SkipTiming) {
-                timeSignatures.Sort((lhs, rhs) => lhs.barPosition.CompareTo(rhs.barPosition));
-                tempos.Sort((lhs, rhs) => lhs.position.CompareTo(rhs.position));
-                timeAxis.BuildSegments(this);
-            }
-            if (options.Part == null) {
-                foreach (var track in tracks) {
-                    track.Validate(options, this);
-                }
-            }
-            foreach (var part in parts) {
-                if (options.Part == null || options.Part == part) {
-                    part.Validate(options, this, tracks[part.trackNo]);
-                }
-            }
-        }
-
-        public void ValidateFull() {
-            Validate(new ValidateOptions());
         }
     }
 }

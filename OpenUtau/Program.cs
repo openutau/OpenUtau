@@ -43,6 +43,8 @@ namespace OpenUtau.App {
                 Run(args);
                 Log.Information($"Exiting.");
             } finally {
+                PlaybackManager.Inst.CancelAllRenders();
+                Core.Execution.AppSession.Shutdown();
                 if (!OS.IsMacOS()) {
                     NetMQ.NetMQConfig.Cleanup(/*block=*/false);
                     // Cleanup() hangs on macOS https://github.com/zeromq/netmq/issues/1018
@@ -88,7 +90,7 @@ namespace OpenUtau.App {
                 });
             
             if (OS.IsLinux() && Core.Util.Preferences.Default.UseWayland) {
-                builder.UseWaylandWithFallback();
+                builder = builder.UseWaylandWithFallback();
             }
             
             return builder.With(new X11PlatformOptions {

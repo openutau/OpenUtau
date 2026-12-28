@@ -5,13 +5,17 @@ using Avalonia;
 using Avalonia.Media.TextFormatting;
 using OpenUtau.App.Controls;
 using OpenUtau.Core;
+using OpenUtau.Core.Doc;
+using OpenUtau.Core.Execution;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
+using OpenUtau.Core.WorkGraph;
 
 namespace OpenUtau.App.ViewModels {
     public struct NoteHitInfo {
-        public UNote note;
-        public UPhoneme phoneme;
+        public Guid NoteId;
+        public NoteDoc? NoteDoc;
+        public PhonemeDoc? PhonemeDoc;
         public bool hitBody;
         public bool hitResizeArea;
         public bool hitResizeAreaFromStart;
@@ -19,7 +23,8 @@ namespace OpenUtau.App.ViewModels {
     }
 
     public struct PitchPointHitInfo {
-        public UNote Note;
+        public Guid NoteId;
+        public NoteDoc? NoteDoc;
         public int Index;
         public bool OnPoint;
         public float X;
@@ -27,7 +32,8 @@ namespace OpenUtau.App.ViewModels {
     }
 
     public struct VibratoHitInfo {
-        public UNote note;
+        public Guid NoteId;
+        public NoteDoc? NoteDoc;
         public bool hit;
         public bool hitToggle;
         public bool hitStart;
@@ -41,7 +47,7 @@ namespace OpenUtau.App.ViewModels {
     }
 
     public struct PhonemeHitInfo {
-        public UPhoneme phoneme;
+        public PhonemeDoc? PhonemeDoc;
         public bool hit;
         public bool hitPosition;
         public bool hitPreutter;
@@ -52,7 +58,7 @@ namespace OpenUtau.App.ViewModels {
     }
 
     public struct AliasHitInfo {
-        public UPhoneme phoneme;
+        public PhonemeDoc? PhonemeDoc;
         public bool hit;
         public Point point;
     }
@@ -64,158 +70,266 @@ namespace OpenUtau.App.ViewModels {
             this.viewModel = viewModel;
         }
 
+        private bool TryGetOpenPart(out ProjectDoc doc, out VoicePartDoc partDoc) {
+            doc = DocManager.Inst.ProjectDoc;
+            if (viewModel.PartId is Guid partId && doc.TryGetVoicePart(partId, out var vp)) {
+                partDoc = vp;
+                return true;
+            }
+            partDoc = null!;
+            return false;
+        }
+
+        private static PartNoteLayout? GetLayout(ProjectDoc doc, VoicePartDoc partDoc) {
+            return AppSession.Current.WorkGraph.GetOrBuildNoteLayout(doc, partDoc.Id);
+        }
+
         public NoteHitInfo HitTestNote(Point point) {
-            if (viewModel.Part == null) {
+            if (!TryGetOpenPart(out _, out var partDoc)) {
                 return default;
             }
             NoteHitInfo result = default;
             int tick = viewModel.PointToTick(point);
-            foreach (UNote note in viewModel.Part.notes) {
-                if (note.position > tick || note.End < tick) {
+            for (int i = 0; i < partDoc.Notes.Length; i++) {
+                var note = partDoc.Notes[i];
+                if (note.Position > tick || note.End < tick) {
                     continue;
                 }
-                result.note = note;
+                result.NoteId = note.Id;
+                result.NoteDoc = note;
                 result.hitX = true;
                 var tone = viewModel.PointToToneDouble(point);
                 if (tone > note.AdjustedTone + 0.5 || tone < note.AdjustedTone - 0.5) {
                     continue;
                 }
                 result.hitBody = true;
-                double x1 = viewModel.TickToneToPoint(note.position, note.AdjustedTone).X;
+                double x1 = viewModel.TickToneToPoint(note.Position, note.AdjustedTone).X;
                 double x2 = viewModel.TickToneToPoint(note.End, tone).X;
                 var hitLeftResizeArea = point.X >= x1 && point.X < x1 + ViewConstants.ResizeMargin;
                 var hitRightResizeArea = point.X <= x2 && point.X > x2 - ViewConstants.ResizeMargin;
-                result.hitResizeAreaFromStart = hitLeftResizeArea && !hitRightResizeArea;  // prefer resizing from end
-                result.hitResizeArea = hitLeftResizeArea || hitRightResizeArea;  // hit either of the areas
+                result.hitResizeAreaFromStart = hitLeftResizeArea && !hitRightResizeArea; // prefer resizing from end
+                result.hitResizeArea = hitLeftResizeArea || hitRightResizeArea; // hit either of the areas
                 break;
             }
             return result;
         }
 
+        /// <summary>
+        /// The other voice part on the track that a click on the notes at the point is for: one with a
+        /// note there, or, outside the open part, the part the point is in. Null when the open part
+        /// takes the click, as when one of its notes, pitch points or vibrato handles is there; pitch
+        /// points can lie before the open part's start.
+        /// </summary>
+        public Guid? HitTestOtherPartNote(Point point, bool pitchPointTool) {
+            if (!TryGetOpenPart(out var doc, out var partDoc)
+                || HitTestNote(point).hitBody
+                || HitTestPitchPoint(point, pitchPointTool).NoteId != Guid.Empty
+                || HitTestVibrato(point).hit) {
+                return null;
+            }
+            int tick = viewModel.PointToTick(point) + partDoc.Position;
+            double tone = viewModel.PointToToneDouble(point);
+            return OtherPartAt(doc, partDoc, tick, other => {
+                for (int i = 0; i < other.Notes.Length; i++) {
+                    var note = other.Notes[i];
+                    if (other.Position + note.Position <= tick && tick <= other.Position + note.End &&
+                        Math.Abs(tone - note.AdjustedTone) <= 0.5) {
+                        return true;
+                    }
+                }
+                return false;
+            });
+        }
+
+        /// <summary>As <see cref="HitTestOtherPartNote"/>, for a click on the phonemes at the point.</summary>
+        public Guid? HitTestOtherPartPhoneme(Point point) {
+            if (!TryGetOpenPart(out var doc, out var partDoc)
+                || !viewModel.ShowPhoneme
+                || HitTestPhoneme(point).hit) {
+                return null;
+            }
+            int tick = viewModel.PointToTick(point) + partDoc.Position;
+            return OtherPartAt(doc, partDoc, tick, other => {
+                if (!AppSession.Current.WorkGraph.TryGetLivePhonemes(other.Id, out var live) || live == null) {
+                    return false;
+                }
+                for (int i = 0; i < live.Phonemes.Length; i++) {
+                    var p = live.Phonemes[i];
+                    if (other.Position + p.Position <= tick && tick <= other.Position + p.Position + p.Duration) {
+                        return true;
+                    }
+                }
+                return false;
+            });
+        }
+
+        private static Guid? OtherPartAt(ProjectDoc doc, VoicePartDoc openPart, int tick, Func<VoicePartDoc, bool> hits) {
+            // Parts later in the project are drawn on top in the parts panel, so they come first here too.
+            for (int i = doc.Parts.Length - 1; i >= 0; i--) {
+                if (doc.Parts[i] is VoicePartDoc other && other.TrackNo == openPart.TrackNo && other.Id != openPart.Id) {
+                    if (hits(other)) {
+                        return other.Id;
+                    }
+                }
+            }
+            if (openPart.Position <= tick && tick < openPart.End) {
+                return null;
+            }
+            for (int i = doc.Parts.Length - 1; i >= 0; i--) {
+                if (doc.Parts[i] is VoicePartDoc other && other.TrackNo == openPart.TrackNo && other.Id != openPart.Id) {
+                    if (other.Position <= tick && tick < other.End) {
+                        return other.Id;
+                    }
+                }
+            }
+            return null;
+        }
+
         public NoteHitInfo HitTestExp(Point point) {
-            if (viewModel.Part == null) {
+            if (!TryGetOpenPart(out var doc, out var partDoc) ||
+                !AppSession.Current.WorkGraph.TryGetLivePhonemes(partDoc.Id, out var live) || live == null) {
                 return default;
             }
+            var layout = GetLayout(doc, partDoc);
             int tick = viewModel.PointToTick(point);
-            foreach (var phoneme in viewModel.Part.phonemes) {
-                double leftBound = phoneme.position;
-                double rightBound = phoneme.End;
-                var note = phoneme.Parent;
-                if (leftBound > tick || rightBound < tick) {
+            for (int i = 0; i < live.Phonemes.Length; i++) {
+                var phoneme = live.Phonemes[i];
+                int left = phoneme.Position;
+                int right = phoneme.Position + phoneme.Duration;
+                if (left > tick || right < tick) {
                     continue;
                 }
-                int left = phoneme.position;
-                int right = phoneme.End;
-                if (left <= tick && tick <= right) {
-                    return new NoteHitInfo {
-                        note = note,
-                        phoneme = phoneme,
-                        hitX = true,
-                    };
-                }
+                NoteDoc? noteDoc = layout != null && layout.TryGetEntry(phoneme.NoteId, out var entry) &&
+                    entry.Index >= 0 && entry.Index < partDoc.Notes.Length
+                    ? partDoc.Notes[entry.Index]
+                    : null;
+                return new NoteHitInfo {
+                    NoteId = phoneme.NoteId,
+                    NoteDoc = noteDoc,
+                    PhonemeDoc = phoneme,
+                    hitX = true,
+                };
             }
             return default;
         }
 
         public List<NoteHitInfo> HitTestExpRange(Point point1, Point point2) {
             var hits = new List<NoteHitInfo>();
-            if (viewModel.Part == null) {
+            if (!TryGetOpenPart(out var doc, out var partDoc) ||
+                !AppSession.Current.WorkGraph.TryGetLivePhonemes(partDoc.Id, out var live) || live == null) {
                 return hits;
             }
+            var layout = GetLayout(doc, partDoc);
             int tick1 = viewModel.PointToTick(point1);
             int tick2 = viewModel.PointToTick(point2);
-            foreach (var phoneme in viewModel.Part.phonemes) {
-                double leftBound = phoneme.position;
-                double rightBound = phoneme.End;
-                var note = phoneme.Parent;
-                if (leftBound > tick2 || rightBound < tick1) {
+            for (int i = 0; i < live.Phonemes.Length; i++) {
+                var phoneme = live.Phonemes[i];
+                int left = phoneme.Position;
+                int right = phoneme.Position + phoneme.Duration;
+                if (left > tick2 || right < tick1) {
                     continue;
                 }
-                int left = phoneme.position;
-                int right = phoneme.End;
-                if (left <= tick2 && tick1 <= right) {
-                    hits.Add(new NoteHitInfo {
-                        note = note,
-                        phoneme = phoneme,
-                        hitX = true,
-                    });
-                }
+                NoteDoc? noteDoc = layout != null && layout.TryGetEntry(phoneme.NoteId, out var entry) &&
+                    entry.Index >= 0 && entry.Index < partDoc.Notes.Length
+                    ? partDoc.Notes[entry.Index]
+                    : null;
+                hits.Add(new NoteHitInfo {
+                    NoteId = phoneme.NoteId,
+                    NoteDoc = noteDoc,
+                    PhonemeDoc = phoneme,
+                    hitX = true,
+                });
             }
             return hits;
         }
 
         public PitchPointHitInfo HitTestPitchPoint(Point point, bool pitchPointTool) {
-            if (viewModel.Part == null || !viewModel.ShowPitch) {
+            if (!TryGetOpenPart(out var doc, out var partDoc) || !viewModel.ShowPitch) {
+                return default;
+            }
+            var timeAxis = doc.TimeAxis;
+            var layout = GetLayout(doc, partDoc);
+            if (layout == null) {
                 return default;
             }
             double leftTick = viewModel.TickOffset - 480;
             double rightTick = leftTick + viewModel.ViewportTicks + 480;
-            foreach (var note in viewModel.Part.notes) {
-                if (note.LeftBound >= rightTick || note.RightBound <= leftTick || note.Error) {
+            bool lockUnselected = Preferences.Default.LockUnselectedNotesPitch && viewModel.Selection.Count > 0;
+            for (int n = 0; n < partDoc.Notes.Length; n++) {
+                var note = partDoc.Notes[n];
+                var entry = layout.Entries[n];
+                if (entry.Error || note.Pitch.Data.Length == 0) {
                     continue;
                 }
-                if (Preferences.Default.LockUnselectedNotesPitch && viewModel.Selection.Count > 0 && !viewModel.Selection.Contains(note)) {
+                int noteLeftBound = Math.Min(note.Position, timeAxis.MsPosToTickPos(entry.PositionMs + note.Pitch.Data[0].X) - partDoc.Position);
+                int noteRightBound = Math.Max(note.End, timeAxis.MsPosToTickPos(entry.PositionMs + note.Pitch.Data[^1].X) - partDoc.Position);
+                if (noteLeftBound >= rightTick || noteRightBound <= leftTick) {
+                    continue;
+                }
+                if (lockUnselected && !viewModel.Selection.Contains(note.Id)) {
                     continue;
                 }
                 double lastX = 0, lastY = 0;
                 double x_1 = 0, y_1 = 0;
                 PitchPointShape lastShape = PitchPointShape.l;
-                var timeAxis = viewModel.Project.timeAxis;
-                for (int i = 0; i < note.pitch.data.Count; i++) {
-                    var pit = note.pitch.data[i];
-                    int posTick = timeAxis.MsPosToTickPos(note.PositionMs + pit.X) - viewModel.Part.position;
-                    double tone = note.AdjustedTone + pit.Y / 10;
+                for (int i = 0; i < note.Pitch.Data.Length; i++) {
+                    var pit = note.Pitch.Data[i];
+                    float pitY = (i == 0 && entry.SnappedFirstPitchY.HasValue) ? entry.SnappedFirstPitchY.Value : pit.Y;
+                    int posTick = timeAxis.MsPosToTickPos(entry.PositionMs + pit.X) - partDoc.Position;
+                    double tone = note.AdjustedTone + pitY / 10;
                     var pitPoint = viewModel.TickToneToPoint(posTick, tone);
                     double x = pitPoint.X;
                     double y = pitPoint.Y + viewModel.TrackHeight / 2;
-                    if (Math.Abs(point.X - x) < 4 && Math.Abs(point.Y - y) < 4)
+                    if (Math.Abs(point.X - x) < 4 && Math.Abs(point.Y - y) < 4) {
                         return new PitchPointHitInfo() {
-                            Note = note,
+                            NoteId = note.Id,
+                            NoteDoc = note,
                             Index = i,
                             OnPoint = true,
                         };
-                    else if (point.X < x && i > 0 && point.X > lastX) {
+                    } else if (point.X < x && i > 0 && point.X > lastX) {
                         // Hit test curve
                         double castY;
                         CubicSplineSegment? curve = null;
                         if (pitchPointTool) {
-                            double msX = timeAxis.TickPosToMsPos(viewModel.PointToTick(point) + viewModel.Part.position) - note.PositionMs;
+                            double msX = timeAxis.TickPosToMsPos(viewModel.PointToTick(point) + partDoc.Position) - entry.PositionMs;
                             double decCentY = (viewModel.PointToToneDouble(point) - note.AdjustedTone) * 10;
                             return new PitchPointHitInfo() {
-                                Note = note,
+                                NoteId = note.Id,
+                                NoteDoc = note,
                                 Index = i - 1,
                                 OnPoint = false,
                                 X = (float)msX,
                                 Y = (float)decCentY,
                             };
-                        } else if (note.pitch.data.Count > 2 && note.pitch.data[i - 1].shape == PitchPointShape.sp) {
+                        } else if (note.Pitch.Data.Length > 2 && note.Pitch.Data[i - 1].Shape == PitchPointShape.sp) {
                             double x2 = x, y2 = y;
                             if (i == 1) {
-                                if (note.pitch.data[0].X > 0) {
-                                    var pitPoint_1 = viewModel.TickToneToPoint(note.position, note.AdjustedTone);
-                                    x2 = pitPoint_1.X;
+                                if (note.Pitch.Data[0].X > 0) {
+                                    var pitPoint_1 = viewModel.TickToneToPoint(note.Position, note.AdjustedTone);
+                                    x_1 = pitPoint_1.X;
                                 } else {
                                     x_1 = lastX;
                                 }
                                 y_1 = lastY;
                             }
-                            if (i < note.pitch.data.Count - 1) {
-                                var pit2 = note.pitch.data[i + 1];
-                                int posTick2 = timeAxis.MsPosToTickPos(note.PositionMs + pit2.X) - viewModel.Part.position;
+                            if (i < note.Pitch.Data.Length - 1) {
+                                var pit2 = note.Pitch.Data[i + 1];
+                                int posTick2 = timeAxis.MsPosToTickPos(entry.PositionMs + pit2.X) - partDoc.Position;
                                 double tone2 = note.AdjustedTone + pit2.Y / 10;
                                 var pitPoint2 = viewModel.TickToneToPoint(posTick2, tone2);
                                 x2 = pitPoint2.X;
                                 y2 = pitPoint2.Y + viewModel.TrackHeight / 2;
-                            } else if (note.pitch.data[i].X < note.DurationMs) {
+                            } else if (note.Pitch.Data[i].X < entry.DurationMs) {
                                 var pitPoint2 = viewModel.TickToneToPoint(note.End, note.AdjustedTone);
                                 x2 = pitPoint2.X;
                                 y2 = pitPoint2.Y + viewModel.TrackHeight / 2;
                             }
                             curve = new CubicSplineSegment(
-                                        x_1, y_1,
-                                        lastX, lastY,
-                                        x, y,
-                                        x2, y2);
+                                x_1, y_1,
+                                lastX, lastY,
+                                x, y,
+                                x2, y2);
                             castY = curve.GetY(point.X) - point.Y;
                         } else {
                             if (y >= lastY) {
@@ -228,10 +342,11 @@ namespace OpenUtau.App.ViewModels {
                         double castX = (curve?.GetX(point.Y) ?? MusicMath.InterpolateShapeX(lastX, x, lastY, y, point.Y, lastShape)) - point.X;
                         double dis = double.IsNaN(castX) ? Math.Abs(castY) : Math.Cos(Math.Atan2(Math.Abs(castY), Math.Abs(castX))) * Math.Abs(castY);
                         if (dis < 3) {
-                            double msX = timeAxis.TickPosToMsPos(viewModel.PointToTick(point) + viewModel.Part.position) - note.PositionMs;
+                            double msX = timeAxis.TickPosToMsPos(viewModel.PointToTick(point) + partDoc.Position) - entry.PositionMs;
                             double decCentY = (viewModel.PointToToneDouble(point) - note.AdjustedTone) * 10;
                             return new PitchPointHitInfo() {
-                                Note = note,
+                                NoteId = note.Id,
+                                NoteDoc = note,
                                 Index = i - 1,
                                 OnPoint = false,
                                 X = (float)msX,
@@ -243,78 +358,100 @@ namespace OpenUtau.App.ViewModels {
                     y_1 = lastY;
                     lastX = x;
                     lastY = y;
-                    lastShape = pit.shape;
+                    lastShape = pit.Shape;
                 }
             }
             return default;
         }
 
         public double? SamplePitch(Point point) {
-            if (viewModel.Part == null) {
+            if (!TryGetOpenPart(out var doc, out var partDoc) || partDoc.Notes.Length == 0) {
+                return null;
+            }
+            var layout = GetLayout(doc, partDoc);
+            if (layout == null) {
                 return null;
             }
             double tick = viewModel.PointToTick(point);
-            var note = viewModel.Part.notes.FirstOrDefault(n => n.End >= tick);
-            if (note == null && viewModel.Part.notes.Count > 0) {
-                note = viewModel.Part.notes.Last();
+            int noteIdx = -1;
+            for (int i = 0; i < partDoc.Notes.Length; i++) {
+                if (partDoc.Notes[i].End >= tick) {
+                    noteIdx = i;
+                    break;
+                }
             }
-            if (note == null) {
-                return null;
+            if (noteIdx < 0) {
+                noteIdx = partDoc.Notes.Length - 1;
             }
+            var note = partDoc.Notes[noteIdx];
+            var entry = layout.Entries[noteIdx];
             double pitch = note.AdjustedTone * 100;
-            pitch += note.pitch.Sample(viewModel.Project, viewModel.Part, note, tick) ?? 0;
-            if (note.Next != null && note.Next.position == note.End) {
-                double? delta = note.Next.pitch.Sample(viewModel.Project, viewModel.Part, note.Next, tick);
-                if (delta != null) {
-                    pitch += delta.Value + note.Next.AdjustedTone * 100 - note.AdjustedTone * 100;
+            pitch += note.Pitch.Sample(doc.TimeAxis, partDoc.Position, entry.PositionMs, entry.SnappedFirstPitchY, tick) ?? 0;
+            if (noteIdx + 1 < partDoc.Notes.Length) {
+                var next = partDoc.Notes[noteIdx + 1];
+                if (next.Position == note.End) {
+                    var nextEntry = layout.Entries[noteIdx + 1];
+                    double? delta = next.Pitch.Sample(doc.TimeAxis, partDoc.Position, nextEntry.PositionMs, nextEntry.SnappedFirstPitchY, tick);
+                    if (delta != null) {
+                        pitch += delta.Value + next.AdjustedTone * 100 - note.AdjustedTone * 100;
+                    }
                 }
             }
             return pitch;
         }
 
         public double? SampleOverwritePitch(Point point) {
-            if (viewModel.Part == null || viewModel.Part.renderPhrases.Count == 0) {
+            if (!TryGetOpenPart(out _, out var partDoc)) {
+                return null;
+            }
+            if (!AppSession.Current.WorkGraph.TryGetRenderPhrases(partDoc.Id, out var phrases) || phrases.IsDefaultOrEmpty) {
                 return null;
             }
             double tick = viewModel.PointToTick(point);
-            double absTick = tick + viewModel.Part.position;
+            double absTick = tick + partDoc.Position;
 
-            var phrase = viewModel.Part.renderPhrases.FirstOrDefault(p => p.end >= absTick);
-            if (phrase == null) {
-                phrase = viewModel.Part.renderPhrases.Last();
-            }
+            var phrase = phrases.FirstOrDefault(p => p.end >= absTick) ?? phrases[^1];
             if (phrase == null || phrase.pitchesBeforeDeviation.Length == 0) {
                 return null;
             }
             var curve = phrase.pitchesBeforeDeviation;
-            int phraseStartRel = phrase.position - viewModel.Part.position;
+            int phraseStartRel = phrase.position - partDoc.Position;
             var pitchIndex = (int)Math.Round((tick - phraseStartRel + phrase.leading) / 5.0);
             pitchIndex = Math.Clamp(pitchIndex, 0, curve.Length - 1);
             return curve[pitchIndex];
         }
 
         public VibratoHitInfo HitTestVibrato(Point mousePos) {
-            if (viewModel.Part == null || !viewModel.ShowVibrato) {
+            if (!TryGetOpenPart(out var doc, out var partDoc) || !viewModel.ShowVibrato) {
                 return default;
             }
-            VibratoHitInfo result = default;
-            result.point = mousePos;
-            foreach (var note in viewModel.Part.notes) {
-                if (Preferences.Default.LockUnselectedNotesVibrato && viewModel.Selection.Count > 0 && !viewModel.Selection.Contains(note)) {
+            var layout = GetLayout(doc, partDoc);
+            if (layout == null) {
+                return default;
+            }
+            bool lockUnselected = Preferences.Default.LockUnselectedNotesVibrato && viewModel.Selection.Count > 0;
+            for (int i = 0; i < partDoc.Notes.Length; i++) {
+                var note = partDoc.Notes[i];
+                if (lockUnselected && !viewModel.Selection.Contains(note.Id)) {
                     continue;
                 }
-                result.note = note;
-                UVibrato vibrato = note.vibrato;
+                var vibrato = note.Vibrato;
                 Point toggle = viewModel.TickToneToPoint(vibrato.GetToggle(note));
                 toggle = toggle.WithX(toggle.X - 10);
                 if (WithIn(toggle, mousePos, 5)) {
-                    result.hit = true;
-                    result.hitToggle = true;
-                    return result;
+                    return new VibratoHitInfo {
+                        NoteId = note.Id,
+                        NoteDoc = note,
+                        point = mousePos,
+                        hit = true,
+                        hitToggle = true,
+                    };
                 }
-                if (vibrato.length == 0) {
+                if (vibrato.Length == 0) {
                     continue;
                 }
+                VibratoHitInfo result = default;
+                result.point = mousePos;
                 Point start = viewModel.TickToneToPoint(vibrato.GetEnvelopeStart(note));
                 Point fadeIn = viewModel.TickToneToPoint(vibrato.GetEnvelopeFadeIn(note));
                 Point fadeOut = viewModel.TickToneToPoint(vibrato.GetEnvelopeFadeOut(note));
@@ -332,7 +469,7 @@ namespace OpenUtau.App.ViewModels {
                     result.hitDepth = true;
                 }
 
-                vibrato.GetPeriodStartEnd(DocManager.Inst.Project, note, out var periodStartPos, out var periodEndPos);
+                vibrato.GetPeriodStartEnd(doc.TimeAxis, note, layout.Entries[i].PositionMs, out var periodStartPos, out var periodEndPos);
                 Point periodStart = viewModel.TickToneToPoint(periodStartPos);
                 Point periodEnd = viewModel.TickToneToPoint(periodEndPos);
                 if (Math.Abs(mousePos.Y - periodEnd.Y) < viewModel.TrackHeight / 6) {
@@ -342,10 +479,12 @@ namespace OpenUtau.App.ViewModels {
                     } else if (mousePos.X > periodStart.X && mousePos.X < periodEnd.X) {
                         result.hit = true;
                         result.hitShift = true;
-                        result.initialShift = vibrato.shift;
+                        result.initialShift = vibrato.Shift;
                     }
                 }
                 if (result.hit) {
+                        result.NoteId = note.Id;
+                    result.NoteDoc = note;
                     return result;
                 }
             }
@@ -353,93 +492,106 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public PhonemeHitInfo HitTestPhoneme(Point mousePos) {
-            if (viewModel.Part == null || !viewModel.ShowPhoneme) {
+            if (!TryGetOpenPart(out var doc, out var partDoc) || !viewModel.ShowPhoneme ||
+                !AppSession.Current.WorkGraph.TryGetLivePhonemes(partDoc.Id, out var live) || live == null) {
                 return default;
             }
-            var timeAxis = viewModel.Project.timeAxis;
+            var timeAxis = doc.TimeAxis;
+            var layout = GetLayout(doc, partDoc);
+            if (layout == null) {
+                return default;
+            }
             PhonemeHitInfo result = default;
             result.point = mousePos;
             double leftTick = viewModel.TickOffset - 480;
             double rightTick = leftTick + viewModel.ViewportTicks + 480;
+            bool IsNoteError(PhonemeDoc p) {
+                if (layout != null && layout.TryGetEntry(p.NoteId, out var entry)) {
+                    return entry.Error || entry.OverlapError;
+                }
+                return p.ParentOverlapError;
+            }
             // Since handles are no longer needed in renderers that ignore envelopes, handle hit testing has been skipped (the line indicating the position can still be dragged).
-            if (PhonemeUIRender.SupportsPhonemeEnvelope(viewModel.Part)) {
-                foreach (var phoneme in viewModel.Part.phonemes) {
-                    double leftBound = timeAxis.MsPosToTickPos(phoneme.PositionMs - phoneme.preutter) - viewModel.Part.position;
-                    double rightBound = phoneme.End;
-                    var note = phoneme.Parent;
-                    if (leftBound >= rightTick || rightBound <= leftTick || note.Error || note.OverlapError) {
+            if (PhonemeUIRender.SupportsPhonemeEnvelope(partDoc.TrackNo)) {
+                for (int i = 0; i < live.Phonemes.Length; i++) {
+                    var phoneme = live.Phonemes[i];
+                    double leftBound = timeAxis.MsPosToTickPos(phoneme.PositionMs - phoneme.Preutter) - partDoc.Position;
+                    double rightBound = phoneme.Position + phoneme.Duration;
+                    if (leftBound >= rightTick || rightBound <= leftTick || IsNoteError(phoneme) || phoneme.Envelope.IsDefault || phoneme.Envelope.Length < 5) {
                         continue;
                     }
                     // p0 Preutter
-                    int p0Tick = timeAxis.MsPosToTickPos(phoneme.PositionMs + phoneme.envelope.data[0].X) - viewModel.Part.position;
+                    int p0Tick = timeAxis.MsPosToTickPos(phoneme.PositionMs + phoneme.Envelope[0].X) - partDoc.Position;
                     double p0x = viewModel.TickToneToPoint(p0Tick, 0).X;
-                    var point = new Point(p0x, 60 - phoneme.envelope.data[0].Y * 0.24 - 1);
+                    var point = new Point(p0x, 60 - phoneme.Envelope[0].Y * 0.24 - 1);
                     if (WithIn(point, mousePos, 3)) {
-                        result.phoneme = phoneme;
+                        result.PhonemeDoc = phoneme;
                         result.hit = true;
                         result.hitPreutter = true;
                         return result;
                     }
                     // p1 AttackTime
-                    int p1Tick = timeAxis.MsPosToTickPos(phoneme.PositionMs + phoneme.envelope.data[1].X) - viewModel.Part.position;
+                    int p1Tick = timeAxis.MsPosToTickPos(phoneme.PositionMs + phoneme.Envelope[1].X) - partDoc.Position;
                     double p1x = viewModel.TickToneToPoint(p1Tick, 0).X;
-                    point = new Point(p1x, 60 - phoneme.envelope.data[1].Y * 0.24);
+                    point = new Point(p1x, 60 - phoneme.Envelope[1].Y * 0.24);
                     if (WithIn(point, mousePos, 3)) {
-                        result.phoneme = phoneme;
+                        result.PhonemeDoc = phoneme;
                         result.hit = true;
                         result.hitAttackTime = true;
                         return result;
                     }
                     // p3 ReleaseTime
-                    int p3Tick = timeAxis.MsPosToTickPos(phoneme.PositionMs + phoneme.envelope.data[3].X) - viewModel.Part.position;
+                    int p3Tick = timeAxis.MsPosToTickPos(phoneme.PositionMs + phoneme.Envelope[3].X) - partDoc.Position;
                     double p3x = viewModel.TickToneToPoint(p3Tick, 0).X;
-                    point = new Point(p3x, 60 - phoneme.envelope.data[3].Y * 0.24);
+                    point = new Point(p3x, 60 - phoneme.Envelope[3].Y * 0.24);
                     if (WithIn(point, mousePos, 3)) {
-                        result.phoneme = phoneme;
+                        result.PhonemeDoc = phoneme;
                         result.hit = true;
                         result.hitReleaseTime = true;
                         return result;
                     }
                     // p4 Overlap
-                    if (phoneme.Next == null || phoneme.Next.position != phoneme.End) continue;
-                    int p4Tick = timeAxis.MsPosToTickPos(phoneme.PositionMs + phoneme.envelope.data[4].X) - viewModel.Part.position;
+                    if (!phoneme.Adjacent) {
+                        continue;
+                    }
+                    int p4Tick = timeAxis.MsPosToTickPos(phoneme.PositionMs + phoneme.Envelope[4].X) - partDoc.Position;
                     double p4x = viewModel.TickToneToPoint(p4Tick, 0).X;
-                    point = new Point(p4x, 60 - phoneme.envelope.data[4].Y * 0.24 - 1);
+                    point = new Point(p4x, 60 - phoneme.Envelope[4].Y * 0.24 - 1);
                     if (WithIn(point, mousePos, 3)) {
-                        result.phoneme = phoneme;
+                        result.PhonemeDoc = phoneme;
                         result.hit = true;
                         result.hitOverlap = true;
                         return result;
                     }
                 }
             }
-            foreach (var phoneme in viewModel.Part.phonemes) {
-                double leftBound = timeAxis.MsPosToTickPos(phoneme.PositionMs - phoneme.preutter) - viewModel.Part.position;
-                double rightBound = phoneme.End;
-                var note = phoneme.Parent;
-                if (leftBound >= rightTick || rightBound <= leftTick || note.Error || note.OverlapError) {
+            for (int i = 0; i < live.Phonemes.Length; i++) {
+                var phoneme = live.Phonemes[i];
+                double leftBound = timeAxis.MsPosToTickPos(phoneme.PositionMs - phoneme.Preutter) - partDoc.Position;
+                double rightBound = phoneme.Position + phoneme.Duration;
+                if (leftBound >= rightTick || rightBound <= leftTick || IsNoteError(phoneme)) {
                     continue;
                 }
                 // Position
-                var point = viewModel.TickToneToPoint(phoneme.position, 0);
+                var point = viewModel.TickToneToPoint(phoneme.Position, 0);
                 if (Math.Abs(point.X - mousePos.X) < 3) {
-                    result.phoneme = phoneme;
+                    result.PhonemeDoc = phoneme;
                     result.hit = true;
                     result.hitPosition = true;
                     return result;
                 }
             }
-            foreach (var phoneme in viewModel.Part.phonemes) {
-                var note = phoneme.Parent;
-                if (note.Error || note.OverlapError) {
+            for (int i = 0; i < live.Phonemes.Length; i++) {
+                var phoneme = live.Phonemes[i];
+                if (IsNoteError(phoneme)) {
                     continue;
                 }
-                var left = timeAxis.MsPosToTickPos(phoneme.PositionMs - phoneme.preutter + (phoneme.overlap / 2)) - viewModel.Part.position;
+                var left = timeAxis.MsPosToTickPos(phoneme.PositionMs - phoneme.Preutter + (phoneme.Overlap / 2)) - partDoc.Position;
                 var leftPoint = viewModel.TickToneToPoint(left, 0).X;
-                var right = timeAxis.MsPosToTickPos(phoneme.EndMs - phoneme.tailIntrude + (phoneme.tailOverlap / 2)) - viewModel.Part.position;
+                var right = timeAxis.MsPosToTickPos(phoneme.PositionMs + phoneme.DurationMs - phoneme.TailIntrude + (phoneme.TailOverlap / 2)) - partDoc.Position;
                 var rightPoint = viewModel.TickToneToPoint(right, 0).X;
                 if (leftPoint <= mousePos.X && mousePos.X <= rightPoint && mousePos.Y >= 36) {
-                    result.phoneme = phoneme;
+                    result.PhonemeDoc = phoneme;
                     result.hit = true;
                     return result;
                 }
@@ -448,32 +600,33 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public AliasHitInfo HitTestAlias(Point mousePos) {
-            if (viewModel.Part == null || !viewModel.ShowPhoneme) {
+            if (!TryGetOpenPart(out var doc, out var partDoc) || !viewModel.ShowPhoneme ||
+                !AppSession.Current.WorkGraph.TryGetLivePhonemes(partDoc.Id, out var live) || live == null) {
                 return default;
             }
+            var layout = GetLayout(doc, partDoc);
             AliasHitInfo result = default;
             result.point = mousePos;
             double lastTextEndX = double.NegativeInfinity;
             bool raiseText = false;
             double leftTick = viewModel.TickOffset - 480;
             double rightTick = leftTick + viewModel.ViewportTicks + 480;
-            string langCode = PhonemeUIRender.getLangCode(viewModel.Part);
-            // TODO: Rewrite with a faster searching algorithm, such as binary search.
-            foreach (var phoneme in viewModel.Part.phonemes) {
-                double leftBound = viewModel.Project.timeAxis.MsPosToTickPos(phoneme.PositionMs - phoneme.preutter) - viewModel.Part.position;
-                double rightBound = phoneme.End;
-                var note = phoneme.Parent;
+            string langCode = PhonemeUIRender.getLangCode(partDoc.TrackNo);
+            for (int i = 0; i < live.Phonemes.Length; i++) {
+                var phoneme = live.Phonemes[i];
+                double leftBound = doc.TimeAxis.MsPosToTickPos(phoneme.PositionMs - phoneme.Preutter) - partDoc.Position;
+                double rightBound = phoneme.Position + phoneme.Duration;
                 if (leftBound >= rightTick || rightBound <= leftTick) {
                     continue;
                 }
-                if (note.OverlapError) {
+                if (layout != null && layout.TryGetEntry(phoneme.NoteId, out var entry) ? entry.OverlapError : phoneme.ParentOverlapError) {
                     continue;
                 }
                 // Mimicking the rendering logic of `PhonemeCanvas`. Might have a better solution.
                 if (viewModel.TickWidth <= ViewConstants.PianoRollTickWidthShowDetails) {
                     continue;
                 }
-                string phonemeText = !string.IsNullOrEmpty(phoneme.phonemeMapped) ? phoneme.phonemeMapped : phoneme.phoneme;
+                string phonemeText = !string.IsNullOrEmpty(phoneme.PhonemeMapped) ? phoneme.PhonemeMapped : phoneme.Phoneme;
                 if (string.IsNullOrEmpty(phonemeText)) {
                     continue;
                 }
@@ -481,7 +634,7 @@ namespace OpenUtau.App.ViewModels {
                     = PhonemeUIRender.AliasPosition(viewModel, phoneme, langCode, ref lastTextEndX, ref raiseText);
                 var rect = new Rect(new Point(textX - 2, textY + 1.5), size);
                 if (rect.Contains(mousePos)) {
-                    result.phoneme = phoneme;
+                    result.PhonemeDoc = phoneme;
                     result.hit = true;
                     return result;
                 }

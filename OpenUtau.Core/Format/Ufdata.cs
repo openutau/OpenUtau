@@ -135,12 +135,10 @@ namespace OpenUtau.Core.Format
                 var track = new UTrack(project);
                 track.TrackNo = project.tracks.Count;
                 part.trackNo = track.TrackNo;
-                part.AfterLoad(project, track);
                 project.tracks.Add(track);
                 project.parts.Add(part);
             }
             
-            project.ValidateFull();
             return project;
         }
     }

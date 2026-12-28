@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Xml;
 using System.Xml.Serialization;
@@ -81,7 +83,39 @@ namespace OpenUtau.Core.Format.MusicXMLSchema {
         public System.Xml.Schema.XmlSchema GetSchema() => null;
 
         public void WriteXml(XmlWriter writer) {
-            throw new System.NotImplementedException();
+            // Called by XmlSerializer inside the already-open <measure> element,
+            // so only attributes and child elements are written here.
+
+            // 1. Measure's own attributes
+            if (Number != null) {
+                writer.WriteAttributeString("number", Number);
+            }
+            if (Text != null) {
+                writer.WriteAttributeString("text", Text);
+            }
+            if (ImplicitSpecified) {
+                writer.WriteAttributeString("implicit", ToXmlValue(Implicit));
+            }
+            if (NonControllingSpecified) {
+                writer.WriteAttributeString("non-controlling", ToXmlValue(NonControlling));
+            }
+            if (WidthSpecified) {
+                writer.WriteAttributeString("width", Width.ToString(CultureInfo.InvariantCulture));
+            }
+            if (Id != null) {
+                writer.WriteAttributeString("id", Id);
+            }
+
+            // 2. Child elements, in the order they were read
+            var namespaces = new XmlSerializerNamespaces();
+            namespaces.Add("", "");
+            foreach (var element in Content) {
+                new XmlSerializer(element.GetType()).Serialize(writer, element, namespaces);
+            }
+        }
+
+        private static string ToXmlValue(YesNo value) {
+            return value == YesNo.Yes ? "yes" : "no";
         }
 
         public void ReadXml(XmlReader reader) {
@@ -95,14 +129,14 @@ namespace OpenUtau.Core.Format.MusicXMLSchema {
                 reader.MoveToElement();
             }
             if (reader.MoveToAttribute("implicit")) {
-                if (YesNo.TryParse(reader.Value, out YesNo implicitValue)) {
+                if (Enum.TryParse(reader.Value, true, out YesNo implicitValue)) {
                     this.Implicit = implicitValue;
                     this.ImplicitSpecified = true;
                 }
                 reader.MoveToElement();
             }
             if (reader.MoveToAttribute("non-controlling")) {
-                if (YesNo.TryParse(reader.Value, out YesNo nonControllingValue)) {
+                if (Enum.TryParse(reader.Value, true, out YesNo nonControllingValue)) {
                     this.NonControlling = nonControllingValue;
                     this.NonControllingSpecified = true;
                 }
@@ -113,7 +147,7 @@ namespace OpenUtau.Core.Format.MusicXMLSchema {
                 reader.MoveToElement();
             }
             if (reader.MoveToAttribute("width")) {
-                if (decimal.TryParse(reader.Value, out decimal widthValue)) {
+                if (decimal.TryParse(reader.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal widthValue)) {
                     this.Width = widthValue;
                     this.WidthSpecified = true;
                 }
@@ -121,7 +155,12 @@ namespace OpenUtau.Core.Format.MusicXMLSchema {
             }
 
             // 2. Enter the Measure element (read start tag)
+            // An empty element such as <measure number="1"/> has no content and no end tag.
+            bool isEmpty = reader.IsEmptyElement;
             reader.ReadStartElement();
+            if (isEmpty) {
+                return;
+            }
 
             // 3. Loop to read all child elements inside Measure
             while (reader.NodeType != XmlNodeType.EndElement && reader.NodeType != XmlNodeType.None) {

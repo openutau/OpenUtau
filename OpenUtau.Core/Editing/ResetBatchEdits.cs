@@ -1,42 +1,39 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
-using OpenUtau.Core.Ustx;
-using OpenUtau.Core.Util;
+using OpenUtau.Core.Doc;
+using OpenUtau.Core.WorkGraph;
 
 namespace OpenUtau.Core.Editing {
-    class TickRange{
+    class TickRange {
         public int start;
         public int end;
 
-        public TickRange(int start, int end){
+        public TickRange(int start, int end) {
             this.start = start;
             this.end = end;
         }
 
-        public TickRange copy(){
-            return new TickRange(start, end);
-        }
+        public TickRange copy() => new TickRange(start, end);
     }
 
-    static class SelectionUtils{
+    static class SelectionUtils {
         /// <summary>
         /// Simplify the time selection by merging overlapping ranges.
         /// </summary>
-        /// <param name="ranges">Time selection to be simplified</param>
-        /// <returns></returns>
-        public static List<TickRange> SimplifyTimeSelection(List<TickRange> ranges){
+        public static List<TickRange> SimplifyTimeSelection(List<TickRange> ranges) {
             var result = new List<TickRange>();
-            if(ranges.Count == 0){
+            if (ranges.Count == 0) {
                 return result;
             }
             ranges.Sort((a, b) => a.start - b.start);
             var current = ranges[0].copy();
-            for(int i = 1; i < ranges.Count; i++){
+            for (int i = 1; i < ranges.Count; i++) {
                 var next = ranges[i];
-                if(next.start <= current.end){
+                if (next.start <= current.end) {
                     current.end = Math.Max(current.end, next.end);
-                }else{
+                } else {
                     result.Add(current);
                     current = next;
                 }
@@ -44,257 +41,284 @@ namespace OpenUtau.Core.Editing {
             result.Add(current);
             return result;
         }
-        
-        public static Dictionary<UNote, List<UPhoneme>> NotePhonemes(UVoicePart part){
-            var result = new Dictionary<UNote, List<UPhoneme>>();
-            foreach(var phoneme in part.phonemes){
-                var note = phoneme.Parent;
-                if(result.ContainsKey(note)){
-                    result[note].Add(phoneme);
-                }else{
-                    result[note] = new List<UPhoneme>(){phoneme};
+
+        public static List<TickRange> SelectedTickRanges(
+                VoicePartDoc part,
+                IReadOnlySet<Guid> selectedNoteIds,
+                LivePhonemeSnapshot? livePhonemes) {
+            Dictionary<Guid, int>? firstPhonemePos = null;
+            if (livePhonemes != null) {
+                firstPhonemePos = new Dictionary<Guid, int>();
+                for (int i = 0; i < livePhonemes.Phonemes.Length; i++) {
+                    var p = livePhonemes.Phonemes[i];
+                    if (!firstPhonemePos.ContainsKey(p.NoteId)) {
+                        firstPhonemePos[p.NoteId] = p.Position;
+                    }
                 }
             }
-            return result;
-        }
-        
-        /// <summary>
-        /// Get the tick ranges of the selected notes, relative to the beginning of the part.
-        /// </summary>
-        /// <param name="part"></param>
-        /// <param name="selectedNotes"></param>
-        /// <returns></returns>
-        public static List<TickRange> SelectedTickRanges(UVoicePart part, List<UNote> selectedNotes) {
-            var notePhonemes = NotePhonemes(part);
-            var result = selectedNotes.Select(note => {
-                int start = note.position;
-                if(note.Prev.End < note.position 
-                    && notePhonemes.TryGetValue(note, out var phonemes) 
-                    && phonemes.Count > 0
-                    ){
-                    start = Math.Min(start, phonemes[0].position);
+            var result = new List<TickRange>();
+            for (int i = 0; i < part.Notes.Length; i++) {
+                var note = part.Notes[i];
+                if (!selectedNoteIds.Contains(note.Id)) {
+                    continue;
                 }
-                int end = note.End;
-                return new TickRange(start - 1, end + 1);
-            }).ToList();
+                int start = note.Position;
+                var prev = i > 0 ? part.Notes[i - 1] : null;
+                if ((prev == null || prev.End < note.Position) &&
+                    firstPhonemePos != null &&
+                    firstPhonemePos.TryGetValue(note.Id, out int phonemePos)) {
+                    start = Math.Min(start, phonemePos);
+                }
+                result.Add(new TickRange(start - 1, note.End + 1));
+            }
             return SimplifyTimeSelection(result);
         }
     }
 
     public class ResetPitchBends : BatchEdit {
         public virtual string Name => name;
+        private readonly string name = "pianoroll.menu.notes.reset.pitchbends";
 
-        private string name;
-
-        public ResetPitchBends() {
-            name = "pianoroll.menu.notes.reset.pitchbends";
-        }
-
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-            docManager.StartUndoGroup("command.batch.reset", true);
-            foreach (var note in notes) {
-                docManager.ExecuteCmd(new ResetPitchPointsCommand(part, note));
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part) || part.Notes.Length == 0) {
+                return;
             }
-            docManager.EndUndoGroup();
+            var targetIds = BatchEditHelpers.ResolveTargetNoteIds(part, selectedNoteIds);
+            docManager.ExecuteDocEdit(current => ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
+                var defaultPitch = PitchDoc.CreateDefault();
+                var builder = ImmutableArray.CreateBuilder<NoteDoc>(vp.Notes.Length);
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    var note = vp.Notes[i];
+                    builder.Add(targetIds.Contains(note.Id) ? note with { Pitch = defaultPitch } : note);
+                }
+                return vp with { Notes = builder.MoveToImmutable() };
+            }), nameKey: "command.batch.reset", validateOptions: BatchEditHelpers.PartValidateOptions(partId, skipPhonemizer: true, skipPhoneme: true));
         }
     }
 
     public class ResetAllExpressions : BatchEdit {
         public virtual string Name => name;
+        private readonly string name = "pianoroll.menu.notes.reset.exps";
 
-        private string name;
-
-        public ResetAllExpressions() {
-            name = "pianoroll.menu.notes.reset.exps";
-        }
-
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-            docManager.StartUndoGroup("command.batch.reset", true);
-            //reset numerical and options expressions
-            foreach (var note in notes) {
-                if (note.phonemeExpressions.Count > 0) {
-                    docManager.ExecuteCmd(new ResetExpressionsCommand(part, note));
-                }
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part) || part.Notes.Length == 0) {
+                return;
             }
-            //reset curve expressions
-            var curveAbbrs = part.curves.Select(c => c.abbr).ToArray();
-            foreach (var abbr in curveAbbrs) {    
-                if(notes.Count == part.notes.Count){
-                    //All notes are selected
-                    docManager.ExecuteCmd(new ClearCurveCommand(part, abbr));
-                }
-                else{
-                    var selectedTickRanges = SelectionUtils.SelectedTickRanges(part, notes);
-                    int defaultValue = (int)part.curves.First(c => c.abbr == abbr).descriptor.defaultValue;
-                    foreach(var range in selectedTickRanges){
-                        docManager.ExecuteCmd(new PasteCurveCommand(project, part, Format.Ustx.PITD,
-                            range.start, defaultValue,
-                            range.end, defaultValue));
+            var targetIds = BatchEditHelpers.ResolveTargetNoteIds(part, selectedNoteIds);
+            Execution.AppSession.Current.WorkGraph.TryGetLivePhonemes(partId, out var livePhonemes);
+            docManager.ExecuteDocEdit(current => ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
+                var builder = ImmutableArray.CreateBuilder<NoteDoc>(vp.Notes.Length);
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    var note = vp.Notes[i];
+                    if (targetIds.Contains(note.Id) && note.PhonemeExpressions.Length > 0) {
+                        note = note with { PhonemeExpressions = ImmutableArray<NoteExpressionDoc>.Empty };
                     }
+                    builder.Add(note);
                 }
-            }
-            docManager.EndUndoGroup();
+                var updated = vp with { Notes = builder.MoveToImmutable() };
+                if (vp.Curves.Length == 0) {
+                    return updated;
+                }
+                if (selectedNoteIds == null || selectedNoteIds.Count == 0 || vp.Notes.All(n => targetIds.Contains(n.Id))) {
+                    return updated with { Curves = ImmutableArray<CurveDoc>.Empty };
+                }
+                var selectedTickRanges = SelectionUtils.SelectedTickRanges(vp, targetIds, livePhonemes);
+                var curves = vp.Curves;
+                for (int c = 0; c < curves.Length; c++) {
+                    string abbr = curves[c].Abbr;
+                    int defaultValue = BatchEditHelpers.TryGetExpression(current, vp, abbr, out var exp) ? (int)exp.DefaultValue : 0;
+                    var cur = updated;
+                    foreach (var range in selectedTickRanges) {
+                        var patched = BatchEditHelpers.PasteCurveRange(current, cur, abbr, range.start, defaultValue, range.end, defaultValue);
+                        cur = cur with { Curves = cur.Curves.SetItem(c, patched) };
+                    }
+                    updated = cur;
+                }
+                return updated;
+            }), nameKey: "command.batch.reset", validateOptions: BatchEditHelpers.PartValidateOptions(partId, skipPhonemizer: true));
         }
     }
 
     public class ClearVibratos : BatchEdit {
         public virtual string Name => name;
+        private readonly string name = "pianoroll.menu.notes.clear.vibratos";
 
-        private string name;
-
-        public ClearVibratos() {
-            name = "pianoroll.menu.notes.clear.vibratos";
-        }
-
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-            docManager.StartUndoGroup("command.batch.reset", true);
-            foreach (var note in notes) {
-                if (note.vibrato.length > 0) {
-                    docManager.ExecuteCmd(new VibratoLengthCommand(part, note, 0));
-                }
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part) || part.Notes.Length == 0) {
+                return;
             }
-            docManager.EndUndoGroup();
+            var targetIds = BatchEditHelpers.ResolveTargetNoteIds(part, selectedNoteIds);
+            docManager.ExecuteDocEdit(current => ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
+                var builder = ImmutableArray.CreateBuilder<NoteDoc>(vp.Notes.Length);
+                bool changed = false;
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    var note = vp.Notes[i];
+                    if (targetIds.Contains(note.Id) && note.Vibrato.Length > 0) {
+                        note = note with { Vibrato = note.Vibrato with { Length = 0 } };
+                        changed = true;
+                    }
+                    builder.Add(note);
+                }
+                return changed ? vp with { Notes = builder.MoveToImmutable() } : vp;
+            }), nameKey: "command.batch.reset", validateOptions: BatchEditHelpers.PartValidateOptions(partId, skipPhonemizer: true, skipPhoneme: true));
         }
     }
 
     public class ResetVibratos : BatchEdit {
         public virtual string Name => name;
+        private readonly string name = "pianoroll.menu.notes.reset.vibratos";
 
-        private string name;
-
-        public ResetVibratos() {
-            name = "pianoroll.menu.notes.reset.vibratos";
-        }
-
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-            docManager.StartUndoGroup("command.batch.reset", true);
-            var vibrato = new UVibrato();
-            foreach (var note in notes) {
-                docManager.ExecuteCmd(new SetVibratoCommand(part, note, vibrato));
-                if (NotePresets.Default.AutoVibratoToggle && note.duration >= NotePresets.Default.AutoVibratoNoteDuration) {
-                    docManager.ExecuteCmd(new VibratoLengthCommand(part, note, NotePresets.Default.DefaultVibrato.VibratoLength));
-                } else {
-                    docManager.ExecuteCmd(new VibratoLengthCommand(part, note, 0));
-                }
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part) || part.Notes.Length == 0) {
+                return;
             }
-            docManager.EndUndoGroup();
+            var targetIds = BatchEditHelpers.ResolveTargetNoteIds(part, selectedNoteIds);
+            docManager.ExecuteDocEdit(current => ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
+                var builder = ImmutableArray.CreateBuilder<NoteDoc>(vp.Notes.Length);
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    var note = vp.Notes[i];
+                    if (targetIds.Contains(note.Id)) {
+                        note = note with { Vibrato = VibratoDoc.CreateDefault(note.Duration) };
+                    }
+                    builder.Add(note);
+                }
+                return vp with { Notes = builder.MoveToImmutable() };
+            }), nameKey: "command.batch.reset", validateOptions: BatchEditHelpers.PartValidateOptions(partId, skipPhonemizer: true, skipPhoneme: true));
         }
     }
 
     public class ClearTimings : BatchEdit {
         public virtual string Name => name;
+        private readonly string name = "pianoroll.menu.notes.reset.phonemetimings";
 
-        private string name;
-
-        public ClearTimings() {
-            name = "pianoroll.menu.notes.reset.phonemetimings";
-        }
-
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-            docManager.StartUndoGroup("command.batch.reset", true);
-            foreach (var note in notes) {
-                bool shouldClear = false;
-                foreach (var o in note.phonemeOverrides) {
-                    if (o.offset != null || o.preutterDelta != null || o.overlapDelta != null) {
-                        shouldClear = true;
-                        break;
-                    }
-                }
-                if (shouldClear) {
-                    docManager.ExecuteCmd(new ClearPhonemeTimingCommand(part, note));
-                }
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part) || part.Notes.Length == 0) {
+                return;
             }
-            docManager.EndUndoGroup();
+            var targetIds = BatchEditHelpers.ResolveTargetNoteIds(part, selectedNoteIds);
+            docManager.ExecuteDocEdit(current => ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
+                var builder = ImmutableArray.CreateBuilder<NoteDoc>(vp.Notes.Length);
+                bool changed = false;
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    var note = vp.Notes[i];
+                    if (targetIds.Contains(note.Id) && note.PhonemeOverrides.Length > 0) {
+                        var ovBuilder = ImmutableArray.CreateBuilder<PhonemeOverrideDoc>(note.PhonemeOverrides.Length);
+                        bool noteChanged = false;
+                        for (int j = 0; j < note.PhonemeOverrides.Length; j++) {
+                            var o = note.PhonemeOverrides[j];
+                            if (o.Offset != null || o.PreutterDelta != null || o.OverlapDelta != null ||
+                                o.AttackTimeDelta != null || o.ReleaseTimeDelta != null) {
+                                o = o with {
+                                    Offset = null,
+                                    PreutterDelta = null,
+                                    OverlapDelta = null,
+                                    AttackTimeDelta = null,
+                                    ReleaseTimeDelta = null,
+                                };
+                                noteChanged = true;
+                            }
+                            if (o.Phoneme != null) {
+                                ovBuilder.Add(o);
+                            }
+                        }
+                        if (noteChanged) {
+                            note = note with { PhonemeOverrides = ovBuilder.ToImmutable() };
+                            changed = true;
+                        }
+                    }
+                    builder.Add(note);
+                }
+                return changed ? vp with { Notes = builder.MoveToImmutable() } : vp;
+            }), nameKey: "command.batch.reset", validateOptions: BatchEditHelpers.PartValidateOptions(partId, skipPhonemizer: true));
         }
     }
 
     public class ResetAliases : BatchEdit {
         public virtual string Name => name;
+        private readonly string name = "pianoroll.menu.notes.reset.aliases";
 
-        private string name;
-
-        public ResetAliases() {
-            name = "pianoroll.menu.notes.reset.aliases";
-        }
-
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-            docManager.StartUndoGroup("command.batch.reset", true);
-            foreach (var note in notes) {
-                foreach (var o in note.phonemeOverrides) {
-                    if (o.phoneme != null) {
-                        docManager.ExecuteCmd(new ChangePhonemeAliasCommand(part, note, o.index, null));
-                    }
-                }
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part) || part.Notes.Length == 0) {
+                return;
             }
-            docManager.EndUndoGroup();
+            var targetIds = BatchEditHelpers.ResolveTargetNoteIds(part, selectedNoteIds);
+            docManager.ExecuteDocEdit(current => ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
+                var builder = ImmutableArray.CreateBuilder<NoteDoc>(vp.Notes.Length);
+                bool changed = false;
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    var note = vp.Notes[i];
+                    if (targetIds.Contains(note.Id) && note.PhonemeOverrides.Length > 0) {
+                        var ovBuilder = ImmutableArray.CreateBuilder<PhonemeOverrideDoc>(note.PhonemeOverrides.Length);
+                        bool noteChanged = false;
+                        for (int j = 0; j < note.PhonemeOverrides.Length; j++) {
+                            var o = note.PhonemeOverrides[j];
+                            if (o.Phoneme != null) {
+                                o = o with { Phoneme = null };
+                                noteChanged = true;
+                            }
+                            if (o.Offset != null || o.PreutterDelta != null || o.OverlapDelta != null ||
+                                o.AttackTimeDelta != null || o.ReleaseTimeDelta != null) {
+                                ovBuilder.Add(o);
+                            }
+                        }
+                        if (noteChanged) {
+                            note = note with { PhonemeOverrides = ovBuilder.ToImmutable() };
+                            changed = true;
+                        }
+                    }
+                    builder.Add(note);
+                }
+                return changed ? vp with { Notes = builder.MoveToImmutable() } : vp;
+            }), nameKey: "command.batch.reset", validateOptions: BatchEditHelpers.PartValidateOptions(partId, skipPhonemizer: true));
         }
     }
 
     public class ResetAll : BatchEdit {
         public virtual string Name => name;
+        private readonly string name = "pianoroll.menu.notes.reset.all";
 
-        private string name;
-
-        public ResetAll() {
-            name = "pianoroll.menu.notes.reset.all";
-        }
-
-        public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
-            var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
-            docManager.StartUndoGroup("command.batch.reset", true);
-            foreach (var note in notes) {
-                // pitch points
-                docManager.ExecuteCmd(new ResetPitchPointsCommand(part, note));
-                // expressions
-                if (note.phonemeExpressions.Count > 0) {
-                    docManager.ExecuteCmd(new ResetExpressionsCommand(part, note));
-                }
-                // vibrato
-                if (note.vibrato.length > 0) {
-                    docManager.ExecuteCmd(new VibratoLengthCommand(part, note, 0));
-                }
-                // timings
-                bool shouldClear = false;
-                foreach (var o in note.phonemeOverrides) {
-                    if (o.offset != null || o.preutterDelta != null || o.overlapDelta != null) {
-                        shouldClear = true;
-                        break;
-                    }
-                }
-                if (shouldClear) {
-                    docManager.ExecuteCmd(new ClearPhonemeTimingCommand(part, note));
-                }
-                // aliases
-                foreach (var o in note.phonemeOverrides) {
-                    if (o.phoneme != null) {
-                        docManager.ExecuteCmd(new ChangePhonemeAliasCommand(part, note, o.index, null));
-                    }
-                }
+        public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
+            if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part) || part.Notes.Length == 0) {
+                return;
             }
-            //curve expressions
-            var curveAbbrs = part.curves.Select(c => c.abbr).ToArray();
-            foreach (var abbr in curveAbbrs) {    
-                if(notes.Count == part.notes.Count){
-                    //All notes are selected
-                    docManager.ExecuteCmd(new ClearCurveCommand(part, abbr));
-                }
-                else{
-                    var selectedTickRanges = SelectionUtils.SelectedTickRanges(part, notes);
-                    int defaultValue = (int)part.curves.First(c => c.abbr == abbr).descriptor.defaultValue;
-                    foreach(var range in selectedTickRanges){
-                        docManager.ExecuteCmd(new PasteCurveCommand(project, part, abbr,
-                            range.start, defaultValue,
-                            range.end, defaultValue));
+            var targetIds = BatchEditHelpers.ResolveTargetNoteIds(part, selectedNoteIds);
+            Execution.AppSession.Current.WorkGraph.TryGetLivePhonemes(partId, out var livePhonemes);
+            docManager.ExecuteDocEdit(current => ProjectDocReducers.UpdateVoicePart(current, partId, vp => {
+                var defaultPitch = PitchDoc.CreateDefault();
+                var builder = ImmutableArray.CreateBuilder<NoteDoc>(vp.Notes.Length);
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    var note = vp.Notes[i];
+                    if (targetIds.Contains(note.Id)) {
+                        note = note with {
+                            Pitch = defaultPitch,
+                            PhonemeExpressions = ImmutableArray<NoteExpressionDoc>.Empty,
+                            Vibrato = note.Vibrato.Length > 0 ? note.Vibrato with { Length = 0 } : note.Vibrato,
+                            PhonemeOverrides = ImmutableArray<PhonemeOverrideDoc>.Empty,
+                        };
                     }
+                    builder.Add(note);
                 }
-            }
-            docManager.EndUndoGroup();
+                var updated = vp with { Notes = builder.MoveToImmutable() };
+                if (vp.Curves.Length == 0) {
+                    return updated;
+                }
+                if (selectedNoteIds == null || selectedNoteIds.Count == 0 || vp.Notes.All(n => targetIds.Contains(n.Id))) {
+                    return updated with { Curves = ImmutableArray<CurveDoc>.Empty };
+                }
+                var selectedTickRanges = SelectionUtils.SelectedTickRanges(vp, targetIds, livePhonemes);
+                var curves = vp.Curves;
+                for (int c = 0; c < curves.Length; c++) {
+                    string abbr = curves[c].Abbr;
+                    int defaultValue = BatchEditHelpers.TryGetExpression(current, vp, abbr, out var exp) ? (int)exp.DefaultValue : 0;
+                    var cur = updated;
+                    foreach (var range in selectedTickRanges) {
+                        var patched = BatchEditHelpers.PasteCurveRange(current, cur, abbr, range.start, defaultValue, range.end, defaultValue);
+                        cur = cur with { Curves = cur.Curves.SetItem(c, patched) };
+                    }
+                    updated = cur;
+                }
+                return updated;
+            }), nameKey: "command.batch.reset", validateOptions: BatchEditHelpers.PartValidateOptions(partId, skipPhonemizer: true));
         }
     }
 }

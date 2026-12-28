@@ -13,142 +13,176 @@
     <ScrollViewer Grid.Row="0" Padding="10,0,10,0">
       <StackPanel Spacing="5">
         <Panel>
-          <TextBlock VerticalAlignment="Center" Text="IsDarkMode"/>
+          <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.simplemode}"/>
+          <ToggleSwitch HorizontalAlignment="Right" IsChecked="{Binding IsSimpleMode}"/>
+        </Panel>
+        <Separator Margin="0"/>
+        <Panel>
+          <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.isdarkmode}"/>
           <ToggleSwitch HorizontalAlignment="Right" IsChecked="{Binding IsDarkMode}"/>
         </Panel>
-        <Separator Margin="0"/>
         <Panel>
-          <TextBlock VerticalAlignment="Center" Text="BackgroundColor"/>
-          <ColorPicker Color="{Binding BackgroundColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="BackgroundColorPointerOver"/>
-          <ColorPicker Color="{Binding BackgroundColorPointerOver}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="BackgroundColorPressed"/>
-          <ColorPicker Color="{Binding BackgroundColorPressed}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="BackgroundColorDisabled"/>
-          <ColorPicker Color="{Binding BackgroundColorDisabled}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.transparency}"/>
+          <ComboBox HorizontalAlignment="Right" SelectedItem="{Binding Transparency}">
+              <x:String>Transparent</x:String>
+              <x:String>None</x:String>
+              <x:String>Blur</x:String>
+              <x:String>AcrylicBlur</x:String>
+              <x:String>Mica</x:String>
+          </ComboBox>
         </Panel>
         <Separator Margin="0"/>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="ForegroundColor"/>
-          <ColorPicker Color="{Binding ForegroundColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="ForegroundColorPointerOver"/>
-          <ColorPicker Color="{Binding ForegroundColorPointerOver}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="ForegroundColorPressed"/>
-          <ColorPicker Color="{Binding ForegroundColorPressed}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="ForegroundColorDisabled"/>
-          <ColorPicker Color="{Binding ForegroundColorDisabled}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Separator Margin="0"/>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="BorderColor"/>
-          <ColorPicker Color="{Binding BorderColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="BorderColorPointerOver"/>
-          <ColorPicker Color="{Binding BorderColorPointerOver}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Separator Margin="0"/>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="SystemAccentColor"/>
-          <ColorPicker Color="{Binding SystemAccentColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="SystemAccentColorLight1"/>
-          <ColorPicker Color="{Binding SystemAccentColorLight1}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="SystemAccentColorDark1"/>
-          <ColorPicker Color="{Binding SystemAccentColorDark1}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Separator Margin="0"/>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="NeutralAccentColor"/>
-          <ColorPicker Color="{Binding NeutralAccentColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="NeutralAccentColorPointerOver"/>
-          <ColorPicker Color="{Binding NeutralAccentColorPointerOver}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="AccentColor1"/>
-          <ColorPicker Color="{Binding AccentColor1}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="AccentColor2"/>
-          <ColorPicker Color="{Binding AccentColor2}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="AccentColor3"/>
-          <ColorPicker Color="{Binding AccentColor3}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Separator Margin="0"/>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="TickLineColor"/>
-          <ColorPicker Color="{Binding TickLineColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="BarNumberColor"/>
-          <ColorPicker Color="{Binding BarNumberColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="FinalPitchColor"/>
-          <ColorPicker Color="{Binding FinalPitchColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="TrackBackgroundAltColor"/>
-          <ColorPicker Color="{Binding TrackBackgroundAltColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Separator Margin="0"/>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="WhiteKeyColorLeft"/>
-          <ColorPicker Color="{Binding WhiteKeyColorLeft}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="WhiteKeyColorRight"/>
-          <ColorPicker Color="{Binding WhiteKeyColorRight}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="WhiteKeyNameColor"/>
-          <ColorPicker Color="{Binding WhiteKeyNameColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Separator Margin="0"/>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="CenterKeyColorLeft"/>
-          <ColorPicker Color="{Binding CenterKeyColorLeft}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="CenterKeyColorRight"/>
-          <ColorPicker Color="{Binding CenterKeyColorRight}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="CenterKeyNameColor"/>
-          <ColorPicker Color="{Binding CenterKeyNameColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Separator Margin="0"/>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="BlackKeyColorLeft"/>
-          <ColorPicker Color="{Binding BlackKeyColorLeft}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="BlackKeyColorRight"/>
-          <ColorPicker Color="{Binding BlackKeyColorRight}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
-        <Panel>
-          <TextBlock VerticalAlignment="Center" Text="BlackKeyNameColor"/>
-          <ColorPicker Color="{Binding BlackKeyNameColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
-        </Panel>
+        <!-- Simple Mode On -->
+        <StackPanel Spacing="5" IsVisible="{Binding IsSimpleMode}">
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.simplemode.accentcolora}"/>
+            <ColorPicker Color="{Binding SimpleAccentA}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.simplemode.accentcolorb}"/>
+            <ColorPicker Color="{Binding SimpleAccentB}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+        </StackPanel>
+        <!-- Simple Mode Off -->
+        <StackPanel Spacing="5" IsVisible="{Binding !IsSimpleMode}">
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.backgroundcolor}"/>
+            <ColorPicker Color="{Binding BackgroundColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.backgroundcolorpointerover}"/>
+            <ColorPicker Color="{Binding BackgroundColorPointerOver}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.backgroundcolorpressed}"/>
+            <ColorPicker Color="{Binding BackgroundColorPressed}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.backgroundcolordisabled}"/>
+            <ColorPicker Color="{Binding BackgroundColorDisabled}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Separator Margin="0"/>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.foregroundcolor}"/>
+            <ColorPicker Color="{Binding ForegroundColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.foregroundcolorpointerover}"/>
+            <ColorPicker Color="{Binding ForegroundColorPointerOver}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.foregroundcolorpressed}"/>
+            <ColorPicker Color="{Binding ForegroundColorPressed}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.foregroundcolordisabled}"/>
+            <ColorPicker Color="{Binding ForegroundColorDisabled}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Separator Margin="0"/>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.bordercolor}"/>
+            <ColorPicker Color="{Binding BorderColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.bordercolorpointerover}"/>
+            <ColorPicker Color="{Binding BorderColorPointerOver}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Separator Margin="0"/>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.systemaccentcolor}"/>
+            <ColorPicker Color="{Binding SystemAccentColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.systemaccentcolorlight}"/>
+            <ColorPicker Color="{Binding SystemAccentColorLight1}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.systemaccentcolordark}"/>
+            <ColorPicker Color="{Binding SystemAccentColorDark1}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Separator Margin="0"/>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.neutralaccentcolor}"/>
+            <ColorPicker Color="{Binding NeutralAccentColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.neutralaccentcolorpointerover}"/>
+            <ColorPicker Color="{Binding NeutralAccentColorPointerOver}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.accentcolor1}"/>
+            <ColorPicker Color="{Binding AccentColor1}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.accentcolor2}"/>
+            <ColorPicker Color="{Binding AccentColor2}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.accentcolor3}"/>
+            <ColorPicker Color="{Binding AccentColor3}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Separator Margin="0"/>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.ticklinecolor}"/>
+            <ColorPicker Color="{Binding TickLineColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.barnumbercolor}"/>
+            <ColorPicker Color="{Binding BarNumberColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.finalpitchcolor}"/>
+            <ColorPicker Color="{Binding FinalPitchColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.trackbackgroundaltcolor}"/>
+            <ColorPicker Color="{Binding TrackBackgroundAltColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Separator Margin="0"/>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.warningcolor}"/>
+            <ColorPicker Color="{Binding WarningColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Separator Margin="0"/>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.whitekeycolorleft}"/>
+            <ColorPicker Color="{Binding WhiteKeyColorLeft}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.whitekeycolorright}"/>
+            <ColorPicker Color="{Binding WhiteKeyColorRight}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.whitekeynamecolor}"/>
+            <ColorPicker Color="{Binding WhiteKeyNameColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Separator Margin="0"/>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.centerkeycolorleft}"/>
+            <ColorPicker Color="{Binding CenterKeyColorLeft}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.centerkeycolorright}"/>
+            <ColorPicker Color="{Binding CenterKeyColorRight}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.centerkeynamecolor}"/>
+            <ColorPicker Color="{Binding CenterKeyNameColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Separator Margin="0"/>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.blackkeycolorleft}"/>
+            <ColorPicker Color="{Binding BlackKeyColorLeft}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.blackkeycolorright}"/>
+            <ColorPicker Color="{Binding BlackKeyColorRight}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+          <Panel>
+            <TextBlock VerticalAlignment="Center" Text="{DynamicResource themeeditor.color.blackkeynamecolor}"/>
+            <ColorPicker Color="{Binding BlackKeyNameColor}" ColorSpectrumShape="Ring" HorizontalAlignment="Right"/>
+          </Panel>
+        </StackPanel>
       </StackPanel>
     </ScrollViewer>
     <Grid Grid.Row="1" HorizontalAlignment="Stretch" ColumnDefinitions="*,10,*" Margin="10,0,10,0">

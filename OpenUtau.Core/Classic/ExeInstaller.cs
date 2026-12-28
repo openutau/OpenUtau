@@ -1,7 +1,4 @@
 ﻿using System.IO;
-using System.Text;
-using System.Threading.Tasks;
-using OpenUtau;
 using OpenUtau.Core;
 
 namespace Classic {
@@ -16,10 +13,8 @@ namespace Classic {
             string destName = Path.Combine(destPath, fileName);
             File.Copy(filePath, destName, true);
 
-            new Task(() => {
-                DocManager.Inst.ExecuteCmd(new SingersChangedNotification());
-                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Installed {fileName}"));
-            }).Start(DocManager.Inst.MainScheduler);
+            DocManager.Inst.Post(new SingersChangedNotification());
+            DocManager.Inst.Post(new ProgressBarNotification(0, $"Installed {fileName}"));
         }
     }
 }

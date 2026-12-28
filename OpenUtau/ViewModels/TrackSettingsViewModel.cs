@@ -12,7 +12,10 @@ using ReactiveUI.SourceGenerators;
 
 namespace OpenUtau.App.ViewModels {
     partial class TrackSettingsViewModel : ViewModelBase {
-        public UTrack Track { get; private set; }
+        private readonly Guid trackId;
+        private readonly string rendererName = string.Empty;
+        private readonly string? initialExpressionGraph;
+        private readonly Core.Doc.RenderSettingsDoc initialRenderSettings = Core.Doc.RenderSettingsDoc.Empty;
         public ObservableCollectionExtended<IResampler> Resamplers => resamplers;
         [Reactive] public partial IResampler? Resampler { get; set; }
         [Reactive] public partial bool NeedsResampler { get; set; }
@@ -42,13 +45,19 @@ namespace OpenUtau.App.ViewModels {
         ObservableCollectionExtended<GraphChoice> graphs =
             new ObservableCollectionExtended<GraphChoice>();
 
-        public TrackSettingsViewModel(UTrack track) {
+        public TrackSettingsViewModel(Guid trackId) {
             ToolsManager.Inst.Initialize();
-            Track = track;
-            if (!string.IsNullOrEmpty(Track.RendererSettings.renderer)) {
-                var renderer = Track.RendererSettings.renderer;
+            this.trackId = trackId;
+            var doc = DocManager.Inst.ProjectDoc;
+            if (doc.TryGetTrack(trackId, out var trackDoc)) {
+                initialRenderSettings = trackDoc.RendererSettings;
+                initialExpressionGraph = trackDoc.ExpressionGraph;
+                rendererName = Renderers.GetRendererName(trackDoc) ?? string.Empty;
+            }
+            if (!string.IsNullOrEmpty(rendererName)) {
+                var renderer = rendererName;
                 resamplers.AddRange(ToolsManager.Inst.Resamplers);
-                string? resamplerName = Track.RendererSettings.resampler;
+                string? resamplerName = initialRenderSettings.Resampler;
                 if (string.IsNullOrEmpty(resamplerName)) {
                     if (!Preferences.Default.DefaultResamplers.TryGetValue(renderer, out resamplerName)) {
                         resamplerName = string.Empty;
@@ -56,7 +65,7 @@ namespace OpenUtau.App.ViewModels {
                 }
                 Resampler = ToolsManager.Inst.GetResampler(resamplerName);
                 wavtools.AddRange(Renderers.GetSupportedWavtools(Resampler));
-                string? wavtoolName = Track.RendererSettings.wavtool;
+                string? wavtoolName = initialRenderSettings.Wavtool;
                 if (string.IsNullOrEmpty(wavtoolName)) {
                     if (!Preferences.Default.DefaultWavtools.TryGetValue(renderer, out wavtoolName)) {
                         wavtoolName = string.Empty;
@@ -67,21 +76,19 @@ namespace OpenUtau.App.ViewModels {
                 NeedsWavtool = Renderers.CLASSIC == renderer;
                 HasRenderer = true;
 
-                var project = DocManager.Inst.Project;
-                var library = project.expressionGraphs ?? new System.Collections.Generic.List<Core.ExpressionGraph.UExpressionGraph>();
                 // The Worldline-R variants share Worldline-R's graphs.
                 string slot = Renderers.GetExpressionGraphSlot(renderer);
-                bool InSlot(Core.ExpressionGraph.UExpressionGraph g) =>
-                    g.renderer != null && Renderers.GetExpressionGraphSlot(g.renderer) == slot;
+                bool InSlot(Core.Doc.ExpressionGraphDoc g) =>
+                    g.Renderer != null && Renderers.GetExpressionGraphSlot(g.Renderer) == slot;
                 string? defaultId = null;
-                project.defaultExpressionGraphs?.TryGetValue(slot, out defaultId);
-                var defaultGraph = library.FirstOrDefault(g => g.id == defaultId && InSlot(g));
+                doc.DefaultExpressionGraphs.TryGetValue(slot, out defaultId);
+                var defaultGraph = doc.ExpressionGraphs.FirstOrDefault(g => g.Id == defaultId && InSlot(g));
                 string defaultName = defaultGraph != null
-                    ? defaultGraph.name ?? defaultGraph.id
+                    ? defaultGraph.Name ?? defaultGraph.Id
                     : ThemeManager.GetString("tracks.expressiongraph.none");
                 graphs.Add(new GraphChoice(null, $"{ThemeManager.GetString("tracks.expressiongraph.default")} ({defaultName})"));
-                graphs.AddRange(library.Where(InSlot).Select(g => new GraphChoice(g.id, g.name ?? g.id)));
-                Graph = graphs.FirstOrDefault(c => c.Id != null && c.Id == Track.ExpressionGraph) ?? graphs[0];
+                graphs.AddRange(doc.ExpressionGraphs.Where(InSlot).Select(g => new GraphChoice(g.Id, g.Name ?? g.Id)));
+                Graph = graphs.FirstOrDefault(c => c.Id != null && c.Id == initialExpressionGraph) ?? graphs[0];
             }
             this.WhenAnyValue(x => x.Resampler)
                 .OfType<IResampler>()
@@ -108,8 +115,8 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void SetDefaultResampler() {
-            if (Resampler != null) {
-                Preferences.Default.DefaultResamplers[Track.RendererSettings.renderer] = Resampler.ToString() ?? string.Empty;
+            if (Resampler != null && !string.IsNullOrEmpty(rendererName)) {
+                Preferences.Default.DefaultResamplers[rendererName] = Resampler.ToString() ?? string.Empty;
                 Preferences.Save();
             }
         }
@@ -119,27 +126,31 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void SetDefaultWavtool() {
-            if (Wavtool != null) {
-                Preferences.Default.DefaultWavtools[Track.RendererSettings.renderer] = Wavtool.ToString() ?? string.Empty;
+            if (Wavtool != null && !string.IsNullOrEmpty(rendererName)) {
+                Preferences.Default.DefaultWavtools[rendererName] = Wavtool.ToString() ?? string.Empty;
                 Preferences.Save();
             }
         }
 
         public void Finish() {
-            var project = DocManager.Inst.Project;
-            int index = project.tracks.IndexOf(Track);
-            if (Graph != null && index >= 0 && Graph.Id != Track.ExpressionGraph) {
-                string? id = Graph.Id;
-                Core.ExpressionGraph.ExpressionGraphEdits.Apply(project, draft => draft.TrackOverrides[index] = id);
+            var doc = DocManager.Inst.ProjectDoc;
+            if (!doc.TryGetTrack(trackId, out var trackDoc)) {
+                return;
             }
-            if (Renderers.CLASSIC != Track.RendererSettings.renderer) {
+            if (Graph != null && Graph.Id != trackDoc.ExpressionGraph) {
+                string? id = Graph.Id;
+                int index = trackDoc.TrackNo;
+                Core.ExpressionGraph.ExpressionGraphEdits.Apply(doc, draft => draft.TrackOverrides[index] = id);
+            }
+            if (Renderers.CLASSIC != rendererName) {
                 return;
             }
             DocManager.Inst.StartUndoGroup("command.track.setting");
-            var settings = Track.RendererSettings.Clone();
-            settings.resampler = Resampler?.ToString() ?? string.Empty;
-            settings.wavtool = Wavtool?.ToString() ?? string.Empty;
-            DocManager.Inst.ExecuteCmd(new TrackChangeRenderSettingCommand(DocManager.Inst.Project, Track, settings));
+            var settings = new Core.Doc.RenderSettingsDoc(
+                rendererName,
+                Resampler?.ToString() ?? string.Empty,
+                Wavtool?.ToString() ?? string.Empty);
+            DocManager.Inst.ExecuteCmd(new TrackChangeRenderSettingCommand(trackId, settings));
             DocManager.Inst.EndUndoGroup();
         }
     }

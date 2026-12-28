@@ -20,7 +20,7 @@ namespace OpenUtau.Core {
                 loaded = true;
             }
             public override string Id => "test-singer";
-            public override IList<USubbank> Subbanks => new USubbank[0];
+            public override IList<USubbank> Subbanks => new[] { new USubbank(new OpenUtau.Classic.Subbank { Color = "B" }) };
             public override bool TryGetOto(string phoneme, out UOto oto) {
                 oto = phoneme == "A" ? otoA : (UOto)null;
                 return oto != null;
@@ -35,15 +35,15 @@ namespace OpenUtau.Core {
         class StubRenderer : IRenderer {
             public USingerType SingerType => USingerType.Classic;
             public bool SupportsRenderPitch => false;
-            public bool SupportsExpression(UExpressionDescriptor descriptor) => false;
+            public bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor) => false;
             public RenderResult Layout(RenderPhrase phrase) => new RenderResult();
-            public Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo,
+            public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo,
                     CancellationTokenSource cancellation, bool isPreRender = false, RenderPhraseEvents? renderEvents = null) {
                 throw new NotImplementedException();
             }
             public RenderPitchResult LoadRenderedPitch(RenderPhrase phrase) => null;
-            public UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) =>
-                Array.Empty<UExpressionDescriptor>();
+            public Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) =>
+                Array.Empty<Doc.ExpressionDescriptorDoc>();
         }
 
         static RenderPhrase CreateXsyPhrase(out UOto otoA, out UOto otoB) {
@@ -65,9 +65,6 @@ namespace OpenUtau.Core {
             otoA = UOto.OfDummy("A");
             otoB = UOto.OfDummy("B");
             track.Singer = new TestSinger(otoA, otoB);
-            track.VoiceColor2Exp = new UExpressionDescriptor("color2", "clry", 0, 100, 0) {
-                options = new[] { "B" },
-            };
             track.RendererSettings.Renderer = new StubRenderer();
 
             var part = new UVoicePart { trackNo = 0, position = 0 };
@@ -79,26 +76,14 @@ namespace OpenUtau.Core {
             note1.duration = 480;
             note1.tone = 60;
             note1.lyric = "a";
-            note1.ExtendedDuration = 480;
             var note2 = UNote.Create();
             note2.position = 480;
             note2.duration = 480;
             note2.tone = 61;
             note2.lyric = "a";
-            note2.ExtendedDuration = 480;
-            note1.Next = note2;
-            note2.Prev = note1;
             part.notes.Add(note1);
             part.notes.Add(note2);
-            var phoneme1 = new UPhoneme { position = 0, phoneme = "A", Parent = note1 };
-            var phoneme2 = new UPhoneme { position = 480, phoneme = "A", Parent = note2 };
-            part.phonemes.AddRange(new[] { phoneme1, phoneme2 });
-            phoneme1.Validate(new ValidateOptions(), project, track, part, note1);
-            phoneme2.Validate(new ValidateOptions(), project, track, part, note2);
-            Assert.False(phoneme1.Error, phoneme1.ErrorException?.ToString());
-            Assert.False(phoneme2.Error);
-
-            return Assert.Single(RenderPhrase.FromPart(project, track, part));
+            return Assert.Single(TestPhrases.Build(project, track, part));
         }
 
         [Fact]

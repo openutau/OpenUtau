@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using OpenUtau.Core;
-using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Execution;
 using ReactiveUI;
 using ReactiveUI.Primitives;
 using ReactiveUI.SourceGenerators;
@@ -16,7 +16,7 @@ namespace OpenUtau.App.ViewModels {
         public ReactiveCommand<string, RxVoid> SelectCommand { get; }
 
         NotesViewModel notesViewModel { get; }
-        List<UNote> notes = new List<UNote>();
+        List<Guid> noteIds = new List<Guid>();
         int selection = -1;
         [Reactive] public partial string ResultCount { get; private set; } = "";
         bool CaseSensitive{ get; set; } = true;
@@ -62,56 +62,65 @@ namespace OpenUtau.App.ViewModels {
         }
 
         void Search() {
-            if (!string.IsNullOrEmpty(SearchWord) && notesViewModel.Part != null) {
+            noteIds.Clear();
+            if (!string.IsNullOrEmpty(SearchWord) &&
+                notesViewModel.PartId is Guid partId &&
+                DocManager.Inst.ProjectDoc.TryGetVoicePart(partId, out var partDoc)) {
                 if (NoteMode) {
-                    notes = notesViewModel.Part.notes.Where(n => IsMatch(n.lyric)).ToList();
-                } else {
-                    notes = notesViewModel.Part.phonemes.Where(p => IsMatch(p.phoneme)).Select(p => p.Parent).Distinct().ToList();
+                    foreach (var n in partDoc.Notes) {
+                        if (IsMatch(n.Lyric)) {
+                            noteIds.Add(n.Id);
+                        }
+                    }
+                } else if (AppSession.Current.WorkGraph.TryGetLivePhonemes(partId, out var live) && live != null) {
+                    var seen = new HashSet<Guid>();
+                    foreach (var p in live.Phonemes) {
+                        if (IsMatch(p.Phoneme) && seen.Add(p.NoteId)) {
+                            noteIds.Add(p.NoteId);
+                        }
+                    }
                 }
-                Count = notes.Count();
-            } else {
-                notes.Clear();
-                Count = 0;
             }
+            Count = noteIds.Count;
             selection = -1;
             UpdateResult();
         }
 
         public void Prev() {
-            if (notes.Count() == 0) {
+            if (noteIds.Count == 0) {
                 selection = -1;
-            } else if (notes.Count() == 1) {
+            } else if (noteIds.Count == 1) {
                 selection = 0;
-            } else if (selection <= 0 || selection > notes.Count()) {
-                selection = notes.Count() - 1;
+            } else if (selection <= 0 || selection > noteIds.Count) {
+                selection = noteIds.Count - 1;
             } else {
                 selection--;
             }
             if (selection >= 0) {
-                var note = notes[selection];
-                notesViewModel.SelectNote(note);
-                if (notesViewModel.Part != null) {
-                    DocManager.Inst.ExecuteCmd(new FocusNoteNotification(notesViewModel.Part, note));
+                var noteId = noteIds[selection];
+                notesViewModel.SelectNote(noteId);
+                if (notesViewModel.PartId is Guid partId) {
+                    DocManager.Inst.ExecuteCmd(new FocusNoteNotification(partId, noteId));
                 }
             }
             UpdateResult();
         }
 
         public void Next() {
-            if(notes.Count() == 0) {
+            if (noteIds.Count == 0) {
                 selection = -1;
-            } else if (notes.Count() == 1) {
+            } else if (noteIds.Count == 1) {
                 selection = 0;
-            } else if (selection + 1 >= notes.Count()) {
+            } else if (selection + 1 >= noteIds.Count) {
                 selection = 0;
             } else {
                 selection++;
             }
             if (selection >= 0) {
-                var note = notes[selection];
-                notesViewModel.SelectNote(note);
-                if (notesViewModel.Part != null) {
-                    DocManager.Inst.ExecuteCmd(new FocusNoteNotification(notesViewModel.Part, note));
+                var noteId = noteIds[selection];
+                notesViewModel.SelectNote(noteId);
+                if (notesViewModel.PartId is Guid partId) {
+                    DocManager.Inst.ExecuteCmd(new FocusNoteNotification(partId, noteId));
                 }
             }
             UpdateResult();
@@ -119,9 +128,7 @@ namespace OpenUtau.App.ViewModels {
 
         public void SelectAll() {
             notesViewModel.Selection.SelectNone();
-            foreach (var note in notes) {
-                notesViewModel.Selection.Add(note);
-            }
+            notesViewModel.Selection.AddIds(noteIds);
             MessageBus.Current.SendMessage(new NotesSelectionEvent(notesViewModel.Selection));
         }
 

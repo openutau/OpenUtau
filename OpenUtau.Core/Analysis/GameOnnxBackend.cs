@@ -14,13 +14,17 @@ namespace OpenUtau.Core.Analysis;
 /// <see cref="Game"/> implementation; ONNX is always available when the
 /// <c>game</c> dependency package with the <c>.onnx</c> files is installed.
 /// </summary>
+[OnnxWorkload(WorkloadId, "GAME")]
 public class GameOnnxBackend : IGameBackend {
+    public const string WorkloadId = "game";
     private const string PackageId = "game";
 
     InferenceSession? encoderSession;
     InferenceSession? segmenterSession;
     InferenceSession? estimatorSession;
     InferenceSession? bd2durSession;
+    /// <summary>DirectML if any of the models runs on it: each can fall back to CPU on its own.</summary>
+    string sessionRunner = Onnx.CpuRunner;
     RunOptions? runOptions;
     bool sessionsLoaded = false;
     bool disposed = false;
@@ -50,10 +54,10 @@ public class GameOnnxBackend : IGameBackend {
     public bool EnsureLoaded() {
         if (sessionsLoaded) return true;
         runOptions = new RunOptions();
-        encoderSession = CreateSession("encoder.onnx", OnnxRunnerChoice.Default);
-        segmenterSession = CreateSession("segmenter.onnx", OnnxRunnerChoice.Default);
-        estimatorSession = CreateSession("estimator.onnx", OnnxRunnerChoice.Default);
-        bd2durSession = CreateSession("bd2dur.onnx", OnnxRunnerChoice.Default);
+        encoderSession = CreateSession("encoder.onnx");
+        segmenterSession = CreateSession("segmenter.onnx");
+        estimatorSession = CreateSession("estimator.onnx");
+        bd2durSession = CreateSession("bd2dur.onnx");
         sessionsLoaded = true;
         if (stopping) {
             runOptions.Terminate = true;
@@ -157,7 +161,7 @@ public class GameOnnxBackend : IGameBackend {
         if (disposed) return;
         disposed = true;
         runOptions?.Dispose();
-        using var dmlScope = Onnx.EnterDmlScope();
+        using var dmlScope = Onnx.EnterSessionScope(sessionRunner);
         encoderSession?.Dispose();
         segmenterSession?.Dispose();
         estimatorSession?.Dispose();
@@ -169,11 +173,15 @@ public class GameOnnxBackend : IGameBackend {
     // Implementation details: session creation and low-level ONNX runners
     // -------------------------------------------------------------------------
 
-    private InferenceSession CreateSession(string modelFile, OnnxRunnerChoice runnerChoice) {
+    private InferenceSession CreateSession(string modelFile) {
         string modelPath = System.IO.Path.Combine(Location, modelFile);
         Log.Information("GAME(ONNX): Loading model {ModelPath} (exists={Exists})",
             modelPath, System.IO.File.Exists(modelPath));
-        return Onnx.getInferenceSession(modelPath, runnerChoice);
+        var session = Onnx.getInferenceSession(modelPath, WorkloadId, out string actualRunner);
+        if (sessionRunner != Onnx.DirectMlRunner) {
+            sessionRunner = actualRunner;
+        }
+        return session;
     }
 
     private int ResolveLanguageId(string? languageCode) {
@@ -192,7 +200,7 @@ public class GameOnnxBackend : IGameBackend {
             NamedOnnxValue.CreateFromTensor("duration", duration),
         };
 
-        using var dmlScope = Onnx.EnterDmlScope();
+        using var dmlScope = Onnx.EnterSessionScope(sessionRunner);
         using var outputs = encoderSession!.Run(inputs, encoderSession.OutputNames, runOptions);
 
         var xSeg = outputs.First(o => o.Name == "x_seg").AsTensor<float>().ToDenseTensor();
@@ -229,7 +237,7 @@ public class GameOnnxBackend : IGameBackend {
         inputs.Add(NamedOnnxValue.CreateFromTensor("threshold", threshold));
         inputs.Add(NamedOnnxValue.CreateFromTensor("radius", radius));
 
-        using var dmlScope = Onnx.EnterDmlScope();
+        using var dmlScope = Onnx.EnterSessionScope(sessionRunner);
         using var outputs = segmenterSession!.Run(inputs, segmenterSession.OutputNames, runOptions);
         var boundaries = outputs.First(o => o.Name == "boundaries").AsTensor<bool>().ToDenseTensor();
         return boundaries;
@@ -242,7 +250,7 @@ public class GameOnnxBackend : IGameBackend {
             NamedOnnxValue.CreateFromTensor("maskT", maskT),
         };
 
-        using var dmlScope = Onnx.EnterDmlScope();
+        using var dmlScope = Onnx.EnterSessionScope(sessionRunner);
         using var outputs = bd2durSession!.Run(inputs, bd2durSession.OutputNames, runOptions);
         var durations = outputs.First(o => o.Name == "durations").AsTensor<float>().ToDenseTensor();
         var maskN = outputs.First(o => o.Name == "maskN").AsTensor<bool>().ToDenseTensor();
@@ -261,7 +269,7 @@ public class GameOnnxBackend : IGameBackend {
             NamedOnnxValue.CreateFromTensor("threshold", threshold),
         };
 
-        using var dmlScope = Onnx.EnterDmlScope();
+        using var dmlScope = Onnx.EnterSessionScope(sessionRunner);
         using var outputs = estimatorSession!.Run(inputs, estimatorSession.OutputNames, runOptions);
         var presence = outputs.First(o => o.Name == "presence").AsTensor<bool>().ToDenseTensor();
         var scores = outputs.First(o => o.Name == "scores").AsTensor<float>().ToDenseTensor();

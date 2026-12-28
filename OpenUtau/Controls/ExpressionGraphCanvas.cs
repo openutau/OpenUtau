@@ -53,15 +53,15 @@ namespace OpenUtau.App.Controls {
         double zoom = 1;
         Vector offset;
 
-        UProject? project;
-        UExpressionGraph? graph;
+        Core.Doc.ProjectDoc? projectDoc;
+        Core.Doc.ExpressionGraphDoc? graph;
         readonly Dictionary<(int node, string port), Ellipse> inputDots = new Dictionary<(int, string), Ellipse>();
         readonly Dictionary<(int node, int output), Ellipse> outputDots = new Dictionary<(int, int), Ellipse>();
         readonly Dictionary<int, Border> nodeViews = new Dictionary<int, Border>();
         readonly HashSet<int> selection = new HashSet<int>();
 
         // Copied nodes, shared by every graph editor in this session.
-        static UExpressionGraph? clipboard;
+        static Core.Doc.ExpressionGraphDoc? clipboard;
 
         /// <summary>A message about the last edit that couldn't be made, e.g. a link closing a cycle.</summary>
         public event Action<string>? Refused;
@@ -89,10 +89,10 @@ namespace OpenUtau.App.Controls {
         }
 
         /// <summary>Shows a graph of the project, or nothing. Keeps the view's panning and zoom.</summary>
-        public void Show(UProject? project, UExpressionGraph? graph) {
-            this.project = project;
-            this.graph = graph?.Clone();
-            selection.RemoveWhere(id => this.graph?.nodes.Any(n => n.id == id) != true);
+        public void Show(Core.Doc.ProjectDoc? doc, Core.Doc.ExpressionGraphDoc? graphDoc) {
+            this.projectDoc = doc;
+            this.graph = graphDoc;
+            selection.RemoveWhere(id => this.graph?.Nodes.Any(n => n.Id == id) != true);
             Rebuild();
         }
 
@@ -133,13 +133,13 @@ namespace OpenUtau.App.Controls {
             inputDots.Clear();
             outputDots.Clear();
             nodeViews.Clear();
-            if (graph != null && project != null) {
-                foreach (var node in graph.nodes) {
+            if (graph != null && projectDoc != null) {
+                foreach (var node in graph.Nodes) {
                     var view = BuildNode(node);
-                    Canvas.SetLeft(view, node.x);
-                    Canvas.SetTop(view, node.y);
+                    Canvas.SetLeft(view, node.X);
+                    Canvas.SetTop(view, node.Y);
                     nodeLayer.Children.Add(view);
-                    nodeViews[node.id] = view;
+                    nodeViews[node.Id] = view;
                 }
             }
             linkLayer.InvalidateVisual();
@@ -152,17 +152,12 @@ namespace OpenUtau.App.Controls {
             linkLayer.InvalidateVisual();
         }
 
-        void Edit(Action<UExpressionGraph> change) {
-            if (project == null || graph == null) {
+        void Edit(Func<Core.Doc.ExpressionGraphDoc, Core.Doc.ExpressionGraphDoc> change) {
+            if (projectDoc == null || graph == null) {
                 return;
             }
-            string id = graph.id;
-            ExpressionGraphEdits.Apply(project, draft => {
-                var target = draft.Find(id);
-                if (target != null) {
-                    change(target);
-                }
-            });
+            string id = graph.Id;
+            ExpressionGraphEdits.Apply(projectDoc, draft => draft.Update(id, change));
         }
 
         public void DeleteSelected() {
@@ -171,7 +166,12 @@ namespace OpenUtau.App.Controls {
             }
             var ids = selection.ToList();
             selection.Clear();
-            Edit(g => ids.ForEach(id => ExpressionGraphEdits.RemoveNode(g, id)));
+            Edit(g => {
+                foreach (var id in ids) {
+                    g = ExpressionGraphEdits.RemoveNode(g, id);
+                }
+                return g;
+            });
         }
 
         public void CopySelected() {
@@ -189,17 +189,17 @@ namespace OpenUtau.App.Controls {
         public void Paste() => Paste(pointer);
 
         void Paste(Point? at) {
-            if (clipboard == null || clipboard.nodes.Count == 0) {
+            if (clipboard == null || clipboard.Nodes.Length == 0) {
                 return;
             }
             var copied = clipboard;
             float dx = PasteOffset, dy = PasteOffset;
             if (at is Point point) {
-                dx = (float)Math.Round(point.X - copied.nodes.Min(n => n.x));
-                dy = (float)Math.Round(point.Y - copied.nodes.Min(n => n.y));
+                dx = (float)Math.Round(point.X - copied.Nodes.Min(n => n.X));
+                dy = (float)Math.Round(point.Y - copied.Nodes.Min(n => n.Y));
             }
             List<int>? pasted = null;
-            Edit(g => pasted = ExpressionGraphEdits.PasteNodes(g, copied, dx, dy));
+            Edit(g => ExpressionGraphEdits.PasteNodes(g, copied, dx, dy, out pasted));
             if (pasted != null) {
                 selection.Clear();
                 selection.UnionWith(pasted);
@@ -213,7 +213,7 @@ namespace OpenUtau.App.Controls {
             }
             var copied = ExpressionGraphEdits.CopyNodes(graph, selection);
             List<int>? pasted = null;
-            Edit(g => pasted = ExpressionGraphEdits.PasteNodes(g, copied, PasteOffset, PasteOffset));
+            Edit(g => ExpressionGraphEdits.PasteNodes(g, copied, PasteOffset, PasteOffset, out pasted));
             if (pasted != null) {
                 selection.Clear();
                 selection.UnionWith(pasted);
@@ -255,11 +255,11 @@ namespace OpenUtau.App.Controls {
 
         #region Nodes
 
-        Border BuildNode(UGraphNode node) {
-            GraphNodeTypes.TryGet(node.type, out var type);
+        Border BuildNode(Core.Doc.GraphNodeDoc node) {
+            GraphNodeTypes.TryGet(node.Type, out var type);
             var body = new StackPanel { Spacing = 2, Margin = new Thickness(0, 0, 0, 4) };
             var title = new TextBlock {
-                Text = NodeTitle(node.type),
+                Text = NodeTitle(node.Type),
                 FontWeight = FontWeight.SemiBold,
                 Margin = new Thickness(6, 3),
             };
@@ -324,7 +324,7 @@ namespace OpenUtau.App.Controls {
                         AddRow(null, null, null, output);
                     }
                 }
-                foreach (var parameter in GraphNodeTypes.ParametersOf(node.type)) {
+                foreach (var parameter in GraphNodeTypes.ParametersOf(node.Type)) {
                     if (type.Ports.Contains(parameter.Name)) continue;
                     var (label, field) = BuildParameter(node, parameter);
                     AddRow(null, label, field, null);
@@ -337,7 +337,7 @@ namespace OpenUtau.App.Controls {
                 CornerRadius = new CornerRadius(4),
                 // Selection changes the colour only, so the node doesn't shift.
                 BorderThickness = new Thickness(1),
-                BorderBrush = NodeBorder(node.id),
+                BorderBrush = NodeBorder(node.Id),
                 Background = (IBrush?)FindBrush("SystemControlBackgroundAltHighBrush"),
                 Child = body,
             };
@@ -349,15 +349,15 @@ namespace OpenUtau.App.Controls {
         }
 
         /// <summary>Why a node won't do anything, if it won't.</summary>
-        string? Problem(UGraphNode node, GraphNodeType? type) {
-            if (type == null || project == null || graph == null || !type.NeedsAbbr) {
+        string? Problem(Core.Doc.GraphNodeDoc node, GraphNodeType? type) {
+            if (type == null || projectDoc == null || graph == null || !type.NeedsAbbr) {
                 return null;
             }
             var abbr = node.GetString("abbr");
             if (string.IsNullOrEmpty(abbr)) {
                 return Text("expressiongraph.noexpression", "Choose an expression.");
             }
-            if (!GraphNodeTypes.ExpressionChoices(project, node.type, graph.renderer).Any(d => d.abbr == abbr)) {
+            if (!GraphNodeTypes.ExpressionChoices(projectDoc, node.Type, graph.Renderer).Any(d => d.Abbr == abbr)) {
                 return Text("expressiongraph.unavailable", "Not available for this graph's renderer.");
             }
             return null;
@@ -374,16 +374,16 @@ namespace OpenUtau.App.Controls {
         };
 
         /// <summary>An input port's dot, label and, while nothing is linked to it, its fallback value.</summary>
-        (Control dot, Control label, Control? field) BuildPort(UGraphNode node, string port, float fallback) {
+        (Control dot, Control label, Control? field) BuildPort(Core.Doc.GraphNodeDoc node, string port, float fallback) {
             var dot = Dot();
             dot.Margin = new Thickness(-DotSize / 2, 0, 4, 0);
-            dot.PointerPressed += (s, e) => BeginRelink(node.id, port, e);
-            inputDots[(node.id, port)] = dot;
-            bool linked = graph!.links.Any(l => l.to == node.id && l.toPort == port);
+            dot.PointerPressed += (s, e) => BeginRelink(node.Id, port, e);
+            inputDots[(node.Id, port)] = dot;
+            bool linked = graph!.Links.Any(l => l.To == node.Id && l.ToPort == port);
             // Output nodes' only port is what they output.
-            GraphNodeTypes.TryGet(node.type, out var type);
+            GraphNodeTypes.TryGet(node.Type, out var type);
             var label = Label(type?.IsOutput == true ? Text("expressiongraph.input", "In") : Humanize(port));
-            var parameter = GraphNodeTypes.ParametersOf(node.type).FirstOrDefault(p => p.Name == port);
+            var parameter = GraphNodeTypes.ParametersOf(node.Type).FirstOrDefault(p => p.Name == port);
             if (parameter != null) {
                 label = Label(Text($"expressiongraph.param.{parameter.Name}", Humanize(parameter.Name)));
             }
@@ -398,11 +398,11 @@ namespace OpenUtau.App.Controls {
             Margin = new Thickness(0, 0, 6, 0),
         };
 
-        Control BuildOutput(UGraphNode node, int output, string label) {
+        Control BuildOutput(Core.Doc.GraphNodeDoc node, int output, string label) {
             var dot = Dot();
             dot.Margin = new Thickness(4, 0, -DotSize / 2, 0);
-            dot.PointerPressed += (s, e) => BeginLink(node.id, output, e);
-            outputDots[(node.id, output)] = dot;
+            dot.PointerPressed += (s, e) => BeginLink(node.Id, output, e);
+            outputDots[(node.Id, output)] = dot;
             return new StackPanel {
                 Orientation = Orientation.Horizontal,
                 HorizontalAlignment = HorizontalAlignment.Right,
@@ -414,7 +414,7 @@ namespace OpenUtau.App.Controls {
         }
 
         /// <summary>A parameter's label and field. The expression picker has no label: the node's title says what it is.</summary>
-        (Control? label, Control field) BuildParameter(UGraphNode node, GraphNodeParameter parameter) {
+        (Control? label, Control field) BuildParameter(Core.Doc.GraphNodeDoc node, GraphNodeParameter parameter) {
             Control editor;
             string? value = node.GetString(parameter.Name);
             switch (parameter.Kind) {
@@ -438,7 +438,7 @@ namespace OpenUtau.App.Controls {
                         void Commit() {
                             if (slider.Value == committed) return;
                             committed = slider.Value;
-                            Edit(g => Find(g, node.id)?.Set(parameter.Name, committed.ToString(CultureInfo.InvariantCulture)));
+                            Edit(g => ExpressionGraphEdits.SetNodeParam(g, node.Id, parameter.Name, committed.ToString(CultureInfo.InvariantCulture)));
                         }
                         // Commit after the gesture, not on each drag tick: edits rebuild the node view.
                         slider.AddHandler(PointerReleasedEvent, (s, e) => Commit(), RoutingStrategies.Bubble, true);
@@ -450,7 +450,7 @@ namespace OpenUtau.App.Controls {
                 case GraphParameterKind.Bool: {
                         var box = new CheckBox { IsChecked = value is "true" or "True" or "1" };
                         box.IsCheckedChanged += (s, e) =>
-                            Edit(g => Find(g, node.id)?.Set(parameter.Name, box.IsChecked == true ? "true" : "false"));
+                            Edit(g => ExpressionGraphEdits.SetNodeParam(g, node.Id, parameter.Name, box.IsChecked == true ? "true" : "false"));
                         editor = box;
                         break;
                     }
@@ -463,15 +463,15 @@ namespace OpenUtau.App.Controls {
                         };
                         box.SelectionChanged += (s, e) => {
                             if (box.SelectedItem is string selected && selected != (value ?? parameter.Default)) {
-                                Edit(g => Find(g, node.id)?.Set(parameter.Name, selected));
+                                Edit(g => ExpressionGraphEdits.SetNodeParam(g, node.Id, parameter.Name, selected));
                             }
                         };
                         editor = box;
                         break;
                     }
                 case GraphParameterKind.Expression: {
-                        var choices = GraphNodeTypes.ExpressionChoices(project!, node.type, graph!.renderer)
-                            .Select(d => new ExpressionChoice(d.abbr, $"{d.abbr.ToUpperInvariant()}  {d.name}"))
+                        var choices = GraphNodeTypes.ExpressionChoices(projectDoc!, node.Type, graph!.Renderer)
+                            .Select(d => new ExpressionChoice(d.Abbr, $"{d.Abbr.ToUpperInvariant()}  {d.Name}"))
                             .ToList();
                         if (!string.IsNullOrEmpty(value) && choices.All(c => c.Abbr != value)) {
                             choices.Insert(0, new ExpressionChoice(value, $"{value.ToUpperInvariant()}  ({Text("expressiongraph.missing", "unavailable")})"));
@@ -484,7 +484,7 @@ namespace OpenUtau.App.Controls {
                         };
                         box.SelectionChanged += (s, e) => {
                             if (box.SelectedItem is ExpressionChoice selected && selected.Abbr != value) {
-                                Edit(g => Find(g, node.id)?.Set(parameter.Name, selected.Abbr));
+                                Edit(g => ExpressionGraphEdits.SetNodeParam(g, node.Id, parameter.Name, selected.Abbr));
                             }
                         };
                         editor = box;
@@ -497,7 +497,7 @@ namespace OpenUtau.App.Controls {
                         var box = new TextBox { Text = value ?? string.Empty, MinWidth = 0 };
                         void Commit() {
                             if (box.Text != (value ?? string.Empty)) {
-                                Edit(g => Find(g, node.id)?.Set(parameter.Name, box.Text ?? string.Empty));
+                                Edit(g => ExpressionGraphEdits.SetNodeParam(g, node.Id, parameter.Name, box.Text ?? string.Empty));
                             }
                         }
                         box.LostFocus += (s, e) => Commit();
@@ -515,7 +515,7 @@ namespace OpenUtau.App.Controls {
         }
 
         /// <summary>A number field; an empty one removes the parameter when that's allowed (e.g. an open clamp bound).</summary>
-        TextBox NumberBox(UGraphNode node, string name, string text, bool allowEmpty) {
+        TextBox NumberBox(Core.Doc.GraphNodeDoc node, string name, string text, bool allowEmpty) {
             var box = new TextBox {
                 Text = text,
                 MinWidth = NumberWidth,
@@ -529,9 +529,9 @@ namespace OpenUtau.App.Controls {
                     return;
                 }
                 if (input.Length == 0 && allowEmpty) {
-                    Edit(g => Find(g, node.id)?.parameters.Remove(name));
+                    Edit(g => ExpressionGraphEdits.SetNodeParam(g, node.Id, name, (string?)null));
                 } else if (float.TryParse(input, NumberStyles.Float, CultureInfo.InvariantCulture, out float number)) {
-                    Edit(g => Find(g, node.id)?.Set(name, number));
+                    Edit(g => ExpressionGraphEdits.SetNodeParam(g, node.Id, name, number));
                 } else {
                     box.Text = text;
                 }
@@ -540,8 +540,6 @@ namespace OpenUtau.App.Controls {
             box.KeyDown += (s, e) => { if (e.Key == Key.Enter) { Commit(); e.Handled = true; } };
             return box;
         }
-
-        static UGraphNode? Find(UExpressionGraph g, int id) => g.nodes.FirstOrDefault(n => n.id == id);
 
         sealed class ExpressionChoice {
             public readonly string Abbr;
@@ -565,21 +563,33 @@ namespace OpenUtau.App.Controls {
         Vector panStart;
         // A left click on the background, unlike a middle one, clears the selection.
         bool panClears;
+        sealed class DragNode {
+            public readonly int Id;
+            public readonly Point Start;
+            public float X;
+            public float Y;
+            public DragNode(int id, float x, float y) {
+                Id = id;
+                Start = new Point(x, y);
+                X = x;
+                Y = y;
+            }
+        }
         // The dragged nodes and where each started; pressedNode is the one under the pointer.
-        readonly List<(UGraphNode node, Point start)> dragNodes = new List<(UGraphNode, Point)>();
+        readonly List<DragNode> dragNodes = new List<DragNode>();
         int pressedNode;
         // The pointer on the node layer while it's over the canvas: where pastes land.
         Point? pointer;
         int linkFrom;
         int linkFromOutput;
-        UGraphLink? detached;
+        Core.Doc.GraphLinkDoc? detached;
         internal Point? PendingLinkEnd { get; private set; }
         internal (int node, int output) PendingLinkFrom => (linkFrom, linkFromOutput);
 
         /// <summary>The output a link leaves, by index.</summary>
-        int OutputIndexOf(UGraphLink link) {
-            var node = graph?.nodes.FirstOrDefault(n => n.id == link.from);
-            return node != null && GraphNodeTypes.TryGet(node.type, out var type) ? Math.Max(0, type.OutputIndex(link.fromPort)) : 0;
+        int OutputIndexOf(Core.Doc.GraphLinkDoc link) {
+            var node = graph?.Nodes.FirstOrDefault(n => n.Id == link.From);
+            return node != null && GraphNodeTypes.TryGet(node.Type, out var type) ? Math.Max(0, type.OutputIndex(link.FromPort)) : 0;
         }
 
         Point CanvasPoint(PointerEventArgs e) => e.GetPosition(nodeLayer);
@@ -640,12 +650,12 @@ namespace OpenUtau.App.Controls {
             marquee.Height = rect.Height;
         }
 
-        void BeginNodeDrag(UGraphNode node, PointerPressedEventArgs e) {
+        void BeginNodeDrag(Core.Doc.GraphNodeDoc node, PointerPressedEventArgs e) {
             var properties = e.GetCurrentPoint(this).Properties;
-            if (properties.IsRightButtonPressed && !selection.Contains(node.id)) {
+            if (properties.IsRightButtonPressed && !selection.Contains(node.Id)) {
                 // The context menu that opens acts on this node.
                 selection.Clear();
-                selection.Add(node.id);
+                selection.Add(node.Id);
                 UpdateSelection();
                 return;
             }
@@ -654,24 +664,24 @@ namespace OpenUtau.App.Controls {
             }
             Focus();
             if (Adds(e.KeyModifiers)) {
-                if (!selection.Remove(node.id)) {
-                    selection.Add(node.id);
+                if (!selection.Remove(node.Id)) {
+                    selection.Add(node.Id);
                 }
                 UpdateSelection();
                 e.Handled = true;
                 return;
             }
-            if (!selection.Contains(node.id)) {
+            if (!selection.Contains(node.Id)) {
                 selection.Clear();
-                selection.Add(node.id);
+                selection.Add(node.Id);
                 UpdateSelection();
             }
             // Dragging a selected node moves the whole selection.
             drag = DragKind.Node;
             dragMoved = false;
-            pressedNode = node.id;
+            pressedNode = node.Id;
             dragNodes.Clear();
-            dragNodes.AddRange(graph!.nodes.Where(n => selection.Contains(n.id)).Select(n => (n, new Point(n.x, n.y))));
+            dragNodes.AddRange(graph!.Nodes.Where(n => selection.Contains(n.Id)).Select(n => new DragNode(n.Id, n.X, n.Y)));
             dragStart = e.GetPosition(host);
             e.Pointer.Capture(host);
             e.Handled = true;
@@ -693,14 +703,20 @@ namespace OpenUtau.App.Controls {
 
         /// <summary>Pressing a linked input picks its link up; dropping it elsewhere removes it.</summary>
         void BeginRelink(int to, string port, PointerPressedEventArgs e) {
-            var link = graph!.links.FirstOrDefault(l => l.to == to && l.toPort == port);
-            if (link == null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) {
+            int idx = -1;
+            for (int i = 0; i < graph!.Links.Length; i++) {
+                if (graph.Links[i].To == to && graph.Links[i].ToPort == port) {
+                    idx = i;
+                    break;
+                }
+            }
+            if (idx < 0 || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) {
                 return;
             }
-            graph.links.Remove(link);
+            var link = graph.Links[idx];
             detached = link;
             drag = DragKind.Link;
-            linkFrom = link.from;
+            linkFrom = link.From;
             linkFromOutput = OutputIndexOf(link);
             PendingLinkEnd = CanvasPoint(e);
             e.Pointer.Capture(host);
@@ -721,12 +737,12 @@ namespace OpenUtau.App.Controls {
                 case DragKind.Node: {
                         // The pointer moves on the host; nodes move on the zoomed layer.
                         var moved = delta / zoom;
-                        foreach (var (node, start) in dragNodes) {
-                            node.x = (float)Math.Round(start.X + moved.X);
-                            node.y = (float)Math.Round(start.Y + moved.Y);
-                            if (nodeViews.TryGetValue(node.id, out var view)) {
-                                Canvas.SetLeft(view, node.x);
-                                Canvas.SetTop(view, node.y);
+                        foreach (var dragNode in dragNodes) {
+                            dragNode.X = (float)Math.Round(dragNode.Start.X + moved.X);
+                            dragNode.Y = (float)Math.Round(dragNode.Start.Y + moved.Y);
+                            if (nodeViews.TryGetValue(dragNode.Id, out var view)) {
+                                Canvas.SetLeft(view, dragNode.X);
+                                Canvas.SetTop(view, dragNode.Y);
                             }
                         }
                         linkLayer.InvalidateVisual();
@@ -761,19 +777,11 @@ namespace OpenUtau.App.Controls {
                         break;
                     }
                 case DragKind.Node: {
-                        var moved = dragNodes.Where(d => d.node.x != d.start.X || d.node.y != d.start.Y)
-                            .Select(d => (d.node.id, d.node.x, d.node.y)).ToList();
+                        var moved = dragNodes.Where(d => d.X != d.Start.X || d.Y != d.Start.Y)
+                            .Select(d => (d.Id, d.X, d.Y)).ToList();
                         dragNodes.Clear();
                         if (moved.Count > 0) {
-                            Edit(g => {
-                                foreach (var (id, x, y) in moved) {
-                                    var target = Find(g, id);
-                                    if (target != null) {
-                                        target.x = x;
-                                        target.y = y;
-                                    }
-                                }
-                            });
+                            Edit(g => ExpressionGraphEdits.MoveNodes(g, moved));
                         } else if (!dragMoved) {
                             // Clicking one of several selected nodes selects just it.
                             selection.Clear();
@@ -789,32 +797,28 @@ namespace OpenUtau.App.Controls {
                         var removed = detached;
                         detached = null;
                         int from = linkFrom;
-                        var fromNode = graph!.nodes.FirstOrDefault(n => n.id == from);
-                        string? fromPort = fromNode != null && GraphNodeTypes.TryGet(fromNode.type, out var fromType)
+                        var fromNode = graph!.Nodes.FirstOrDefault(n => n.Id == from);
+                        string? fromPort = fromNode != null && GraphNodeTypes.TryGet(fromNode.Type, out var fromType)
                             && linkFromOutput < fromType.Outputs.Length ? fromType.Outputs[linkFromOutput] : null;
                         if (target.Value != null) {
                             var (to, port) = target.Key;
-                            if (removed != null && removed.to == to && removed.toPort == port) {
-                                graph!.links.Add(removed);
+                            if (removed is Core.Doc.GraphLinkDoc r && r.To == to && r.ToPort == port) {
                                 linkLayer.InvalidateVisual();
                                 break;
                             }
-                            if (ExpressionGraphProgram.WouldCreateCycle(graph!, from, to)) {
+                            if (ExpressionGraphProgram.WouldCreateCycle(graph!, from, to, ignoring: removed)) {
                                 Refused?.Invoke(Text("expressiongraph.cycle", "That link would make a loop."));
-                                if (removed != null) {
-                                    graph!.links.Add(removed);
-                                }
                                 linkLayer.InvalidateVisual();
                                 break;
                             }
                             Edit(g => {
-                                if (removed != null) {
-                                    g.links.RemoveAll(l => l.to == removed.to && l.toPort == removed.toPort);
+                                if (removed is Core.Doc.GraphLinkDoc rem) {
+                                    g = ExpressionGraphEdits.RemoveLinksTo(g, rem.To, rem.ToPort);
                                 }
-                                ExpressionGraphEdits.TryLink(g, from, to, port, fromPort);
+                                return ExpressionGraphEdits.TryLink(g, from, to, port, fromPort);
                             });
-                        } else if (removed != null) {
-                            Edit(g => g.links.RemoveAll(l => l.to == removed.to && l.toPort == removed.toPort));
+                        } else if (removed is Core.Doc.GraphLinkDoc rem) {
+                            Edit(g => ExpressionGraphEdits.RemoveLinksTo(g, rem.To, rem.ToPort));
                         } else {
                             linkLayer.InvalidateVisual();
                         }
@@ -876,9 +880,12 @@ namespace OpenUtau.App.Controls {
                 }
                 var brush = (IBrush?)owner.FindBrush("ForegroundBrushSecondary") ?? Brushes.Gray;
                 var pen = new Pen(brush, 2);
-                foreach (var link in graph.links) {
-                    if (owner.outputDots.TryGetValue((link.from, owner.OutputIndexOf(link)), out var fromDot)
-                            && link.toPort != null && owner.inputDots.TryGetValue((link.to, link.toPort), out var toDot)
+                foreach (var link in graph.Links) {
+                    if (owner.detached is Core.Doc.GraphLinkDoc det && link.Equals(det)) {
+                        continue;
+                    }
+                    if (owner.outputDots.TryGetValue((link.From, owner.OutputIndexOf(link)), out var fromDot)
+                            && link.ToPort != null && owner.inputDots.TryGetValue((link.To, link.ToPort), out var toDot)
                             && owner.DotCenter(fromDot) is Point a && owner.DotCenter(toDot) is Point b) {
                         DrawLink(context, pen, a, b);
                     }

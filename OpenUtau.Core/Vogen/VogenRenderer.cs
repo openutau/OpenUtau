@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using NAudio.Wave;
@@ -16,13 +15,17 @@ using Serilog;
 using VocalShaper;
 
 namespace OpenUtau.Core.Vogen {
+    [OnnxWorkload(WorkloadId, "Vogen", DefaultToCpu = true)]
     public class VogenRenderer : IRenderer {
+        public const string WorkloadId = "vogen";
         const int fs = 44100;
         const int fftSize = 2048;
         const float headMs = 500;
         const float tailMs = 500;
         const float frameMs = 10;
 
+        // Serializes Render against other callers (e.g. LoadRenderedPitch) and guards shared vocoder state
+        // even if InferenceConcurrency is raised above 1.
         static readonly object lockObj = new object();
 
         static readonly HashSet<string> supportedExp = new HashSet<string>(){
@@ -41,8 +44,8 @@ namespace OpenUtau.Core.Vogen {
 
         public bool SupportsRenderPitch => true;
 
-        public bool SupportsExpression(UExpressionDescriptor descriptor) {
-            return supportedExp.Contains(descriptor.abbr);
+        public bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor) {
+            return supportedExp.Contains(descriptor.Abbr);
         }
 
         public RenderResult Layout(RenderPhrase phrase) {
@@ -53,38 +56,35 @@ namespace OpenUtau.Core.Vogen {
             };
         }
 
-        public Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender = false, RenderPhraseEvents? renderEvents = null) {
-            var task = Task.Run(() => {
-                lock (lockObj) {
-                    if (cancellation.IsCancellationRequested) {
-                        return new RenderResult();
-                    }
-                    var result = Layout(phrase);
-                    var wavPath = Path.Join(PathManager.Inst.CachePath, $"vog-{phrase.hash:x16}.wav");
-                    phrase.AddCacheFile(wavPath);
-                    string progressInfo = $"Track {trackNo + 1}: {this} \"{string.Join(" ", phrase.phones.Select(p => p.phoneme))}\"";
-                    progress.Complete(0, progressInfo);
-                    if (File.Exists(wavPath)) {
-                        try {
-                            using (var waveStream = Wave.OpenFile(wavPath)) {
-                                result.samples = Wave.GetSamples(waveStream.ToSampleProvider().ToMono(1, 0));
-                            }
-                        } catch (Exception e) {
-                            Log.Error(e, "Failed to render.");
-                        }
-                    }
-                    if (result.samples == null) {
-                        result.samples = InvokeVogen(phrase);
-                        Wave.WriteMono16Wav(wavPath, result.samples);
-                    }
-                    if (result.samples != null) {
-                        Renderers.ApplyDynamics(phrase, result);
-                    }
-                    progress.Complete(phrase.phones.Length, progressInfo);
-                    return result;
+        public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender = false, RenderPhraseEvents? renderEvents = null) {
+            lock (lockObj) {
+                if (cancellation.IsCancellationRequested) {
+                    return new RenderResult();
                 }
-            });
-            return task;
+                var result = Layout(phrase);
+                var wavPath = Path.Join(PathManager.Inst.CachePath, $"vog-{phrase.hash:x16}.wav");
+                phrase.AddCacheFile(wavPath);
+                string progressInfo = $"Track {trackNo + 1}: {this} \"{string.Join(" ", phrase.phones.Select(p => p.phoneme))}\"";
+                progress.Complete(0, progressInfo);
+                if (File.Exists(wavPath)) {
+                    try {
+                        using (var waveStream = Wave.OpenFile(wavPath)) {
+                            result.samples = Wave.GetSamples(waveStream.ToSampleProvider().ToMono(1, 0));
+                        }
+                    } catch (Exception e) {
+                        Log.Error(e, "Failed to render.");
+                    }
+                }
+                if (result.samples == null) {
+                    result.samples = InvokeVogen(phrase);
+                    Wave.WriteMono16Wav(wavPath, result.samples);
+                }
+                if (result.samples != null) {
+                    Renderers.ApplyDynamics(phrase, result);
+                }
+                progress.Complete(phrase.phones.Length, progressInfo);
+                return result;
+            }
         }
 
         float[] InvokeVogen(RenderPhrase phrase) {
@@ -143,19 +143,16 @@ namespace OpenUtau.Core.Vogen {
                 new DenseTensor<string>(phonemes.ToArray(), new int[] { phonemes.Count })));
             inputs.Add(NamedOnnxValue.CreateFromTensor("phDurs",
                 new DenseTensor<long>(phDurs.ToArray(), new int[] { phonemes.Count })));
-            using (var session = Onnx.getInferenceSession(Data.VogenRes.f0_man, OnnxRunnerChoice.CPU)) {
-                using var outputs = session.Run(inputs);
-                var f0Out = outputs.First().AsTensor<float>();
-                var f0Path = Path.Join(PathManager.Inst.CachePath, $"vog-{phrase.hash:x16}-f0.npy");
-                var f0Array = new float[f0.Length];
-                for (int i = 0; i < f0.Length; ++i) {
-                    f0Array[i] = f0Out[i];
-                    if (f0Out[i] < float.Epsilon) {
-                        f0[i] = 0;
-                    }
+            float[] f0Out = RunModel(Data.VogenRes.f0_man, inputs)[0];
+            var f0Path = Path.Join(PathManager.Inst.CachePath, $"vog-{phrase.hash:x16}-f0.npy");
+            var f0Array = new float[f0.Length];
+            for (int i = 0; i < f0.Length; ++i) {
+                f0Array[i] = f0Out[i];
+                if (f0Out[i] < float.Epsilon) {
+                    f0[i] = 0;
                 }
-                np.Save(f0Array, f0Path);
             }
+            np.Save(f0Array, f0Path);
             inputs.Clear();
             inputs.Add(NamedOnnxValue.CreateFromTensor("phs",
                 new DenseTensor<string>(phonemes.ToArray(), new int[] { 1, phonemes.Count })));
@@ -165,15 +162,11 @@ namespace OpenUtau.Core.Vogen {
                 new DenseTensor<float>(f0Shifted, new int[] { 1, f0.Length })));
             inputs.Add(NamedOnnxValue.CreateFromTensor("breAmp",
                 new DenseTensor<float>(breAmp, new int[] { 1, f0.Length })));
-            double[,] sp;
-            double[,] ap;
-            using (var session = Onnx.getInferenceSession(singer.model, OnnxRunnerChoice.CPU)) {
-                using var outputs = session.Run(inputs);
-                var mgc = outputs.First().AsTensor<float>().Select(f => (double)f).ToArray();
-                var bap = outputs.Last().AsTensor<float>().Select(f => (double)f).ToArray();
-                sp = Worldline.DecodeMgc(f0.Length, mgc, fftSize, fs);
-                ap = Worldline.DecodeBap(f0.Length, bap, fftSize, fs);
-            }
+            var outputs = RunModel(singer.model, inputs);
+            double[] mgc = outputs[0].Select(f => (double)f).ToArray();
+            double[] bap = outputs[^1].Select(f => (double)f).ToArray();
+            double[,] sp = Worldline.DecodeMgc(f0.Length, mgc, fftSize, fs);
+            double[,] ap = Worldline.DecodeBap(f0.Length, bap, fftSize, fs);
             var gender = SampleCurve(phrase, phrase.gender, 0.5, totalFrames, headFrames, tailFrames, x => 0.5 + 0.005 * x);
             var tension = SampleCurve(phrase, phrase.tension, 0.5, totalFrames, headFrames, tailFrames, x => 0.5 + 0.005 * x);
             var breathiness = SampleCurve(phrase, phrase.breathiness, 0.5, totalFrames, headFrames, tailFrames, x => 0.5 + 0.005 * x);
@@ -185,6 +178,16 @@ namespace OpenUtau.Core.Vogen {
                 frameMs, 44100,
                 gender, tension, breathiness, voicing);
             return samples.Select(f => (float)f).ToArray();
+        }
+
+        /// <summary>Runs a model once and returns a copy of its outputs.</summary>
+        static float[][] RunModel(byte[] model, List<NamedOnnxValue> inputs) {
+            var session = Onnx.getInferenceSession(model, WorkloadId, out string actualRunner);
+            using var sessionScope = Onnx.EnterSessionScope(actualRunner);
+            using (session) {  // disposed inside the scope
+                using var outputs = session.Run(inputs);
+                return outputs.Select(output => output.AsTensor<float>().ToArray()).ToArray();
+            }
         }
 
         double[] SampleCurve(RenderPhrase phrase, float[] curve, double defaultValue, int length, int headFrames, int tailFrames, Func<double, double> convert) {
@@ -225,8 +228,8 @@ namespace OpenUtau.Core.Vogen {
             return result;
         }
 
-        public UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
-            return new UExpressionDescriptor[] { };
+        public Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
+            return Array.Empty<Doc.ExpressionDescriptorDoc>();
         }
 
         public override string ToString() => Renderers.VOGEN;

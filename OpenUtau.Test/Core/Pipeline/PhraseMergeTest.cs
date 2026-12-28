@@ -43,20 +43,20 @@ namespace OpenUtau.Core.Pipeline {
             }
             public USingerType SingerType => USingerType.Classic;
             public bool SupportsRenderPitch => false;
-            public bool SupportsExpression(UExpressionDescriptor descriptor) => false;
-            public (double HeadMs, double TailMs) PhrasePadding(USinger singer, IEnumerable<UPhoneme> phonemes) =>
+            public bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor) => false;
+            public (double HeadMs, double TailMs) PhrasePadding(USinger singer) =>
                 (padMs, padMs);
             public RenderResult Layout(RenderPhrase phrase) => new RenderResult() {
                 leadingMs = phrase.leadingMs,
                 positionMs = phrase.positionMs,
                 estimatedLengthMs = phrase.durationMs + phrase.leadingMs,
             };
-            public Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo,
+            public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo,
                     CancellationTokenSource cancellation, bool isPreRender = false,
                     RenderPhraseEvents? renderEvents = null) => throw new NotImplementedException();
             public RenderPitchResult LoadRenderedPitch(RenderPhrase phrase) => null;
-            public UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) =>
-                Array.Empty<UExpressionDescriptor>();
+            public Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) =>
+                Array.Empty<Doc.ExpressionDescriptorDoc>();
         }
 
         readonly float previousMergeSec = Preferences.Default.MergePhrasesSec;
@@ -84,34 +84,15 @@ namespace OpenUtau.Core.Pipeline {
             var part = new UVoicePart { trackNo = 0, position = 0 };
             project.parts.Add(part);
 
-            var notes = new List<UNote>();
             for (int i = 0; i < noteCount; ++i) {
                 var note = UNote.Create();
                 note.position = i * (noteTicks + gapTicks);
                 note.duration = noteTicks;
                 note.tone = 60;
                 note.lyric = "a";
-                note.ExtendedDuration = noteTicks;
-                if (i > 0) {
-                    note.Prev = notes[i - 1];
-                    notes[i - 1].Next = note;
-                }
-                notes.Add(note);
                 part.notes.Add(note);
             }
-            var phonemes = notes
-                .Select(n => new UPhoneme { position = n.position, phoneme = "A", Parent = n })
-                .ToList();
-            part.phonemes.AddRange(phonemes);
-            for (int i = 0; i < phonemes.Count; ++i) {
-                phonemes[i].Prev = i > 0 ? phonemes[i - 1] : null;
-                phonemes[i].Next = i + 1 < phonemes.Count ? phonemes[i + 1] : null;
-            }
-            for (int i = 0; i < phonemes.Count; ++i) {
-                phonemes[i].Validate(new ValidateOptions(), project, track, part, notes[i]);
-                Assert.False(phonemes[i].Error);
-            }
-            return RenderPhrase.FromPart(project, track, part);
+            return TestPhrases.Build(project, track, part);
         }
 
         [Fact]

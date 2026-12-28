@@ -1,5 +1,5 @@
+using System;
 using System.Collections.Generic;
-using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.Core.Render {
     /// <summary>
@@ -26,14 +26,14 @@ namespace OpenUtau.Core.Render {
     /// follows the document, not the playback that happens to run.
     /// </summary>
     public sealed class RenderProjection {
-        public readonly UPart Part;
+        public readonly Guid PartId;
         public readonly long Revision;
         public readonly IReadOnlyList<PhraseView> Phrases;
         /// <summary>Every current phrase has rendered pcm.</summary>
         public readonly bool Ready;
 
-        public RenderProjection(UPart part, long revision, IReadOnlyList<PhraseView> phrases, bool ready) {
-            Part = part;
+        public RenderProjection(Guid partId, long revision, IReadOnlyList<PhraseView> phrases, bool ready) {
+            PartId = partId;
             Revision = revision;
             Phrases = phrases;
             Ready = ready;

@@ -24,14 +24,8 @@ namespace OpenUtau.App.Controls {
             DataContext = viewModel;
             viewModel.NoteMode = noteMode;
             //If there is a note selected, use its lyric as the search word
-            if (notesViewModel.Part != null && notesViewModel.Part.notes.Count > 0) {
-                if (notesViewModel.Selection.Count > 0) {
-                    if (notesViewModel.Selection.FirstOrDefault() is UNote note) {
-                        if (!string.IsNullOrEmpty(note.lyric)) {
-                            viewModel.SearchWord = note.lyric;
-                        }
-                    }
-                }
+            if (notesViewModel.Selection.FirstDocOrDefault() is { } note && !string.IsNullOrEmpty(note.Lyric)) {
+                viewModel.SearchWord = note.Lyric;
             }
             IsVisible = true;
             box.SelectAll();

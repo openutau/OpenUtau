@@ -21,8 +21,9 @@ namespace OpenUtau.Classic {
         private static Action<ReplaceNoteEventArgs> ReplaceNoteMethod(DocManager docManager) {
             return new Action<ReplaceNoteEventArgs>((args) => {
                 docManager.StartUndoGroup("command.batch.plugin");
-                docManager.ExecuteCmd(new RemoveNoteCommand(args.Part, args.ToRemove));
-                docManager.ExecuteCmd(new AddNoteCommand(args.Part, args.ToAdd));
+                docManager.ExecuteCmd(new RemoveNoteCommand(args.Part.Id, args.ToRemove.Select(n => n.Id)));
+                var toAdd = args.ToAdd.Select(n => Core.Doc.MutableProjectBridge.FromMutable(n)).ToArray();
+                docManager.ExecuteCmd(new AddNoteCommand(args.Part.Id, toAdd));
                 docManager.EndUndoGroup();
             });
         }
@@ -45,13 +46,15 @@ namespace OpenUtau.Classic {
             OnError = onError;
         }
 
-        public async Task Execute(UProject project, UVoicePart part, UNote? first, UNote? last, IPlugin plugin) {
+        /// <param name="phonemes">The notes' phoneme data from <see cref="Ust.CollectPhonemes"/>; none when null.</param>
+        public async Task Execute(UProject project, UVoicePart part, UNote? first, UNote? last, IPlugin plugin,
+                IReadOnlyDictionary<Guid, UstPhonemeInfo>? phonemes = null) {
             if (first == null || last == null) {
                 return;
             }
             try {
                 var tempFile = Path.Combine(PathManager.CachePath, "temp.tmp");
-                var sequence = Ust.WritePlugin(project, part, first, last, tempFile, encoding: plugin.Encoding);
+                var sequence = Ust.WritePlugin(project, part, first, last, tempFile, encoding: plugin.Encoding, phonemes: phonemes);
                 byte[]? beforeHash = HashFile(tempFile);
                 await plugin.Run(tempFile);
                 byte[]? afterHash = HashFile(tempFile);

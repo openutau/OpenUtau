@@ -24,6 +24,9 @@ namespace OpenUtau.App.ViewModels {
 
         [Reactive] public partial DawConnectionState ConnectionState { get; set; } = DawConnectionState.Disconnected;
 
+        /// <summary>The OpenUtau track this instance plays, as it reported (v1.3).</summary>
+        [Reactive] public partial string BoundTrack { get; set; } = string.Empty;
+
         public bool IsConnected => ConnectionState == DawConnectionState.Connected;
 
         /// <summary>
@@ -65,7 +68,7 @@ namespace OpenUtau.App.ViewModels {
     /// "How to use" panel auto-expands while nothing is discovered. Every string is a
     /// resource key, so translations fall back to English where a language has none yet.
     /// </remarks>
-    public partial class DawIntegrationViewModel : ViewModelBase, IDisposable {
+    public partial class DawIntegrationViewModel : ViewModelBase, IDisposable, ICmdSubscriber {
         private readonly DawServerFinder finder = new DawServerFinder(DawServerFinder.DefaultDirectory);
         private bool disposed;
 
@@ -182,6 +185,24 @@ namespace OpenUtau.App.ViewModels {
             }
         }
 
+        /// <summary>Connect plugin instances as they appear, without this dialog. Stored in
+        /// the preferences and applied at startup.</summary>
+        public bool AutoConnect {
+            get => Preferences.Default.DawAutoConnect;
+            set {
+                if (Preferences.Default.DawAutoConnect == value) {
+                    return;
+                }
+                Preferences.Default.DawAutoConnect = value;
+                Preferences.Save();
+                DawAutoConnector.Inst.Enabled = value;
+                this.RaisePropertyChanged(nameof(AutoConnect));
+            }
+        }
+
+        public bool ConnectAllEnabled => !IsBusy && Servers.Any(
+            server => server.Server.IsCompatible && server.ConnectionState == DawConnectionState.Disconnected);
+
         public bool ConnectEnabled => !IsBusy
             && SelectedServer is { } connectable
             && connectable.ConnectionState == DawConnectionState.Disconnected
@@ -197,9 +218,13 @@ namespace OpenUtau.App.ViewModels {
             DawManager.Inst.StateChanged += OnStateChanged;
             DawManager.Inst.ConnectionLost += OnConnectionLost;
             DawManager.Inst.ConnectionsChanged += OnConnectionsChanged;
+            // Renaming or deleting a track, or opening another project, changes what the
+            // Track column shows without any connection event.
+            DocManager.Inst.AddSubscriber(this);
             this.WhenAnyValue(x => x.SelectedServer, x => x.IsBusy)
                 .Subscribe(_ => {
                     this.RaisePropertyChanged(nameof(ConnectEnabled));
+                    this.RaisePropertyChanged(nameof(ConnectAllEnabled));
                     this.RaisePropertyChanged(nameof(DisconnectEnabled));
                     this.RaisePropertyChanged(nameof(Vst3InstallEnabled));
                     this.RaisePropertyChanged(nameof(ClapInstallEnabled));
@@ -243,6 +268,9 @@ namespace OpenUtau.App.ViewModels {
             IsBusy = true;
             try {
                 await DawManager.Inst.ConnectAsync(target.Server);
+            } catch (DawConnectAbortedException e) {
+                // Disconnected elsewhere while it was opening: what was asked for, not an error.
+                Log.Information($"DAW: {e.Message}");
             } catch (MessageCustomizableException e) {
                 // Friendly failures (e.g. the project has never been saved): show them the way
                 // the renderer's own errors are shown, not as a raw stack.
@@ -251,6 +279,37 @@ namespace OpenUtau.App.ViewModels {
                 DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));
             } catch (Exception e) {
                 Log.Error(e, "DAW: connect failed.");
+                Status = e.Message;
+                DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));
+            } finally {
+                IsBusy = false;
+            }
+        }
+
+        /// <summary>
+        /// Connects every compatible plugin in the list that is not connected yet. One that
+        /// fails does not stop the rest; the failures are summed up in <see cref="Status"/>.
+        /// </summary>
+        public async Task ConnectAllAsync() {
+            if (IsBusy) {
+                return;
+            }
+            IsBusy = true;
+            try {
+                // An explicit "connect all" overrides earlier manual disconnects.
+                DawAutoConnector.Inst.ClearSkips();
+                var result = await DawManager.Inst.ConnectAllAsync(Servers.Select(item => item.Server).ToList());
+                if (result.Failed.Count > 0) {
+                    Status = string.Format(ThemeManager.GetString("dawintegration.connectall.failed"),
+                        result.Failed.Count,
+                        string.Join("; ", result.Failed.Select(f => $"{f.Server.Name}: {f.Error.Message}")));
+                }
+            } catch (MessageCustomizableException e) {
+                Log.Warning($"DAW: connect all refused: {e.Message}");
+                Status = e.Message;
+                DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));
+            } catch (Exception e) {
+                Log.Error(e, "DAW: connect all failed.");
                 Status = e.Message;
                 DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));
             } finally {
@@ -267,9 +326,19 @@ namespace OpenUtau.App.ViewModels {
             try {
                 // Only target a port that actually has a manager connection; the discovery
                 // entry may have lost it (or never had one), in which case tear down all.
+                // Either way auto-connect must not bring the plugins straight back.
                 if (target is { } connected && connected.ConnectionState != DawConnectionState.Disconnected) {
+                    DawAutoConnector.Inst.Skip(connected.Server);
                     await DawManager.Inst.DisconnectAsync(connected.Port);
                 } else {
+                    foreach (var info in DawManager.Inst.Connections) {
+                        var listed = Servers.FirstOrDefault(item => item.Port == info.Port);
+                        if (listed != null) {
+                            DawAutoConnector.Inst.Skip(listed.Server);
+                        } else {
+                            DawAutoConnector.Inst.Skip(info.Port);
+                        }
+                    }
                     await DawManager.Inst.DisconnectAsync();
                 }
             } finally {
@@ -286,21 +355,66 @@ namespace OpenUtau.App.ViewModels {
         }
 
         private void OnConnectionsChanged() {
-            Dispatcher.UIThread.Post(ApplyConnectionStates);
+            Dispatcher.UIThread.Post(() => {
+                // Auto-connect can connect a plugin this list has not scanned yet.
+                if (!disposed && !IsBusy && DawManager.Inst.Connections.Any(
+                        info => Servers.All(server => server.Port != info.Port))) {
+                    RefreshAfterExternalConnect();
+                } else {
+                    ApplyConnectionStates();
+                }
+            });
+        }
+
+        private async void RefreshAfterExternalConnect() {
+            try {
+                await RefreshAsync();
+            } catch (Exception e) {
+                Log.Warning(e, "DAW: refreshing the plugin list failed.");
+            }
         }
 
         private void ApplyConnectionStates() {
             var infos = DawManager.Inst.Connections;
             ConnectedCount = infos.Count(info => info.State == DawConnectionState.Connected);
             foreach (var server in Servers) {
-                server.ConnectionState = infos
-                    .FirstOrDefault(info => info.Port == server.Port)
-                    ?.State ?? DawConnectionState.Disconnected;
+                var info = infos.FirstOrDefault(i => i.Port == server.Port);
+                server.ConnectionState = info?.State ?? DawConnectionState.Disconnected;
+                server.BoundTrack = DescribeBinding(info);
                 server.RefreshState();
             }
             ShowState(DawManager.Inst.State);
             this.RaisePropertyChanged(nameof(ConnectEnabled));
+            this.RaisePropertyChanged(nameof(ConnectAllEnabled));
             this.RaisePropertyChanged(nameof(DisconnectEnabled));
+        }
+
+        /// <summary>The bound track's name; empty for a plugin that does not report its binding
+        /// (api below 1.3) or is not connected.</summary>
+        private static string DescribeBinding(DawConnectionInfo? info) {
+            if (info == null || info.State != DawConnectionState.Connected || info.NegotiatedMinor < 3) {
+                return string.Empty;
+            }
+            if (info.BoundTrackId == null) {
+                return ThemeManager.GetString("dawintegration.binding.none");
+            }
+            var track = DocManager.Inst.ProjectDoc.Tracks.FirstOrDefault(t => DawTrackIds.Of(t) == info.BoundTrackId);
+            return track?.TrackName ?? ThemeManager.GetString("dawintegration.binding.missing");
+        }
+
+        /// <summary>Two instances on one track is allowed, but plays it twice as loud.</summary>
+        private static string DuplicateBindingWarning() {
+            var shared = DawManager.Inst.Connections
+                .Where(info => info.State == DawConnectionState.Connected && info.NegotiatedMinor >= 3
+                    && info.BoundTrackId != null)
+                .GroupBy(info => info.BoundTrackId)
+                .FirstOrDefault(group => group.Count() > 1);
+            if (shared == null) {
+                return string.Empty;
+            }
+            var track = DocManager.Inst.ProjectDoc.Tracks.FirstOrDefault(t => DawTrackIds.Of(t) == shared.Key);
+            return string.Format(ThemeManager.GetString("dawintegration.binding.duplicate"),
+                shared.Count(), track?.TrackName ?? shared.Key);
         }
 
         private void OnConnectionLost(string reason) {
@@ -321,6 +435,10 @@ namespace OpenUtau.App.ViewModels {
                     ? string.Format(ThemeManager.GetString("dawintegration.connected.count"), ConnectedCount)
                     : ThemeManager.GetString("dawintegration.disconnected"),
             };
+            string warning = DuplicateBindingWarning();
+            if (warning.Length > 0) {
+                Status += " " + warning;
+            }
         }
 
         public void Dispose() {
@@ -332,6 +450,18 @@ namespace OpenUtau.App.ViewModels {
             DawManager.Inst.StateChanged -= OnStateChanged;
             DawManager.Inst.ConnectionLost -= OnConnectionLost;
             DawManager.Inst.ConnectionsChanged -= OnConnectionsChanged;
+            DocManager.Inst.RemoveSubscriber(this);
+        }
+
+        public void OnNext(UCommand cmd, bool isUndo) {
+            if (cmd is TrackCommand || cmd is LoadProjectNotification) {
+                // Only the Track cells: the status line may hold a connect error or a lost
+                // connection that a track edit must not wipe.
+                var infos = DawManager.Inst.Connections;
+                foreach (var server in Servers) {
+                    server.BoundTrack = DescribeBinding(infos.FirstOrDefault(i => i.Port == server.Port));
+                }
+            }
         }
     }
 }

@@ -2,14 +2,19 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using System.Text.RegularExpressions;
 using OpenUtau.Api;
 using OpenUtau.Core.Util;
 using YamlDotNet.Serialization;
 
 namespace OpenUtau.Core.Ustx {
     public class UNote : IComparable {
-        static readonly Regex phoneticHintPattern = new Regex(@"\[(.*)\]");
+        private Guid id = Guid.NewGuid();
+        /// <summary>Stable UUID for this note, saved in the .ustx file.</summary>
+        [YamlMember(Order = -1)]
+        public Guid Id {
+            get => id;
+            set => id = value == Guid.Empty ? Guid.NewGuid() : value;
+        }
 
         /// <summary>
         /// Position of the note in ticks, relative to the beginning of the part.
@@ -39,14 +44,11 @@ namespace OpenUtau.Core.Ustx {
         [YamlIgnore] public double PositionMs { get; set; }
         [YamlIgnore] public double DurationMs => EndMs - PositionMs;
         [YamlIgnore] public double EndMs { get; set; }
-        [YamlIgnore] public bool Selected { get; set; } = false;
         [YamlIgnore] public UNote? Prev { get; set; }
         [YamlIgnore] public UNote? Next { get; set; }
         [YamlIgnore] public UNote? Extends { get; set; }
         [YamlIgnore] public int ExtendedDuration { get; set; }
         [YamlIgnore] public int ExtendedEnd => position + ExtendedDuration;
-        [YamlIgnore] public int LeftBound => position;
-        [YamlIgnore] public int RightBound => position + duration;
         [YamlIgnore] public bool Error { get; set; } = false;
         [YamlIgnore] public bool OverlapError { get; set; } = false;
         [YamlIgnore] public List<UExpression> phonemizerExpressions = new List<UExpression>();
@@ -72,104 +74,7 @@ namespace OpenUtau.Core.Ustx {
         }
 
         public override string ToString() {
-            return $"\"{lyric}\" Pos:{position} Dur:{duration} Tone:{tone}{(Error ? " Error" : string.Empty)}{(Selected ? " Selected" : string.Empty)}";
-        }
-
-        public void AfterLoad(UProject project, UTrack track, UVoicePart part) {
-            foreach (var exp in phonemeExpressions) {
-                if (track.TryGetExpDescriptor(project, exp.abbr, out var descriptor)) {
-                    exp.descriptor = descriptor;
-                }
-            }
-            phonemeExpressions = phonemeExpressions.Where(exp => exp.descriptor != null).ToList();
-        }
-
-        public void BeforeSave(UProject project, UTrack track, UVoicePart part) {
-            phonemeExpressions = phonemeExpressions
-                .OrderBy(exp => exp.index)
-                .ThenBy(exp => exp.abbr)
-                .ToList();
-        }
-
-        public void Validate(ValidateOptions options, UProject project, UTrack track, UVoicePart part) {
-            duration = Math.Max(10, duration);
-            PositionMs = project.timeAxis.TickPosToMsPos(part.position + position);
-            EndMs = project.timeAxis.TickPosToMsPos(part.position + End);
-            if (Prev != null && Prev.End > position) {
-                Error = true;
-                OverlapError = true;
-                return;
-            }
-            Error = false;
-            OverlapError = false;
-            if (track.Singer == null || !track.Singer.Found || !track.Singer.Loaded) {
-                Error |= true;
-            }
-            if (pitch.snapFirst) {
-                if (Prev != null && Prev.End == position) {
-                    pitch.data[0].Y = (Prev.AdjustedTone - AdjustedTone) * 10;
-                } else {
-                    pitch.data[0].Y = 0;
-                }
-            }
-        }
-
-        static List<Phonemizer.PhonemeAttributes> attributesBuffer = new List<Phonemizer.PhonemeAttributes>();
-        internal Phonemizer.Note ToPhonemizerNote(UTrack track, UPart part) {
-            string lrc = lyric;
-            string phoneticHint = null;
-            lrc = phoneticHintPattern.Replace(lrc, match => {
-                phoneticHint = match.Groups[1].Value;
-                return "";
-            });
-            attributesBuffer.Clear();
-            foreach (var exp in phonemeExpressions) {
-                if (exp.abbr != Format.Ustx.VEL &&
-                    exp.abbr != Format.Ustx.ALT &&
-                    exp.abbr != Format.Ustx.CLR &&
-                    exp.abbr != Format.Ustx.SHFT) {
-                    continue;
-                }
-                var posInBuffer = attributesBuffer.FindIndex(attr => attr.index == exp.index);
-                if (posInBuffer < 0) {
-                    posInBuffer = attributesBuffer.Count;
-                    attributesBuffer.Add(new Phonemizer.PhonemeAttributes());
-                }
-                Phonemizer.PhonemeAttributes attr = attributesBuffer[posInBuffer];
-                attr.index = exp.index.Value;
-                if (exp.abbr == Format.Ustx.VEL) {
-                    attr.consonantStretchRatio = Math.Pow(2, 1.0 - exp.value / 100.0);
-                } else if (exp.abbr == Format.Ustx.ALT && exp.value != 0) { // 0 means no alt (nothing added)
-                    attr.alternate = (int)exp.value;
-                } else if (exp.abbr == Format.Ustx.CLR && track.VoiceColorExp != null) {
-                    int optionIdx = (int)exp.value;
-                    if (optionIdx < track.VoiceColorExp.options.Length && optionIdx >= 0) {
-                        attr.voiceColor = track.VoiceColorExp.options[optionIdx];
-                    }
-                } else if (exp.abbr == Format.Ustx.SHFT) {
-                    attr.toneShift = (int)exp.value;
-                }
-                attributesBuffer[posInBuffer] = attr;
-            }
-            var attributes = attributesBuffer.ToArray();
-            attributesBuffer.Clear();
-            return new Phonemizer.Note() {
-                lyric = lrc.Trim(),
-                phoneticHint = phoneticHint?.Trim(),
-                tone = tone,
-                position = part.position + position,
-                duration = duration,
-                phonemeAttributes = attributes,
-            };
-        }
-
-        public UPhonemeOverride GetPhonemeOverride(int index) {
-            var result = phonemeOverrides.Find(o => o.index == index);
-            if (result == null) {
-                result = new UPhonemeOverride { index = index };
-                phonemeOverrides.Add(result);
-            }
-            return result;
+            return $"\"{lyric}\" Pos:{position} Dur:{duration} Tone:{tone}{(Error ? " Error" : string.Empty)}";
         }
 
         public List<Tuple<float, bool>> GetExpression(UProject project, UTrack track, string abbr) {
@@ -193,30 +98,6 @@ namespace OpenUtau.Core.Ustx {
                 }
             }
             return list;
-        }
-
-        /// <summary>
-        /// Returns value if phoneme has expression, null otherwise.
-        /// </summary>
-        public float?[] GetExpressionNoteHas(UProject project, UTrack track, string abbr) {
-            var list = new List<float?>();
-
-            if (phonemeIndexes != null && phonemeIndexes.Length > 0) {
-                int indexes = phonemeIndexes.LastOrDefault() + 1;
-                UExpression? phonemeExp = null;
-
-                for (int i = 0; i < indexes; i++) {
-                    if (phonemeIndexes.Contains(i)) {
-                        phonemeExp = phonemeExpressions.FirstOrDefault(exp => exp.descriptor?.abbr == abbr && exp.index == i);
-                    }
-                    if (phonemeExp != null) {
-                        list.Add(phonemeExp.value);
-                    } else {
-                        list.Add(null);
-                    }
-                }
-            }
-            return list.ToArray();
         }
 
         public void SetExpression(UProject project, UTrack track, string abbr, float?[] values) {
@@ -264,24 +145,6 @@ namespace OpenUtau.Core.Ustx {
                 phonemeOverrides = phonemeOverrides.Select(o => o.Clone()).ToList(),
                 phonemeIndexes = (int[])phonemeIndexes.Clone()
             };
-        }
-    }
-    public class ChangeNotePhonemizerCommand : NoteCommand {
-        public readonly string? newOverride;
-        public readonly string? oldOverride;
-        public readonly UNote _note;
-
-        public ChangeNotePhonemizerCommand(UVoicePart part, UNote note, string? newOverride) : base(part, note) {
-            this._note = note;
-            this.newOverride = newOverride;
-            this.oldOverride = note.PhonemizerOverride;
-        }
-        public override string ToString() => "Change note phonemizer";
-        public override void Execute() {
-            _note.PhonemizerOverride = newOverride;
-        }
-        public override void Unexecute() {
-            _note.PhonemizerOverride = oldOverride;
         }
     }
     public class UVibrato {
@@ -428,7 +291,14 @@ namespace OpenUtau.Core.Ustx {
         }
 
         public void GetPeriodStartEnd(UProject project, UNote note, out Vector2 start, out Vector2 end) {
-            float periodTick = project.timeAxis.TicksBetweenMsPos(note.PositionMs, note.PositionMs + period);
+            GetPeriodStartEnd(project.timeAxis.TicksBetweenMsPos(note.PositionMs, note.PositionMs + period), note, out start, out end);
+        }
+
+        public void GetPeriodStartEnd(Doc.TimeAxisDoc timeAxis, UNote note, out Vector2 start, out Vector2 end) {
+            GetPeriodStartEnd(timeAxis.TicksBetweenMsPos(note.PositionMs, note.PositionMs + period), note, out start, out end);
+        }
+
+        private void GetPeriodStartEnd(float periodTick, UNote note, out Vector2 start, out Vector2 end) {
             float shiftTick = periodTick * shift / 100f;
             start = new Vector2(
                 note.position + note.duration * NormalizedStart + shiftTick,
@@ -438,9 +308,6 @@ namespace OpenUtau.Core.Ustx {
                 note.tone - 3.5f);
         }
 
-        public float ToneToDepth(UNote note, float tone) {
-            return (tone - (note.tone - 3f)) * 50f;
-        }
     }
 
     public enum PitchPointShape {

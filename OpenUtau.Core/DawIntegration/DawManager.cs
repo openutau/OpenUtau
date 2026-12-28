@@ -194,16 +194,62 @@ namespace OpenUtau.Core.DawIntegration {
         Reconnecting,
     }
 
+    /// <summary>
+    /// A connect gave up because the same connection was disconnected (or replaced) while it
+    /// was still opening. Nothing is left connected. A cancellation, not a plugin failure.
+    /// </summary>
+    public sealed class DawConnectAbortedException : OperationCanceledException {
+        public DawConnectAbortedException(DawServer server)
+            : base($"The connection to plugin '{server.Name}' was closed while it was opening.") { }
+    }
+
+    /// <summary>One plugin <see cref="DawManager.ConnectAllAsync"/> could not connect, and why.</summary>
+    public sealed class DawConnectFailure {
+        public DawServer Server { get; }
+        public Exception Error { get; }
+
+        public DawConnectFailure(DawServer server, Exception error) {
+            Server = server;
+            Error = error;
+        }
+    }
+
+    /// <summary>What one <see cref="DawManager.ConnectAllAsync"/> run did. Plugins that were
+    /// already connected appear in none of the lists.</summary>
+    public sealed class DawConnectAllResult {
+        public List<DawServer> Connected { get; } = new List<DawServer>();
+        public List<DawServer> Incompatible { get; } = new List<DawServer>();
+        public List<DawConnectFailure> Failed { get; } = new List<DawConnectFailure>();
+    }
+
     /// <summary>One plugin connection, as the connection list shows it.</summary>
     public sealed class DawConnectionInfo {
         public int Port { get; }
         public string Name { get; }
         public DawConnectionState State { get; }
 
-        public DawConnectionInfo(int port, string name, DawConnectionState state) {
+        /// <summary>v1.3: the id of the track the instance reported itself bound to, which may
+        /// name a track the project no longer has (the instance is then silent); null when it is
+        /// bound to none or has not reported (an older plugin never does).</summary>
+        public string? BoundTrackId { get; }
+
+        /// <summary>v1.3: the DAW's name for the track the instance sits on, when known.</summary>
+        public string? HostTrackName { get; }
+
+        /// <summary>The protocol minor agreed with this plugin; <c>bindTrack</c> needs 3.</summary>
+        public int NegotiatedMinor { get; }
+
+        public DawConnectionInfo(int port, string name, DawConnectionState state)
+            : this(port, name, state, null, null, DawApiVersion.Current.Minor) { }
+
+        public DawConnectionInfo(int port, string name, DawConnectionState state,
+            string? boundTrackId, string? hostTrackName, int negotiatedMinor) {
             Port = port;
             Name = name;
             State = state;
+            BoundTrackId = boundTrackId;
+            HostTrackName = hostTrackName;
+            NegotiatedMinor = negotiatedMinor;
         }
     }
 
@@ -244,15 +290,26 @@ namespace OpenUtau.Core.DawIntegration {
             public DawTransport? Transport;
             public bool ClosingLocally;
             public bool Reconnecting;
-            /// <summary>The init answer's minor (§4.2). Defaults to this build's own, so a
-            /// connection that has not finished its handshake is treated as fully capable.</summary>
+            /// <summary>The init answer's minor (§4.2). Only meaningful once <see cref="Ready"/>:
+            /// until then the connection is left out of every broadcast and minor calculation.</summary>
             public int NegotiatedMinor = DawApiVersion.Current.Minor;
+            /// <summary>From the plugin's last <c>bindingChanged</c> (v1.3). Cleared on every
+            /// (re)connect: the plugin re-sends it after each init.</summary>
+            public string? BoundTrackId;
+            public string? HostTrackName;
+            /// <summary>The init handshake finished, so <see cref="NegotiatedMinor"/> is real.</summary>
+            public bool Ready;
+            /// <summary>bindTrack calls waiting for the matching bindingChanged. Guarded by stateLock.</summary>
+            public readonly List<BindWaiter> BindWaiters = new List<BindWaiter>();
         }
 
         private readonly DawSyncScheduler scheduler;
         private readonly DawAudioCache audioCache;
         private readonly TimeSpan[] reconnectBackoff;
         private readonly SemaphoreSlim syncGate = new SemaphoreSlim(1, 1);
+        /// <summary>Serializes connects (single, all, automatic), so two callers never race
+        /// each other into replacing a connection the other one is still opening.</summary>
+        private readonly SemaphoreSlim connectGate = new SemaphoreSlim(1, 1);
         private readonly object stateLock = new object();
 
         /// <summary>Advertised hash → the part that produced it, so a cache miss can be re-extracted.</summary>
@@ -298,7 +355,7 @@ namespace OpenUtau.Core.DawIntegration {
         /// The project being synced. Defaults to the open document; injectable so tests can drive
         /// a hand-built project without standing up <see cref="DocManager"/>'s UI thread.
         /// </summary>
-        public Func<UProject> ProjectSource { get; set; } = () => DocManager.Inst.Project;
+        public Func<UProject> ProjectSource { get; set; } = () => DocManager.Inst.ExportMutableProject();
 
         public DawTransportOptions TransportOptions { get; set; } = DawTransportOptions.Default;
 
@@ -318,14 +375,17 @@ namespace OpenUtau.Core.DawIntegration {
             get {
                 lock (stateLock) {
                     return connections
-                        .Select(c => new DawConnectionInfo(c.Server.Port, c.Server.Name, StateOf(c)))
+                        .Select(c => new DawConnectionInfo(c.Server.Port, c.Server.Name, StateOf(c),
+                            c.BoundTrackId, c.HostTrackName, c.NegotiatedMinor))
                         .ToList();
                 }
             }
         }
 
         private static DawConnectionState StateOf(Connection c) {
-            if (c.Transport?.IsConnected == true) {
+            // Connected means usable: a peer still in init has no negotiated minor yet and gets
+            // no streams, so it is still connecting.
+            if (IsReady(c)) {
                 return DawConnectionState.Connected;
             }
             return c.Reconnecting ? DawConnectionState.Reconnecting : DawConnectionState.Connecting;
@@ -338,6 +398,50 @@ namespace OpenUtau.Core.DawIntegration {
         }
 
         /// <summary>
+        /// The connections a broadcast may reach: connected and past the init handshake. A peer
+        /// still handshaking must not get a stream before its init (§6.1), and its
+        /// <see cref="Connection.NegotiatedMinor"/> is not known yet, so it must not shape a
+        /// shared payload either. It gets the current state from its own post-init syncs.
+        /// </summary>
+        private List<Connection> ReadyConnections() {
+            lock (stateLock) {
+                return connections.Where(IsReady).ToList();
+            }
+        }
+
+        /// <summary>Call under <see cref="stateLock"/>.</summary>
+        private static bool IsReady(Connection c) => c.Ready && c.Transport?.IsConnected == true;
+
+        /// <summary>
+        /// Forgets a connection's transport and handshake. Every path that drops a transport
+        /// goes through here, so a stale <see cref="Connection.Ready"/> never outlives it, and a
+        /// bindTrack waiting on that transport fails now instead of timing out later. Call
+        /// under <see cref="stateLock"/>.
+        /// </summary>
+        private static void DetachLocked(Connection conn) {
+            conn.Transport = null;
+            conn.Ready = false;
+            foreach (var waiter in conn.BindWaiters) {
+                waiter.Confirmed.TrySetException(new DawProtocolException(
+                    $"The connection to plugin '{conn.Server.Name}' was lost before it reported the binding."));
+            }
+        }
+
+        /// <summary>Document edits seen on the command stream; see <see cref="OnNext"/>.</summary>
+        private long documentEdits;
+
+        /// <summary>
+        /// Publishes a notification to the document's command stream. Without a document thread
+        /// (tests) there is no window to refresh, so the default does nothing there. Injectable
+        /// so tests can observe what is published.
+        /// </summary>
+        public Action<UCommand> PublishCommand { get; set; } = cmd => {
+            if (DocManager.Inst.HasUiHost) {
+                DocManager.Inst.Post(cmd);
+            }
+        };
+
+        /// <summary>
         /// Connects to a discovered plugin, performs the init handshake and starts syncing.
         /// Several plugins may be connected at once, one per DAW plugin instance; connecting a
         /// port that is already connected replaces that connection.
@@ -346,6 +450,26 @@ namespace OpenUtau.Core.DawIntegration {
         /// The advertisement, or the plugin's own init answer, is an api major this build cannot speak (§4).
         /// </exception>
         public async Task ConnectAsync(DawServer target, CancellationToken cancellation = default) {
+            await connectGate.WaitAsync(cancellation);
+            try {
+                await ConnectCoreAsync(target, cancellation);
+            } finally {
+                connectGate.Release();
+            }
+        }
+
+        /// <summary>
+        /// Opens the transport to a plugin port. Null means <see cref="DawTransport.ConnectAsync"/>
+        /// with <see cref="TransportOptions"/> and <see cref="NowUtc"/>. Injectable like those, so
+        /// tests can hold or fail an open after its socket is up.
+        /// </summary>
+        public Func<int, CancellationToken, Task<DawTransport>>? TransportConnector { get; set; }
+
+        /// <summary>The connection was closed locally or dropped from the list while it was
+        /// opening. Call under <see cref="stateLock"/>.</summary>
+        private bool IsAbandoned(Connection conn) => conn.ClosingLocally || !connections.Contains(conn);
+
+        private async Task ConnectCoreAsync(DawServer target, CancellationToken cancellation) {
             if (!target.IsCompatible) {
                 throw new DawProtocolException(
                     $"Plugin '{target.Name}' speaks api '{target.Info.ApiVersion}', " +
@@ -380,13 +504,70 @@ namespace OpenUtau.Core.DawIntegration {
         }
 
         /// <summary>
+        /// Connects every compatible plugin in <paramref name="servers"/> that has no connection
+        /// yet. Plugins already connected, connecting or reconnecting are left alone, so running
+        /// it again only picks up instances added since. One plugin failing does not stop the
+        /// others; its error is reported in the result. <paramref name="stillWanted"/> is asked
+        /// right before each connect, so a caller can drop a plugin the user disconnected while
+        /// an earlier one was still handshaking.
+        /// </summary>
+        /// <exception cref="MessageCustomizableException">
+        /// A failure every plugin would hit the same way, such as an unsaved project. Thrown
+        /// once, before any further plugin is tried.
+        /// </exception>
+        public async Task<DawConnectAllResult> ConnectAllAsync(
+            IEnumerable<DawServer> servers, CancellationToken cancellation = default,
+            Func<DawServer, bool>? stillWanted = null) {
+            var result = new DawConnectAllResult();
+            await connectGate.WaitAsync(cancellation);
+            try {
+                foreach (var server in servers) {
+                    if (!server.IsCompatible) {
+                        result.Incompatible.Add(server);
+                        continue;
+                    }
+                    bool held;
+                    lock (stateLock) {
+                        held = connections.Any(c => c.Server.Port == server.Port);
+                    }
+                    if (held || (stillWanted != null && !stillWanted(server))) {
+                        continue;
+                    }
+                    // Checked before any socket is opened: every plugin would fail the same way.
+                    if (string.IsNullOrEmpty(ProjectSource()?.FilePath)) {
+                        throw DawUstx.UnsavedProject();
+                    }
+                    try {
+                        await ConnectCoreAsync(server, cancellation);
+                        result.Connected.Add(server);
+                    } catch (Exception) when (cancellation.IsCancellationRequested) {
+                        // Whatever a cancelled connect threw (a disposed token source, a closed
+                        // socket), it is a cancellation, never a plugin failure to remember.
+                        throw new OperationCanceledException(cancellation);
+                    } catch (DawConnectAbortedException) {
+                        // Disconnected by the user while connecting: not connected, not failed.
+                    } catch (MessageCustomizableException) {
+                        throw;
+                    } catch (Exception e) {
+                        Log.Warning(e, $"DAW: could not connect to {server}.");
+                        result.Failed.Add(new DawConnectFailure(server, e));
+                    }
+                }
+            } finally {
+                connectGate.Release();
+            }
+            return result;
+        }
+
+        /// <summary>
         /// The per-connection half of the old OpenAsync: transport, init handshake, then the
         /// streams §9 still owes the plugin (tracks, layout, project info — init already
         /// carried the USTX baseline).
         /// </summary>
         private async Task OpenConnectionAsync(Connection conn, CancellationToken cancellation) {
-            var opened = await DawTransport.ConnectAsync(
-                conn.Server.Port, TransportOptions, NowUtc, cancellation);
+            var opened = TransportConnector != null
+                ? await TransportConnector(conn.Server.Port, cancellation)
+                : await DawTransport.ConnectAsync(conn.Server.Port, TransportOptions, NowUtc, cancellation);
             Action<string, JsonElement?> onNotification =
                 (kind, payload) => OnPluginNotification(conn, kind, payload);
             Action<DawDisconnectReason, string> onDisconnected =
@@ -394,12 +575,31 @@ namespace OpenUtau.Core.DawIntegration {
             opened.Notification += onNotification;
             opened.Disconnected += onDisconnected;
             opened.RequestHandler = ServeRequestAsync;
+            bool abandoned;
             lock (stateLock) {
-                conn.Transport = opened;
+                // A disconnect may have run while the socket was opening. It found no transport
+                // to close, so installing this one now would leave a live connection nobody
+                // tracks: give it up instead.
+                abandoned = IsAbandoned(conn);
+                if (!abandoned) {
+                    conn.Transport = opened;
+                    // Whatever was bound before may be another plugin build now on this port.
+                    conn.BoundTrackId = null;
+                    conn.HostTrackName = null;
+                    conn.Ready = false;
+                }
+            }
+            if (abandoned) {
+                opened.Disconnected -= onDisconnected;
+                opened.Dispose();
+                throw new DawConnectAbortedException(conn.Server);
             }
             try {
                 // §6.1 as decided: init carries the USTX baseline and the answer is the api version.
-                string ustx = await SerializeProjectAsync();
+                // The edit count is read in the same document-thread step, so it matches the
+                // baseline exactly.
+                var (editsAtBaseline, ustx) = await OnDocumentThreadAsync(
+                    () => (Interlocked.Read(ref documentEdits), DawUstx.Serialize(ProjectSource())));
                 var response = await opened.SendRequestAsync<InitResponse>(
                     DawMessageKind.Init, new InitRequest { Ustx = ustx }, InitTimeout, cancellation);
                 if (!DawApiVersion.TryParse(response.ApiVersion, out var version)
@@ -409,17 +609,35 @@ namespace OpenUtau.Core.DawIntegration {
                         $"which this build cannot speak.");
                 }
                 lock (stateLock) {
+                    // Checked again once init is answered: a disconnect during init closed this
+                    // transport (or found the connection gone), and must win.
+                    if (IsAbandoned(conn)) {
+                        throw new DawConnectAbortedException(conn.Server);
+                    }
                     conn.NegotiatedMinor = version.Minor;
+                    conn.Ready = true;
                 }
                 Subscribe();
                 RecomputeState();
                 StartPump();
                 // init already delivered the USTX, so only tracks, layout and project info are
                 // outstanding (§7, §9). These go to this connection alone: the others already hold
-                // the same state.
+                // the same state. The exception is an edit made after the baseline was taken:
+                // broadcasts skipped this peer while it was in init, and the pump may already
+                // have consumed that USTX stream for the others, so it is resent here.
+                if (Interlocked.Read(ref documentEdits) != editsAtBaseline) {
+                    await SyncConnectionAsync(conn, DawSyncKind.Ustx, cancellation);
+                }
                 await SyncConnectionAsync(conn, DawSyncKind.Tracks, cancellation);
                 await SyncConnectionAsync(conn, DawSyncKind.ProjectInfo, cancellation);
                 await SyncConnectionAsync(conn, DawSyncKind.PartLayout, cancellation);
+                lock (stateLock) {
+                    // And once more at the end: a sync skips a connection whose transport is
+                    // gone, so a disconnect between the syncs would otherwise read as success.
+                    if (IsAbandoned(conn)) {
+                        throw new DawConnectAbortedException(conn.Server);
+                    }
+                }
             } catch {
                 // A failed open must not leave a wired, connected transport behind: if the peer
                 // later dropped it, the disconnected callback would start a second reconnect
@@ -430,36 +648,37 @@ namespace OpenUtau.Core.DawIntegration {
                 // live transport behind either.
                 opened.Disconnected -= onDisconnected;
                 bool stillCurrent;
+                bool closedUnderUs;
                 lock (stateLock) {
                     stillCurrent = ReferenceEquals(conn.Transport, opened);
                     if (stillCurrent) {
-                        conn.Transport = null;
+                        DetachLocked(conn);
                     }
+                    closedUnderUs = IsAbandoned(conn);
                 }
                 opened.Dispose();
+                if (closedUnderUs) {
+                    // Whatever failed (a closed socket, a cancelled request) failed because the
+                    // connection was disconnected meanwhile: report that, not the symptom.
+                    throw new DawConnectAbortedException(conn.Server);
+                }
                 throw;
             }
         }
 
         /// <summary>
         /// Serializes the open project to USTX YAML — byte-identical to what <c>Ustx.Save</c>
-        /// writes. <see cref="DawUstx.Serialize"/> runs <c>BeforeSave</c>/<c>AfterSave</c>, which
-        /// mutate the project, so it has to happen on the document thread.
+        /// writes.
         /// </summary>
         private Task<string> SerializeProjectAsync() {
             return OnDocumentThreadAsync(() => DawUstx.Serialize(ProjectSource()));
         }
 
         /// <summary>
-        /// Runs work on the document thread. <see cref="DocManager.MainScheduler"/> is null until
-        /// the UI calls <c>Initialize</c>, which is the case in tests; then the work runs inline.
+        /// Runs work on the UI/document lane (inline in headless tests).
         /// </summary>
         private Task<T> OnDocumentThreadAsync<T>(Func<T> work) {
-            var docScheduler = DocManager.Inst.MainScheduler;
-            if (docScheduler == null) {
-                return Task.FromResult(work());
-            }
-            return Task.Factory.StartNew(work, CancellationToken.None, TaskCreationOptions.None, docScheduler);
+            return Execution.AppSession.Current.Lanes.Ui.RunAsync(work).AsTask();
         }
 
         private void Subscribe() {
@@ -491,7 +710,7 @@ namespace OpenUtau.Core.DawIntegration {
             // connects) would otherwise interleave between computing and assigning, and a later
             // caller could publish an older value.
             lock (stateLock) {
-                if (connections.Any(c => c.Transport?.IsConnected == true)) {
+                if (connections.Any(IsReady)) {
                     next = DawConnectionState.Connected;
                 } else if (connections.Any(c => c.Reconnecting)) {
                     next = DawConnectionState.Reconnecting;
@@ -540,6 +759,16 @@ namespace OpenUtau.Core.DawIntegration {
         /// only ever sets flags — the pump does the work (§7).
         /// </summary>
         public void OnNext(UCommand cmd, bool isUndo) {
+            // Counted before the connection check: a handshake compares this count with the one
+            // it serialized its init baseline at, to catch edits it would otherwise miss. This
+            // stream is only subscribed while some connection is live, so an edit made during
+            // the very first handshake is not counted; it reaches the plugin with the next edit.
+            if (cmd is not UNotification || cmd is LoadProjectNotification || cmd is ValidateProjectNotification) {
+                Interlocked.Increment(ref documentEdits);
+            }
+            if (cmd is SaveProjectNotification || cmd is LoadProjectNotification) {
+                Interlocked.Increment(ref documentSaves);
+            }
             if (!IsConnected) {
                 return;
             }
@@ -565,6 +794,11 @@ namespace OpenUtau.Core.DawIntegration {
                     // Saving for the first time is what turns an unsaved project syncable, and
                     // the file name is what the plugins' info windows show.
                     scheduler.Touch(DawSyncKind.ProjectInfo, now);
+                    break;
+                case ValidateProjectNotification:
+                    scheduler.Touch(DawSyncKind.Tracks, now);
+                    scheduler.Touch(DawSyncKind.Ustx, now);
+                    scheduler.Touch(DawSyncKind.PartLayout, now);
                     break;
                 case UNotification:
                     // Transient UI state — play position, selection, progress. Not project data.
@@ -620,14 +854,13 @@ namespace OpenUtau.Core.DawIntegration {
         /// connection it happened on (§8); the others stay synced.
         /// </summary>
         public async Task SyncAsync(DawSyncKind kind, CancellationToken cancellation = default) {
-            var live = LiveConnections();
+            var live = ReadyConnections();
             if (live.Count == 0) {
                 return;
             }
             switch (kind) {
                 case DawSyncKind.Ustx: {
-                    // Serialize once: BeforeSave/AfterSave mutate the project's serialization
-                    // views, so N connections must not mean N mutation round trips.
+                    // Serialize once, however many connections there are.
                     var payload = new UpdateUstxNotification { Ustx = await SerializeProjectAsync() };
                     await BroadcastAsync(live, (conn, token) =>
                         conn.Transport!.SendNotificationAsync(DawMessageKind.UpdateUstx, payload, token),
@@ -676,8 +909,13 @@ namespace OpenUtau.Core.DawIntegration {
         private async Task BroadcastAsync(List<Connection> targets,
                 Func<Connection, CancellationToken, Task> send, CancellationToken cancellation) {
             foreach (var conn in targets) {
-                var t = conn.Transport;
-                if (t == null || !t.IsConnected) {
+                bool ready;
+                lock (stateLock) {
+                    // Re-checked per send: a target may have dropped and started a new handshake
+                    // since the list was taken, and that handshake brings its own state.
+                    ready = IsReady(conn);
+                }
+                if (!ready) {
                     continue;
                 }
                 try {
@@ -721,10 +959,14 @@ namespace OpenUtau.Core.DawIntegration {
             }
         }
 
-        /// <summary>The lowest minor any of the targets negotiated, so a shared payload is safe for all of them.</summary>
+        /// <summary>
+        /// The lowest minor any of the targets negotiated, so a shared payload is safe for all of
+        /// them. Only finished handshakes count: before init answers, the minor is a placeholder.
+        /// </summary>
         private int MinNegotiatedMinor(List<Connection> targets) {
             lock (stateLock) {
-                return targets.Aggregate(DawApiVersion.Current.Minor, (min, conn) => Math.Min(min, conn.NegotiatedMinor));
+                return targets.Where(IsReady)
+                    .Aggregate(DawApiVersion.Current.Minor, (min, conn) => Math.Min(min, conn.NegotiatedMinor));
             }
         }
 
@@ -734,25 +976,111 @@ namespace OpenUtau.Core.DawIntegration {
             }
         }
 
-        private Task<UpdateTracksNotification> BuildTracksAsync(int minor) {
+        /// <summary>
+        /// Whether ids are in the project's saved file; see <see cref="MarkTrackIdsUnsaved"/>.
+        /// Injectable for tests.
+        /// </summary>
+        public Func<string, IReadOnlyCollection<string>, bool?> TrackIdsSaved { get; set; }
+            = new DawSavedIdsCheck().AllSaved;
+
+        /// <summary>
+        /// Saves and project loads seen on the command stream. A check of the saved file that
+        /// raced one of them may have read the file as it was before: its answer is dropped.
+        /// </summary>
+        private long documentSaves;
+
+        /// <summary>Unknown answers from <see cref="TrackIdsSaved"/> in a row.</summary>
+        private int unknownSavedChecks;
+
+        /// <summary>
+        /// How many times in a row an unknown answer (a file that could not be read, say while
+        /// an antivirus or a sync client held it) re-arms the track stream to ask again.
+        /// </summary>
+        private const int MaxUnknownSavedChecks = 3;
+
+        /// <summary>
+        /// Called on the document thread when a 1.3 plugin is about to remember track ids the
+        /// saved file does not have: a project saved before ids existed gets new ones at every
+        /// open, and imported tracks get theirs before the next save. Unless the project is saved,
+        /// the next open makes new ids and every binding points at a missing track (§6.3), so the
+        /// project has to count as modified. The default sets <see cref="DocManager.Recovered"/>,
+        /// which <see cref="DocManager.ChangesSaved"/> already honours and a save clears. It is
+        /// outside the undo history, so adding a track and undoing the addition still leaves the
+        /// project modified until it is saved. Without a
+        /// document thread (tests) there is no open document, so it does nothing there. Returns
+        /// whether anything changed, so the window title is refreshed only then. Injectable so
+        /// tests can observe it.
+        /// </summary>
+        public Func<bool> MarkTrackIdsUnsaved { get; set; } = () => {
+            if (!DocManager.Inst.HasUiHost || DocManager.Inst.Recovered) {
+                return false;
+            }
+            DocManager.Inst.Recovered = true;
+            return true;
+        };
+
+        private async Task<UpdateTracksNotification> BuildTracksAsync(int minor) {
             bool emitV12Fields = minor >= 2;
-            return OnDocumentThreadAsync(() => new UpdateTracksNotification {
-                Tracks = ProjectSource().tracks
-                    .Select(track => new DawTrackInfo {
-                        Name = track.TrackName,
-                        Volume = track.Volume,
-                        Pan = track.Pan,
-                        // Kept on the wire for compatibility, but the bridge sends pre-fader
-                        // audio and leaves gain, pan, mute and solo to the DAW mixer.
-                        Muted = track.Muted,
-                        // v1.2: informational fields for the plugin's GUI. Singer changes and
-                        // renderer changes are TrackCommands, so the same Tracks sync keeps
-                        // these fresh without new triggers. Omitted for lower minors (§10).
-                        Singer = emitV12Fields ? track.Singer?.Name ?? string.Empty : null,
-                        Engine = emitV12Fields ? track.RendererSettings.renderer ?? string.Empty : null,
-                    })
-                    .ToList(),
+            bool remembered;
+            lock (stateLock) {
+                remembered = connections.Any(c => IsReady(c) && c.NegotiatedMinor >= 3);
+            }
+            var (payload, project, filePath, saves) = await OnDocumentThreadAsync(() => {
+                var project = ProjectSource();
+                var built = new UpdateTracksNotification {
+                    Tracks = project.tracks
+                        .Select(track => new DawTrackInfo {
+                            Id = DawTrackIds.Of(track),
+                            Name = track.TrackName,
+                            Volume = track.Volume,
+                            Pan = track.Pan,
+                            // Kept on the wire for compatibility, but the bridge sends pre-fader
+                            // audio and leaves gain, pan, mute and solo to the DAW mixer.
+                            Muted = track.Muted,
+                            // v1.2: informational fields for the plugin's GUI. Singer changes and
+                            // renderer changes are TrackCommands, so the same Tracks sync keeps
+                            // these fresh without new triggers. Omitted for lower minors (§10).
+                            Singer = emitV12Fields ? track.Singer?.Name ?? string.Empty : null,
+                            Engine = emitV12Fields ? track.RendererSettings.renderer ?? string.Empty : null,
+                        })
+                        .ToList(),
+                };
+                return (built, project, project.FilePath, Interlocked.Read(ref documentSaves));
             });
+            // A project without a .ustx file has nothing its ids could diverge from: an untitled
+            // project is not synced to plugins, and one imported from another format is unsaved
+            // already.
+            if (remembered && !string.IsNullOrEmpty(filePath)
+                && filePath.EndsWith(".ustx", StringComparison.OrdinalIgnoreCase)) {
+                var ids = payload.Tracks.Select(t => t.Id).ToList();
+                // On the thread pool: this may read the whole saved file, and the caller may be
+                // on the UI thread (Connect in the dialog).
+                bool? saved = await Task.Run(() => TrackIdsSaved(filePath, ids));
+                if (saved == null) {
+                    // Unknown: mark nothing, but ask again soon rather than at the next track
+                    // edit, which may never come before the project is closed.
+                    if (Interlocked.Increment(ref unknownSavedChecks) <= MaxUnknownSavedChecks) {
+                        scheduler.Touch(DawSyncKind.Tracks, NowUtc());
+                    }
+                } else {
+                    Interlocked.Exchange(ref unknownSavedChecks, 0);
+                }
+                if (saved == false) {
+                    await OnDocumentThreadAsync(() => {
+                        // Skipped if a save or another project came in between: the file read
+                        // may predate the save, and a save clears the mark it would set again.
+                        // The source builds a new UProject per call, so compare which project it is.
+                        var current = ProjectSource();
+                        if (current.Id == project.Id && current.FilePath == filePath
+                            && Interlocked.Read(ref documentSaves) == saves
+                            && MarkTrackIdsUnsaved()) {
+                            PublishCommand(new DawTrackIdsUnsavedNotification());
+                        }
+                        return true;
+                    });
+                }
+            }
+            return payload;
         }
 
         private Task<UpdateProjectInfoNotification> BuildProjectInfoAsync() {
@@ -773,6 +1101,7 @@ namespace OpenUtau.Core.DawIntegration {
             public UProject Project = null!;
             public UVoicePart Part = null!;
             public int TrackNo;
+            public string TrackId = string.Empty;
             public double StartMs;
             public double EndMs;
         }
@@ -786,6 +1115,9 @@ namespace OpenUtau.Core.DawIntegration {
                         Project = project,
                         Part = part,
                         TrackNo = part.trackNo,
+                        TrackId = part.trackNo >= 0 && part.trackNo < project.tracks.Count
+                            ? DawTrackIds.Of(project.tracks[part.trackNo])
+                            : string.Empty,
                         StartMs = project.timeAxis.TickPosToMsPos(part.position),
                         EndMs = project.timeAxis.TickPosToMsPos(part.End),
                     })
@@ -835,6 +1167,7 @@ namespace OpenUtau.Core.DawIntegration {
                 audioCache.Put(hash, pcm);
                 layout.Add(new DawPartLayout {
                     TrackNo = entry.TrackNo,
+                    TrackId = entry.TrackId,
                     StartMs = entry.StartMs,
                     EndMs = entry.EndMs,
                     AudioHash = hash,
@@ -948,10 +1281,119 @@ namespace OpenUtau.Core.DawIntegration {
                         }
                     }
                     break;
+                case DawMessageKind.BindingChanged:
+                    if (payload.HasValue) {
+                        var note = payload.Value.Deserialize<BindingChangedNotification>(DawJson.Options);
+                        if (note != null) {
+                            HandleBindingChanged(conn, note);
+                        }
+                    }
+                    break;
                 default:
                     Log.Information($"DAW: ignoring unknown notification '{kind}'.");
                     break;
             }
+        }
+
+        private void HandleBindingChanged(Connection conn, BindingChangedNotification note) {
+            string? trackId = string.IsNullOrEmpty(note.TrackId) ? null : note.TrackId;
+            string? hostName = string.IsNullOrEmpty(note.HostTrackName) ? null : note.HostTrackName;
+            lock (stateLock) {
+                // A bindTrack waiting for this id is confirmed even when nothing changed.
+                if (trackId != null) {
+                    foreach (var waiter in conn.BindWaiters.Where(w => w.TrackId == trackId)) {
+                        waiter.Confirmed.TrySetResult(true);
+                    }
+                }
+                if (conn.BoundTrackId == trackId && conn.HostTrackName == hostName) {
+                    return;
+                }
+                conn.BoundTrackId = trackId;
+                conn.HostTrackName = hostName;
+            }
+            Log.Information($"DAW: plugin '{conn.Server.Name}' is bound to track {trackId ?? "(none)"}.");
+            ConnectionsChanged?.Invoke();
+        }
+
+        /// <summary>How long <see cref="BindTrackAsync"/> waits for the plugin's
+        /// <c>bindingChanged</c> after it accepted the request. Injectable for tests.</summary>
+        public TimeSpan BindConfirmTimeout { get; set; } = TimeSpan.FromSeconds(3);
+
+        /// <summary>
+        /// Binds a connected plugin instance to a track by id (v1.3 <c>bindTrack</c>), as if the
+        /// track had been picked in the plugin. Returns once the instance has confirmed with a
+        /// <c>bindingChanged</c> naming that id, so <see cref="DawConnectionInfo.BoundTrackId"/>
+        /// already shows the binding.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">No live connection on that port, or no
+        /// track with that id.</exception>
+        /// <exception cref="DawProtocolException">The plugin speaks a minor below 3, refused, or
+        /// accepted but did not report the binding within <see cref="BindConfirmTimeout"/>.</exception>
+        public async Task BindTrackAsync(int port, string trackId, CancellationToken cancellation = default) {
+            bool known = await OnDocumentThreadAsync(() => ProjectSource().tracks.Any(t => DawTrackIds.Of(t) == trackId));
+            if (!known) {
+                throw new InvalidOperationException($"No track has the id '{trackId}'.");
+            }
+            Connection? conn;
+            DawTransport? live;
+            int minor;
+            lock (stateLock) {
+                conn = connections.FirstOrDefault(
+                    c => c.Server.Port == port && c.Ready && c.Transport?.IsConnected == true);
+                live = conn?.Transport;
+                minor = conn?.NegotiatedMinor ?? 0;
+            }
+            if (conn == null || live == null) {
+                throw new InvalidOperationException($"No plugin is connected on port {port}.");
+            }
+            if (minor < 3) {
+                throw new DawProtocolException(
+                    $"Plugin '{conn.Server.Name}' speaks api 1.{minor}; binding a track needs 1.3.");
+            }
+            // Registered before sending: the plugin may report the binding before its answer
+            // to the request arrives here.
+            var waiter = new BindWaiter(trackId);
+            lock (stateLock) {
+                conn.BindWaiters.Add(waiter);
+            }
+            try {
+                DawResult result;
+                try {
+                    result = await live.SendRequestAsync(
+                        DawMessageKind.BindTrack, new BindTrackRequest { TrackId = trackId }, cancellation: cancellation);
+                } catch (TimeoutException e) {
+                    throw new DawProtocolException($"Plugin '{conn.Server.Name}' did not answer bindTrack.", e);
+                }
+                if (!result.Success) {
+                    throw new DawProtocolException(
+                        $"Plugin '{conn.Server.Name}' refused the binding: {result.Error ?? "(no reason)"}");
+                }
+                var confirmed = waiter.Confirmed.Task;
+                using var delay = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+                await Task.WhenAny(confirmed, Task.Delay(BindConfirmTimeout, delay.Token));
+                delay.Cancel();
+                if (confirmed.IsCompleted) {
+                    // Confirmed, or failed because the connection was lost; a cancellation that
+                    // arrives after the confirmation does not undo a binding that happened.
+                    await confirmed;
+                    return;
+                }
+                cancellation.ThrowIfCancellationRequested();
+                throw new DawProtocolException(
+                    $"Plugin '{conn.Server.Name}' accepted bindTrack but did not report the binding " +
+                    $"within {BindConfirmTimeout.TotalSeconds:0.#} s.");
+            } finally {
+                lock (stateLock) {
+                    conn.BindWaiters.Remove(waiter);
+                }
+            }
+        }
+
+        private sealed class BindWaiter {
+            public readonly string TrackId;
+            public readonly TaskCompletionSource<bool> Confirmed =
+                new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            public BindWaiter(string trackId) => TrackId = trackId;
         }
 
         /// <summary>
@@ -1011,7 +1453,7 @@ namespace OpenUtau.Core.DawIntegration {
             lock (stateLock) {
                 // The dead transport is left to the GC, as before the multi-instance split:
                 // disposing it from inside its own read-loop callback risks a self-join.
-                conn.Transport = null;
+                DetachLocked(conn);
                 conn.Reconnecting = true;
             }
             RecomputeState();
@@ -1096,8 +1538,13 @@ namespace OpenUtau.Core.DawIntegration {
         }
 
         private async Task CloseConnectionAsync(Connection conn, bool finalSync) {
-            conn.ClosingLocally = true;
-            var live = conn.Transport;
+            DawTransport? live;
+            lock (stateLock) {
+                // Under the lock, so an open in progress either sees the close before it installs
+                // its transport, or installs it first and has it closed here.
+                conn.ClosingLocally = true;
+                live = conn.Transport;
+            }
             if (finalSync && live != null && live.IsConnected) {
                 // Flush and drain the pending streams, so the due entries are consumed rather
                 // than replayed by the next pump tick (§9: the DAW keeps the final state).
@@ -1119,7 +1566,7 @@ namespace OpenUtau.Core.DawIntegration {
                 live.Dispose();
             }
             lock (stateLock) {
-                conn.Transport = null;
+                DetachLocked(conn);
                 connections.Remove(conn);
             }
             RecomputeState();
@@ -1153,7 +1600,9 @@ namespace OpenUtau.Core.DawIntegration {
             foreach (var conn in snapshot) {
                 conn.ClosingLocally = true;
                 conn.Transport?.Dispose();
-                conn.Transport = null;
+                lock (stateLock) {
+                    DetachLocked(conn);
+                }
             }
             // Same lock discipline as Subscribe/UnsubscribeIfIdle: a reconnect handshake racing
             // the dispose must not re-add the subscriber after it is removed here.

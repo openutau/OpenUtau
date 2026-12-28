@@ -26,17 +26,19 @@ namespace OpenUtau.Core.Ustx {
 
         [Fact]
         public void MaskedCurveCommandsAreUndoable() {
+            var project = new UProject();
             var part = new UVoicePart();
+            project.parts.Add(part);
             var set = new SetMaskedCurveCommand(part, "pito", 0, 6000, 10, 6000);
-            set.Execute();
+            var setStep = OpenUtau.Test.Core.TestCommandRunner.Apply(project, set);
             Assert.Equal(3, part.maskedCurves.Single().runs.Single().ys.Length);
             var clear = new ClearMaskedCurveCommand(part, "pito", 0, 10);
-            clear.Execute();
+            var clearStep = OpenUtau.Test.Core.TestCommandRunner.Apply(project, clear);
             // A curve without values isn't kept.
             Assert.Empty(part.maskedCurves);
-            clear.Unexecute();
+            OpenUtau.Test.Core.TestCommandRunner.Revert(project, clearStep);
             Assert.Equal(3, part.maskedCurves.Single().runs.Single().ys.Length);
-            set.Unexecute();
+            OpenUtau.Test.Core.TestCommandRunner.Revert(project, setStep);
             Assert.Empty(part.maskedCurves);
         }
 

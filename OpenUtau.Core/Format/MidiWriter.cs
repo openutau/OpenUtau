@@ -1,7 +1,10 @@
-﻿using Melanchall.DryWetMidi.Common;
+﻿using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
+using Melanchall.DryWetMidi.Common;
 using Melanchall.DryWetMidi.Core;
 using Melanchall.DryWetMidi.Interaction;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 using System.Text;
@@ -75,11 +78,9 @@ namespace OpenUtau.Core.Format {
                 if(part.name != "New Part"){
                     track.TrackName = part.name;
                 }
-                part.AfterLoad(project, track);
                 project.tracks.Add(track);
                 project.parts.Add(part);
             }
-            project.ValidateFull();
             return project;
         }
 
@@ -101,21 +102,31 @@ namespace OpenUtau.Core.Format {
         
         //Import tracks to an existing project
         static public List<UVoicePart> Load(string file, UProject project) {
+            var (midi, ppq) = ReadMidiFile(file);
+            return ParseParts(midi, ppq, project);
+        }
+
+        //Import tracks directly as immutable VoicePartDocs
+        static public List<VoicePartDoc> LoadDoc(string file, ProjectDoc doc) {
+            var (midi, ppq) = ReadMidiFile(file);
+            return ParsePartDocs(midi, ppq, doc);
+        }
+
+        static (MidiFile midi, short ppq) ReadMidiFile(string file) {
             // Detects lyric encoding
             Encoding lyricEncoding = Encoding.UTF8;
             var encodingDetector = new EncodingDetector();
             encodingDetector.ReadFile(file);
             var encodingResult = encodingDetector.Detect();
-            if(encodingResult != null) {
+            if (encodingResult != null) {
                 lyricEncoding = encodingResult;
             }
             //Get midifile resolution
-            var ReadingSettings = BaseReadingSettings();
-            ReadingSettings.TextEncoding = lyricEncoding;
-            var midi = MidiFile.Read(file, ReadingSettings);
-            TicksPerQuarterNoteTimeDivision timeDivision = midi.TimeDivision as TicksPerQuarterNoteTimeDivision;
-            var PPQ = timeDivision.TicksPerQuarterNote;
-            return ParseParts(midi, PPQ, project);
+            var readingSettings = BaseReadingSettings();
+            readingSettings.TextEncoding = lyricEncoding;
+            var midi = MidiFile.Read(file, readingSettings);
+            var timeDivision = (TicksPerQuarterNoteTimeDivision)midi.TimeDivision;
+            return (midi, timeDivision.TicksPerQuarterNote);
         }
 
         public static List<UTempo> ParseTempos(TempoMap tempoMap, short PPQ) {
@@ -218,6 +229,61 @@ namespace OpenUtau.Core.Format {
                     }
                     resultParts.Add(part);
                 }
+            }
+            return resultParts;
+        }
+
+        static List<VoicePartDoc> ParsePartDocs(MidiFile midi, short ppq, ProjectDoc doc) {
+            string defaultLyric = NotePresets.Default.DefaultLyric;
+            var resultParts = new List<VoicePartDoc>();
+            foreach (TrackChunk trackChunk in midi.GetTrackChunks()) {
+                var midiNoteList = trackChunk.GetNotes().ToList();
+                if (midiNoteList.Count == 0) {
+                    continue;
+                }
+                string partName = "New Part";
+                var notes = new List<NoteDoc>(midiNoteList.Count);
+                using (var objectsManager = new TimedObjectsManager<TimedEvent>(trackChunk.Events)) {
+                    var events = objectsManager.Objects;
+                    Dictionary<long, string> lyrics = events.Where(e => e.Event is LyricEvent)
+                        .GroupBy(e => e.Time)
+                        .ToDictionary(g => g.Key, g => ((LyricEvent)g.First().Event).Text);
+                    var trackName = events.Where(e => e.Event is SequenceTrackNameEvent)
+                        .Select(e => ((SequenceTrackNameEvent)e.Event).Text).FirstOrDefault();
+                    if (trackName != null) {
+                        partName = trackName;
+                    }
+                    foreach (Melanchall.DryWetMidi.Interaction.Note midiNote in midiNoteList) {
+                        bool hasLyric = lyrics.TryGetValue(midiNote.Time, out string lyric);
+                        if (!hasLyric) {
+                            lyric = defaultLyric;
+                        }
+                        if (lyric == "-") {
+                            lyric = "+~";
+                        }
+                        notes.Add(NoteDoc.CreateDefault(
+                            midiNote.NoteNumber,
+                            (int)(midiNote.Time * doc.Resolution / ppq),
+                            (int)(midiNote.Length * doc.Resolution / ppq),
+                            lyric));
+                    }
+                }
+                notes.Sort((a, b) => {
+                    int cmp = a.Position.CompareTo(b.Position);
+                    return cmp != 0 ? cmp : a.Tone.CompareTo(b.Tone);
+                });
+                var part = new VoicePartDoc(
+                    Id: Guid.NewGuid(),
+                    Name: partName,
+                    Comment: string.Empty,
+                    TrackNo: 0,
+                    Position: 0,
+                    Duration: 0,
+                    Notes: notes.ToImmutableArray(),
+                    Curves: ImmutableArray<CurveDoc>.Empty,
+                    MaskedCurves: ImmutableArray<MaskedCurveDoc>.Empty);
+                part = part with { Duration = Math.Max(0, part.GetMinDurTick(doc)) };
+                resultParts.Add(part);
             }
             return resultParts;
         }

@@ -92,6 +92,47 @@ namespace OpenUtau.Core.Render {
             return rendererCache.GetOrAdd(renderer ?? string.Empty, CreateRenderer);
         }
 
+        /// <summary>
+        /// The id of the renderer the track is set to, or its singer's default when it has none set.
+        /// Null when it has neither.
+        /// </summary>
+        public static string GetRendererName(Doc.TrackDoc track) {
+            if (!string.IsNullOrEmpty(track.RendererSettings.Renderer)) {
+                return track.RendererSettings.Renderer;
+            }
+            var singer = !string.IsNullOrEmpty(track.SingerId) ? SingerManager.Inst.GetSinger(track.SingerId) : null;
+            return singer != null && singer.Found ? GetDefaultRenderer(singer.SingerType) : null;
+        }
+
+        public static IRenderer ResolveRenderer(Doc.TrackDoc track) {
+            if (track == null) {
+                return null;
+            }
+            var singer = !string.IsNullOrEmpty(track.SingerId)
+                ? SingerManager.Inst.GetSinger(track.SingerId)
+                : null;
+            if (singer == null || !singer.Found || !singer.Loaded) {
+                return Preferences.Default.PlaySineWhenNoSinger ? SineRenderer.Instance : null;
+            }
+            return GetOrCreate(GetRendererName(track));
+        }
+
+        /// <summary>
+        /// The resampler and wavtool the classic renderer uses with these settings: the named ones if
+        /// installed, else the user's defaults, else the built-in ones.
+        /// </summary>
+        public static (string resampler, string wavtool) ResolveClassicTools(Doc.RenderSettingsDoc settings) {
+            string resampler = settings.Resampler;
+            if (string.IsNullOrEmpty(resampler)) {
+                Preferences.Default.DefaultResamplers.TryGetValue(CLASSIC, out resampler);
+            }
+            string wavtool = settings.Wavtool;
+            if (string.IsNullOrEmpty(wavtool)) {
+                Preferences.Default.DefaultWavtools.TryGetValue(CLASSIC, out wavtool);
+            }
+            return (ToolsManager.Inst.GetResampler(resampler).ToString(), ToolsManager.Inst.GetWavtool(wavtool).ToString());
+        }
+
         readonly static ConcurrentDictionary<string, object> cacheLockMap
             = new ConcurrentDictionary<string, object>();
 
@@ -122,7 +163,7 @@ namespace OpenUtau.Core.Render {
         }
 
         public static IReadOnlyList<IResampler> GetSupportedResamplers(IWavtool? wavtool) {
-            if (wavtool is SharpWavtool) {
+            if (wavtool is SharpWavtool or SharpWavtoolCoalesce) {
                 return ToolsManager.Inst.Resamplers;
             } else {
                 return ToolsManager.Inst.Resamplers

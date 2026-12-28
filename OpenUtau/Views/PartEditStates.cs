@@ -8,7 +8,7 @@ using Avalonia.Input;
 using OpenUtau.App.Controls;
 using OpenUtau.App.ViewModels;
 using OpenUtau.Core;
-using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Doc;
 
 namespace OpenUtau.App.Views {
     class PartEditState {
@@ -85,171 +85,206 @@ namespace OpenUtau.App.Views {
     }
 
     class PartMoveEditState : PartEditState {
-        public readonly UPart part;
+        public readonly Guid partId;
         public readonly bool isVoice;
         private double xOffset;
         protected override string? commandNameKey => "command.part.move";
 
-        public PartMoveEditState(Control control, MainWindowViewModel vm, UPart part) : base(control, vm) {
-            this.part = part;
-            isVoice = part is UVoicePart;
+        public PartMoveEditState(Control control, MainWindowViewModel vm, Guid partId) : base(control, vm) {
+            this.partId = partId;
+            isVoice = DocManager.Inst.ProjectDoc.TryGetPart(partId, out var partDoc) && partDoc is VoicePartDoc;
             var tracksVm = vm.TracksViewModel;
-            if (!tracksVm.SelectedParts.Contains(part)) {
+            if (!tracksVm.SelectedPartIds.Contains(partId)) {
                 tracksVm.DeselectParts();
-                tracksVm.SelectPart(part);
+                tracksVm.SelectPart(partId);
             }
         }
         public override void Begin(IPointer pointer, Point point) {
             base.Begin(pointer, point);
             var tracksVm = vm.TracksViewModel;
-            xOffset = point.X - tracksVm.TickTrackToPoint(part.position, 0).X;
+            int position = DocManager.Inst.ProjectDoc.TryGetPart(partId, out var partDoc) ? partDoc.Position : 0;
+            xOffset = point.X - tracksVm.TickTrackToPoint(position, 0).X;
         }
         public override void Update(IPointer pointer, Point point) {
             var delta = point - startPoint;
             if (Math.Abs(delta.X) + Math.Abs(delta.Y) < 4) {
                 return;
             }
-            var project = DocManager.Inst.Project;
+            var doc = DocManager.Inst.ProjectDoc;
+            if (!doc.TryGetPart(partId, out var part)) {
+                return;
+            }
             var tracksVm = vm.TracksViewModel;
+            var selectedParts = new List<PartDoc>();
+            foreach (var id in tracksVm.SelectedPartIds) {
+                if (doc.TryGetPart(id, out var selected)) {
+                    selectedParts.Add(selected);
+                }
+            }
 
-            int deltaTrack = tracksVm.PointToTrackNo(point) - part.trackNo;
+            int trackCount = doc.Tracks.Length;
+            int deltaTrack = tracksVm.PointToTrackNo(point) - part.TrackNo;
             int minDeltaTrack;
             int maxDeltaTrack;
-            if (tracksVm.SelectedParts.Count > 0) {
-                minDeltaTrack = -tracksVm.SelectedParts.Select(p => p.trackNo).Min();
-                maxDeltaTrack = project.tracks.Count - 1 - tracksVm.SelectedParts.Select(p => p.trackNo).Max();
+            if (selectedParts.Count > 0) {
+                minDeltaTrack = -selectedParts.Min(p => p.TrackNo);
+                maxDeltaTrack = trackCount - 1 - selectedParts.Max(p => p.TrackNo);
             } else {
-                minDeltaTrack = -part.trackNo;
-                maxDeltaTrack = project.tracks.Count - 1 - part.trackNo;
+                minDeltaTrack = -part.TrackNo;
+                maxDeltaTrack = trackCount - 1 - part.TrackNo;
             }
             deltaTrack = Math.Clamp(deltaTrack, minDeltaTrack, maxDeltaTrack);
 
-            int newPos = 0;
+            int newPos;
             if (!isVoice) {
                 newPos = tracksVm.PointToTick(point - new Point(xOffset, 0));
             } else {
-                tracksVm.PointToLineTick(point - new Point(xOffset, 0), out int left, out int right);
+                tracksVm.PointToLineTick(point - new Point(xOffset, 0), out int left, out int _);
                 newPos = left;
             }
-            int deltaTick = newPos - part.position;
-            int minDeltaTick;
-            if (tracksVm.SelectedParts.Count > 0) {
-                minDeltaTick = -tracksVm.SelectedParts.Select(p => p.position).Min();
-            } else {
-                minDeltaTick = -part.position;
-            }
+            int deltaTick = newPos - part.Position;
+            int minDeltaTick = selectedParts.Count > 0
+                ? -selectedParts.Min(p => p.Position)
+                : -part.Position;
             deltaTick = Math.Max(deltaTick, minDeltaTick);
 
             if (deltaTrack == 0 && deltaTick == 0) {
                 return;
             }
-            if (tracksVm.SelectedParts.Count == 0) {
+            if (selectedParts.Count == 0) {
                 DocManager.Inst.ExecuteCmd(new MovePartCommand(
-                    project, part, part.position + deltaTick, part.trackNo + deltaTrack));
+                    part.Id, part.Position + deltaTick, part.TrackNo + deltaTrack));
                 return;
             }
-            foreach (var part in tracksVm.SelectedParts) {
+            foreach (var selected in selectedParts) {
                 DocManager.Inst.ExecuteCmd(new MovePartCommand(
-                    project, part, part.position + deltaTick, part.trackNo + deltaTrack));
+                    selected.Id, selected.Position + deltaTick, selected.TrackNo + deltaTrack));
             }
         }
     }
 
     class PartResizeEditState : PartEditState {
-        public readonly UPart part;
+        public readonly Guid partId;
         public readonly bool fromStart;
-        private List<UPart> selectedParts;
+        private readonly List<Guid> selectedPartIds;
         protected override string? commandNameKey => "command.part.edit";
 
-        public PartResizeEditState(Control control, MainWindowViewModel vm, UPart part, bool fromStart = false) : base(control, vm) {
-            this.part = part;
+        public PartResizeEditState(Control control, MainWindowViewModel vm, Guid partId, bool fromStart = false) : base(control, vm) {
+            this.partId = partId;
+            var doc = DocManager.Inst.ProjectDoc;
+            bool isVoice = doc.TryGetPart(partId, out var partDoc) && partDoc is VoicePartDoc;
             var tracksVm = vm.TracksViewModel;
-            if (!tracksVm.SelectedParts.Contains(part)) {
+            if (!tracksVm.SelectedPartIds.Contains(partId)) {
                 tracksVm.DeselectParts();
             }
-            if (part is UVoicePart) {
-                selectedParts = tracksVm.SelectedParts.Where(part => part is UVoicePart).ToList();
-            } else {
-                selectedParts = tracksVm.SelectedParts.Where(part => part is UWavePart).ToList();
+            selectedPartIds = new List<Guid>();
+            foreach (var id in tracksVm.SelectedPartIds) {
+                if (doc.TryGetPart(id, out var p) && (isVoice ? p is VoicePartDoc : p is WavePartDoc)) {
+                    selectedPartIds.Add(id);
+                }
             }
-            if (selectedParts.Count == 0) {
-                selectedParts.Add(part);
+            if (selectedPartIds.Count == 0) {
+                selectedPartIds.Add(partId);
             }
             this.fromStart = fromStart;
         }
         public override void Update(IPointer pointer, Point point) {
-            var project = DocManager.Inst.Project;
+            var doc = DocManager.Inst.ProjectDoc;
+            if (!doc.TryGetPart(partId, out var part)) {
+                return;
+            }
             var tracksVm = vm.TracksViewModel;
 
-            if (part is UVoicePart) {
+            if (part is VoicePartDoc) {
+                var selectedVoiceParts = new List<VoicePartDoc>();
+                foreach (var id in selectedPartIds) {
+                    if (doc.TryGetPart(id, out var p) && p is VoicePartDoc vp) {
+                        selectedVoiceParts.Add(vp);
+                    }
+                }
+                if (selectedVoiceParts.Count == 0) {
+                    return;
+                }
                 tracksVm.PointToLineTick(point, out int left, out int right);
-                int deltaDuration = this.fromStart
-                    ? part.position - left
+                int deltaDuration = fromStart
+                    ? part.Position - left
                     : right - part.End;
                 if (deltaDuration < 0) {
-                    int maxDurReduction = selectedParts.Min(p => fromStart ? p.GetMaxPosiTick(project) - p.position : p.Duration - p.GetMinDurTick(project));
+                    int maxDurReduction = selectedVoiceParts.Min(p => fromStart ? p.GetMaxPosiTick(doc) - p.Position : p.Duration - p.GetMinDurTick(doc));
                     deltaDuration = Math.Max(deltaDuration, -maxDurReduction);
                 }
                 if (deltaDuration == 0) {
                     return;
                 }
-                foreach (UVoicePart voicePart in selectedParts.Where(part => part is UVoicePart)) {
-                    DocManager.Inst.ExecuteCmd(new ResizeVoicePartCommand(project, voicePart, deltaDuration, fromStart));
+                foreach (var voicePart in selectedVoiceParts) {
+                    DocManager.Inst.ExecuteCmd(new ResizeVoicePartCommand(voicePart.Id, deltaDuration, fromStart));
                 }
-            } else if (part is UWavePart) {
+            } else if (part is WavePartDoc) {
+                var selectedWaveParts = new List<WavePartDoc>();
+                foreach (var id in selectedPartIds) {
+                    if (doc.TryGetPart(id, out var p) && p is WavePartDoc wp) {
+                        selectedWaveParts.Add(wp);
+                    }
+                }
+                if (selectedWaveParts.Count == 0) {
+                    return;
+                }
                 int newPos = tracksVm.PointToTick(point);
-                int deltaDuration = this.fromStart
-                    ? part.position - newPos
+                int deltaDuration = fromStart
+                    ? part.Position - newPos
                     : newPos - part.End;
-                var selectedWaveParts = selectedParts.Select(part => (UWavePart)part);
                 if (deltaDuration < 0) {
-                    int maxDurReduction = selectedWaveParts.Min(p => fromStart ? p.GetMaxPosiTick(project) - p.position : p.Duration - p.GetMinDurTick(project));
+                    int maxDurReduction = selectedWaveParts.Min(p => fromStart ? p.GetMaxPosiTick(doc) - p.Position : p.Duration - p.GetMinDurTick(doc));
                     deltaDuration = Math.Max(deltaDuration, -maxDurReduction);
                 } else if (deltaDuration > 0) {
-                    int maxDurExtension = selectedWaveParts.Min(p => fromStart ? Math.Min(p.skip, p.position) : p.trim);
+                    int maxDurExtension = selectedWaveParts.Min(p => fromStart ? Math.Min(p.Skip, p.Position) : p.Trim);
                     deltaDuration = Math.Min(deltaDuration, maxDurExtension);
                 }
                 if (deltaDuration == 0) {
                     return;
                 }
-                foreach (UWavePart wavePart in selectedWaveParts) {
-                    DocManager.Inst.ExecuteCmd(new ResizeWavePartCommand(project, wavePart, deltaDuration, fromStart));
+                foreach (var wavePart in selectedWaveParts) {
+                    DocManager.Inst.ExecuteCmd(new ResizeWavePartCommand(wavePart.Id, deltaDuration, fromStart));
                 }
             }
         }
     }
 
     class PartFadeInState : PartEditState {
-        public readonly UWavePart part;
+        public readonly Guid partId;
         protected override string? commandNameKey => "command.part.fadein";
 
-        public PartFadeInState(Control control, MainWindowViewModel vm, UWavePart part) : base(control, vm) {
-            this.part = part;
+        public PartFadeInState(Control control, MainWindowViewModel vm, Guid partId) : base(control, vm) {
+            this.partId = partId;
         }
         public override void Update(IPointer pointer, Point point) {
-            var project = DocManager.Inst.Project;
+            if (!DocManager.Inst.ProjectDoc.TryGetPart(partId, out var partDoc) || partDoc is not WavePartDoc part) {
+                return;
+            }
             var tracksVm = vm.TracksViewModel;
             int pointerTick = tracksVm.PointToTick(point);
-            int fadeTick = Math.Max(0, pointerTick - part.position);
-            fadeTick = Math.Min(fadeTick, part.Duration - part.fadeout - 120);
-            DocManager.Inst.ExecuteCmd(new PartFadeInCommand(project, part, fadeTick));
+            int fadeTick = Math.Max(0, pointerTick - part.Position);
+            fadeTick = Math.Min(fadeTick, part.Duration - part.FadeOut - 120);
+            DocManager.Inst.ExecuteCmd(new PartFadeInCommand(part.Id, fadeTick));
         }
     }
 
     class PartFadeOutState : PartEditState {
-        public readonly UWavePart part;
+        public readonly Guid partId;
         protected override string? commandNameKey => "command.part.fadeout";
 
-        public PartFadeOutState(Control control, MainWindowViewModel vm, UWavePart part) : base(control, vm) {
-            this.part = part;
+        public PartFadeOutState(Control control, MainWindowViewModel vm, Guid partId) : base(control, vm) {
+            this.partId = partId;
         }
         public override void Update(IPointer pointer, Point point) {
-            var project = DocManager.Inst.Project;
+            if (!DocManager.Inst.ProjectDoc.TryGetPart(partId, out var partDoc) || partDoc is not WavePartDoc part) {
+                return;
+            }
             var tracksVm = vm.TracksViewModel;
             int pointerTick = tracksVm.PointToTick(point);
             int fadeTick = Math.Max(0, part.End - pointerTick);
-            fadeTick = Math.Min(fadeTick, part.Duration - part.fadein - 120);
-            DocManager.Inst.ExecuteCmd(new PartFadeOutCommand(project, part, fadeTick));
+            fadeTick = Math.Min(fadeTick, part.Duration - part.FadeIn - 120);
+            DocManager.Inst.ExecuteCmd(new PartFadeOutCommand(part.Id, fadeTick));
         }
     }
 
@@ -259,10 +294,9 @@ namespace OpenUtau.App.Views {
 
         public PartEraseEditState(Control control, MainWindowViewModel vm) : base(control, vm) { }
         public override void Update(IPointer pointer, Point point) {
-            var project = DocManager.Inst.Project;
             var control = base.control.InputHitTest(point);
-            if (control is PartControl partControl) {
-                DocManager.Inst.ExecuteCmd(new RemovePartCommand(project, partControl.part));
+            if (control is PartControl partControl && DocManager.Inst.ProjectDoc.TryGetPart(partControl.PartId, out _)) {
+                DocManager.Inst.ExecuteCmd(new RemovePartCommand(partControl.PartId));
             }
         }
     }
@@ -288,7 +322,7 @@ namespace OpenUtau.App.Views {
         }
         public override void Update(IPointer pointer, Point point) {
             double deltaTicks = (point.X - startPoint.X) / vm.TracksViewModel.TickWidth;
-            notesVm.TickOffset = Math.Clamp(startTickOffset + deltaTicks, 0, notesVm.HScrollBarMax);
+            notesVm.TickOffset = notesVm.ClampTickOffset(startTickOffset + deltaTicks);
         }
     }
 

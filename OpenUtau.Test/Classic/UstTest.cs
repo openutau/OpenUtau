@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using OpenUtau.Core.Format;
 using OpenUtau.Core.Ustx;
 using SharpCompress.Archives;
 using SharpCompress.Common;
@@ -37,8 +38,6 @@ namespace OpenUtau.Classic {
                         output.WriteLine(Path.GetFileName(file) + ":" + entry.Key);
                         using (var reader = new StreamReader(entry.OpenEntryStream(), encoding)) {
                             var project = Ust.Load(reader, entry.Key);
-                            project.AfterLoad();
-                            project.ValidateFull();
                             Assert.Single(project.parts);
                             var part = project.parts[0] as UVoicePart;
                             Assert.True(part.notes.Count > 0);
@@ -72,8 +71,6 @@ PBY=-20.7,
                 stream.Seek(0, SeekOrigin.Begin);
                 using (var reader = new StreamReader(stream)) {
                     var project = Ust.Load(reader, "test.ust");
-                    project.AfterLoad();
-                    project.ValidateFull();
                     Assert.Single(project.parts);
                     var part = project.parts[0] as UVoicePart;
                     Assert.Single(part.notes);
@@ -85,6 +82,38 @@ PBY=-20.7,
                             new PitchPoint { X = 253, Y = 0, shape = PitchPointShape.io} // X = 70 + 183 = 253
                         }, snapFirst = false } , part.notes.First().pitch);
                     Assert.Equivalent(new UVibrato { length = 80, period = 200, depth = 20, @in = 20, @out = 20, shift = 0, drift = -50, volLink = 0 }, part.notes.First().vibrato);
+                }
+            }
+        }
+
+        [Theory]
+        [InlineData("t10g50")]
+        [InlineData("g50t10")]
+        public void TuningFlagDoesNotDropOtherFlags(string flags) {
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            string ust = $@"
+[#SETTING]
+Tempo=128.00
+Tool1=
+Tool2=resampler.exe
+[#0000]
+Length=960
+Lyric=A
+NoteNum=60
+PreUtterance=
+Flags={flags}
+";
+            using (var stream = new MemoryStream()) {
+                using (var writer = new StreamWriter(stream, leaveOpen: true)) {
+                    writer.Write(ust);
+                }
+                stream.Seek(0, SeekOrigin.Begin);
+                using (var reader = new StreamReader(stream)) {
+                    var project = Ust.Load(reader, "test.ust");
+                    Assert.Single(project.parts);
+                    var part = project.parts[0] as UVoicePart;
+                    Assert.Equal(50, part.notes.First().phonemeExpressions.FirstOrDefault(exp => exp.descriptor?.abbr == Ustx.GEN)?.value);
+                    Assert.Equal(10, part.notes.First().tuning);
                 }
             }
         }

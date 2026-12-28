@@ -340,11 +340,8 @@ namespace OpenUtau.App.ViewModels {
                     var customEx = new MessageCustomizableException("Failed to merge singer", "<translate:mergevoicebank.error>", e);
                     DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
                 } finally {
-                    new Task(() =>
-                    {
-                        DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, ""));
-                        DocManager.Inst.ExecuteCmd(new SingersChangedNotification());
-                    }).Start(DocManager.Inst.MainScheduler);
+                    DocManager.Inst.Post(new ProgressBarNotification(0, ""));
+                    DocManager.Inst.Post(new SingersChangedNotification());
                 }
             });
         }

@@ -14,7 +14,7 @@ namespace OpenUtau.Core.ExpressionGraph {
         [Fact]
         public void PhraseIndexIsLazyAndShared() {
             var (project, track, part) = Fixture(null);
-            var source = PhraseSource.FromPart(project, track, part, 0);
+            var source = TestPhrases.Source(project, track, part);
             var contexts = source.PhraseGroups.Select(g => new GraphContext(source, phraseStart: g.Start)).ToArray();
             Assert.False(source.PhraseNoteIndex.IsValueCreated);
             Parallel.ForEach(contexts, context => context.PhraseNoteAt(0));
@@ -24,7 +24,7 @@ namespace OpenUtau.Core.ExpressionGraph {
                 context.PhraseNoteAt(1200);
                 Assert.Same(index, source.PhraseNoteIndex.Value);
             }
-            var other = PhraseSource.FromPart(project, track, part, 0);
+            var other = TestPhrases.Source(project, track, part);
             Assert.False(other.PhraseNoteIndex.IsValueCreated);
             Assert.NotSame(index, other.PhraseNoteIndex.Value);
         }
@@ -41,7 +41,7 @@ namespace OpenUtau.Core.ExpressionGraph {
             }, Link(1, 2, "a"), Link(2, 3), Link(3, 4));
             var (project, track, part) = Fixture(graph);
             part.position = 0;
-            var context = new GraphContext(PhraseSource.FromPart(project, track, part, 0));
+            var context = new GraphContext(TestPhrases.Source(project, track, part));
             float[] Run(int step) {
                 var ticks = Enumerable.Range(0, 960 / step + 1).Select(i => i * step).ToArray();
                 var values = Evaluate(graph, project, track, part, ticks)["tenc"];
@@ -70,7 +70,7 @@ namespace OpenUtau.Core.ExpressionGraph {
                 Node(4, GraphNodeTypes.PhonemeOutput, ("abbr", "gen")),
             }, Link(1, 2), new UGraphLink { from = 1, fromPort = "count", to = 3, toPort = "value" }, Link(1, 4));
             var (project, track, part) = Fixture(graph);
-            var source = PhraseSource.FromPart(project, track, part, 0);
+            var source = TestPhrases.Source(project, track, part);
             Assert.Equal(2, source.PhraseGroups.Length);
             var program = ExpressionGraphProgram.Compile(graph, out var error);
             Assert.NotNull(program);
@@ -143,7 +143,7 @@ namespace OpenUtau.Core.ExpressionGraph {
             part.position = 0;
             var ticks = Enumerable.Range(0, 401).Select(i => i * 10).ToArray();
             var result = Evaluate(graph, project, track, part, ticks)["tenc"];
-            var context = new GraphContext(PhraseSource.FromPart(project, track, part, 0));
+            var context = new GraphContext(TestPhrases.Source(project, track, part));
             for (int i = 1; i < ticks.Length; i++) {
                 double dt = (context.Axis.TickPosToMsPos(ticks[i]) - context.Axis.TickPosToMsPos(ticks[i - 1])) / 1000;
                 Assert.InRange(Math.Abs(result[i] - result[i - 1]), 0, 4 * dt + 0.000001);
@@ -223,7 +223,7 @@ namespace OpenUtau.Core.ExpressionGraph {
             var ticks = new[] { 0, project.resolution / 2, project.resolution };
             var program = ExpressionGraphProgram.Compile(graph, out var error);
             Assert.NotNull(program);
-            var context = new GraphContext(PhraseSource.FromPart(project, track, part, 0));
+            var context = new GraphContext(TestPhrases.Source(project, track, part));
             var result = program.Evaluate(context, ticks)["tenc"];
             double dt = context.Axis.TickPosToMsPos(ticks[1]) - context.Axis.TickPosToMsPos(0);
             Assert.Equal(1, result[0]);
@@ -251,18 +251,18 @@ namespace OpenUtau.Core.ExpressionGraph {
         class CurveRenderer : IRenderer {
             public USingerType SingerType => USingerType.Classic;
             public bool SupportsRenderPitch => false;
-            public bool SupportsExpression(UExpressionDescriptor descriptor) => true;
+            public bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor) => true;
             public RenderResult Layout(RenderPhrase phrase) => new RenderResult() {
                 leadingMs = phrase.leadingMs,
                 positionMs = phrase.positionMs,
                 estimatedLengthMs = phrase.durationMs + phrase.leadingMs,
             };
-            public Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo,
+            public RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo,
                     System.Threading.CancellationTokenSource cancellation, bool isPreRender = false,
                     RenderPhraseEvents? renderEvents = null) => throw new NotImplementedException();
             public RenderPitchResult LoadRenderedPitch(RenderPhrase phrase) => null;
-            public UExpressionDescriptor[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) =>
-                Array.Empty<UExpressionDescriptor>();
+            public Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) =>
+                Array.Empty<Doc.ExpressionDescriptorDoc>();
         }
 
         static UGraphNode Node(int id, string type, params (string key, string value)[] parameters) {
@@ -299,9 +299,6 @@ namespace OpenUtau.Core.ExpressionGraph {
             notes[0].phonemeExpressions.Add(new UExpression(project.expressions["vol"]) { index = 0, value = 80 });
             notes[1].phonemeExpressions.Add(new UExpression(project.expressions["gen"]) { index = 0, value = 20 });
             notes[2].phonemeExpressions.Add(new UExpression(project.expressions["grw"]) { index = 0, value = 1 });
-            foreach (var phoneme in part.phonemes) {
-                phoneme.Validate(new ValidateOptions(), project, track, part, phoneme.Parent);
-            }
             if (graph != null) {
                 project.expressionGraphs = new List<UExpressionGraph> { graph };
                 project.defaultExpressionGraphs = new Dictionary<string, string> { [Renderer] = graph.id };
@@ -309,10 +306,20 @@ namespace OpenUtau.Core.ExpressionGraph {
             return (project, track, part);
         }
 
+        static Doc.ExpressionGraphDoc? EffectiveGraph(UProject project) {
+            var doc = Doc.MutableProjectBridge.FromMutable(project);
+            return ExpressionGraphProgram.GetEffectiveGraph(doc, doc.Tracks[0]);
+        }
+
+        static bool PrefersPitchOverride(UProject project) {
+            var doc = Doc.MutableProjectBridge.FromMutable(project);
+            return ExpressionGraphProgram.PrefersPitchOverride(doc, doc.Tracks[0]);
+        }
+
         static Dictionary<string, float[]> Evaluate(UExpressionGraph graph, UProject project, UTrack track, UVoicePart part, int[] ticks) {
             var program = ExpressionGraphProgram.Compile(graph, out var error);
             Assert.True(program != null, error);
-            var source = PhraseSource.FromPart(project, track, part, 0);
+            var source = TestPhrases.Source(project, track, part);
             return program!.Evaluate(new GraphContext(source), ticks);
         }
 
@@ -390,23 +397,24 @@ namespace OpenUtau.Core.ExpressionGraph {
 
         [Fact]
         public void PastesCopiedNodesWithTheLinksAmongThem() {
-            var graph = Graph(
+            var graph = Doc.MutableProjectBridge.FromMutable(Graph(
                 new[] { Node(1, GraphNodeTypes.Abs), Node(2, GraphNodeTypes.Abs), Node(3, GraphNodeTypes.Abs) },
-                Link(1, 2), Link(2, 3));
-            graph.nodes[1].x = 100;
+                Link(1, 2), Link(2, 3)));
+            graph = ExpressionGraphEdits.MoveNodes(graph, new[] { (2, 100f, 0f) });
             var copied = ExpressionGraphEdits.CopyNodes(graph, new[] { 2, 3 });
             // The link from node 1 stays behind: it isn't among the copied nodes.
-            Assert.Equal((2, 3), (copied.links.Single().from, copied.links.Single().to));
+            Assert.Equal((2, 3), (copied.Links.Single().From, copied.Links.Single().To));
 
-            var ids = ExpressionGraphEdits.PasteNodes(graph, copied, 20, 30);
+            graph = ExpressionGraphEdits.PasteNodes(graph, copied, 20, 30, out var ids);
             Assert.Equal(new[] { 4, 5 }, ids);
-            Assert.Equal(120, graph.nodes.Single(n => n.id == 4).x);
-            Assert.Equal(30, graph.nodes.Single(n => n.id == 4).y);
-            Assert.Contains(graph.links, l => l.from == 4 && l.to == 5);
-            Assert.Equal(3, graph.links.Count);
+            Assert.Equal(120, graph.Nodes.Single(n => n.Id == 4).X);
+            Assert.Equal(30, graph.Nodes.Single(n => n.Id == 4).Y);
+            Assert.Contains(graph.Links, l => l.From == 4 && l.To == 5);
+            Assert.Equal(3, graph.Links.Length);
             // Pasting again doesn't reuse ids, and leaves the copy untouched.
-            Assert.Equal(new[] { 6, 7 }, ExpressionGraphEdits.PasteNodes(graph, copied, 0, 0));
-            Assert.Equal(new[] { 2, 3 }, copied.nodes.Select(n => n.id));
+            graph = ExpressionGraphEdits.PasteNodes(graph, copied, 0, 0, out var ids2);
+            Assert.Equal(new[] { 6, 7 }, ids2);
+            Assert.Equal(new[] { 2, 3 }, copied.Nodes.Select(n => n.Id));
         }
 
         [Fact]
@@ -498,15 +506,15 @@ namespace OpenUtau.Core.ExpressionGraph {
             var other = Graph(new[] { Node(1, GraphNodeTypes.Constant) });
             other.id = "other";
             project.expressionGraphs!.Add(other);
-            Assert.Equal("g", ExpressionGraphProgram.GetEffectiveGraph(project, track)!.id);
+            Assert.Equal("g", EffectiveGraph(project)!.Id);
             track.ExpressionGraph = "other";
-            Assert.Equal("other", ExpressionGraphProgram.GetEffectiveGraph(project, track)!.id);
+            Assert.Equal("other", EffectiveGraph(project)!.Id);
             // Made for another renderer: not used.
             other.renderer = "OTHER";
-            Assert.Null(ExpressionGraphProgram.GetEffectiveGraph(project, track));
+            Assert.Null(EffectiveGraph(project));
             track.ExpressionGraph = null;
             track.RendererSettings.renderer = "OTHER";
-            Assert.Null(ExpressionGraphProgram.GetEffectiveGraph(project, track));
+            Assert.Null(EffectiveGraph(project));
         }
 
         [Fact]
@@ -517,10 +525,10 @@ namespace OpenUtau.Core.ExpressionGraph {
             project.defaultExpressionGraphs = new Dictionary<string, string> { [Renderers.WORLDLINE_R] = graph.id };
             foreach (var renderer in new[] { Renderers.WORLDLINE_R, Renderers.WORLDLINE_R11, Renderers.WORLDLINE_R2 }) {
                 track.RendererSettings.renderer = renderer;
-                Assert.Equal(graph.id, ExpressionGraphProgram.GetEffectiveGraph(project, track)?.id);
+                Assert.Equal(graph.id, EffectiveGraph(project)?.Id);
             }
             track.RendererSettings.renderer = Renderers.CLASSIC;
-            Assert.Null(ExpressionGraphProgram.GetEffectiveGraph(project, track));
+            Assert.Null(EffectiveGraph(project));
         }
 
         static string Snapshot(IEnumerable<RenderPhrase> phrases) {
@@ -556,7 +564,7 @@ namespace OpenUtau.Core.ExpressionGraph {
         [Fact]
         public void IdentityGraphChangesNothing() {
             var (project, track, part) = Fixture(null);
-            var withoutGraph = Snapshot(RenderPhrase.FromPart(project, track, part));
+            var withoutGraph = Snapshot(TestPhrases.Build(project, track, part));
 
             // Every curve and every numerical per-phoneme expression, wired straight to itself.
             var nodes = new List<UGraphNode>();
@@ -569,14 +577,14 @@ namespace OpenUtau.Core.ExpressionGraph {
                 GraphNodeTypes.PhonemeInput, GraphNodeTypes.PhonemeOutput);
             var graph = Graph(nodes, links.ToArray());
             (project, track, part) = Fixture(graph);
-            Assert.NotNull(ExpressionGraphProgram.ForTrack(project, track));
-            Assert.Equal(withoutGraph, Snapshot(RenderPhrase.FromPart(project, track, part)));
+            Assert.NotNull(TestPhrases.Source(project, track, part)!.ExpressionGraph);
+            Assert.Equal(withoutGraph, Snapshot(TestPhrases.Build(project, track, part)));
         }
 
         [Fact]
         public void DrivenCurvesReachThePhrase() {
             var (project, track, part) = Fixture(null);
-            var before = RenderPhrase.FromPart(project, track, part);
+            var before = TestPhrases.Build(project, track, part);
 
             // tenc = custom curve * 3 + 10. The custom curve has a single point, 7 at tick 720, and is 0 elsewhere.
             var graph = Graph(new[] {
@@ -586,7 +594,7 @@ namespace OpenUtau.Core.ExpressionGraph {
                 Node(4, GraphNodeTypes.CurveOutput, ("abbr", "tenc")),
             }, Link(1, 2, "a"), Link(2, 3, "a"), Link(3, 4));
             (project, track, part) = Fixture(graph);
-            var after = RenderPhrase.FromPart(project, track, part);
+            var after = TestPhrases.Build(project, track, part);
 
             Assert.Contains(31f, after[0].tension);
             Assert.All(after[1].tension, v => Assert.Equal(10f, v));
@@ -606,7 +614,7 @@ namespace OpenUtau.Core.ExpressionGraph {
                 Node(2, GraphNodeTypes.CurveOutput, ("abbr", "tenc")),
             }, Link(1, 2));
             var (project, track, part) = Fixture(graph);
-            Assert.All(RenderPhrase.FromPart(project, track, part)[0].tension, v => Assert.Equal(100f, v));
+            Assert.All(TestPhrases.Build(project, track, part)[0].tension, v => Assert.Equal(100f, v));
         }
         [Fact]
         public void DrivenPhonemeValuesReachThePhones() {
@@ -619,7 +627,7 @@ namespace OpenUtau.Core.ExpressionGraph {
                 Node(5, GraphNodeTypes.PhonemeOutput, ("abbr", "gen")),
             }, Link(1, 2, "a"), Link(2, 3), Link(4, 5));
             var (project, track, part) = Fixture(graph);
-            var phones = RenderPhrase.FromPart(project, track, part).SelectMany(p => p.phones).ToArray();
+            var phones = TestPhrases.Build(project, track, part).SelectMany(p => p.phones).ToArray();
 
             // The fixture's dyn at the phonemes (0, 480, 1200, 1680): -6, -3, -3 and -9.
             Assert.Equal(new[] { 94f, 97f, 97f, 91f }.Select(v => v * 0.01f), phones.Select(p => p.volume));
@@ -633,7 +641,7 @@ namespace OpenUtau.Core.ExpressionGraph {
         [Fact]
         public void TimingExpressionsCannotBeDriven() {
             var (project, track, part) = Fixture(null);
-            var before = Snapshot(RenderPhrase.FromPart(project, track, part));
+            var before = Snapshot(TestPhrases.Build(project, track, part));
             // Velocity, alternate and tone shift change phonemizing and timing, before the graph runs.
             var graph = Graph(new[] {
                 Node(1, GraphNodeTypes.Constant, ("value", "50")),
@@ -643,7 +651,7 @@ namespace OpenUtau.Core.ExpressionGraph {
                 Node(4, GraphNodeTypes.PhonemeOutput, ("abbr", "grw")),
             }, Link(1, 2), Link(1, 3), Link(1, 4));
             (project, track, part) = Fixture(graph);
-            Assert.Equal(before, Snapshot(RenderPhrase.FromPart(project, track, part)));
+            Assert.Equal(before, Snapshot(TestPhrases.Build(project, track, part)));
         }
 
         [Fact]
@@ -693,13 +701,13 @@ namespace OpenUtau.Core.ExpressionGraph {
                 Node(2, GraphNodeTypes.PitchOutput),
             }, Link(1, 2));
             var (project, track, part) = Fixture(graph);
-            return RenderPhrase.FromPart(project, track, part)[0].pitches;
+            return TestPhrases.Build(project, track, part)[0].pitches;
         }
 
         [Fact]
         public void PitchSources() {
             var (project, track, part) = Fixture(null);
-            var phrase = RenderPhrase.FromPart(project, track, part)[0];
+            var phrase = TestPhrases.Build(project, track, part)[0];
             int start = phrase.position - part.position - phrase.leading;
 
             // The fixture has no MOD+, so pitch bend + vibrato is the pitch before the deviation curve.
@@ -731,7 +739,7 @@ namespace OpenUtau.Core.ExpressionGraph {
                 Node(3, GraphNodeTypes.CurveOutput, ("abbr", "tenc")),
             }, Link(1, 2), Link(2, 3));
             var (project, track, part) = Fixture(graph);
-            var phrase = RenderPhrase.FromPart(project, track, part)[0];
+            var phrase = TestPhrases.Build(project, track, part)[0];
             Assert.Equal(PitchWith("pitch_bend").Select(p => Math.Clamp((p - 6000) / 100, 0, 100)), phrase.tension);
         }
 
@@ -762,7 +770,7 @@ namespace OpenUtau.Core.ExpressionGraph {
             part.maskedCurves.Add(new UMaskedCurve("pito"));
             part.maskedCurves[0].Set(0, 5000, 20, 5100);
             var notes = part.notes.ToArray();
-            var phrase = RenderPhrase.FromPart(project, track, part)[0];
+            var phrase = TestPhrases.Build(project, track, part)[0];
             int start = phrase.position - part.position - phrase.leading;
             var mask = phrase.curves.Single(c => c.Item1 == "cstm").Item2;
             for (int i = 0; i < phrase.pitches.Length; ++i) {
@@ -786,14 +794,14 @@ namespace OpenUtau.Core.ExpressionGraph {
             // An unnamed port is the first output.
             Assert.NotNull(ExpressionGraphProgram.Compile(Graph(nodes, Link(1, 2)), out _));
 
-            var graph = Graph(nodes);
-            Assert.True(ExpressionGraphEdits.TryLink(graph, 1, 2, "value", "mask"));
-            Assert.Equal("mask", graph.links.Single().fromPort);
-            Assert.False(ExpressionGraphEdits.TryLink(graph, 1, 2, "value", "nowhere"));
+            var graphDoc = Doc.MutableProjectBridge.FromMutable(Graph(nodes));
+            Assert.True(ExpressionGraphEdits.TryLink(graphDoc, 1, 2, "value", "mask", out graphDoc));
+            Assert.Equal("mask", graphDoc.Links.Single().FromPort);
+            Assert.False(ExpressionGraphEdits.TryLink(graphDoc, 1, 2, "value", "nowhere", out _));
             // A node with one output needs no name for it.
-            graph = Graph(new[] { Node(1, GraphNodeTypes.Constant), Node(2, GraphNodeTypes.CurveOutput, ("abbr", "tenc")) });
-            Assert.True(ExpressionGraphEdits.TryLink(graph, 1, 2, "value"));
-            Assert.Null(graph.links.Single().fromPort);
+            graphDoc = Doc.MutableProjectBridge.FromMutable(Graph(new[] { Node(1, GraphNodeTypes.Constant), Node(2, GraphNodeTypes.CurveOutput, ("abbr", "tenc")) }));
+            Assert.True(ExpressionGraphEdits.TryLink(graphDoc, 1, 2, "value", null, out graphDoc));
+            Assert.Null(graphDoc.Links.Single().FromPort);
         }
 
         [Fact]
@@ -855,42 +863,42 @@ namespace OpenUtau.Core.ExpressionGraph {
         public void GraphsCanPreferThePitchOverride() {
             var graph = Graph(new[] { Node(1, GraphNodeTypes.Constant) });
             var (project, track, _) = Fixture(graph);
-            Assert.False(ExpressionGraphProgram.PrefersPitchOverride(project, track));
+            Assert.False(PrefersPitchOverride(project));
             graph.preferredPitchCurve = "pito";
-            Assert.True(ExpressionGraphProgram.PrefersPitchOverride(project, track));
+            Assert.True(PrefersPitchOverride(project));
             Assert.Contains("preferred_pitch_curve: pito", Yaml.DefaultSerializer.Serialize(graph));
             // A graph that doesn't run prefers nothing.
             graph.nodes.Add(Node(1, GraphNodeTypes.Abs));
-            Assert.False(ExpressionGraphProgram.PrefersPitchOverride(project, track));
+            Assert.False(PrefersPitchOverride(project));
         }
 
         [Fact]
         public void DefaultGraphsKeepTodaysPitchUntilOverridden() {
             var (project, track, part) = Fixture(null);
-            var before = RenderPhrase.FromPart(project, track, part)[0].pitches;
+            var before = TestPhrases.Build(project, track, part)[0].pitches;
 
             // Without pitch rendering: pitch bends, vibrato, MOD+ and PITD added up, as without a graph, to within
             // float rounding.
-            var graph = ExpressionGraphEdits.CreateDefault("g", "G", Renderer, rendersPitch: false);
-            Assert.Equal("pito", graph.preferredPitchCurve);
-            (project, track, part) = Fixture(graph);
-            Assert.Equal(before, RenderPhrase.FromPart(project, track, part)[0].pitches, new ToleranceComparer(0.01f));
+            var graphDoc = ExpressionGraphEdits.CreateDefault("g", "G", Renderer, rendersPitch: false);
+            Assert.Equal("pito", graphDoc.PreferredPitchCurve);
+            (project, track, part) = Fixture(Doc.MutableProjectBridge.ToMutable(graphDoc));
+            Assert.Equal(before, TestPhrases.Build(project, track, part)[0].pitches, new ToleranceComparer(0.01f));
 
             // Drawn override values replace it.
             part.maskedCurves.Add(new UMaskedCurve("pito"));
             part.maskedCurves[0].Set(0, 5000, 20, 5000);
-            var phrase = RenderPhrase.FromPart(project, track, part)[0];
+            var phrase = TestPhrases.Build(project, track, part)[0];
             int start = phrase.position - part.position - phrase.leading;
             Assert.Equal(5000f, phrase.pitches[(0 - start) / 5]);
         }
 
         [Fact]
         public void DefaultGraphsForPitchRenderersUseTheRenderedPitch() {
-            var graph = ExpressionGraphEdits.CreateDefault("g", "G", Renderer, rendersPitch: true);
+            var graph = Doc.MutableProjectBridge.ToMutable(ExpressionGraphEdits.CreateDefault("g", "G", Renderer, rendersPitch: true));
             var (project, track, part) = Fixture(graph);
             var notes = part.notes.ToArray();
             var pitd = part.curves.Single(c => c.abbr == "pitd");
-            var phrase = RenderPhrase.FromPart(project, track, part)[0];
+            var phrase = TestPhrases.Build(project, track, part)[0];
             int start = phrase.position - part.position - phrase.leading;
             // Nothing rendered yet: the notes as steps, plus PITD.
             for (int i = 0; i < phrase.pitches.Length; ++i) {
@@ -901,7 +909,7 @@ namespace OpenUtau.Core.ExpressionGraph {
             // Rendered pitch, where stored, replaces the notes; PITD still adds to it.
             part.maskedCurves.Add(new UMaskedCurve("rpit"));
             part.maskedCurves[0].Set(0, 6500, 20, 6500);
-            phrase = RenderPhrase.FromPart(project, track, part)[0];
+            phrase = TestPhrases.Build(project, track, part)[0];
             Assert.Equal(6500 + pitd.Sample(0), phrase.pitches[(0 - start) / 5], 3);
         }
 
@@ -909,26 +917,23 @@ namespace OpenUtau.Core.ExpressionGraph {
         public void LibraryEditsAreUndoable() {
             var (project, track, _) = Fixture(Graph(new[] { Node(1, GraphNodeTypes.Constant) }));
             track.ExpressionGraph = "g";
-            var draft = new ExpressionGraphEdits.Draft(project);
-            draft.Find("g")!.nodes[0].x = 50;
-            // Moving nodes changes no render.
-            Assert.Equal(Pipeline.ImpactKind.None, new SetExpressionGraphsCommand(project, draft.ToState()).Impact.Kind);
-
+            var draft = new ExpressionGraphEdits.Draft(Doc.MutableProjectBridge.FromMutable(project));
             draft.Remove("g");
-            var remove = new SetExpressionGraphsCommand(project, draft.ToState());
-            Assert.Equal(Pipeline.ImpactKind.Project, remove.Impact.Kind);
-            remove.Execute();
+            var remove = new SetExpressionGraphsCommand(draft.ToState());
+            var step = OpenUtau.Test.Core.TestCommandRunner.Apply(project, remove);
             Assert.Null(project.expressionGraphs);
             Assert.Null(project.defaultExpressionGraphs);
             Assert.Null(track.ExpressionGraph);
-            remove.Unexecute();
+            OpenUtau.Test.Core.TestCommandRunner.Revert(project, step);
             Assert.Equal("g", project.expressionGraphs!.Single().id);
             Assert.Equal("g", project.defaultExpressionGraphs![Renderer]);
             Assert.Equal("g", track.ExpressionGraph);
             Assert.Equal(0f, project.expressionGraphs!.Single().nodes[0].x);
 
-            var ids = new ExpressionGraphEdits.Draft(project);
-            ids.Graphs.Add(new UExpressionGraph { id = "my_graph" });
+            var ids = new ExpressionGraphEdits.Draft(Doc.MutableProjectBridge.FromMutable(project));
+            ids.Graphs.Add(new Doc.ExpressionGraphDoc("my_graph", null, null, null,
+                System.Collections.Immutable.ImmutableArray<Doc.GraphNodeDoc>.Empty,
+                System.Collections.Immutable.ImmutableArray<Doc.GraphLinkDoc>.Empty));
             Assert.Equal("my_graph_2", ids.NewId("My graph!"));
         }
     }

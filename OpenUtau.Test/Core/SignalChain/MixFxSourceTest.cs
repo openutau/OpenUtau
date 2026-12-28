@@ -1,6 +1,6 @@
 using System;
 using System.Linq;
-using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Doc;
 using Xunit;
 
 namespace OpenUtau.Core.SignalChain {
@@ -19,12 +19,25 @@ namespace OpenUtau.Core.SignalChain {
             }
         }
 
-        static UMixFx BrightEq(bool enabled) => new UMixFx {
-            Enabled = enabled,
-            EqHighDb = 12, EqMidDb = 0, EqLowDb = 0,
-            CompPreset = "off", CompRatio = 1, CompMakeupDb = 0,
-            ReverbPreset = "off", ReverbWet = 0,
-        };
+        static MixFxDoc BrightEq(bool enabled) => new MixFxDoc(
+            Enabled: enabled,
+            EqEnabled: true,
+            CompEnabled: true,
+            ReverbEnabled: true,
+            EqPreset: "off",
+            CompPreset: "off",
+            ReverbPreset: "off",
+            EqLowDb: 0,
+            EqMidFreq: 1000,
+            EqMidDb: 0,
+            EqHighDb: 12,
+            CompThresholdDb: -18,
+            CompRatio: 1,
+            CompMakeupDb: 0,
+            ReverbSize: 0.5,
+            ReverbDamp: 0.5,
+            ReverbWet: 0,
+            ReverbPreDelayMs: 0);
 
         static float[] Render(ISignalSource source, ref int position, int blocks) {
             var output = new float[blocks * Block];
@@ -38,35 +51,38 @@ namespace OpenUtau.Core.SignalChain {
 
         [Fact]
         public void FollowsTrackEditsWhilePlaying() {
-            var track = new UTrack { MixFx = BrightEq(false) };
-            var source = MixFxSource.WrapLive(new SineSource(), track);
+            var fx = BrightEq(false);
+            var source = MixFxSource.WrapLive(new SineSource(), () => fx);
             int position = 0;
 
             var dry = Render(source, ref position, 8);
             Assert.InRange(Peak(dry, 0), 0.19f, 0.21f);
 
-            track.MixFx = BrightEq(true);
+            fx = BrightEq(true);
             var wet = Render(source, ref position, 16);
             // +12 dB shelf is +6 dB at its corner: 0.2 -> ~0.4.
             Assert.InRange(Peak(wet, wet.Length / 2), 0.35f, 0.45f);
 
-            track.MixFx.EqHighDb = 0;
+            fx = fx with { EqHighDb = 0 };
             var flat = Render(source, ref position, 16);
             Assert.InRange(Peak(flat, flat.Length / 2), 0.19f, 0.21f);
         }
 
         [Fact]
         public void MasterAndModuleSwitchesReturnToExactlyDry() {
-            var track = new UTrack { MixFx = BrightEq(true) };
+            var fx = BrightEq(true);
             var inner = new SineSource();
-            var source = MixFxSource.WrapLive(inner, track);
+            var source = MixFxSource.WrapLive(inner, () => fx);
             int position = 0;
             Render(source, ref position, 8);
 
-            foreach (Action<UMixFx> switchOff in new Action<UMixFx>[] { fx => fx.Enabled = false, fx => fx.EqEnabled = false }) {
-                track.MixFx = BrightEq(true);
+            foreach (Func<MixFxDoc, MixFxDoc> switchOff in new Func<MixFxDoc, MixFxDoc>[] {
+                f => f with { Enabled = false },
+                f => f with { EqEnabled = false },
+            }) {
+                fx = BrightEq(true);
                 Render(source, ref position, 8);
-                switchOff(track.MixFx);
+                fx = switchOff(fx);
                 Render(source, ref position, 4);
                 int start = position;
                 var output = Render(source, ref position, 4);
@@ -78,12 +94,12 @@ namespace OpenUtau.Core.SignalChain {
 
         [Fact]
         public void SwitchingCrossfadesInsteadOfJumping() {
-            var track = new UTrack { MixFx = BrightEq(false) };
-            var source = MixFxSource.WrapLive(new SineSource(), track);
+            var fx = BrightEq(false);
+            var source = MixFxSource.WrapLive(new SineSource(), () => fx);
             int position = 0;
             Render(source, ref position, 4);
 
-            track.MixFx.Enabled = true;
+            fx = fx with { Enabled = true };
             var fadeIn = Render(source, ref position, 4);
             // A hard cut would jump by up to ~0.4 on the first sample.
             float first = fadeIn[0];
@@ -96,8 +112,7 @@ namespace OpenUtau.Core.SignalChain {
             var inner = new SineSource();
             Assert.Same(inner, MixFxSource.WrapWith(inner, null));
             Assert.Same(inner, MixFxSource.WrapWith(inner, BrightEq(false)));
-            var allOff = BrightEq(true);
-            allOff.EqEnabled = false;
+            var allOff = BrightEq(true) with { EqEnabled = false };
             Assert.Same(inner, MixFxSource.WrapWith(inner, allOff));
             Assert.NotSame(inner, MixFxSource.WrapWith(inner, BrightEq(true)));
         }

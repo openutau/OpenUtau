@@ -8,8 +8,11 @@ using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 using NLayer.NAudioSupport;
 using NWaves.Signals;
+using Serilog;
 
 namespace OpenUtau.Core.Format {
+    public readonly record struct DecodedAudio(float[] Samples, int Channels, int SampleRate);
+
     public static class Wave {
         public static Func<string, WaveStream> OverrideMp3Reader;
 
@@ -59,7 +62,22 @@ namespace OpenUtau.Core.Format {
             throw new Exception("Unsupported audio file format.");
         }
 
-        public static float[] GetStereoSamples(WaveStream waveStream) {
+        /// <summary>
+        /// The length of an audio file, read without decoding it. A file that can't be opened has the
+        /// length given for it, or 10 seconds when that is unknown, so its part keeps its place.
+        /// </summary>
+        public static double GetDurationMs(string filePath, double missingMs = 0) {
+            try {
+                using var stream = OpenFile(filePath);
+                return stream.TotalTime.TotalMilliseconds;
+            } catch (Exception e) {
+                Log.Error(e, $"Failed to open audio file {filePath}");
+                return missingMs > 0 ? missingMs : 10000;
+            }
+        }
+
+        public static DecodedAudio LoadStereoSamples(string filePath) {
+            using var waveStream = OpenFile(filePath);
             ISampleProvider provider = waveStream.ToSampleProvider();
             if (provider.WaveFormat.SampleRate != 44100) {
                 provider = new WdlResamplingSampleProvider(provider, 44100);
@@ -67,7 +85,7 @@ namespace OpenUtau.Core.Format {
             if (provider.WaveFormat.Channels > 2) {
                 provider = provider.ToStereo();
             }
-            return GetSamples(provider);
+            return new DecodedAudio(GetSamples(provider), provider.WaveFormat.Channels, 44100);
         }
 
         /// <summary>Writes a 44.1 kHz mono float buffer as a 16-bit WAV — the renderer cache file format.</summary>

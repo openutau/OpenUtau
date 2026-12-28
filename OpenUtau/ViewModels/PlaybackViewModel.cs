@@ -1,21 +1,20 @@
 ﻿using System;
 using OpenUtau.Core;
-using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 using ReactiveUI;
 
 namespace OpenUtau.App.ViewModels {
     public class TimeAxisChangedEvent { }
     public class PlaybackViewModel : ViewModelBase, ICmdSubscriber {
-        UProject Project => DocManager.Inst.Project;
-        public int BeatPerBar => Project.timeSignatures[0].beatPerBar;
-        public int BeatUnit => Project.timeSignatures[0].beatUnit;
-        public double Bpm => Project.tempos[0].bpm;
-        public int Key => Project.key;
+        Core.Doc.ProjectDoc Doc => DocManager.Inst.ProjectDoc;
+        public int BeatPerBar => Doc.TimeAxis.TimeSignatures[0].BeatPerBar;
+        public int BeatUnit => Doc.TimeAxis.TimeSignatures[0].BeatUnit;
+        public double Bpm => Doc.TimeAxis.Tempos[0].Bpm;
+        public int Key => Doc.Key;
         public string KeyName => MusicMath.KeysInOctave[Key].Item1;
-        public int Resolution => Project.resolution;
+        public int Resolution => Doc.Resolution;
         public int PlayPosTick => DocManager.Inst.playPosTick;
-        public TimeSpan PlayPosTime => TimeSpan.FromMilliseconds((int)Project.timeAxis.TickPosToMsPos(DocManager.Inst.playPosTick));
+        public TimeSpan PlayPosTime => TimeSpan.FromMilliseconds((int)Doc.TimeAxis.TickPosToMsPos(DocManager.Inst.playPosTick));
         public bool Metronome {
             get => PlaybackManager.Inst.Metronome;
             set {
@@ -48,7 +47,7 @@ namespace OpenUtau.App.ViewModels {
         }
         public void SeekEnd() {
             Pause();
-            DocManager.Inst.ExecuteCmd(new SeekPlayPosTickNotification(Project.EndTick));
+            DocManager.Inst.ExecuteCmd(new SeekPlayPosTickNotification(Doc.EndTick));
         }
         public void PlayOrPause(int tick = -1, int endTick = -1, int trackNo = -1) {
             PlaybackManager.Inst.PlayOrPause(tick: tick, endTick: endTick, trackNo: trackNo);
@@ -69,28 +68,29 @@ namespace OpenUtau.App.ViewModels {
 
         public void SetTimeSignature(int beatPerBar, int beatUnit) {
             if (beatPerBar > 1 && (beatUnit == 2 || beatUnit == 4 || beatUnit == 8 || beatUnit == 16)) {
-                DocManager.Inst.StartUndoGroup("command.project.timesignature");
-                DocManager.Inst.ExecuteCmd(new TimeSignatureCommand(Project, beatPerBar, beatUnit));
-                DocManager.Inst.EndUndoGroup();
+                DocManager.Inst.ExecuteDocEdit(
+                    doc => Core.Doc.ProjectDocReducers.SetTimeSignature(doc, 0, beatPerBar, beatUnit),
+                    nameKey: "command.project.timesignature");
             }
         }
 
         public void SetBpm(double bpm) {
-            if (bpm == DocManager.Inst.Project.tempos[0].bpm) {
+            double clamped = Math.Clamp(bpm, 10, 1000);
+            if (clamped == Doc.TimeAxis.Tempos[0].Bpm) {
                 return;
             }
-            DocManager.Inst.StartUndoGroup("command.project.tempo");
-            DocManager.Inst.ExecuteCmd(new BpmCommand(Project, bpm));
-            DocManager.Inst.EndUndoGroup();
+            DocManager.Inst.ExecuteDocEdit(
+                doc => Core.Doc.ProjectDocReducers.SetTempo(doc, 0, clamped),
+                nameKey: "command.project.tempo");
         }
 
         public void SetKey(int key) {
-            if (key == DocManager.Inst.Project.key) {
+            if (key == Doc.Key) {
                 return;
             }
-            DocManager.Inst.StartUndoGroup("command.project.key");
-            DocManager.Inst.ExecuteCmd(new KeyCommand(Project, key));
-            DocManager.Inst.EndUndoGroup();
+            DocManager.Inst.ExecuteDocEdit(
+                doc => Core.Doc.ProjectDocReducers.SetKey(doc, key),
+                nameKey: "command.project.key");
         }
 
         public void OnNext(UCommand cmd, bool isUndo) {
@@ -101,6 +101,7 @@ namespace OpenUtau.App.ViewModels {
                 cmd is AddTimeSigCommand ||
                 cmd is DelTimeSigCommand ||
                 cmd is KeyCommand ||
+                cmd is ValidateProjectNotification ||
                 cmd is LoadProjectNotification) {
                 this.RaisePropertyChanged(nameof(BeatPerBar));
                 this.RaisePropertyChanged(nameof(BeatUnit));
@@ -118,6 +119,7 @@ namespace OpenUtau.App.ViewModels {
                 this.RaisePropertyChanged(nameof(PlayPosTime));
             } else if (cmd is SetRangeSelectionNotification) {
                 this.RaisePropertyChanged(nameof(ShowPlayPosHighlight));
+                this.RaisePropertyChanged(nameof(HasRangeSelection));
             }
         }
     }

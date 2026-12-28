@@ -37,13 +37,13 @@ namespace OpenUtau.App.ViewModels {
         private ObservableAsPropertyHelper<bool> isCurve;
         private ObservableAsPropertyHelper<bool> isOptions;
 
-        public ExpressionBuilder(UExpressionDescriptor descriptor)
-            : this(descriptor.name, descriptor.abbr, descriptor.min, descriptor.max, descriptor.isFlag, descriptor.flag,
-                  descriptor.options == null ? string.Empty : string.Join(',', descriptor.options)) {
-            ExpressionType = (int)descriptor.type;
-            DefaultValue = descriptor.defaultValue;
+        public ExpressionBuilder(Core.Doc.ExpressionDescriptorDoc descriptor)
+            : this(descriptor.Name, descriptor.Abbr, descriptor.Min, descriptor.Max, descriptor.IsFlag, descriptor.Flag ?? string.Empty,
+                  descriptor.Options.IsDefaultOrEmpty ? string.Empty : string.Join(',', descriptor.Options)) {
+            ExpressionType = (int)descriptor.Type;
+            DefaultValue = descriptor.DefaultValue;
             CustomeDefaultValue = descriptor.CustomDefaultValue;
-            SkipOutputIfDefault = descriptor.skipOutputIfDefault;
+            SkipOutputIfDefault = descriptor.SkipOutputIfDefault;
         }
 
         public ExpressionBuilder()
@@ -103,21 +103,66 @@ namespace OpenUtau.App.ViewModels {
             return null;
         }
 
-        public UExpressionDescriptor Build() {
+        public Core.Doc.ExpressionDescriptorDoc BuildDoc() {
+            string name = Name.Trim();
+            string abbr = Abbr.Trim().ToLower();
             switch ((UExpressionType)ExpressionType) {
                 case UExpressionType.Numerical:
-                    return new UExpressionDescriptor(Name.Trim(), Abbr.Trim().ToLower(), Min, Max, DefaultValue, Flag, CustomeDefaultValue, SkipOutputIfDefault);
-                case UExpressionType.Options:
-                    return new UExpressionDescriptor(Name.Trim(), Abbr.Trim().ToLower(), IsFlag, OptionValues.Split(','));
+                    return new Core.Doc.ExpressionDescriptorDoc(
+                        Name: name,
+                        Abbr: abbr,
+                        Type: UExpressionType.Numerical,
+                        Min: Min,
+                        Max: Max,
+                        DefaultValue: DefaultValue,
+                        CustomDefaultValue: Math.Clamp(CustomeDefaultValue, Min, Max),
+                        IsFlag: !string.IsNullOrEmpty(Flag),
+                        Flag: Flag ?? string.Empty,
+                        Options: System.Collections.Immutable.ImmutableArray<string>.Empty,
+                        SkipOutputIfDefault: SkipOutputIfDefault);
+                case UExpressionType.Options: {
+                    var options = System.Collections.Immutable.ImmutableArray.Create(OptionValues.Split(','));
+                    float max = Math.Max(0, options.Length - 1);
+                    return new Core.Doc.ExpressionDescriptorDoc(
+                        Name: name,
+                        Abbr: abbr,
+                        Type: UExpressionType.Options,
+                        Min: 0,
+                        Max: max,
+                        DefaultValue: 0,
+                        CustomDefaultValue: 0,
+                        IsFlag: IsFlag,
+                        Flag: string.Empty,
+                        Options: options,
+                        SkipOutputIfDefault: false);
+                }
                 case UExpressionType.Curve:
-                    return new UExpressionDescriptor(Name.Trim(), Abbr.Trim().ToLower(), Min, Max, DefaultValue) {
-                        type = UExpressionType.Curve,
-                    };
+                    return new Core.Doc.ExpressionDescriptorDoc(
+                        Name: name,
+                        Abbr: abbr,
+                        Type: UExpressionType.Curve,
+                        Min: Min,
+                        Max: Max,
+                        DefaultValue: DefaultValue,
+                        CustomDefaultValue: DefaultValue,
+                        IsFlag: false,
+                        Flag: string.Empty,
+                        Options: System.Collections.Immutable.ImmutableArray<string>.Empty,
+                        SkipOutputIfDefault: false);
                 case UExpressionType.MaskedCurve:
                     // No default: a masked curve has no value where none is set. Min and max scale its lane.
-                    return new UExpressionDescriptor(Name.Trim(), Abbr.Trim().ToLower(), Min, Max, Min) {
-                        type = UExpressionType.MaskedCurve,
-                    };
+                    return new Core.Doc.ExpressionDescriptorDoc(
+                        Name: name,
+                        Abbr: abbr,
+                        Type: UExpressionType.MaskedCurve,
+                        Min: Min,
+                        Max: Max,
+                        DefaultValue: Min,
+                        CustomDefaultValue: Min,
+                        IsFlag: false,
+                        Flag: string.Empty,
+                        Options: System.Collections.Immutable.ImmutableArray<string>.Empty,
+                        SkipOutputIfDefault: false);
             }
             throw new Exception("Unexpected expression type");
         }
@@ -157,23 +202,24 @@ namespace OpenUtau.App.ViewModels {
         private ObservableCollection<ExpressionBuilder>? selectexpressions;
         private ObservableCollectionExtended<ExpressionBuilder> expressionsSourceProject;
         private ObservableCollectionExtended<ExpressionBuilder> expressionsSourceTrack;
-        private UTrack? track;
+        private readonly Guid? trackId;
 
         /// <param name="page">The page to show; by default a track's expressions, or the project's without a track.</param>
-        public ExpressionsViewModel(UTrack? track = null, int? page = null) {
+        public ExpressionsViewModel(Guid? trackId = null, int? page = null) {
             selectexpressions = new ObservableCollection<ExpressionBuilder>();
             expressionsSourceProject = new ObservableCollectionExtended<ExpressionBuilder>();
-            expressionsSourceProject.AddRange(DocManager.Inst.Project.expressions.Select(pair => new ExpressionBuilder(pair.Value)));
+            var doc = DocManager.Inst.ProjectDoc;
+            expressionsSourceProject.AddRange(doc.Expressions.Select(pair => new ExpressionBuilder(pair.Value)));
             expressionsSourceTrack = new ObservableCollectionExtended<ExpressionBuilder>();
-            if (track != null) {
+            if (trackId is Guid tid && doc.TryGetTrack(tid, out var trackDoc)) {
                 IsSwitchVisible = true;
-                this.track = track;
-                expressionsSourceTrack.AddRange(track.TrackExpressions.Select(descriptor => new ExpressionBuilder(descriptor)));
+                this.trackId = tid;
+                expressionsSourceTrack.AddRange(trackDoc.TrackExpressions.Select(d => new ExpressionBuilder(d)));
             }
             expressionsSourceProject.ToObservableChangeSet()
                 .Bind(out expressions)
                 .Subscribe();
-            Page = page == TrackPage && track == null ? ProjectPage : page ?? (track != null ? TrackPage : ProjectPage);
+            Page = page == TrackPage && this.trackId == null ? ProjectPage : page ?? (this.trackId != null ? TrackPage : ProjectPage);
             // The expression pages share one editor, showing the project's or the track's expressions.
             this.WhenAnyValue(x => x.Page).Subscribe(p => {
                 this.RaisePropertyChanged(nameof(IsGraphsPage));
@@ -183,7 +229,7 @@ namespace OpenUtau.App.ViewModels {
                 }
             });
             AddItemCommand = ReactiveCommand.Create<ExpressionBuilder>(exp => {
-                var newExpression = new ExpressionBuilder(exp.Build());
+                var newExpression = new ExpressionBuilder(exp.BuildDoc());
                 expressionsSourceTrack.Add(newExpression);
                 Expression = newExpression;
             });
@@ -193,8 +239,8 @@ namespace OpenUtau.App.ViewModels {
             selectexpressions?.Clear();
             isTrackOverride = IsTrackOverride;
             if (IsTrackOverride) { // Track
-                if (track != null) {
-                    WindowTitle = $"{ThemeManager.GetString("exps.track")}: {track.TrackName}";
+                if (trackId is Guid tid && DocManager.Inst.ProjectDoc.TryGetTrack(tid, out var td)) {
+                    WindowTitle = $"{ThemeManager.GetString("exps.track")}: {td.TrackName}";
                     CustomDefaultLabel = ThemeManager.GetString("exps.trackdefault");
                     expressionsSourceTrack.ToObservableChangeSet()
                         .Bind(out expressions)
@@ -233,7 +279,7 @@ namespace OpenUtau.App.ViewModels {
                 throw new MessageCustomizableException("", $"<translate:errors.expression.flagunique>: {string.Join(", ", flags)}", new ArgumentException($"Flags must be unique: {string.Join(", ", flags)}"), false);
             }
 
-            if (track != null) {
+            if (trackId is Guid tid) {
                 invalid = expressionsSourceTrack.FirstOrDefault(builder => builder.Validate() != null);
                 if (invalid != null) {
                     Expression = invalid;
@@ -250,15 +296,14 @@ namespace OpenUtau.App.ViewModels {
                 }
                 DocManager.Inst.StartUndoGroup("command.track.exp");
                 DocManager.Inst.ExecuteCmd(new ConfigureExpressionsCommand(
-                    DocManager.Inst.Project, 
-                    expressionsSourceProject.Select(builder => builder.Build()).ToArray(),
-                    track,
-                    expressionsSourceTrack.Select(builder => builder.Build()).ToArray()));
+                    expressionsSourceProject.Select(builder => builder.BuildDoc()).ToArray(),
+                    tid,
+                    expressionsSourceTrack.Select(builder => builder.BuildDoc()).ToArray()));
                 DocManager.Inst.EndUndoGroup();
                 return;
             }
             DocManager.Inst.StartUndoGroup("command.project.exp");
-            DocManager.Inst.ExecuteCmd(new ConfigureExpressionsCommand(DocManager.Inst.Project, expressionsSourceProject.Select(builder => builder.Build()).ToArray()));
+            DocManager.Inst.ExecuteCmd(new ConfigureExpressionsCommand(expressionsSourceProject.Select(builder => builder.BuildDoc()).ToArray()));
             DocManager.Inst.EndUndoGroup();
         }
 
@@ -308,17 +353,37 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void GetSuggestions() {
-            foreach (var track in DocManager.Inst.Project.tracks) {
-                if (track.RendererSettings.Renderer == null) {
-                    continue;
+            // User-editable external resampler flags take priority, while the built-in Worldline resampler is processed last.
+            var tracks = DocManager.Inst.ProjectDoc.Tracks
+                .Select(track => {
+                    var renderer = Core.Render.Renderers.ResolveRenderer(track);
+                    string? resampler = renderer is Classic.ClassicRenderer
+                        ? Core.Render.Renderers.ResolveClassicTools(track.RendererSettings).resampler
+                        : track.RendererSettings.Resampler;
+                    return (track, renderer, resampler);
+                })
+                .Where(t => t.renderer != null)
+                .OrderBy(t => t.resampler == "worldline" ? 1 : 0)
+                .ToList();
+            foreach (var (track, renderer, resampler) in tracks) {
+                var singer = !string.IsNullOrEmpty(track.SingerId) ? SingerManager.Inst.GetSinger(track.SingerId) : null;
+                var settings = new URenderSettings {
+                    renderer = track.RendererSettings.Renderer ?? string.Empty,
+                    resampler = resampler ?? string.Empty,
+                    wavtool = track.RendererSettings.Wavtool ?? string.Empty,
+                    Renderer = renderer,
+                };
+                if (!string.IsNullOrEmpty(resampler)) {
+                    settings.Resampler = Classic.ToolsManager.Inst.GetResampler(resampler);
                 }
-                var suggestions = track.RendererSettings.Renderer.GetSuggestedExpressions(track.Singer, track.RendererSettings);
+                var suggestions = renderer!.GetSuggestedExpressions(singer!, settings);
                 if (suggestions == null) {
                     continue;
                 }
                 foreach (var suggestion in suggestions) {
-                    //Add if not already in the list
-                    if (!expressionsSourceProject.Any(builder => builder.Abbr == suggestion.abbr)) {
+                    // Skip when the abbreviation, or a non-empty flag, is already taken.
+                    if (!expressionsSourceProject.Any(builder => builder.Abbr == suggestion.Abbr
+                        || (!string.IsNullOrEmpty(suggestion.Flag) && builder.Flag == suggestion.Flag))) {
                         expressionsSourceProject.Add(new ExpressionBuilder(suggestion));
                     }
                 }

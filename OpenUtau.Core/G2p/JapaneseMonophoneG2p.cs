@@ -7,6 +7,8 @@ using OpenUtau.Core.Util;
 
 namespace OpenUtau.Core.G2p {
     public class JapaneseMonophoneG2p : G2pPack {
+        public override bool CaseSensitive => true;
+
         private static readonly string[] graphemes = new string[] {
             "", "", "", "", "a", "b", "c", "d", "e", "f", "g",
             "h", "i", "j", "k", "m", "n", "o", "p", "r", "s",

@@ -65,6 +65,14 @@ namespace OpenUtau.Classic.Hifisampler {
                 () => Worldline.SourceF0(inputFile, wave, Worldline.InitAnalysisConfig(config.SampleRate, HifiRdTension.Hop, 2048))
                     ?? throw new Exception($"Failed to analyze the f0 of {inputFile}."));
             var melRender = timing.RenderMel(features.Mel);
+            var times = timing.SourceTimes();
+            var rng = new RandomNormalDistribution();
+
+            for (int j = 0; j < times.Length - 1; j++) {
+                for (int i = 0; i < melRender[j].Length; i++) {
+                    if (times[j + 1] - times[j] <= 0.5 * timing.Thop) melRender[j][i] += rng.Next() * 0.1f;
+                }
+            }
 
             var t = new double[melRender.Length];
             for (int i = 0; i < t.Length; i++) {
@@ -89,6 +97,36 @@ namespace OpenUtau.Classic.Hifisampler {
 
             return HifiPostProcess.Apply(render, features.Scale, flags, config, pitchRender, t,
                 timing.NewStart, timing.NewEnd, timing.LengthReq, volume, growl, tempo, wavMax, VoicedRatio);
+        }
+    }
+    
+    /// <summary>
+    /// RNG with a normal distribution using Marsaglia polar method
+    /// https://en.wikipedia.org/wiki/Marsaglia_polar_method
+    /// </summary>
+    internal sealed class RandomNormalDistribution {
+        private readonly Random rng = new();
+        private double spare;
+        private bool hasSpare;
+
+        public float Next() {
+            if (hasSpare) {
+                hasSpare = false;
+                return (float) spare;
+            } else {
+                double u, v, s;
+                do {
+                    u = rng.NextDouble() * 2.0 - 1.0;
+                    v = rng.NextDouble() * 2.0 - 1.0;
+                    s = u * u + v * v;
+                } while (s is >= 1.0 or 0.0);
+
+                s = Math.Sqrt(-2.0 * Math.Log(s) / s);
+
+                spare = v * s;
+                hasSpare = true;
+                return (float) (u * s);
+            }
         }
     }
 
@@ -364,7 +402,9 @@ namespace OpenUtau.Classic.Hifisampler {
     }
 
     /// <summary>The pc-nsf-hifigan package's vocoder: log mel [1, T, bins] and f0 [1, T] Hz to a waveform.</summary>
+    [OnnxWorkload(WorkloadId, "HiFiSampler", AllowSpinning = true)]
     internal sealed class HifiVocoder {
+        public const string WorkloadId = "hifisampler";
         public const string PackageId = "pc_nsf_hifigan_44.1k_hop512_128bin_2025.02";
 
         static readonly object loadLock = new object();
@@ -372,13 +412,13 @@ namespace OpenUtau.Classic.Hifisampler {
 
         public readonly DsVocoderConfig Config;
         readonly InferenceSession session;
-        readonly bool isCpuRunner;
+        readonly string sessionRunner;
         readonly object runLock = new object();
 
         HifiVocoder(DsVocoderConfig config, string modelPath) {
             Config = config;
-            session = Onnx.getInferenceSession(modelPath);
-            isCpuRunner = Onnx.IsCpuRunner();
+            // Per-note runs are short; without spinning they got slower with little CPU saved.
+            session = Onnx.getInferenceSession(modelPath, WorkloadId, out sessionRunner, allowSpinning: true);
         }
 
         /// <summary>The installed package's vocoder, loaded once. Throws when the package is missing.</summary>
@@ -417,7 +457,7 @@ namespace OpenUtau.Classic.Hifisampler {
                 NamedOnnxValue.CreateFromTensor("mel", melTensor),
                 NamedOnnxValue.CreateFromTensor("f0", f0Tensor),
             };
-            if (isCpuRunner) {
+            if (sessionRunner == Onnx.CpuRunner) {
                 return Run(inputs);
             }
             lock (runLock) {
@@ -426,7 +466,7 @@ namespace OpenUtau.Classic.Hifisampler {
         }
 
         float[] Run(List<NamedOnnxValue> inputs) {
-            using var dmlScope = Onnx.EnterDmlScope();
+            using var dmlScope = Onnx.EnterSessionScope(sessionRunner);
             using var results = session.Run(inputs);
             return results.First().AsTensor<float>().ToArray();
         }

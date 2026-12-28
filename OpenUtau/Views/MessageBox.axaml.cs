@@ -33,9 +33,9 @@ namespace OpenUtau.App.Views {
         public static Task<MessageBoxResult> ShowError(Window parent, Exception? e, string message = "", bool fromNotif = false) {
             string text = message;
             string title = ThemeManager.GetString("errors.caption");
-            if (fromNotif) {
-                IReadOnlyList<Window> dialogs = ((IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!).Windows;
-                foreach (var dialog in dialogs) {
+            if (fromNotif
+                && Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) {
+                foreach (var dialog in desktop.Windows) {
                     if (dialog.IsActive) {
                         parent = dialog;
                         break;

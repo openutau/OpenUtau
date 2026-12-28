@@ -1,9 +1,10 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using DynamicData.Binding;
 using OpenUtau.Core;
-using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Execution;
 using ReactiveUI;
 using ReactiveUI.Primitives;
 using ReactiveUI.SourceGenerators;
@@ -15,7 +16,7 @@ namespace OpenUtau.App.ViewModels {
             public string Source { get; set; } = string.Empty;
         }
 
-        [Reactive] public partial UVoicePart? Part { get; set; }
+        [Reactive] public partial Guid? PartId { get; set; }
         [Reactive] public partial LyricBoxNoteOrPhoneme? NoteOrPhoneme { get; set; }
         [Reactive] public partial bool IsVisible { get; set; }
         [Reactive] public partial string? Text { get; set; }
@@ -41,11 +42,15 @@ namespace OpenUtau.App.ViewModels {
         }
 
         private void UpdateSuggestion() {
-            if (Part == null || NoteOrPhoneme == null) {
+            if (PartId is not Guid partId || NoteOrPhoneme == null ||
+                !DocManager.Inst.ProjectDoc.TryGetVoicePart(partId, out var partDoc)) {
                 Suggestions.Clear();
                 return;
             }
-            var singer = DocManager.Inst.Project.tracks[Part.trackNo].Singer;
+            var trackDoc = DocManager.Inst.ProjectDoc.GetTrackByNo(partDoc.TrackNo);
+            var singer = trackDoc != null && !string.IsNullOrEmpty(trackDoc.SingerId)
+                ? SingerManager.Inst.GetSinger(trackDoc.SingerId)
+                : null;
             if (singer == null || !singer.Found || !singer.Loaded) {
                 Suggestions.Clear();
                 Suggestions.Add(new SuggestionItem() {
@@ -89,43 +94,65 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void Commit() {
-            if (Part == null || NoteOrPhoneme == null || Text == null) {
+            if (PartId is not Guid partId || NoteOrPhoneme == null || Text == null) {
                 return;
             }
-            if (!IsAliasBox) {
-                var note = NoteOrPhoneme as LyricBoxNote;
-                if (Text == note!.Unwrap().lyric) {
-                    return;
-                }
-            } else {
-                var phoneme = NoteOrPhoneme as LyricBoxPhoneme;
-                if (Text == phoneme!.Unwrap().phoneme) {
-                    return;
-                }
+            var doc = DocManager.Inst.ProjectDoc;
+            if (!doc.TryGetVoicePart(partId, out var partDoc)) {
+                return;
             }
-            if (IsAliasBox) {
-                DocManager.Inst.StartUndoGroup("command.phoneme.edit");
-                var phoneme = (NoteOrPhoneme as LyricBoxPhoneme)!.Unwrap();
-                var note = phoneme.Parent;
-                int index = phoneme.index;
-                DocManager.Inst.ExecuteCmd(new ChangePhonemeAliasCommand(Part, note.Extends ?? note, index, Text));
-            } else {
+            if (NoteOrPhoneme is LyricBoxNote noteBox) {
+                string? currentLyric = null;
+                for (int i = 0; i < partDoc.Notes.Length; i++) {
+                    if (partDoc.Notes[i].Id == noteBox.NoteId) {
+                        currentLyric = partDoc.Notes[i].Lyric;
+                        break;
+                    }
+                }
+                if (currentLyric == null || Text == currentLyric) {
+                    return;
+                }
                 DocManager.Inst.StartUndoGroup("command.note.lyric");
-                DocManager.Inst.ExecuteCmd(new ChangeNoteLyricCommand(Part, (NoteOrPhoneme as LyricBoxNote)!.Unwrap(), Text));
+                DocManager.Inst.ExecuteCmd(new ChangeNoteLyricCommand(partId, noteBox.NoteId, Text));
+                DocManager.Inst.EndUndoGroup();
+            } else if (NoteOrPhoneme is LyricBoxPhoneme phonemeBox) {
+                string? currentPhoneme = null;
+                if (AppSession.Current.WorkGraph.TryGetLivePhonemes(partId, out var live) && live != null) {
+                    for (int i = 0; i < live.Phonemes.Length; i++) {
+                        var p = live.Phonemes[i];
+                        if (p.NoteId == phonemeBox.NoteId && p.PhonemeIndex == phonemeBox.PhonemeIndex) {
+                            currentPhoneme = p.Phoneme;
+                            break;
+                        }
+                    }
+                }
+                if (currentPhoneme != null && Text == currentPhoneme) {
+                    return;
+                }
+                Guid targetNoteId = phonemeBox.NoteId;
+                var layout = AppSession.Current.WorkGraph.GetOrBuildNoteLayout(doc, partId);
+                if (layout != null && layout.TryGetEntry(phonemeBox.NoteId, out var entry) &&
+                    entry.ExtendsIndex >= 0 && entry.ExtendsIndex < partDoc.Notes.Length) {
+                    targetNoteId = partDoc.Notes[entry.ExtendsIndex].Id;
+                }
+                DocManager.Inst.StartUndoGroup("command.phoneme.edit");
+                DocManager.Inst.ExecuteCmd(new ChangePhonemeAliasCommand(partId, targetNoteId, phonemeBox.PhonemeIndex, Text));
+                DocManager.Inst.EndUndoGroup();
             }
-            DocManager.Inst.EndUndoGroup();
         }
     }
 
     public abstract class LyricBoxNoteOrPhoneme { }
     public class LyricBoxNote : LyricBoxNoteOrPhoneme {
-        public UNote note;
-        public LyricBoxNote(UNote note) { this.note = note; }
-        public UNote Unwrap() => note;
+        public Guid NoteId { get; }
+        public LyricBoxNote(Guid noteId) { NoteId = noteId; }
     }
     public class LyricBoxPhoneme : LyricBoxNoteOrPhoneme {
-        public UPhoneme phoneme;
-        public LyricBoxPhoneme(UPhoneme phoneme) { this.phoneme = phoneme; }
-        public UPhoneme Unwrap() => phoneme;
+        public Guid NoteId { get; }
+        public int PhonemeIndex { get; }
+        public LyricBoxPhoneme(Guid noteId, int phonemeIndex) {
+            NoteId = noteId;
+            PhonemeIndex = phonemeIndex;
+        }
     }
 }

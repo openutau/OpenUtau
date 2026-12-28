@@ -33,11 +33,13 @@ namespace OpenUtau.UiTest {
                 return;
             }
             coreInitialized = true;
+            System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
             UpdaterDialog.CheckForUpdateEnabled = false;
             ToolsManager.Inst.Initialize();
             SingerManager.Inst.Initialize();
-            DocManager.Inst.Initialize(Thread.CurrentThread, TaskScheduler.FromCurrentSynchronizationContext());
-            DocManager.Inst.PostOnUIThread = action => Avalonia.Threading.Dispatcher.UIThread.Post(action);
+            DocManager.Inst.Initialize(
+                Thread.CurrentThread,
+                action => Avalonia.Threading.Dispatcher.UIThread.Post(action));
             DocManager.Inst.AddSubscriber(HeadlessUi.Errors);
         }
 
@@ -112,7 +114,7 @@ namespace OpenUtau.UiTest {
                 Click(window, FindButtonWithText(window, "welcome.new"));
 
                 Assert.Equal(1, ViewModelOf(window).Page);
-                var trackCount = DocManager.Inst.Project.tracks.Count;
+                var trackCount = DocManager.Inst.ProjectDoc.Tracks.Length;
                 Assert.True(trackCount > 0);
                 // One header per track in the new project.
                 var headers = window.GetVisualDescendants().OfType<TrackHeader>().ToList();

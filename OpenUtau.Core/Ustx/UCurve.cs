@@ -193,63 +193,8 @@ namespace OpenUtau.Core.Ustx {
             int clearMinX,
             int clearMaxX,
             IEnumerable<(int x, int y)> points,
-            UExpressionDescriptor descriptor) {
-            var baseCurve = new UCurve(descriptor) { xs = xs.ToList(), ys = ys.ToList() };
-            var newXs = new List<int>(xs.Count);
-            var newYs = new List<int>(ys.Count);
-            int leftIdx = -1;
-            int rightIdx = xs.Count;
-            for (int i = 0; i < xs.Count; i++) {
-                if (clearMinX <= xs[i] && xs[i] <= clearMaxX) {
-                    continue;
-                }
-                if (xs[i] < clearMinX) {
-                    leftIdx = i;
-                } else if (rightIdx == xs.Count) {
-                    rightIdx = i;
-                }
-                newXs.Add(xs[i]);
-                newYs.Add(ys[i]);
-            }
-
-            // A side without points still gets an anchor, so the edited points always
-            // return to the default value there (as UCurve.Set does).
-            var anchors = new List<int>();
-            int leftAnchor = clearMinX - interval;
-            if (leftIdx < 0 || xs[leftIdx] < leftAnchor) {
-                if (leftIdx >= 0 && leftIdx == xs.Count - 1) {
-                    // The curve is at its default value after its last point. Keep it flat.
-                    anchors.Add(xs[leftIdx] + 1);
-                }
-                anchors.Add(leftAnchor);
-            }
-            int rightAnchor = clearMaxX + interval;
-            if (rightIdx == xs.Count || rightAnchor < xs[rightIdx]) {
-                anchors.Add(rightAnchor);
-                if (rightIdx == 0 && xs.Count > 0) {
-                    // The curve is at its default value before its first point. Keep it flat.
-                    anchors.Add(xs[rightIdx] - 1);
-                }
-            }
-
-            foreach (int x in anchors) {
-                InsertSorted(newXs, newYs, x, baseCurve.Sample(x));
-            }
-            foreach (var (x, y) in points) {
-                InsertSorted(newXs, newYs, x, (int)Math.Clamp(y, descriptor.min, descriptor.max));
-            }
-            return (newXs.ToArray(), newYs.ToArray());
-        }
-
-        private static void InsertSorted(List<int> xs, List<int> ys, int x, int y) {
-            int idx = xs.BinarySearch(x);
-            if (idx >= 0) {
-                ys[idx] = y;
-            } else {
-                xs.Insert(~idx, x);
-                ys.Insert(~idx, y);
-            }
-        }
+            UExpressionDescriptor descriptor) =>
+            Doc.CurveDoc.ReplaceRange(xs, ys, clearMinX, clearMaxX, points, descriptor.defaultValue, descriptor.min, descriptor.max);
     }
 
     public class CurveSelection {
@@ -282,11 +227,15 @@ namespace OpenUtau.Core.Ustx {
         }
 
         public void GetWholeCurveAndSelection(string abbr, UCurve? curve, out List<int> wholeXs, out List<int> wholeYs) {
+            GetWholeCurveAndSelection(abbr, curve?.xs, curve?.ys, out wholeXs, out wholeYs);
+        }
+
+        public void GetWholeCurveAndSelection(string abbr, IReadOnlyList<int>? curveXs, IReadOnlyList<int>? curveYs, out List<int> wholeXs, out List<int> wholeYs) {
             wholeXs = new List<int>();
             wholeYs = new List<int>();
-            if (curve != null) {
-                wholeXs.AddRange(curve.xs);
-                wholeYs.AddRange(curve.ys);
+            if (curveXs != null && curveYs != null) {
+                wholeXs.AddRange(curveXs);
+                wholeYs.AddRange(curveYs);
             }
             if (HasValue(abbr)) {
                 bool flag = false;

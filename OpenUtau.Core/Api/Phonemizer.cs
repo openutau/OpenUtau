@@ -190,6 +190,14 @@ namespace OpenUtau.Api {
         public UProject? project;
         public UTrack? track;
 
+        /// <summary>
+        /// Called before phonemizing a part, on the thread that phonemizes it. <paramref name="project"/>
+        /// and <paramref name="track"/> are copies made from the document for this call: the project
+        /// holds the timing, the expressions, the track at its index (earlier tracks are empty
+        /// placeholders) and only the part being phonemized, with its notes but no curves and
+        /// no derived note links (Prev, Next, PositionMs). <c>track.Phonemizer</c> is this
+        /// phonemizer. Changes to them are not kept.
+        /// </summary>
         public virtual void SetUp(Note[][] notes, UProject project, UTrack track) {
             this.project = project;
             this.track = track;

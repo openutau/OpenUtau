@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using OpenUtau.Core.SignalChain;
-using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 
 namespace OpenUtau.Core {
@@ -36,8 +35,8 @@ namespace OpenUtau.Core {
             public int channels;
         }
 
-        private readonly Dictionary<UPart, Dictionary<ulong, CachedPcm>> cache =
-            new Dictionary<UPart, Dictionary<ulong, CachedPcm>>();
+        private readonly Dictionary<Guid, Dictionary<ulong, CachedPcm>> cache =
+            new Dictionary<Guid, Dictionary<ulong, CachedPcm>>();
 
         // ==================== session ====================
 
@@ -46,16 +45,16 @@ namespace OpenUtau.Core {
         /// the mix order (part order, then phrase order). Wave parts use PhraseHash 0.
         /// </summary>
         public readonly struct SlotSpec {
-            public readonly UPart Part;
+            public readonly Guid PartId;
             public readonly int TrackNo;
             public readonly ulong PhraseHash;
             public readonly double OffsetMs;
             public readonly double EstimatedLengthMs;
             public readonly int Channels;
 
-            public SlotSpec(UPart part, int trackNo, ulong phraseHash,
+            public SlotSpec(Guid partId, int trackNo, ulong phraseHash,
                     double offsetMs, double estimatedLengthMs, int channels) {
-                Part = part;
+                PartId = partId;
                 TrackNo = trackNo;
                 PhraseHash = phraseHash;
                 OffsetMs = offsetMs;
@@ -65,11 +64,11 @@ namespace OpenUtau.Core {
         }
 
         private sealed class PartSession {
-            public readonly UPart part;
+            public readonly Guid partId;
             public int trackNo;
 
-            public PartSession(UPart part, int trackNo) {
-                this.part = part;
+            public PartSession(Guid partId, int trackNo) {
+                this.partId = partId;
                 this.trackNo = trackNo;
             }
             // Parallel to <see cref="samples"/>: the placement of each slot.
@@ -94,7 +93,7 @@ namespace OpenUtau.Core {
         // Parts whose last render pass finished every phrase, with the phrase hashes
         // that completion covered. Content-keyed: edited phrases are no longer in the
         // set, so the part reads as unrendered again.
-        private readonly Dictionary<UPart, HashSet<ulong>> completeParts = new Dictionary<UPart, HashSet<ulong>>();
+        private readonly Dictionary<Guid, HashSet<ulong>> completeParts = new Dictionary<Guid, HashSet<ulong>>();
 
         // ==================== session setup ====================
 
@@ -107,21 +106,21 @@ namespace OpenUtau.Core {
                 trackOrder.Clear();
                 tracks.Clear();
                 sessionParts = new List<PartSession>();
-                var partByRef = new Dictionary<UPart, PartSession>();
+                var partById = new Dictionary<Guid, PartSession>();
                 foreach (var spec in specs) {
                     if (!tracks.TryGetValue(spec.TrackNo, out var track)) {
                         track = new TrackState(spec.TrackNo);
                         tracks[spec.TrackNo] = track;
                         trackOrder.Add(track);
                     }
-                    if (!partByRef.TryGetValue(spec.Part, out var part)) {
-                        part = new PartSession(spec.Part, spec.TrackNo);
-                        partByRef[spec.Part] = part;
+                    if (!partById.TryGetValue(spec.PartId, out var part)) {
+                        part = new PartSession(spec.PartId, spec.TrackNo);
+                        partById[spec.PartId] = part;
                         sessionParts.Add(part);
                     }
                     part.specs.Add((spec.PhraseHash, spec.OffsetMs, spec.EstimatedLengthMs, spec.Channels));
                     SampleSlot slot;
-                    if (TryGetCache(spec.Part, spec.PhraseHash, out var cached)) {
+                    if (TryGetCache(spec.PartId, spec.PhraseHash, out var cached)) {
                         slot = new SampleSlot(spec.OffsetMs, spec.EstimatedLengthMs, spec.Channels,
                             cached.pcm, SlotState.Ready);
                     } else {
@@ -156,24 +155,24 @@ namespace OpenUtau.Core {
         /// Updates the cache and, when the part is in the active session, flips the
         /// matching slot Ready.
         /// </summary>
-        public void RegisterPcm(UPart part, ulong phraseHash,
+        public void RegisterPcm(Guid partId, ulong phraseHash,
                 double posMs, double durMs, int channels, float[] pcm) {
             lock (lockObj) {
                 Frozen<float> frozen = pcm.Freeze();
-                if (!cache.TryGetValue(part, out var partCache)) {
+                if (!cache.TryGetValue(partId, out var partCache)) {
                     partCache = new Dictionary<ulong, CachedPcm>();
-                    cache[part] = partCache;
+                    cache[partId] = partCache;
                 }
                 partCache[phraseHash] = new CachedPcm { pcm = frozen, posMs = posMs, durMs = durMs, channels = channels };
                 if (sessionParts != null) {
-                    RebuildPartSlots(part, phraseHash, frozen);
+                    RebuildPartSlots(partId, phraseHash, frozen);
                 }
             }
         }
 
         /// <summary>Publishes a wave part's trimmed pcm (hash 0).</summary>
-        public void RegisterWavePcm(UPart part, double posMs, double durMs, int channels, float[] pcm) {
-            RegisterPcm(part, 0, posMs, durMs, channels, pcm);
+        public void RegisterWavePcm(Guid partId, double posMs, double durMs, int channels, float[] pcm) {
+            RegisterPcm(partId, 0, posMs, durMs, channels, pcm);
         }
 
         // ==================== invalidation ====================
@@ -182,15 +181,15 @@ namespace OpenUtau.Core {
         /// Marks a phrase failed: drops its cached pcm and flips the session slot to
         /// Failed. A Failed slot never blocks playback; it contributes silence.
         /// </summary>
-        public void MarkFailed(UPart part, ulong phraseHash) {
+        public void MarkFailed(Guid partId, ulong phraseHash) {
             lock (lockObj) {
-                if (cache.TryGetValue(part, out var partCache)) {
+                if (cache.TryGetValue(partId, out var partCache)) {
                     partCache.Remove(phraseHash);
                 }
                 if (sessionParts != null) {
                     for (int p = 0; p < sessionParts.Count; ++p) {
                         var ps = sessionParts[p];
-                        if (!ReferenceEquals(ps.part, part)) {
+                        if (ps.partId != partId) {
                             continue;
                         }
                         for (int i = 0; i < ps.samples.Count; ++i) {
@@ -211,14 +210,14 @@ namespace OpenUtau.Core {
         /// session slots back to Pending. The part stays in the session so the next
         /// render pass can re-register.
         /// </summary>
-        public void EvictPart(UPart part) {
+        public void EvictPart(Guid partId) {
             lock (lockObj) {
-                cache.Remove(part);
-                completeParts.Remove(part);
+                cache.Remove(partId);
+                completeParts.Remove(partId);
                 if (sessionParts != null) {
                     for (int p = 0; p < sessionParts.Count; ++p) {
                         var ps = sessionParts[p];
-                        if (!ReferenceEquals(ps.part, part)) {
+                        if (ps.partId != partId) {
                             continue;
                         }
                         for (int i = 0; i < ps.samples.Count; ++i) {
@@ -247,9 +246,9 @@ namespace OpenUtau.Core {
         /// <summary>
         /// Called by the render pass at the moment every phrase of a part has samples.
         /// </summary>
-        public void MarkPartComplete(UPart part, IEnumerable<ulong> phraseHashes) {
+        public void MarkPartComplete(Guid partId, IEnumerable<ulong> phraseHashes) {
             lock (lockObj) {
-                completeParts[part] = new HashSet<ulong>(phraseHashes);
+                completeParts[partId] = new HashSet<ulong>(phraseHashes);
             }
         }
 
@@ -260,12 +259,12 @@ namespace OpenUtau.Core {
         /// <paramref name="currentHashes"/> (content hashes, so an edited part is
         /// incomplete until re-rendered).
         /// </summary>
-        public bool IsPartReady(UPart part, IEnumerable<ulong> currentHashes = null) {
+        public bool IsPartReady(Guid partId, IEnumerable<ulong> currentHashes = null) {
             lock (lockObj) {
                 if (sessionParts != null) {
                     for (int p = 0; p < sessionParts.Count; ++p) {
                         var ps = sessionParts[p];
-                        if (!ReferenceEquals(ps.part, part)) {
+                        if (ps.partId != partId) {
                             continue;
                         }
                         foreach (var s in ps.samples) {
@@ -283,7 +282,7 @@ namespace OpenUtau.Core {
                 if (hashes.Count == 0) {
                     return false;
                 }
-                if (!completeParts.TryGetValue(part, out var done)) {
+                if (!completeParts.TryGetValue(partId, out var done)) {
                     return false;
                 }
                 foreach (var h in hashes) {
@@ -303,10 +302,10 @@ namespace OpenUtau.Core {
         /// content-addressed; callers decide which entries are current by asking
         /// about their own phrases — stale entries are simply never asked about.
         /// </summary>
-        public bool TryGetPhrasePcm(UPart part, ulong phraseHash,
+        public bool TryGetPhrasePcm(Guid partId, ulong phraseHash,
                 out (double posMs, double durMs, int channels, Frozen<float> pcm) placement) {
             lock (lockObj) {
-                if (cache.TryGetValue(part, out var partCache) &&
+                if (cache.TryGetValue(partId, out var partCache) &&
                     partCache.TryGetValue(phraseHash, out var c)) {
                     placement = (c.posMs, c.durMs, c.channels, c.pcm);
                     return true;
@@ -322,18 +321,18 @@ namespace OpenUtau.Core {
         /// from the store, and the playback session is not involved: display and
         /// extraction follow the document, not the playback that happens to run.
         /// </summary>
-        public static bool TryGetPartPlacements(MixPlanner planner, UPart part,
+        public static bool TryGetPartPlacements(MixPlanner planner, Guid partId, bool isWavePart,
                 IEnumerable<(ulong hash, double startMs, double endMs)> phrases,
                 out List<(double posMs, double durMs, int channels, Frozen<float> pcm)> pcmList) {
             pcmList = new List<(double, double, int, Frozen<float>)>();
-            if (part is UWavePart) {
-                if (planner.TryGetPhrasePcm(part, 0, out var wave)) {
+            if (isWavePart) {
+                if (planner.TryGetPhrasePcm(partId, 0, out var wave)) {
                     pcmList.Add(wave);
                 }
                 return pcmList.Count > 0;
             }
             foreach (var (hash, startMs, endMs) in phrases) {
-                if (planner.TryGetPhrasePcm(part, hash, out var c)) {
+                if (planner.TryGetPhrasePcm(partId, hash, out var c)) {
                     pcmList.Add((startMs, endMs - startMs, c.channels, c.pcm));
                 }
             }
@@ -342,15 +341,15 @@ namespace OpenUtau.Core {
 
         // ==================== internals ====================
 
-        private bool TryGetCache(UPart part, ulong phraseHash, out CachedPcm pcm) {
+        private bool TryGetCache(Guid partId, ulong phraseHash, out CachedPcm pcm) {
             pcm = null;
-            return cache.TryGetValue(part, out var partCache) && partCache.TryGetValue(phraseHash, out pcm);
+            return cache.TryGetValue(partId, out var partCache) && partCache.TryGetValue(phraseHash, out pcm);
         }
 
-        private void RebuildPartSlots(UPart part, ulong phraseHash, Frozen<float> frozen) {
+        private void RebuildPartSlots(Guid partId, ulong phraseHash, Frozen<float> frozen) {
             for (int p = 0; p < sessionParts.Count; ++p) {
                 var ps = sessionParts[p];
-                if (!ReferenceEquals(ps.part, part)) {
+                if (ps.partId != partId) {
                     continue;
                 }
                 for (int i = 0; i < ps.samples.Count; ++i) {

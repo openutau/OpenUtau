@@ -36,6 +36,26 @@ namespace OpenUtau.Core.DawIntegration {
         public List<DawPartLayout> Layout { get; private set; } = new List<DawPartLayout>();
         public List<DawTrackInfo> Tracks { get; private set; } = new List<DawTrackInfo>();
 
+        /// <summary>The track id the last <c>bindTrack</c> asked for (v1.3).</summary>
+        public string? BoundTrackId { get; private set; }
+
+        public enum BindReply {
+            /// <summary>Bind, answer, then report the binding, as a real plugin does.</summary>
+            Confirm,
+            /// <summary>Report the binding before answering the request.</summary>
+            ReportFirst,
+            /// <summary>Answer with a failure and leave the binding alone.</summary>
+            Refuse,
+            /// <summary>Answer success but never report the binding.</summary>
+            NeverReport,
+        }
+
+        /// <summary>How this plugin answers <c>bindTrack</c>.</summary>
+        public BindReply BindTrackReply { get; set; } = BindReply.Confirm;
+
+        /// <summary>When set, the <c>init</c> answer waits for it (the request is already received).</summary>
+        public TaskCompletionSource<bool>? HoldInit { get; set; }
+
         /// <summary>What this plugin answers <c>init</c> with. Set before connecting to test §4.</summary>
         public string ApiVersion { get; set; } = DawApiVersion.CurrentString;
 
@@ -135,6 +155,10 @@ namespace OpenUtau.Core.DawIntegration {
                 case DawMessageKind.Init:
                     Ustx = request.ReadPayload<InitRequest>().Ustx;
                     Received.Enqueue(request.Kind);
+                    if (HoldInit != null) {
+                        // Keeps the handshake open so a test can act while it is in progress.
+                        await HoldInit.Task;
+                    }
                     await request.RespondAsync(DawResult.Ok(new InitResponse { ApiVersion = ApiVersion }));
                     break;
                 case DawMessageKind.UpdatePartLayout:
@@ -147,6 +171,30 @@ namespace OpenUtau.Core.DawIntegration {
                             .Distinct()
                             .ToList(),
                     }));
+                    break;
+                case DawMessageKind.BindTrack:
+                    // A real plugin binds, answers, then reports the binding like any other change.
+                    Received.Enqueue(request.Kind);
+                    string asked = request.ReadPayload<BindTrackRequest>().TrackId;
+                    switch (BindTrackReply) {
+                        case BindReply.Refuse:
+                            await request.RespondAsync(DawResult.Fail("This instance is locked."));
+                            break;
+                        case BindReply.NeverReport:
+                            BoundTrackId = asked;
+                            await request.RespondAsync(DawResult.Ok());
+                            break;
+                        case BindReply.ReportFirst:
+                            BoundTrackId = asked;
+                            await SendBindingChangedAsync(asked);
+                            await request.RespondAsync(DawResult.Ok());
+                            break;
+                        default:
+                            BoundTrackId = asked;
+                            await request.RespondAsync(DawResult.Ok());
+                            await SendBindingChangedAsync(asked);
+                            break;
+                    }
                     break;
                 default:
                     Received.Enqueue(request.Kind);
@@ -170,6 +218,10 @@ namespace OpenUtau.Core.DawIntegration {
 
         public Task SendPlaybackStartedAsync() =>
             Transport!.SendNotificationAsync(DawMessageKind.PlaybackStarted, new DawEmptyPayload());
+
+        public Task SendBindingChangedAsync(string? trackId, string? hostTrackName = null) =>
+            Transport!.SendNotificationAsync(DawMessageKind.BindingChanged,
+                new BindingChangedNotification { TrackId = trackId, HostTrackName = hostTrackName });
 
         public Task SendPingAsync() =>
             Transport!.SendNotificationAsync(DawMessageKind.Ping, new DawEmptyPayload());

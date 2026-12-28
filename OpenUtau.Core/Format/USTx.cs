@@ -1,8 +1,12 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using OpenUtau.Classic;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
@@ -91,6 +95,40 @@ namespace OpenUtau.Core.Format {
                 DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));
             }
         }
+
+        private static readonly Lazy<ImmutableArray<KeyValuePair<string, Doc.ExpressionDescriptorDoc>>> defaultExpressionDocs =
+            new Lazy<ImmutableArray<KeyValuePair<string, Doc.ExpressionDescriptorDoc>>>(() => {
+                var temp = new UProject();
+                AddDefaultExpressions(temp);
+                return temp.expressions
+                    .Select(kv => new KeyValuePair<string, Doc.ExpressionDescriptorDoc>(
+                        kv.Key, Doc.MutableProjectBridge.FromMutable(kv.Value)))
+                    .ToImmutableArray();
+            });
+
+        public static ImmutableArray<KeyValuePair<string, Doc.ExpressionDescriptorDoc>> MergeDefaultExpressions(
+                IReadOnlyList<Doc.ExpressionDescriptorDoc> descriptors) {
+            var map = new Dictionary<string, Doc.ExpressionDescriptorDoc>(descriptors.Count + 32);
+            var order = new List<string>(descriptors.Count + 32);
+            for (int i = 0; i < descriptors.Count; i++) {
+                var d = descriptors[i];
+                if (!map.ContainsKey(d.Abbr)) {
+                    order.Add(d.Abbr);
+                }
+                map[d.Abbr] = d;
+            }
+            foreach (var kv in defaultExpressionDocs.Value) {
+                if (!map.ContainsKey(kv.Key)) {
+                    order.Add(kv.Key);
+                    map[kv.Key] = kv.Value;
+                }
+            }
+            var builder = ImmutableArray.CreateBuilder<KeyValuePair<string, Doc.ExpressionDescriptorDoc>>(order.Count);
+            for (int i = 0; i < order.Count; i++) {
+                builder.Add(new KeyValuePair<string, Doc.ExpressionDescriptorDoc>(order[i], map[order[i]]));
+            }
+            return builder.MoveToImmutable();
+        }
         private static bool ValidateExpression(UProject project, string flag, string abbr) {
             if (project.expressions.Any(e => e.Value.flag == flag && e.Value.abbr != abbr)) {
                 var oldExp = project.expressions.First(e => e.Value.flag == flag && e.Value.abbr != abbr);
@@ -107,43 +145,129 @@ namespace OpenUtau.Core.Format {
         }
 
         public static void Save(string filePath, UProject project) {
-            try {
-                project.ustxVersion = kUstxVersion;
-                project.FilePath = filePath;
-                project.BeforeSave();
-                File.WriteAllText(filePath, Yaml.DefaultSerializer.Serialize(project), Encoding.UTF8);
-                project.Saved = true;
-                project.AfterSave();
-                Preferences.Default.RecoveryPath = string.Empty;
-                Preferences.Save();
-                DocManager.Inst.Recovered = false;
-            } catch (Exception ex) {
-                var e = new MessageCustomizableException($"Failed to save ustx: {filePath}", $"<translate:errors.failed.save>: {filePath}", ex);
-                DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));
+            project.ustxVersion = kUstxVersion;
+            project.FilePath = filePath;
+            Save(filePath, Doc.MutableProjectBridge.FromMutable(project));
+            project.Saved = true;
+        }
+
+        private static readonly ConcurrentDictionary<string, object> savePathLocks =
+            new ConcurrentDictionary<string, object>(
+                OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+        /// <summary>
+        /// Serializes an immutable <see cref="Doc.ProjectDoc"/> snapshot atomically via a unique
+        /// temporary file, serialized per target path so saving never mutates the live project
+        /// or corrupts existing files.
+        /// </summary>
+        public static void Save(string filePath, Doc.ProjectDoc doc) {
+            SaveAndHash(filePath, doc);
+        }
+
+        /// <summary>
+        /// Writes <paramref name="doc"/> atomically as UTF-8 YAML and returns the exact serialized
+        /// bytes and their SHA-256 hash so the session history file can record a checkpoint without
+        /// serializing the document a second time.
+        /// </summary>
+        public static (byte[] Utf8Bytes, byte[] Sha256) SaveAndHash(string filePath, Doc.ProjectDoc doc) {
+            string yaml = Serialize(doc, filePath);
+            byte[] utf8Bytes = Encoding.UTF8.GetBytes(yaml);
+            byte[] sha256 = Doc.ProjectWalFormat.ComputeSha256(utf8Bytes);
+            string normalizedPath = Path.GetFullPath(filePath);
+            var pathLock = savePathLocks.GetOrAdd(normalizedPath, static _ => new object());
+            lock (pathLock) {
+                string tmpPath = $"{filePath}.{Guid.NewGuid():N}.tmp";
+                try {
+                    File.WriteAllBytes(tmpPath, utf8Bytes);
+                    File.Move(tmpPath, filePath, overwrite: true);
+                } catch {
+                    try {
+                        if (File.Exists(tmpPath)) {
+                            File.Delete(tmpPath);
+                        }
+                    } catch { }
+                    throw;
+                }
+            }
+            return (utf8Bytes, sha256);
+        }
+
+        /// <summary>
+        /// The <c>.ustx</c> YAML of <paramref name="doc"/>, with wave paths relative to the project's
+        /// folder, or to <paramref name="filePath"/>'s when the project has no file yet.
+        /// </summary>
+        public static string Serialize(Doc.ProjectDoc doc, string filePath) {
+            var snapshot = Doc.MutableProjectBridge.ToMutable(doc);
+            snapshot.ustxVersion = kUstxVersion;
+            string? projectDir = Path.GetDirectoryName(string.IsNullOrEmpty(snapshot.FilePath) ? filePath : snapshot.FilePath);
+            if (snapshot.waveParts != null) {
+                foreach (var wp in snapshot.waveParts) {
+                    if (!string.IsNullOrEmpty(wp.FilePath)) {
+                        wp.relativePath = !string.IsNullOrEmpty(projectDir)
+                            ? Path.GetRelativePath(projectDir, wp.FilePath)
+                            : wp.FilePath;
+                    }
+                }
+            }
+            return Yaml.DefaultSerializer.Serialize(snapshot);
+        }
+
+        public sealed class SaveProjectWorkUnit : Execution.IWorkUnit<(string FilePath, Doc.ProjectDoc Doc)> {
+            public static SaveProjectWorkUnit Shared { get; } = new SaveProjectWorkUnit();
+            public Execution.WorkLaneId Lane => Execution.WorkLaneId.Save;
+
+            public ValueTask RunAsync((string FilePath, Doc.ProjectDoc Doc) input, CancellationToken ct = default) {
+                ct.ThrowIfCancellationRequested();
+                Save(input.FilePath, input.Doc);
+                return ValueTask.CompletedTask;
             }
         }
 
-        public static void AutoSave(string filePath, UProject project) {
-            try {
-                project.ustxVersion = kUstxVersion;
-                project.BeforeSave();
-                File.WriteAllText(filePath, Yaml.DefaultSerializer.Serialize(project), Encoding.UTF8);
-                project.AfterSave();
-                Preferences.Default.RecoveryPath = filePath;
-                Preferences.Save();
-            } catch (Exception ex) {
-                Log.Error(ex, $"Failed to autosave: {filePath}");
+        public sealed class SaveProjectAndHashWorkUnit : Execution.IWorkUnit<(string FilePath, Doc.ProjectDoc Doc), (byte[] Utf8Bytes, byte[] Sha256)> {
+            public static SaveProjectAndHashWorkUnit Shared { get; } = new SaveProjectAndHashWorkUnit();
+            public Execution.WorkLaneId Lane => Execution.WorkLaneId.Save;
+
+            public ValueTask<(byte[] Utf8Bytes, byte[] Sha256)> RunAsync((string FilePath, Doc.ProjectDoc Doc) input, CancellationToken ct = default) {
+                ct.ThrowIfCancellationRequested();
+                return ValueTask.FromResult(SaveAndHash(input.FilePath, input.Doc));
             }
+        }
+
+        public static Doc.ProjectDoc DeserializeDoc(string yaml, string filePath, bool saved = true) {
+            var project = Deserialize(yaml, filePath);
+            project.Saved = saved;
+            if (!saved && string.IsNullOrEmpty(filePath)) {
+                project.FilePath = string.Empty;
+            }
+            return Doc.MutableProjectBridge.FromMutable(project);
         }
 
         public static UProject Load(string filePath) {
-            string text = File.ReadAllText(filePath, Encoding.UTF8);
-            UProject project = Yaml.DefaultDeserializer.Deserialize<UProject>(text);
+            return Deserialize(File.ReadAllText(filePath, Encoding.UTF8), filePath);
+        }
+
+        /// <summary>
+        /// Reads <c>.ustx</c> YAML, upgrading it from older versions. Wave paths are relative to
+        /// <paramref name="filePath"/>'s folder.
+        /// </summary>
+        public static UProject Deserialize(string yaml, string filePath) {
+            UProject project = Yaml.DefaultDeserializer.Deserialize<UProject>(yaml);
             AddDefaultExpressions(project);
             project.FilePath = filePath;
             project.Saved = true;
-            project.AfterLoad();
-            project.ValidateFull();
+            project.parts.AddRange(project.voiceParts ?? new List<UVoicePart>());
+            project.voiceParts = null;
+            foreach (var wave in project.waveParts ?? new List<UWavePart>()) {
+                if (!string.IsNullOrEmpty(wave.relativePath)) {
+                    wave.FilePath = Path.IsPathRooted(wave.relativePath)
+                        ? wave.relativePath
+                        : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(filePath) ?? string.Empty, wave.relativePath));
+                }
+                wave.fileDurationMs = Wave.GetDurationMs(wave.FilePath, wave.fileDurationMs);
+                project.parts.Add(wave);
+            }
+            project.waveParts = null;
+            ExpressionGraph.ExpressionGraphProgram.LogProblems(project);
             if (project.ustxVersion > kUstxVersion) {
                 throw new MessageCustomizableException($"Project file is newer than software: {filePath}", $"<translate:errors.failed.opennewerproject>:\n{filePath}", new FileFormatException("Project file is newer than software."));
             }
@@ -164,7 +288,6 @@ namespace OpenUtau.Core.Format {
                         .Where(exp => exp.abbr == "acc")
                         .ToList()
                         .ForEach(exp => exp.abbr = ATK);
-                    project.ValidateFull();
                 }
             }
             if (project.ustxVersion < new Version(0, 5)) {
@@ -175,14 +298,12 @@ namespace OpenUtau.Core.Format {
                     .Where(note => note.lyric.StartsWith("..."))
                     .ToList()
                     .ForEach(note => note.lyric = note.lyric.Replace("...", "+"));
-                project.ValidateFull();
             }
             if (project.ustxVersion < new Version(0, 6)) {
 #pragma warning disable CS0612 // Type or member is obsolete
                 project.timeSignatures = new List<UTimeSignature> { new UTimeSignature(0, project.beatPerBar, project.beatUnit) };
                 project.tempos = new List<UTempo> { new UTempo(0, project.bpm) };
 #pragma warning restore CS0612 // Type or member is obsolete
-                project.ValidateFull();
             }
             if (project.ustxVersion < new Version(0, 7)) {
                 var expSelectors = new UProject().expSelectors;

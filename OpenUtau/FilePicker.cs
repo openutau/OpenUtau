@@ -19,7 +19,7 @@ namespace OpenUtau.App {
         private static int NSAppInitState;
         #endif
         public static FilePickerFileType ProjectFiles { get; } = new("Project Files") {
-            Patterns = new[] { "*.ustx", "*.vsqx", "*.ust", "*.mid", "*.midi", "*.ufdata", "*.musicxml", "*.svp" },
+            Patterns = new[] { "*.ustx", "*.vsqx", "*.ust", "*.mid", "*.midi", "*.ufdata", "*.musicxml", "*.svp", "*.vvproj" },
         };
         public static FilePickerFileType USTX { get; } = new("USTX") {
             Patterns = new[] { "*.ustx" },
@@ -41,6 +41,9 @@ namespace OpenUtau.App {
         };
         public static FilePickerFileType SVP { get; } = new("SVP") {
             Patterns = new[] { "*.svp" },
+        };
+        public static FilePickerFileType VVPROJ { get; } = new("VVPROJ") {
+            Patterns = new[] { "*.vvproj" },
         };
         public static FilePickerFileType AudioFiles { get; } = new("Audio Files") {
             Patterns = new[] { "*.wav", "*.mp3", "*.ogg", "*.opus", "*.flac", "*.m4a" },
@@ -233,7 +236,7 @@ namespace OpenUtau.App {
         public async static Task<string?> SaveFileAboutProject
             (Window window, string titleKey, params FilePickerFileType[] types) {
             var path = await SaveFile(window, titleKey, Preferences.Default.RecentOpenProjectDirectory, 
-                Path.GetFileName(Path.ChangeExtension(DocManager.Inst.Project.FilePath, null)), types);
+                Path.GetFileName(Path.ChangeExtension(DocManager.Inst.ProjectDoc.FilePath, null)), types);
             var dir = Path.GetDirectoryName(path);
             if (dir != null) {
                 Preferences.Default.RecentOpenProjectDirectory = dir;

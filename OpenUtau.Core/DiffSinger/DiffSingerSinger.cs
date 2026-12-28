@@ -12,7 +12,12 @@ using Serilog;
 using Microsoft.ML.OnnxRuntime;
 
 namespace OpenUtau.Core.DiffSinger {
+    [OnnxWorkload(
+        AcousticWorkloadId,
+        DisplayNameKey = "prefs.rendering.onnx.workload.diffsinger.acoustic",
+        FallbackName = "DiffSinger Acoustic")]
     class DiffSingerSinger : USinger {
+        public const string AcousticWorkloadId = "diffsinger.acoustic";
         public override string Id => voicebank.Id;
         public override string Name => voicebank.Name;
         public override Dictionary<string, string> LocalizedNames => voicebank.LocalizedNames;
@@ -61,6 +66,9 @@ namespace OpenUtau.Core.DiffSinger {
         /// null when it is freed — so two threads could build the same model at once, or one could
         /// go on using a model a concurrent <see cref="FreeMemory"/> had already disposed. The
         /// result was an access violation inside onnxruntime rather than a managed exception.
+        /// Enter <see cref="Onnx.EnterDmlScope"/> before taking this lock, even for a model that runs on
+        /// CPU: all the models share this lock, so a thread that skipped the scope would take the two locks in
+        /// the opposite order to one using a DirectML model, and the two could deadlock.
         /// </summary>
         public object SessionLock { get; } = new object();
         public bool HasPitchPredictor => File.Exists(Path.Join(Location, "dspitch", "dsconfig.yaml"));
@@ -194,7 +202,7 @@ namespace OpenUtau.Core.DiffSinger {
                     var acousticPath = Path.Combine(Location, dsConfig.acoustic);
                     var acousticBytes = File.ReadAllBytes(acousticPath);
                     acousticHash = XXH64.DigestOf(acousticBytes);
-                    acousticSession = Onnx.getInferenceSession(acousticBytes, OnnxRunnerChoice.Default);
+                    acousticSession = Onnx.getInferenceSession(acousticBytes, AcousticWorkloadId);
                 }
                 return acousticSession;
             }

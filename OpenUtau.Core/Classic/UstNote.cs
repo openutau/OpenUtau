@@ -8,6 +8,10 @@ using OpenUtau.Core.Format;
 using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.Classic {
+    /// <summary>What a UST note takes from the first phoneme of its note.</summary>
+    public sealed record UstPhonemeInfo(
+        int Velocity, int Intensity, int Modulation, string Flags, string? FileName, string? Alias);
+
     class UstNote {
         public string lyric;
         public int position;
@@ -26,21 +30,24 @@ namespace OpenUtau.Classic {
 
         public UstNote() { }
 
-        public UstNote(UProject project, UTrack track, UVoicePart part, UNote note) {
+        /// <param name="phonemes">
+        /// The phoneme data of the part's notes by note id, from <see cref="Ust.CollectPhonemes"/>.
+        /// Null, or a note it doesn't hold, writes the note without phoneme data.
+        /// </param>
+        public UstNote(UNote note,
+                IReadOnlyDictionary<Guid, UstPhonemeInfo>? phonemes = null) {
             lyric = note.lyric;
             position = note.position;
             duration = note.duration;
             noteNum = note.tone;
-            var phoneme = part.phonemes.FirstOrDefault(p => p.Parent == note);
-            if (phoneme != null) {
-                velocity = (int)phoneme.GetExpression(project, track, Ustx.VEL).Item1;
-                intensity = (int)phoneme.GetExpression(project, track, Ustx.VOL).Item1;
-                modulation = (int)phoneme.GetExpression(project, track, Ustx.MOD).Item1;
-                flags = FlagsToString(phoneme.GetResamplerFlags(project, track));
-                if (phoneme.oto != null && phoneme.oto.File != null) {
-                    var relativePath = Path.GetRelativePath(track.Singer.Location, phoneme.oto.File);
-                    filename = relativePath;
-                    alias = phoneme.oto.Alias;
+            if (phonemes != null && phonemes.TryGetValue(note.Id, out var info)) {
+                velocity = info.Velocity;
+                intensity = info.Intensity;
+                modulation = info.Modulation;
+                flags = info.Flags;
+                if (info.FileName != null) {
+                    filename = info.FileName;
+                    alias = info.Alias;
                 }
             }
             pitch = note.pitch.Clone();
@@ -142,7 +149,7 @@ namespace OpenUtau.Classic {
             }
         }
 
-        string FlagsToString(Tuple<string, int?, string>[] flags) {
+        internal static string FlagsToString(Tuple<string, int?, string>[] flags) {
             var builder = new StringBuilder();
             foreach (var flag in flags) {
                 builder.Append(flag.Item1);

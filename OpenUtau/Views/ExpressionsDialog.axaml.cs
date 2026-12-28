@@ -14,15 +14,15 @@ namespace OpenUtau.App.Views {
     public partial class ExpressionsDialog : Window, ICmdSubscriber {
         static ExpressionsDialog? open;
 
-        readonly UTrack? track;
+        readonly Guid? trackId;
         bool applying;
 
         public ExpressionsDialog() : this(null) { }
 
-        public ExpressionsDialog(UTrack? track) {
+        public ExpressionsDialog(Guid? trackId) {
             InitializeComponent();
-            this.track = track;
-            DataContext = new ExpressionsViewModel(track);
+            this.trackId = trackId;
+            DataContext = new ExpressionsViewModel(trackId);
             DocManager.Inst.AddSubscriber(this);
         }
 
@@ -30,13 +30,13 @@ namespace OpenUtau.App.Views {
         /// Opens the window for the project, or for a track's expressions, bringing it to the front if it's
         /// already open for the same one.
         /// </summary>
-        public static ExpressionsDialog Open(Window owner, UTrack? track = null) {
-            if (open != null && open.track == track) {
+        public static ExpressionsDialog Open(Window owner, Guid? trackId = null) {
+            if (open != null && open.trackId == trackId) {
                 open.Activate();
                 return open;
             }
             open?.Close();
-            var dialog = new ExpressionsDialog(track);
+            var dialog = new ExpressionsDialog(trackId);
             open = dialog;
             dialog.Show(owner);
             if (dialog.Position.Y < 0) {
@@ -61,12 +61,12 @@ namespace OpenUtau.App.Views {
             if (applying) {
                 return;
             }
-            if (cmd is LoadProjectNotification && track != null) {
+            if (cmd is LoadProjectNotification && trackId != null) {
                 Dispatcher.UIThread.Post(Close);
             } else if (cmd is ConfigureExpressionsCommand || cmd is LoadProjectNotification) {
                 // Stay on the same page, e.g. the graphs after an import added expressions.
                 Dispatcher.UIThread.Post(() => DataContext = new ExpressionsViewModel(
-                    track, (DataContext as ExpressionsViewModel)?.Page));
+                    trackId, (DataContext as ExpressionsViewModel)?.Page));
             }
         }
 

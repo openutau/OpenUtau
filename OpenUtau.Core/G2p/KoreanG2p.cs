@@ -40,8 +40,7 @@ namespace OpenUtau.Core.G2p {
                         .ToDictionary(t => t.Item1, t => t.Item2 + 4);
                     var tuple = LoadPack(
                         Data.Resources.g2p_ko,
-                        s => s.ToLowerInvariant(),
-                        s => RemoveTailDigits(s.ToLowerInvariant()));
+                        prepPhoneme: s => RemoveTailDigits(s.ToLowerInvariant()));
                     dict = tuple.Item1;
                     session = tuple.Item2;
                 }
