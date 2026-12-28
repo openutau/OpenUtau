@@ -62,7 +62,6 @@ namespace OpenUtau.Core.Voicevox {
         List<string> errors = new List<string>();
         List<USubbank> subbanks = new List<USubbank>();
         List<UOto> otos = new List<UOto>();
-        Dictionary<string, UOto> otoMap = new Dictionary<string, UOto>();
 
         HashSet<string> phonemes = new HashSet<string>();
         Dictionary<string, string[]> table = new Dictionary<string, string[]>();
@@ -119,12 +118,11 @@ namespace OpenUtau.Core.Voicevox {
         }
 
         void Load() {
-            if (voicevoxConfig.version.Equals("1.15.0")) {
+            if (!voicevoxConfig.version.Equals("0.17.0")) {
                 Log.Error("It differs from the supported version.");
             }
-            if(voicevoxConfig.style_infos == null) {
-                voicevoxConfig.LoadInfo(voicevoxConfig,this.Location);
-            }
+            voicevoxConfig.LoadInfo(Location);
+            VoicevoxUtils.Loaddic(this);
             phonemes.Clear();
             table.Clear();
             otos.Clear();
@@ -147,41 +145,20 @@ namespace OpenUtau.Core.Voicevox {
             }
 
             subbanks.Clear();
-            subbanks.Add(new USubbank(new Subbank() {
-                Prefix = string.Empty,
-                Suffix = string.Empty,
-                ToneRanges = new[] { "C1-B7" },
-                Color = ""
-            })); ;
-            voicevoxConfig.styles.ForEach(style => {
-                if (style.type.Equals("frame_decode")) {
-                    subbanks.Add(new USubbank(new Subbank() {
-                        Prefix = string.Empty,
-                        Suffix = style.name,
-                        ToneRanges = new[] { "C1-B7" },
-                        Color = style.name
-                    }));
-                } else {
-                    subbanks.Add(new USubbank(new Subbank() {
-                        Prefix = string.Empty,
-                        Suffix = style.name + "_" + style.type,
-                        ToneRanges = new[] { "C1-B7" },
-                        Color = style.name + "_" + style.type
-                    }));
-                }
-            });
+            //Colors are sorted by name and the first is the default, so number them with frame_decode styles first.
+            var styles = voicevoxConfig.styles.OrderBy(style => style.type == "frame_decode" ? 0 : 1).ToList();
+            for (int i = 0; i < styles.Count; i++) {
+                string name = styles[i].type == "frame_decode" ? styles[i].name : $"{styles[i].name}_{styles[i].type}";
+                subbanks.Add(new USubbank(new Subbank() {
+                    Prefix = string.Empty,
+                    Suffix = name,
+                    ToneRanges = new[] { "C1-B7" },
+                    Color = $"{i:D2}: {name}"
+                }));
+            }
 
-            var dummyOtoSet = new UOtoSet(new OtoSet(), Location);
             foreach (var phone in phonemes) {
-                foreach (var subbank in subbanks) {
-                    var uOto = UOto.OfDummy(phone);
-                    if (!otoMap.ContainsKey(uOto.Alias)) {
-                        otos.Add(uOto);
-                        otoMap.Add(uOto.Alias, uOto);
-                    } else {
-                        //Errors.Add($"oto conflict {Otos[oto.Alias].Set}/{oto.Alias} and {otoSet.Name}/{oto.Alias}");
-                    }
-                }
+                otos.Add(UOto.OfDummy(phone));
             }
         }
 
