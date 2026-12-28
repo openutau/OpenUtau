@@ -515,8 +515,11 @@ namespace OpenUtau.Core.Voicevox {
             }
         }
 
-        public static double[] SampleCurve(RenderPhrase phrase, float[] curve, double defaultValue, double frameMs, int length, int headFrames, int tailFrames, double offset, Func<double, double> convert) {
+        public static double[] SampleCurve(RenderPhrase phrase, float[] curve, List<Phonemes> phonemes, double offset, Func<double, double> convert) {
             const int interval = 5;
+            int length = phonemes.Sum(p => p.frame_length);
+            int head = phonemes[0].frame_length;
+            int tail = phonemes[^1].frame_length;
             var result = new double[length];
             try {
                 if (curve == null) {
