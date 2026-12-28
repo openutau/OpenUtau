@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -105,7 +105,9 @@ namespace OpenUtau.Core.Util {
 
                 return IsDriverVersionSupported(version, minMajor, minMinor);
             } catch (DllNotFoundException ex) {
-                Log.Error($"[CUDA DETECTOR] CUDA driver library not found: {ex.Message}");
+                // Not an error: most machines do not have an NVIDIA driver.
+                // Same level as a missing runtime library above.
+                Log.Warning($"[CUDA DETECTOR] CUDA driver library not found: {ex.Message}");
                 return false;
             } catch (Exception ex) {
                 Log.Error($"[CUDA DETECTOR] Exception in IsCudaAvailable: {ex}");
@@ -122,7 +124,8 @@ namespace OpenUtau.Core.Util {
 
                 return major >= 9;
             } catch (DllNotFoundException ex) {
-                Log.Error($"[CUDA DETECTOR] cuDNN library not found: {ex.Message}");
+                // Optional dependency, shipped separately: absent is the normal case.
+                Log.Warning($"[CUDA DETECTOR] cuDNN library not found: {ex.Message}");
                 return false;
             } catch (Exception ex) {
                 Log.Error($"[CUDA DETECTOR] Exception in IsCuDnnAvailable: {ex}");

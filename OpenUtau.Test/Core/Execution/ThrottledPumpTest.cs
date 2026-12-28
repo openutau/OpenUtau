@@ -41,27 +41,25 @@ namespace OpenUtau.Core.Execution.Tests {
         public async Task RecoversAfterDeliveryExceptionAndIgnoresDisposed() {
             var ct = TestContext.Current.CancellationToken;
             int attempts = 0;
-            var recovered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var attempted = new SemaphoreSlim(0);
 
             var pump = new ThrottledPump(10, () => {
                 int n = Interlocked.Increment(ref attempts);
+                attempted.Release();
                 if (n == 1) {
                     throw new InvalidOperationException("transient error");
                 }
                 if (n == 2) {
                     throw new ObjectDisposedException("UiLane");
                 }
-                recovered.TrySetResult();
                 return Task.CompletedTask;
             });
 
-            pump.Request();
-            await Task.Delay(50, ct);
-            pump.Request();
-            await Task.Delay(50, ct);
-            pump.Request();
-
-            await recovered.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+            // Each request waits for the delivery before it: the pump merges requests it hasn't delivered yet.
+            for (int i = 0; i < 3; i++) {
+                pump.Request();
+                Assert.True(await attempted.WaitAsync(TimeSpan.FromSeconds(10), ct), $"delivery {i + 1} never came");
+            }
             Assert.Equal(3, Volatile.Read(ref attempts));
         }
     }
