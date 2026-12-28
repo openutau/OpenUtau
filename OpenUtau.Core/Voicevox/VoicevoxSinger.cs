@@ -125,9 +125,11 @@ namespace OpenUtau.Core.Voicevox {
             if (voicevoxConfig.style_infos == null) {
                 voicevoxConfig.LoadInfo(voicevoxConfig,this.Location);
             }
+            VoicevoxUtils.Loaddic(this);
             phonemes.Clear();
             table.Clear();
             otos.Clear();
+            otoMap.Clear();
             try {
                 //Prepared for planned changes or additions to phonemizers.
                 foreach (var str in VoicevoxUtils.phoneme_List.vowels) {

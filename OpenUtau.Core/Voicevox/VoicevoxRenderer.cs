@@ -74,9 +74,6 @@ namespace OpenUtau.Core.Voicevox {
                 phrase.AddCacheFile(wavPath);
                 var result = Layout(phrase);
                 if (!File.Exists(wavPath)) {
-                    if (VoicevoxUtils.dic == null) {
-                        VoicevoxUtils.Loaddic(singer);
-                    }
                     try {
                         VoicevoxSynthParams vsParams = PhraseToVoicevoxSynthParams(phrase, singer, false);
 
