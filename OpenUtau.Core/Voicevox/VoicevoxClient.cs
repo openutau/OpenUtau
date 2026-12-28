@@ -43,7 +43,7 @@ namespace OpenUtau.Core.Voicevox {
                         Log.Information($"VoicevoxProcess received");
                         string str = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                         //May not fit json format
-                        if (!str.StartsWith("{") || !str.EndsWith("}")) {
+                        if ((!str.StartsWith("{") || !str.EndsWith("}")) && !string.IsNullOrEmpty(str)) {
                             str = "{ \"json\":" + str + "}";
                         }
                         Log.Information($"VoicevoxResponse StatusCode :{response.StatusCode}");
