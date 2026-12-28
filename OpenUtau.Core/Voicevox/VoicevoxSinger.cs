@@ -122,7 +122,7 @@ namespace OpenUtau.Core.Voicevox {
             if (voicevoxConfig.version.Equals("0.17.0")) {
                 Log.Error("It differs from the supported version.");
             }
-            if (voicevoxConfig.style_infos.Count == 0) {
+            if (voicevoxConfig.style_infos == null) {
                 voicevoxConfig.LoadInfo(voicevoxConfig,this.Location);
             }
             phonemes.Clear();

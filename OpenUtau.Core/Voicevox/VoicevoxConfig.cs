@@ -20,12 +20,12 @@ namespace OpenUtau.Core.Voicevox {
         public Supported_features supported_features;
         public string name = string.Empty;
         public string speaker_uuid = string.Empty;
-        public List<Styles> styles = new List<Styles>();
+        public List<Styles> styles = null;
         public string version = string.Empty;
         public string policy = string.Empty;
         public string portraitPath = string.Empty;
 
-        public List<Style_infos> style_infos = new List<Style_infos>();
+        public List<Style_infos> style_infos = null;
         public List<(string name, Styles styles)> base_singer_style = new List<(string name, Styles styles)>();
         public string base_singer_name = string.Empty;
         public string base_singer_style_name = string.Empty;
