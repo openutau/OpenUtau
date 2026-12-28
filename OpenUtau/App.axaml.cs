@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,6 +16,9 @@ using OpenUtau.App.Views;
 using OpenUtau.Colors;
 using OpenUtau.Core;
 using Serilog;
+#if MACOS
+using MonoMac.Foundation;
+#endif
 
 namespace OpenUtau.App {
     public class App : Application {
@@ -58,10 +60,12 @@ namespace OpenUtau.App {
             if (this.TryGetFeature<IActivatableLifetime>() is not { } lifetime) {
                 return;
             }
-            // AppKit also reports each command line argument as an opened file, which under
-            // "dotnet OpenUtau.dll" includes the dll. InitProject handles the arguments, so each is
-            // skipped once here.
-            var launchFiles = Environment.GetCommandLineArgs().ToList();
+#if MACOS
+            // InitProject handles the command line arguments. This stops AppKit from also reporting
+            // each of them as an opened file.
+            NSUserDefaults.StandardUserDefaults.RegisterDefaults(NSDictionary.FromObjectAndKey(
+                new NSString("NO"), new NSString("NSTreatUnknownArgumentsAsOpen")));
+#endif
             lifetime.Activated += async (sender, args) => {
                 if (args is not FileActivatedEventArgs fileArgs) {
                     return;
@@ -69,8 +73,6 @@ namespace OpenUtau.App {
                 var files = fileArgs.Files
                     .Select(file => file.TryGetLocalPath())
                     .OfType<string>()
-                    .Where(file => !launchFiles.Remove(file))
-                    .Where(File.Exists)
                     .ToArray();
                 Log.Information($"Asked by the OS to open {files.Length} file(s).");
                 if (files.Length > 0) {
