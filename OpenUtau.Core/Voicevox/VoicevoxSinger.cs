@@ -173,14 +173,10 @@ namespace OpenUtau.Core.Voicevox {
 
             var dummyOtoSet = new UOtoSet(new OtoSet(), Location);
             foreach (var phone in phonemes) {
-                foreach (var subbank in subbanks) {
-                    var uOto = UOto.OfDummy(phone);
-                    if (!otoMap.ContainsKey(uOto.Alias)) {
-                        otos.Add(uOto);
-                        otoMap.Add(uOto.Alias, uOto);
-                    } else {
-                        //Errors.Add($"oto conflict {Otos[oto.Alias].Set}/{oto.Alias} and {otoSet.Name}/{oto.Alias}");
-                    }
+                var uOto = UOto.OfDummy(phone);
+                if (!otoMap.ContainsKey(uOto.Alias)) {
+                    otos.Add(uOto);
+                    otoMap.Add(uOto.Alias, uOto);
                 }
             }
         }

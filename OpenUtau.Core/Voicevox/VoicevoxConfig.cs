@@ -106,8 +106,6 @@ namespace OpenUtau.Core.Voicevox {
                 Log.Error(errorMessage);
                 throw new VoicevoxException(errorMessage, e);
             }
-
-            return new VoicevoxConfig();
         }
         public void LoadInfo(VoicevoxConfig voicevoxConfig, string location) {
             if (voicevoxConfig.style_infos == null) {
