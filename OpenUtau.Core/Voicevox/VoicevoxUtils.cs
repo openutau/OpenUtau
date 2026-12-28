@@ -206,19 +206,28 @@ namespace OpenUtau.Core.Voicevox {
             var queryurl = new VoicevoxURL() { method = "GET", path = "/is_initialized_speaker", query = new Dictionary<string, string> { { "speaker", id } } };
             var response = VoicevoxClient.Inst.SendRequest(queryurl);
             var jObj = JsonObject.Parse(response.Item1) as JsonObject;
-            if (jObj?.AsObject().ContainsKey("detail") == true) {
-                Log.Error($"Response was incorrect. : {jObj}");
+            if (IsErrorResponse(jObj) || !jObj.TryGetPropertyValue("json", out var initialized)) {
+                Log.Error($"Response was incorrect. : {response.Item1}");
                 return false;
-            } else if (jObj.TryGetPropertyValue("json", out var jsonToken)) {
-                if (!jsonToken.GetValue<bool>()) {
-                    queryurl = new VoicevoxURL() { method = "POST", path = "/initialize_speaker", query = new Dictionary<string, string> { { "speaker", id }, { "skip_reinit", skipReinit.ToString() } } };
-                    response = VoicevoxClient.Inst.SendRequest(queryurl);
-                    jObj = JsonObject.Parse(response.Item1) as JsonObject;
-                    if (jObj.ContainsKey("detail")) {
-                        Log.Error($"Response was incorrect. : {jObj}");
-                        return false;
-                    }
-                    return true;
+            }
+            if (initialized.GetValue<bool>()) {
+                return true;
+            }
+            queryurl = new VoicevoxURL() { method = "POST", path = "/initialize_speaker", query = new Dictionary<string, string> { { "speaker", id }, { "skip_reinit", skipReinit.ToString() } } };
+            response = VoicevoxClient.Inst.SendRequest(queryurl);
+            //The body is empty on success.
+            if (response.Item2.Length == 0) {
+                return true;
+            }
+            Log.Error($"Failed to initialize speaker {id}. : {response.Item1}");
+            return false;
+        }
+
+        //Errors come as either "detail" or "message".
+        internal static bool IsErrorResponse(JsonObject? jObj) {
+            return jObj == null || jObj.ContainsKey("detail") || jObj.ContainsKey("message");
+        }
+
         //Depends only on the note itself, so editing a note keeps the seeds of the others.
         internal static int DeriveSeed(int source, int notePosition, int phonemeIndex) {
             unchecked {
@@ -263,9 +272,9 @@ namespace OpenUtau.Core.Voicevox {
             var queryurl = new VoicevoxURL() { method = "POST", path = "/sing_frame_audio_query", query = new Dictionary<string, string> { { "speaker", id } }, body = Json.Serialize(vqMain) };
             var response = VoicevoxClient.Inst.SendRequest(queryurl);
             var jObj = JsonObject.Parse(response.Item1) as JsonObject;
-            if (jObj.ContainsKey("detail")) {
+            if (IsErrorResponse(jObj)) {
                 Log.Error($"Response was incorrect. : {jObj}");
-                throw new VoicevoxException($"Response was incorrect. : \n{jObj}\nScore:{string.Join(" ", vqMain.notes.Select(n => n.lyric))}");
+                throw new VoicevoxResponseException($"Response was incorrect. : \n{jObj}\nScore:{string.Join(" ", vqMain.notes.Select(n => n.lyric))}");
             }
             return Json.Deserialize<VoicevoxSynthParams>(jObj);
         }
@@ -450,9 +459,9 @@ namespace OpenUtau.Core.Voicevox {
             var response = VoicevoxClient.Inst.SendRequest(queryurl);
             List<double> f0s = new List<double>();
             var jObj = JsonObject.Parse(response.Item1) as JsonObject;
-            if (jObj.ContainsKey("detail")) {
+            if (IsErrorResponse(jObj)) {
                 Log.Error($"Response was incorrect. : {jObj}");
-                throw new VoicevoxException($"Response was incorrect. : \n{jObj}\nScore:{string.Join(" ", vqMain.notes.Select(n => n.lyric))}");
+                throw new VoicevoxResponseException($"Response was incorrect. : \n{jObj}\nScore:{string.Join(" ", vqMain.notes.Select(n => n.lyric))}");
             } else {
                 f0s = Json.Deserialize<List<double>>(jObj?["json"]);
             }
@@ -465,9 +474,9 @@ namespace OpenUtau.Core.Voicevox {
             var response = VoicevoxClient.Inst.SendRequest(queryurl);
             List<double> volumes = new List<double>();
             var jObj = JsonObject.Parse(response.Item1) as JsonObject;
-            if (jObj.ContainsKey("detail")) {
+            if (IsErrorResponse(jObj)) {
                 Log.Error($"Response was incorrect. : {jObj}");
-                throw new VoicevoxException($"Response was incorrect. : \n{jObj}\nScore:{string.Join(" ", vqMain.notes.Select(n => n.lyric))}");
+                throw new VoicevoxResponseException($"Response was incorrect. : \n{jObj}\nScore:{string.Join(" ", vqMain.notes.Select(n => n.lyric))}");
             } else {
                 volumes = Json.Deserialize<List<double>>(jObj?["json"]);
             }

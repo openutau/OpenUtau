@@ -36,7 +36,6 @@ namespace OpenUtau.Core.Voicevox {
         }
 
         protected override void ProcessPart(Note[][] phrase) {
-            var config = this.config ?? throw new VoicevoxException("VOICEVOX singer is not loaded.");
             VoicevoxNote[] vNotes = new VoicevoxNote[phrase.Length];
             for (int i = 0; i < phrase.Length; i++) {
                 var currentLyric = phrase[i][0].lyric.Normalize();

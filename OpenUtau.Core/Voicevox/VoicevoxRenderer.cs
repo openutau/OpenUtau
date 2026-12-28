@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.Json.Nodes;
 using System.Threading;
 using K4os.Hash.xxHash;
 using NAudio.Wave;
@@ -119,15 +118,16 @@ namespace OpenUtau.Core.Voicevox {
                         //Do not cache an error as audio.
                         if (!response.Item2.AsSpan().StartsWith("RIFF"u8)) {
                             throw new VoicevoxResponseException($"Voice synthesis failed with the VOICEVOX engine. : {response.Item1}");
-                            }
+                        }
                         File.WriteAllBytes(wavPath, response.Item2);
                     } catch (MessageCustomizableException) {
                         //BuildVNotes has already built a message for the user.
                         throw;
-                    } catch (VoicevoxException e) {
+                    } catch (VoicevoxException e) when (e is not VoicevoxResponseException) {
                         throw new MessageCustomizableException("Failed to create the audio.", e.Message, e);
                     } catch (Exception e) {
-                        Log.Error(e, "Failed to create the audio.");
+                        //Leave only this phrase silent.
+                        Log.Error(e, $"Failed to create the audio. : {string.Join(" ", phrase.notes.Select(n => n.lyric))}");
                     }
                     if (cancellation.IsCancellationRequested) {
                         return new RenderResult();
@@ -142,6 +142,8 @@ namespace OpenUtau.Core.Voicevox {
                     if (result.samples != null) {
                         Renderers.ApplyDynamics(phrase, result);
                     }
+                } else {
+                    result.samples = new float[0];
                 }
                 return result;
             }
@@ -158,8 +160,7 @@ namespace OpenUtau.Core.Voicevox {
         //Match the phonemes in the synthesis parameters to the scores in the score to update F0 and volume  
         private VoicevoxSynthParams PhraseToVoicevoxSynthParams(RenderPhrase phrase, VoicevoxSinger singer, bool pitch_slur) {
 
-            //Prepare for future additions of Teacher Singer.
-            string baseSingerID = VoicevoxUtils.getBaseSingerID(singer);
+            string baseSingerID = VoicevoxUtils.getBaseSingerID(singer, GetTeacher(phrase));
             VoicevoxUtils.InitializedSpeaker(baseSingerID, true);
             List<VoicevoxNote> vNotes = BuildVNotes(phrase);
 
@@ -332,7 +333,6 @@ namespace OpenUtau.Core.Voicevox {
         }
 
         public Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
-            //under development
             var result = new List<Doc.ExpressionDescriptorDoc> {
                 //volumes
                 Doc.ExpressionDescriptorDoc.CreateCurve("input volume (curve)", VOLC, 0, 200, 100),
