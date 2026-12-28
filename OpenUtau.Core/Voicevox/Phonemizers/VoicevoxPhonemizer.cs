@@ -9,7 +9,7 @@ namespace OpenUtau.Core.Voicevox {
     public class VoicevoxPhonemizer : MachineLearningPhonemizer {
 
         protected VoicevoxSinger? singer;
-        string teacherID = VoicevoxUtils.defaultID;
+        readonly Dictionary<int, string> teachers = new Dictionary<int, string>();
 
         public override void SetSinger(USinger singer) {
             this.singer = singer as VoicevoxSinger;
@@ -26,16 +26,31 @@ namespace OpenUtau.Core.Voicevox {
             if (singer.voicevoxConfig == null) {
                 throw new VoicevoxException("Could not connect to the VOICEVOX engine. Please start the engine.");
             }
-            int? teacher = track.TryGetExpDescriptor(project, VoicevoxUtils.TEAC, out var descriptor)
-                ? (int)descriptor.CustomDefaultValue
-                : null;
-            teacherID = VoicevoxUtils.getBaseSingerID(singer, teacher);
+            LoadTeachers(project, track);
             // Splits the part into phrases at rests and calls ProcessPart for each,
             // the same way the renderer queries the engine per phrase.
             base.SetUp(groups, project, track);
         }
 
+        void LoadTeachers(UProject project, UTrack track) {
+            teachers.Clear();
+            if (!track.TryGetExpDescriptor(project, VoicevoxUtils.TEAC, out var descriptor) || descriptor.options == null) {
+                return;
+            }
+            foreach (var part in project.parts.OfType<UVoicePart>()) {
+                foreach (var note in part.notes) {
+                    var exp = note.phonemeExpressions.FirstOrDefault(e => e.abbr == VoicevoxUtils.TEAC && e.index == 0);
+                    int option = (int)(exp?.value ?? descriptor.CustomDefaultValue);
+                    if (option > 0 && option < descriptor.options.Length) {
+                        teachers[part.position + note.position] = descriptor.options[option];
+                    }
+                }
+            }
+        }
+
         protected override void ProcessPart(Note[][] phrase) {
+            //One query has one teacher. The renderer also takes it from the first note of the phrase.
+            string teacherID = VoicevoxUtils.getBaseSingerID(singer!, teachers.GetValueOrDefault(phrase[0][0].position));
             VoicevoxNote[] vNotes = new VoicevoxNote[phrase.Length];
             for (int i = 0; i < phrase.Length; i++) {
                 vNotes[i] = new VoicevoxNote() {

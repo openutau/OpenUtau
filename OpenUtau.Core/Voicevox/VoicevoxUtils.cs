@@ -570,18 +570,24 @@ namespace OpenUtau.Core.Voicevox {
             return phoneme_List.paus.ContainsKey(s);
         }
 
-        public static string getBaseSingerID(VoicevoxSinger singer, int? teacherID = null) {
+        public static string TeacherLabel((string name, Styles styles) teacher) {
+            return $"{teacher.name}_{teacher.styles.name}_{teacher.styles.id}";
+        }
+
+        public static string getBaseSingerID(VoicevoxSinger singer, string? teacher = null) {
             if (singer.voicevoxConfig == null) {
                 return defaultID;
             }
             if (singer.voicevoxConfig.base_singer_style == null) {
                 return defaultID;
             }
-            if (teacherID != null) {
-                if (singer.voicevoxConfig.base_singer_style.Any(s => s.styles.id == teacherID)) {
-                    return teacherID.Value.ToString();
+            if (!string.IsNullOrEmpty(teacher)) {
+                foreach (var s in singer.voicevoxConfig.base_singer_style) {
+                    if (TeacherLabel(s) == teacher) {
+                        return s.styles.id.ToString();
+                    }
                 }
-                Log.Warning($"Teacher {teacherID} is not available in the VOICEVOX engine. Using the default teacher.");
+                Log.Warning($"Teacher \"{teacher}\" is not available in the VOICEVOX engine. Using the default teacher.");
                 return defaultID;
             }
             foreach (var s in singer.voicevoxConfig.base_singer_style) {

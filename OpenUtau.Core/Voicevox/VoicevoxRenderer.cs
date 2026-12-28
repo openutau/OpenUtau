@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -105,7 +106,7 @@ namespace OpenUtau.Core.Voicevox {
                             // Supports styles with the same name but different types
                             ?? config.styles.FirstOrDefault(s => $"{s.name}_{s.type}" == suffix)
                             ?? config.styles.FirstOrDefault(s => s.type == "frame_decode");
-                        string speakerID = style?.id.ToString() ?? VoicevoxUtils.getBaseSingerID(singer, GetFlag(phrase.phones[0], VoicevoxUtils.TEAC));
+                        string speakerID = style?.id.ToString() ?? VoicevoxUtils.getBaseSingerID(singer, GetFlag(phrase.phones[0], VoicevoxUtils.TEAC)?.Item1);
                         VoicevoxUtils.InitializedSpeaker(speakerID, false);
                         var queryurl = new VoicevoxURL() { method = "POST", path = "/frame_synthesis", query = new Dictionary<string, string> { { "speaker", speakerID } }, body = Json.Serialize(vsParams), accept = "audio/wav" };
                         var response = VoicevoxClient.Inst.SendRequest(queryurl);
@@ -143,14 +144,14 @@ namespace OpenUtau.Core.Voicevox {
             }
         }
 
-        static int? GetFlag(RenderPhone phone, string abbr) {
-            return phone.flags.FirstOrDefault(f => f.Item3 == abbr)?.Item2;
+        static Tuple<string, int?, string>? GetFlag(RenderPhone phone, string abbr) {
+            return phone.flags.FirstOrDefault(f => f.Item3 == abbr);
         }
 
         //Match the phonemes in the synthesis parameters to the scores in the score to update F0 and volume  
         private VoicevoxSynthParams PhraseToVoicevoxSynthParams(RenderPhrase phrase, VoicevoxSinger singer, bool pitch_slur) {
 
-            string baseSingerID = VoicevoxUtils.getBaseSingerID(singer, GetFlag(phrase.phones[0], VoicevoxUtils.TEAC));
+            string baseSingerID = VoicevoxUtils.getBaseSingerID(singer, GetFlag(phrase.phones[0], VoicevoxUtils.TEAC)?.Item1);
             VoicevoxUtils.InitializedSpeaker(baseSingerID, true);
             List<VoicevoxNote> vNotes = BuildVNotes(phrase);
 
@@ -215,7 +216,7 @@ namespace OpenUtau.Core.Voicevox {
             int phoneIndex = 0;
             for (int i = 0; i < phrase.notes.Length && phoneIndex < phrase.phones.Length; i++) {
                 if (!VoicevoxUtils.IsSyllableVowelExtensionNote(phrase.notes[i].lyric)) {
-                    sources[i] = GetFlag(phrase.phones[phoneIndex++], VoicevoxUtils.SEED) ?? 0;
+                    sources[i] = GetFlag(phrase.phones[phoneIndex++], VoicevoxUtils.SEED)?.Item2 ?? 0;
                 }
             }
             return VoicevoxUtils.MapPhonemesToNotes(vqMain, phonemes)
@@ -230,7 +231,7 @@ namespace OpenUtau.Core.Voicevox {
             foreach (var phone in phrase.phones) {
                 var note = phrase.notes.FirstOrDefault(n => n.noteIndex == phone.noteIndex);
                 int position = note?.position ?? phone.position;
-                keys.Add((GetFlag(phone, VoicevoxUtils.SEED) ?? 0, position - phrase.notes[0].position));
+                keys.Add((GetFlag(phone, VoicevoxUtils.SEED)?.Item2 ?? 0, position - phrase.notes[0].position));
             }
             keys.Add(null);
             return keys;
@@ -325,11 +326,20 @@ namespace OpenUtau.Core.Voicevox {
 
             var teachers = (singer as VoicevoxSinger)?.voicevoxConfig?.base_singer_style;
             if (teachers != null && teachers.Count > 1) {
-                //Set as the track default, because the phonemizer uses it too.
-                string names = string.Join(", ", teachers.Select(t => $"{t.styles.id}: {t.name}"));
-                result.Add(Doc.ExpressionDescriptorDoc.CreateNumerical($"teacher singer ({names})", VoicevoxUtils.TEAC,
-                    teachers.Min(t => t.styles.id), teachers.Max(t => t.styles.id), teachers[0].styles.id, VoicevoxUtils.TEAC)
-                    with { SkipOutputIfDefault = true });
+                //The option text is output as a flag even on other renderers' tracks, so the default must be empty.
+                var options = teachers.Select(VoicevoxUtils.TeacherLabel).ToImmutableArray();
+                result.Add(new Doc.ExpressionDescriptorDoc(
+                    Name: "teacher singer",
+                    Abbr: VoicevoxUtils.TEAC,
+                    Type: UExpressionType.Options,
+                    Min: 0,
+                    Max: options.Length - 1,
+                    DefaultValue: 0,
+                    CustomDefaultValue: 0,
+                    IsFlag: true,
+                    Flag: string.Empty,
+                    Options: options,
+                    SkipOutputIfDefault: false));
             }
 
             return result.ToArray();
