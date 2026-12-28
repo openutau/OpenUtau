@@ -111,6 +111,10 @@ namespace OpenUtau.Core {
             this.value = value with { Abbr = abbr };
         }
 
+        public ReplaceMaskedCurveCommand(Guid partId, string abbr, MaskedCurveDoc value) : base(partId, abbr) {
+            this.value = value with { Abbr = abbr };
+        }
+
         public ReplaceMaskedCurveCommand(UVoicePart part, string abbr, UMaskedCurve value) : base(part, abbr) {
             this.value = new MaskedCurveDoc(
                 abbr,
