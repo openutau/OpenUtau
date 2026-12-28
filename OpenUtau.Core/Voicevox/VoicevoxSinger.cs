@@ -119,10 +119,10 @@ namespace OpenUtau.Core.Voicevox {
         }
 
         void Load() {
-            if (voicevoxConfig.version.Equals("1.15.0")) {
+            if (voicevoxConfig.version.Equals("0.17.0")) {
                 Log.Error("It differs from the supported version.");
             }
-            if(voicevoxConfig.style_infos == null) {
+            if (voicevoxConfig.style_infos.Count == 0) {
                 voicevoxConfig.LoadInfo(voicevoxConfig,this.Location);
             }
             phonemes.Clear();
