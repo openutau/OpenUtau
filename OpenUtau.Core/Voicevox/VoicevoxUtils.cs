@@ -153,16 +153,6 @@ namespace OpenUtau.Core.Voicevox {
                 Log.Error($"Failed to read dictionary file. : {e}");
             }
         }
-        public string Notetodic(VoicevoxNote[] notes, int index) {
-            if (dict.TryGetValue(notes[index].lyric, out var lyric_)) {
-                if (string.IsNullOrEmpty(lyric_)) {
-                    return "";
-                }
-                return lyric_;
-            }
-            return notes[index].lyric;
-        }
-
         public string Lyrictodic(string lyric) {
             if (dict.TryGetValue(lyric, out var lyric_)) {
                 if (string.IsNullOrEmpty(lyric_)) {
@@ -312,7 +302,7 @@ namespace OpenUtau.Core.Voicevox {
         }
 
         public static bool IsPhonemeNoteCountMatch(RenderPhrase phrase) {
-            return phrase.phones.Length == phrase.notes.Where(note => !IsSyllableVowelExtensionNote(note.lyric)).Count() && phrase.phones.All(p => phoneme_List.kanas.ContainsKey(p.phoneme));
+            return phrase.phones.Length == phrase.notes.Where(note => !IsSyllableVowelExtensionNote(note.lyric)).Count() && phrase.phones.All(p => IsKana(p.phoneme));
         }
 
         //Returns the absolute range (ms) that the synthesized frames cover, excluding the head and tail pau.
@@ -370,7 +360,7 @@ namespace OpenUtau.Core.Voicevox {
                     ? ToFrame(vNotes[0].positionMs)
                     : 0;
                 for (int index = 0; index < vNotes.Length;) {
-                    string lyric = dic.Notetodic(vNotes, index);
+                    string lyric = dic.Lyrictodic(vNotes[index].lyric);
                     // When slurs are considered in pitch generation, vowel-stretched notes inherit the Kana of the previous note
                     if (IsSyllableVowelExtensionNote(vNotes[index].lyric) && pitch_slur) {
                         if (index > 0 && !String.IsNullOrEmpty(lastNote.lyric)) {

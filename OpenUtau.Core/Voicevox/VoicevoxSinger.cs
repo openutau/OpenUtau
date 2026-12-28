@@ -62,7 +62,6 @@ namespace OpenUtau.Core.Voicevox {
         List<string> errors = new List<string>();
         List<USubbank> subbanks = new List<USubbank>();
         List<UOto> otos = new List<UOto>();
-        Dictionary<string, UOto> otoMap = new Dictionary<string, UOto>();
 
         HashSet<string> phonemes = new HashSet<string>();
         Dictionary<string, string[]> table = new Dictionary<string, string[]>();
@@ -122,14 +121,11 @@ namespace OpenUtau.Core.Voicevox {
             if (voicevoxConfig.version.Equals("0.17.0")) {
                 Log.Error("It differs from the supported version.");
             }
-            if (voicevoxConfig.style_infos == null) {
-                voicevoxConfig.LoadInfo(voicevoxConfig,this.Location);
-            }
+            voicevoxConfig.LoadInfo(Location);
             VoicevoxUtils.Loaddic(this);
             phonemes.Clear();
             table.Clear();
             otos.Clear();
-            otoMap.Clear();
             try {
                 //Prepared for planned changes or additions to phonemizers.
                 foreach (var str in VoicevoxUtils.phoneme_List.vowels) {
@@ -171,15 +167,9 @@ namespace OpenUtau.Core.Voicevox {
                         Color = style.name + "_" + style.type
                     }));
                 }
-            });
 
-            var dummyOtoSet = new UOtoSet(new OtoSet(), Location);
             foreach (var phone in phonemes) {
-                var uOto = UOto.OfDummy(phone);
-                if (!otoMap.ContainsKey(uOto.Alias)) {
-                    otos.Add(uOto);
-                    otoMap.Add(uOto.Alias, uOto);
-                }
+                otos.Add(UOto.OfDummy(phone));
             }
         }
 

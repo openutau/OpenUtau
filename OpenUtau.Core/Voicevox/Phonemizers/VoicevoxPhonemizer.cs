@@ -63,10 +63,10 @@ namespace OpenUtau.Core.Voicevox {
                 while (list.Count > 0) {
                     var current = list[0];
                     list.RemoveAt(0);
-                    if (VoicevoxUtils.phoneme_List.vowels.Contains(current.phoneme)) {
+                    if (VoicevoxUtils.IsVowel(current.phoneme)) {
                         phonemes.Add(Tuple.Create(current.phoneme, 0));
                         break;
-                    } else if (VoicevoxUtils.phoneme_List.consonants.Contains(current.phoneme)) {
+                    } else if (VoicevoxUtils.IsConsonant(current.phoneme)) {
                         double consonantMs = (current.frame_length / VoicevoxUtils.fps) * 1000;
                         int consonantStart = timeAxis.MsPosToTickPos(timeAxis.TickPosToMsPos(notePos) - consonantMs);
                         phonemes.Add(Tuple.Create(current.phoneme, consonantStart - notePos));

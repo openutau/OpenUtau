@@ -107,9 +107,9 @@ namespace OpenUtau.Core.Voicevox {
                 throw new VoicevoxException(errorMessage, e);
             }
         }
-        public void LoadInfo(VoicevoxConfig voicevoxConfig, string location) {
-            if (voicevoxConfig.style_infos == null) {
-                var queryurl = new VoicevoxURL() { method = "GET", path = "/singer_info", query = new Dictionary<string, string> { { "speaker_uuid", voicevoxConfig.speaker_uuid } } };
+        public void LoadInfo(string location) {
+            if (style_infos == null) {
+                var queryurl = new VoicevoxURL() { method = "GET", path = "/singer_info", query = new Dictionary<string, string> { { "speaker_uuid", speaker_uuid } } };
                 var response = VoicevoxClient.Inst.SendRequest(queryurl);
                 var jObj = JsonObject.Parse(response.Item1);
                 if (jObj?.AsObject().ContainsKey("detail") == true) {
@@ -117,7 +117,7 @@ namespace OpenUtau.Core.Voicevox {
                 } else {
                     var rawSinger_Info = Json.Deserialize<RawSinger_info>(jObj);
                     if (rawSinger_Info != null) {
-                        rawSinger_Info.SetInfo(voicevoxConfig, location);
+                        rawSinger_Info.SetInfo(this, location);
                     }
                 }
             }
@@ -240,18 +240,20 @@ namespace OpenUtau.Core.Voicevox {
                 if (this.style_infos != null) {
                     voicevoxConfig.style_infos = new List<Style_infos>();
                     for (int i = 0; i < this.style_infos.Count; i++) {
-                        voicevoxConfig.style_infos.Add(new Style_infos());
-                        for (int a = 0; a < style_infos[i].voice_samples.Count; a++) {
-                            voicevoxConfig.style_infos[i].voice_samples.Add(Path.Join(location, $"{voicevoxConfig.name}_{voicevoxConfig.styles[i].name}_{a}.wav"));
-                            checkAndSetFiles(this.style_infos[i].voice_samples[a], voicevoxConfig.style_infos[i].voice_samples[a]);
+                        var raw = this.style_infos[i];
+                        var prefix = Path.Join(location, $"{voicevoxConfig.name}_{voicevoxConfig.styles[i].name}");
+                        var info = new Style_infos() {
+                            id = raw.id,
+                            icon = $"{prefix}_icon.png",
+                            portrait = $"{prefix}_portrait.png"
+                        };
+                        voicevoxConfig.style_infos.Add(info);
+                        for (int a = 0; a < raw.voice_samples.Count; a++) {
+                            info.voice_samples.Add($"{prefix}_{a}.wav");
+                            checkAndSetFiles(raw.voice_samples[a], info.voice_samples[a]);
                         }
-                        voicevoxConfig.style_infos[i].icon = Path.Join(location, $"{voicevoxConfig.name}_{voicevoxConfig.styles[i].name}_icon.png");
-                        checkAndSetFiles(this.style_infos[i].icon, voicevoxConfig.style_infos[i].icon);
-
-                        voicevoxConfig.style_infos[i].portrait = Path.Join(location, $"{voicevoxConfig.name}_{voicevoxConfig.styles[i].name}_portrait.png");
-                        checkAndSetFiles(this.portrait, voicevoxConfig.style_infos[i].portrait);
-
-                        voicevoxConfig.style_infos[i].id = this.style_infos[i].id;
+                        checkAndSetFiles(raw.icon, info.icon);
+                        checkAndSetFiles(this.portrait, info.portrait);
                     }
                 }
             } catch (Exception e) {
