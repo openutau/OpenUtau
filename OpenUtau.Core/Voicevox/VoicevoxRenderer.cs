@@ -253,22 +253,9 @@ namespace OpenUtau.Core.Voicevox {
             try {
                 for (int i = 0; i < phrase.notes.Length; i++) {
                     var durationMs = phrase.notes[i].durationMs;
-                    var currentLyric = phrase.notes[i].lyric.Normalize();
-                    var lyricList = currentLyric.Split(" ");
                     var shiftTone = phrase.phones[0].toneShift;
-                    if (!VoicevoxUtils.IsSyllableVowelExtensionNote(lyricList[^1])) {
-                        if (VoicevoxUtils.IsPau(lyricList[^1])) {
-                            currentLyric = string.Empty;
-                        } else if (VoicevoxUtils.dic.IsDic(lyricList[^1])) {
-                            currentLyric = VoicevoxUtils.dic.Lyrictodic(lyricList[^1]);
-                        } else if (VoicevoxUtils.IsKana(lyricList[^1])) {
-                            currentLyric = lyricList[^1];
-                        } else {
-                            currentLyric = string.Empty;
-                        }
-                    }
                     vNotes.Add(new VoicevoxNote() {
-                        lyric = currentLyric,
+                        lyric = VoicevoxUtils.ToQueryLyric(phrase.notes[i].lyric),
                         positionMs = phrase.notes[i].positionMs,
                         durationMs = durationMs,
                         tone = (int)(phrase.notes[i].tone + shiftTone)

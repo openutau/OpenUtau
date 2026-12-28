@@ -38,21 +38,8 @@ namespace OpenUtau.Core.Voicevox {
         protected override void ProcessPart(Note[][] phrase) {
             VoicevoxNote[] vNotes = new VoicevoxNote[phrase.Length];
             for (int i = 0; i < phrase.Length; i++) {
-                var currentLyric = phrase[i][0].lyric.Normalize();
-                var lyricList = currentLyric.Split(" ");
-                if (!VoicevoxUtils.IsSyllableVowelExtensionNote(lyricList[^1])) {
-                    if (VoicevoxUtils.IsPau(lyricList[^1])) {
-                        currentLyric = string.Empty;
-                    } else if (VoicevoxUtils.dic.IsDic(lyricList[^1])) {
-                        currentLyric = VoicevoxUtils.dic.Lyrictodic(lyricList[^1]);
-                    } else if (VoicevoxUtils.IsKana(lyricList[^1])) {
-                        currentLyric = lyricList[^1];
-                    } else {
-                        currentLyric = string.Empty;
-                    }
-                }
                 vNotes[i] = new VoicevoxNote() {
-                    lyric = currentLyric,
+                    lyric = VoicevoxUtils.ToQueryLyric(phrase[i][0].lyric),
                     positionMs = timeAxis.TickPosToMsPos(phrase[i][0].position),
                     durationMs = timeAxis.TickPosToMsPos(phrase[i][0].position + phrase[i][0].duration) - timeAxis.TickPosToMsPos(phrase[i][0].position),
                     tone = phrase[i][0].tone + (phrase[i][0].phonemeAttributes.FirstOrDefault().toneShift ?? 0)

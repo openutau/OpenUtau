@@ -544,6 +544,22 @@ namespace OpenUtau.Core.Voicevox {
             }
             return result;
         }
+        //Converts a note lyric to the kana sent to the engine. Empty means a rest.
+        public static string ToQueryLyric(string noteLyric) {
+            string normalized = noteLyric.Normalize();
+            string lyric = normalized.Split(" ")[^1];
+            if (IsSyllableVowelExtensionNote(lyric)) {
+                return normalized;
+            }
+            if (IsPau(lyric)) {
+                return string.Empty;
+            }
+            if (dic.IsDic(lyric)) {
+                return dic.Lyrictodic(lyric);
+            }
+            return IsKana(lyric) ? lyric : string.Empty;
+        }
+
         public static bool IsKana(string s) {
             return phoneme_List.kanas.ContainsKey(s);
         }
