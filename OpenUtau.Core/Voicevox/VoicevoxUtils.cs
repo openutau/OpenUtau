@@ -193,6 +193,9 @@ namespace OpenUtau.Core.Voicevox {
         public const int headS = 1;
         public const int tailS = 1;
         public const double fps = 93.75;
+        public const double frameMs = 1000d / fps;
+        public static readonly int headFrames = ToFrame(headS * 1000);
+        public static readonly int tailFrames = ToFrame(tailS * 1000);
         public const string defaultID = "6000";
         // Minimum number of frames the engine needs in order to synthesize a segment.
         public const int minFrames = 2;
@@ -324,9 +327,6 @@ namespace OpenUtau.Core.Voicevox {
 
         //Builds the layout of a phrase whose synthesized frames start at startMs and end at endMs.
         public static RenderResult ComputeLayout(double startMs, double endMs, double leadingMs) {
-            double frameMs = 1000.0 / fps;
-            int headFrames = (int)Math.Round(headS * fps);
-            int tailFrames = (int)Math.Round(tailS * fps);
             const int AlignmentFrames = 1;
 
             double correctionMs = (headFrames + AlignmentFrames) * frameMs;
@@ -359,7 +359,7 @@ namespace OpenUtau.Core.Voicevox {
             try {
                 vqMain.notes.Add(new VoicevoxQueryNotes() {
                     lyric = "",
-                    frame_length = (int)Math.Round((headS * fps), MidpointRounding.AwayFromZero),
+                    frame_length = headFrames,
                     key = null,
                     vqnindex = -1
                 });
@@ -425,7 +425,7 @@ namespace OpenUtau.Core.Voicevox {
                 }
                 vqMain.notes.Add(new VoicevoxQueryNotes {
                     lyric = "",
-                    frame_length = (int)Math.Round((tailS * fps), MidpointRounding.AwayFromZero),
+                    frame_length = tailFrames,
                     key = null,
                     vqnindex = -1
                 });
@@ -523,23 +523,22 @@ namespace OpenUtau.Core.Voicevox {
             var result = new double[length];
             try {
                 if (curve == null) {
-                    Array.Fill(result, defaultValue);
                     return result;
                 }
                 double synthStartMs = SnapMs(GetSynthSpan(phrase).startMs);
 
-                for (int i = 0; i < length - headFrames - tailFrames; i++) {
+                for (int i = 0; i < length - head - tail; i++) {
                     //Frame i is synthesized at snapped start frame + i, so sample at that time.
                     double posMs = synthStartMs - phrase.leadingMs + (i * frameMs) + offset;
                     int ticks = phrase.timeAxis.MsPosToTickPos(posMs) - (phrase.position - phrase.leading);
                     int index = Math.Max(0, (int)((double)ticks / interval));
                     if (index < curve.Length) {
-                        result[i + headFrames] = convert(curve[index]);
+                        result[i + head] = convert(curve[index]);
                     }
                 }
                 //Fill head and tail
-                Array.Fill(result, convert(curve[0]), 0, headFrames);
-                Array.Fill(result, convert(curve[^1]), length - tailFrames, tailFrames);
+                Array.Fill(result, convert(curve[0]), 0, head);
+                Array.Fill(result, convert(curve[^1]), length - tail, tail);
             } catch (IndexOutOfRangeException e) {
                 Log.Error($"SampleCurve (IndexOutOfRangeException): {e}");
             } catch (ArgumentException e) {

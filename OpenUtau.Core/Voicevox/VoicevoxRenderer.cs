@@ -80,9 +80,6 @@ namespace OpenUtau.Core.Voicevox {
                     try {
                         VoicevoxSynthParams vsParams = PhraseToVoicevoxSynthParams(phrase, singer, false);
 
-                        int vvTotalFrames = 0;
-                        double frameMs = (1000d / VoicevoxUtils.fps);
-                        vsParams.phonemes.ForEach(x => vvTotalFrames += x.frame_length);
                         if (!phrase.phones[0].direct) {
                             vsParams.f0 = VoicevoxUtils.SampleCurve(phrase, phrase.pitches, vsParams.phonemes, 0, x => MusicMath.ToneToFreq(x * 0.01)).ToList();
                         } else {
@@ -111,7 +108,7 @@ namespace OpenUtau.Core.Voicevox {
                             // Supports styles with the same name but different types
                             ?? config.styles.FirstOrDefault(s => $"{s.name}_{s.type}" == suffix)
                             ?? config.styles.FirstOrDefault(s => s.type == "frame_decode");
-                        string speakerID = style?.id.ToString() ?? VoicevoxUtils.getBaseSingerID(singer, GetTeacher(phrase));
+                        string speakerID = style?.id.ToString() ?? VoicevoxUtils.getBaseSingerID(singer, GetFlag(phrase.phones[0], VoicevoxUtils.TEAC));
                         VoicevoxUtils.InitializedSpeaker(speakerID, false);
                         var queryurl = new VoicevoxURL() { method = "POST", path = "/frame_synthesis", query = new Dictionary<string, string> { { "speaker", speakerID } }, body = Json.Serialize(vsParams), accept = "audio/wav" };
                         var response = VoicevoxClient.Inst.SendRequest(queryurl);
@@ -268,12 +265,10 @@ namespace OpenUtau.Core.Voicevox {
 
         private VoicevoxSynthParams PhonemeToVoicevoxSynthParams(RenderPhrase phrase) {
             VoicevoxSynthParams vsParams = new VoicevoxSynthParams();
-            int headFrames = (int)Math.Round((VoicevoxUtils.headS * VoicevoxUtils.fps), MidpointRounding.AwayFromZero);
-            int tailFrames = (int)Math.Round((VoicevoxUtils.tailS * VoicevoxUtils.fps), MidpointRounding.AwayFromZero);
             try {
                 vsParams.phonemes.Add(new Phonemes() {
                     phoneme = "pau",
-                    frame_length = headFrames
+                    frame_length = VoicevoxUtils.headFrames
                 });
                 //Holds the end frame of the previous phoneme so that phonemes stay contiguous.
                 int cursor = phrase.phones.Length > 0
@@ -299,7 +294,7 @@ namespace OpenUtau.Core.Voicevox {
                 }
                 vsParams.phonemes.Add(new Phonemes() {
                     phoneme = "pau",
-                    frame_length = tailFrames
+                    frame_length = VoicevoxUtils.tailFrames
                 });
             } catch (Exception e) {
                 throw new VoicevoxException("Failed to create a voice base.", e);
@@ -350,7 +345,6 @@ namespace OpenUtau.Core.Voicevox {
                 var singer = phrase.singer as VoicevoxSinger;
                 if (singer != null) {
                     VoicevoxSynthParams vsParams = PhraseToVoicevoxSynthParams(phrase, singer, true);
-                    double frameMs = (1000d / VoicevoxUtils.fps);
                     int vvTotalFrames = 0;
                     vsParams.phonemes.ForEach(x => vvTotalFrames += x.frame_length);
                     //vsParams.f0 = ToneShift(phrase, vsParams);
@@ -376,7 +370,7 @@ namespace OpenUtau.Core.Voicevox {
                     var layout = Layout(phrase);
                     var t = layout.positionMs - layout.leadingMs;
                     for (int i = 0; i < result.tones.Length; i++) {
-                        t += (1000d / VoicevoxUtils.fps);
+                        t += VoicevoxUtils.frameMs;
                         result.ticks[i] = phrase.timeAxis.MsPosToTickPos(t) - phrase.position;
                     }
                     return result;
