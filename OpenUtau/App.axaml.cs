@@ -125,7 +125,7 @@ namespace OpenUtau.App {
             if (languages.TryGetValue(language, out var res1)) {
                 Current.Resources.MergedDictionaries.Add(res1);
             }
-            Controls.TextLayoutCache.SetLanguage(language);
+            Controls.TextLayoutCache.SetLanguage(res1);
             UiFontManager.Apply();
         }
 
