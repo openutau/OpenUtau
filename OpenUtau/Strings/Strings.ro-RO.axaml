@@ -1,190 +1,180 @@
-<!--UI strings. Entries commented out are untranslated and fall back to en-US.-->
-<ResourceDictionary xmlns="https://github.com/avaloniaui"
-                    xmlns:system="clr-namespace:System;assembly=mscorlib"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+<?xml version="1.0"?>
+<ResourceDictionary xmlns="https://github.com/avaloniaui" xmlns:system="clr-namespace:System;assembly=mscorlib" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-  <!--<system:String x:Key="button.apply">Apply</system:String>-->
-  <!--<system:String x:Key="button.cancel">Cancel</system:String>-->
-  <!--<system:String x:Key="button.no">No</system:String>-->
-  <!--<system:String x:Key="button.off">Off</system:String>-->
-  <!--<system:String x:Key="button.ok">Ok</system:String>-->
-  <!--<system:String x:Key="button.on">On</system:String>-->
-  <!--<system:String x:Key="button.open">Open</system:String>-->
-  <!--<system:String x:Key="button.remove">Remove</system:String>-->
-  <!--<system:String x:Key="button.reset">Reset</system:String>-->
-  <!--<system:String x:Key="button.save">Save</system:String>-->
-  <!--<system:String x:Key="button.select">Select</system:String>-->
-  <!--<system:String x:Key="button.yes">Yes</system:String>-->
+  <system:String x:Key="button.apply">Aplică</system:String>
+  <system:String x:Key="button.cancel">Anulează</system:String>
+  <system:String x:Key="button.no">Nu</system:String>
+  <system:String x:Key="button.off">Oprit</system:String>
+  <system:String x:Key="button.ok">Ok</system:String>
+  <system:String x:Key="button.on">Pornit</system:String>
+  <system:String x:Key="button.open">Deschide</system:String>
+  <system:String x:Key="button.remove">Elimină</system:String>
+  <system:String x:Key="button.reset">Reset</system:String>
+  <system:String x:Key="button.save">Salvează</system:String>
+  <system:String x:Key="button.select">Selectează</system:String>
+  <system:String x:Key="button.yes">Da</system:String>
 
-  <!--<system:String x:Key="command.batch.lyric">Lyrics batch edit</system:String>-->
+  <system:String x:Key="command.batch.lyric">Editează versurile în lot</system:String>
   <system:String x:Key="command.batch.note">Editează notele în masă</system:String>
-  <!--<system:String x:Key="command.batch.plugin">Apply plugin edit</system:String>-->
-  <!--<system:String x:Key="command.batch.reset">Batch reset</system:String>-->
-  <!--<system:String x:Key="command.exp.edit">Edit expression</system:String>-->
-  <!--<system:String x:Key="command.exp.paste">Paste expression curve</system:String>-->
-  <!--<system:String x:Key="command.exp.reset">Reset expression</system:String>-->
-  <!--<system:String x:Key="command.expressiongraph.edit">Edit expression graphs</system:String>-->
-  <!--<system:String x:Key="command.expressiongraph.import">Import expression graph</system:String>-->
-  <!--<system:String x:Key="command.import.audio">Import audio</system:String>-->
-  <!--<system:String x:Key="command.import.track">Import track(s)</system:String>-->
-  <!--<system:String x:Key="command.note.add">Add note</system:String>-->
-  <!--<system:String x:Key="command.note.delete">Delete note(s)</system:String>-->
-  <!--<system:String x:Key="command.note.duplicate">Duplicate note(s)</system:String>-->
-  <!--<system:String x:Key="command.note.edit">Edit note(s)</system:String>-->
-  <!--<system:String x:Key="command.note.lyric">Edit lyric(s)</system:String>-->
-  <!--<system:String x:Key="command.note.move">Move note(s)</system:String>-->
-  <!--<system:String x:Key="command.note.paste">Paste note(s)</system:String>-->
-  <!--<system:String x:Key="command.note.split">Split note</system:String>-->
-  <!--<system:String x:Key="command.parameter.paste">Paste parameter(s)</system:String>-->
-  <!--<system:String x:Key="command.part.add">Add part</system:String>-->
-  <!--<system:String x:Key="command.part.delete">Delete part(s)</system:String>-->
-  <!--<system:String x:Key="command.part.edit">Edit part(s)</system:String>-->
-  <!--<system:String x:Key="command.part.fadein">Edit part fade in</system:String>-->
-  <!--<system:String x:Key="command.part.fadeout">Edit part fade out</system:String>-->
-  <!--<system:String x:Key="command.part.move">Move part(s)</system:String>-->
-  <!--<system:String x:Key="command.part.paste">Paste part(s)</system:String>-->
-  <!--<system:String x:Key="command.part.transcribe">Transcribe audio to create a note part</system:String>-->
-  <!--<system:String x:Key="command.phoneme.edit">Edit phoneme</system:String>-->
-  <!--<system:String x:Key="command.phoneme.reset">Reset phoneme</system:String>-->
-  <!--<system:String x:Key="command.pitch.add">Add pitch point</system:String>-->
-  <!--<system:String x:Key="command.pitch.delete">Delete pitch point</system:String>-->
-  <!--<system:String x:Key="command.pitch.draw">Draw pitch</system:String>-->
-  <!--<system:String x:Key="command.pitch.edit">Edit pitch</system:String>-->
-  <!--<system:String x:Key="command.pitch.editpoint">Edit pitch point</system:String>-->
-  <!--<system:String x:Key="command.pitch.reset">Reset pitch</system:String>-->
-  <!--<system:String x:Key="command.project.exp">Edit project expressions</system:String>-->
-  <!--<system:String x:Key="command.project.key">Change project key</system:String>-->
-  <!--<system:String x:Key="command.project.tempo">Edit tempo</system:String>-->
-  <!--<system:String x:Key="command.project.timesignature">Edit time signature</system:String>-->
-  <!--<system:String x:Key="command.property.edit">Edit note(s) property</system:String>-->
-  <!--<system:String x:Key="command.property.reset">Reset note(s) property</system:String>-->
-  <!--<system:String x:Key="command.track.add">Add track</system:String>-->
-  <!--<system:String x:Key="command.track.delete">Delete track</system:String>-->
-  <!--<system:String x:Key="command.track.duplicate">Duplicate track</system:String>-->
-  <!--<system:String x:Key="command.track.exp">Edit track expressions</system:String>-->
-  <!--<system:String x:Key="command.track.order">Edit track order</system:String>-->
-  <!--<system:String x:Key="command.track.remapvc">Remap voice color</system:String>-->
-  <!--<system:String x:Key="command.track.setting">Change track setting</system:String>-->
-  <!--<system:String x:Key="command.track.singer">Change track singer</system:String>-->
-  <!--<system:String x:Key="command.vibrato.edit">Edit vibrato</system:String>-->
+  <system:String x:Key="command.batch.plugin">Aplică editarea pluginului</system:String>
+  <system:String x:Key="command.batch.reset">Resetează în lot</system:String>
+  <system:String x:Key="command.exp.edit">Editează expresia</system:String>
+  <system:String x:Key="command.exp.paste">Lipește curba de expresie</system:String>
+  <system:String x:Key="command.exp.reset">Resetează expresia</system:String>
+  <system:String x:Key="command.expressiongraph.edit">Editează graficele expresiei</system:String>
+  <system:String x:Key="command.expressiongraph.import">Importă graficul expresiei</system:String>
+  <system:String x:Key="command.import.audio">Importă audio</system:String>
+  <system:String x:Key="command.import.track">Importă piste</system:String>
+  <system:String x:Key="command.note.add">Adaugă notă</system:String>
+  <system:String x:Key="command.note.delete">Șterge notele</system:String>
+  <system:String x:Key="command.note.duplicate">Duplică notele</system:String>
+  <system:String x:Key="command.note.edit">Editează notele</system:String>
+  <system:String x:Key="command.note.lyric">Editează versurile</system:String>
+  <system:String x:Key="command.note.move">Mută notele</system:String>
+  <system:String x:Key="command.note.paste">Lipește notele</system:String>
+  <system:String x:Key="command.note.split">Împarte nota</system:String>
+  <system:String x:Key="command.parameter.paste">Lipește parametrii</system:String>
+  <system:String x:Key="command.part.add">Adaugă segment</system:String>
+  <system:String x:Key="command.part.delete">Șterge părțile</system:String>
+  <system:String x:Key="command.part.edit">Editează părțile</system:String>
+  <system:String x:Key="command.part.fadein">Editează apariția părții</system:String>
+  <system:String x:Key="command.part.fadeout">Editează dispariția părții</system:String>
+  <system:String x:Key="command.part.move">Mută părțile</system:String>
+  <system:String x:Key="command.part.paste">Lipește părțile</system:String>
+  <system:String x:Key="command.part.transcribe">Transcrie audio în note muzicale</system:String>
+  <system:String x:Key="command.phoneme.edit">Editează fonemele</system:String>
+  <system:String x:Key="command.phoneme.reset">Resetează fonemele</system:String>
+  <system:String x:Key="command.pitch.add">Adaugă punct de control</system:String>
+  <system:String x:Key="command.pitch.delete">Șterge punct de control</system:String>
+  <system:String x:Key="command.pitch.draw">Desenează tonul</system:String>
+  <system:String x:Key="command.pitch.edit">Editează tonul</system:String>
+  <system:String x:Key="command.pitch.editpoint">Editează punct de control</system:String>
+  <system:String x:Key="command.pitch.reset">Resetează tonul</system:String>
+  <system:String x:Key="command.project.exp">Editează expresiile proiectului</system:String>
+  <system:String x:Key="command.project.key">Schimbă tonalitatea proiectului</system:String>
+  <system:String x:Key="command.project.tempo">Editează tempo</system:String>
+  <system:String x:Key="command.project.timesignature">Editează măsura muzicală</system:String>
+  <system:String x:Key="command.property.edit">Editează proprietățile notelor</system:String>
+  <system:String x:Key="command.property.reset">Resetează proprietățile notelor</system:String>
+  <system:String x:Key="command.track.add">Adaugă pistă</system:String>
+  <system:String x:Key="command.track.delete">Șterge pistă</system:String>
+  <system:String x:Key="command.track.duplicate">Duplică pista</system:String>
+  <system:String x:Key="command.track.exp">Editează expresiile pistei</system:String>
+  <system:String x:Key="command.track.order">Editează ordinea pistelor</system:String>
+  <system:String x:Key="command.track.remapvc">Realocare culori vocale</system:String>
+  <system:String x:Key="command.track.setting">Schimbă setările pistei</system:String>
+  <system:String x:Key="command.track.singer">Schimbă vocea pistei</system:String>
+  <system:String x:Key="command.vibrato.edit">Editează vibrato</system:String>
 
   <system:String x:Key="context.note.clearcache">Golește cache frază</system:String>
   <system:String x:Key="context.note.copy">Copiază nota</system:String>
   <system:String x:Key="context.note.delete">Șterge nota</system:String>
-  <!--<system:String x:Key="context.note.merge">Merge notes</system:String>-->
+  <system:String x:Key="context.note.merge">Unește notele</system:String>
   <system:String x:Key="context.note.pasteparameters">Selectează și lipește parametrii</system:String>
-  <!--<system:String x:Key="context.part.applypitch">Apply pitch from...</system:String>-->
+  <system:String x:Key="context.part.applypitch">Aplică tonul de la...</system:String>
   <system:String x:Key="context.part.delete">Șterge segmentul</system:String>
-  <!--<system:String x:Key="context.part.extractingpitch">Extracting pitch</system:String>-->
+  <system:String x:Key="context.part.extractingpitch">Se extrage tonul</system:String>
   <system:String x:Key="context.part.gotofile">Vezi locația fișierului</system:String>
   <system:String x:Key="context.part.merge">Combină părțile</system:String>
-  <!--<system:String x:Key="context.part.nopitchdetected">No pitch detected from the source wave part.</system:String>-->
-  <!--<system:String x:Key="context.part.nopitchregion">There is no overlapping region between the source wave part and the target note part.</system:String>-->
-  <!--<system:String x:Key="context.part.nopitchsource">No wave part available</system:String>-->
+  <system:String x:Key="context.part.nopitchdetected">Niciun ton nu a fost detectat din partea wave selectată.</system:String>
+  <system:String x:Key="context.part.nopitchregion">Nu există nicio suprapunere dintre partea wave sursă și partea țintă selectată.</system:String>
+  <system:String x:Key="context.part.nopitchsource">Nicio parte wave disponibilă</system:String>
   <system:String x:Key="context.part.rename">Redenumește partea</system:String>
   <system:String x:Key="context.part.replaceaudio">Reselectează fișierul audio</system:String>
-  <!--<system:String x:Key="context.part.split">Split part at playhead</system:String>-->
+  <system:String x:Key="context.part.split">Împarte partea la playhead</system:String>
   <system:String x:Key="context.part.transcribe">Transcrie audio pentru a crea note</system:String>
   <system:String x:Key="context.part.transcribing">Se transcrie</system:String>
   <system:String x:Key="context.pitch.easein">Intrare lină</system:String>
   <system:String x:Key="context.pitch.easeinout">Intrare/Ieșire Lină</system:String>
   <system:String x:Key="context.pitch.easeout">Ieșire lină</system:String>
-  <!--<system:String x:Key="context.pitch.linear">Linear</system:String>-->
+  <system:String x:Key="context.pitch.linear">Linear</system:String>
   <system:String x:Key="context.pitch.pointadd">Adaugă punct</system:String>
   <system:String x:Key="context.pitch.pointdel">Șterge punct</system:String>
   <system:String x:Key="context.pitch.pointsnapprev">Fixare la nota precedentă</system:String>
-  <!--<system:String x:Key="context.pitch.shape">Curve shape</system:String>-->
-  <!--<system:String x:Key="context.pitch.smooth">Smooth</system:String>-->
+  <system:String x:Key="context.pitch.shape">Forma curbei</system:String>
+  <system:String x:Key="context.pitch.smooth">Netedă</system:String>
   <system:String x:Key="context.timeline.addtempo">Adaugă schimbare de tempo la {0}</system:String>
   <system:String x:Key="context.timeline.addtimesig">Adaugă schimbare de măsură</system:String>
   <system:String x:Key="context.timeline.deltempo">Șterge schimbarea de tempo la {0}</system:String>
   <system:String x:Key="context.timeline.deltimesig">Șterge schimbarea măsurii</system:String>
 
-  <!--<system:String x:Key="dawintegration.autoconnect">Connect automatically</system:String>-->
-  <!--<system:String x:Key="dawintegration.autoconnect.tooltip">Connect every OpenUtau Bridge instance as soon as it appears in the DAW, without opening this window. The project has to be saved first. A plugin you disconnect here stays disconnected until it is loaded again.</system:String>-->
-  <!--<system:String x:Key="dawintegration.binding.duplicate">{0} plugins play the track {1}, so it sounds louder in the DAW.</system:String>-->
-  <!--<system:String x:Key="dawintegration.binding.missing">(deleted track)</system:String>-->
-  <!--<system:String x:Key="dawintegration.binding.none">(no track)</system:String>-->
-  <!--<system:String x:Key="dawintegration.bpmmismatch">The DAW project's tempo does not match this project's tempo. The two timelines will only agree in seconds, not in bars — align the tempos to keep them in sync.</system:String>-->
-  <!--<system:String x:Key="dawintegration.caption">DAW Integration</system:String>-->
-  <!--<system:String x:Key="dawintegration.col.apiversion">API</system:String>-->
-  <!--<system:String x:Key="dawintegration.col.compatibility">Status</system:String>-->
-  <!--<system:String x:Key="dawintegration.col.name">Plugin</system:String>-->
-  <!--<system:String x:Key="dawintegration.col.port">Port</system:String>-->
-  <!--<system:String x:Key="dawintegration.col.state">Connection</system:String>-->
-  <!--<system:String x:Key="dawintegration.col.track">Track</system:String>-->
-  <!--<system:String x:Key="dawintegration.compatible">Compatible</system:String>-->
-  <!--<system:String x:Key="dawintegration.connect">Connect</system:String>-->
-  <!--<system:String x:Key="dawintegration.connectall">Connect all</system:String>-->
-  <!--<system:String x:Key="dawintegration.connectall.failed">{0} plugin(s) could not be connected: {1}</system:String>-->
-  <!--<system:String x:Key="dawintegration.connected">Connected to {0}.</system:String>-->
-  <!--<system:String x:Key="dawintegration.connected.count">Connected to {0} plugin(s).</system:String>-->
-  <!--<system:String x:Key="dawintegration.connecting">Connecting...</system:String>-->
-  <!--<system:String x:Key="dawintegration.disconnect">Disconnect</system:String>-->
-  <!--<system:String x:Key="dawintegration.disconnected">Not connected.</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.caps.1">Automatically follows every edit — the project and each rendered part are sent to the plugin as you work.</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.caps.2">One plugin instance per DAW track; choose which OpenUtau track each instance plays from the plugin window or the DAW's automation panel.</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.caps.3">Playhead sync — the OpenUtau playhead follows your DAW's transport.</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.caps.4">Export-friendly — a DAW bounce waits for parts that are still rendering, so exports match playback.</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.caps.header">What it can do</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.caption">How to use</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.download">Download for {0}</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.install.clap">Install CLAP</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.install.clap.reinstall">Reinstall CLAP</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.install.done">Installed to {0}. Rescan plugins in your DAW, then click Refresh here.</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.install.downloading">Downloading... {0}%</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.install.elevfail">The elevated copy failed ({0}), so the plugin went into the per-user folder {1} instead. Rescan plugins in your DAW, then click Refresh here.</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.install.extracting">Unpacking...</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.install.failed">Installation failed: {0}</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.install.fallback">Administrator approval was declined, so the plugin went into the per-user folder {1} instead. Rescan plugins in your DAW, then click Refresh here.</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.install.header">Install the plugin (detected on this machine)</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.install.preparing">Preparing download...</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.install.vst3">Install VST3</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.install.vst3.reinstall">Reinstall VST3</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.installed.no">Not installed</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.installed.ok">Installed</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.manual">Full manual</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.manual.zh">使用手册（中文）</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.paths.linux">VST3: ~/.vst3
-CLAP: ~/.clap</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.paths.mac">VST3: ~/Library/Audio/Plug-Ins/VST3
-CLAP: ~/Library/Audio/Plug-Ins/CLAP</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.paths.win">VST3: C:\Program Files\Common Files\VST3
+  <system:String x:Key="dawintegration.caption">Integrare DAW</system:String>
+  <system:String x:Key="dawintegration.col.apiversion">API</system:String>
+  <system:String x:Key="dawintegration.col.compatibility">Stare</system:String>
+  <system:String x:Key="dawintegration.col.name">Plugin</system:String>
+  <system:String x:Key="dawintegration.col.port">Port</system:String>
+  <system:String x:Key="dawintegration.col.state">Conexiune</system:String>
+  <system:String x:Key="dawintegration.compatible">Compatibil</system:String>
+  <system:String x:Key="dawintegration.connect">Conectează</system:String>
+  <system:String x:Key="dawintegration.connected">Conectat la {0}.</system:String>
+  <system:String x:Key="dawintegration.connecting">În curs de conectare...</system:String>
+  <system:String x:Key="dawintegration.disconnect">Deconectează</system:String>
+  <system:String x:Key="dawintegration.disconnected">Neconectat.</system:String>
+  <system:String x:Key="dawintegration.hint">Conectați-vă la un plugin DAW care rulează pe acest computer. Editarea se realizează în continuare în OpenUtau; pluginul primește proiectul și fișierul audio redat.</system:String>
+  <system:String x:Key="dawintegration.incompatible">Versiune API nesuportată.</system:String>
+  <system:String x:Key="dawintegration.lost">Conexiune pierdută: {0}</system:String>
+  <system:String x:Key="dawintegration.none">Nu s-a găsit niciun plugin DAW. Încarcă pluginul OpenUtau Bridge pe o pistă de instrument din DAW-ul tău, apoi înnoiește pagina. Ești începător? Deschide secțiunea „Cum se folosește” de mai sus.</system:String>
+  <system:String x:Key="dawintegration.none.installed">Pluginul Bridge este instalat, dar nu s-a găsit nicio instanță activă. Încărcați OpenUtau Bridge pe o pistă de instrument din DAW-ul tău, apoi faceți clic pe „Reîmprospătare”.</system:String>
+  <system:String x:Key="dawintegration.reconnecting">Se reconectează la {0}...</system:String>
+  <system:String x:Key="dawintegration.refresh">Reîmprospătare</system:String>
+  <system:String x:Key="dawintegration.unsavedproject">Proiectul nu a fost salvat încă. Salvează proiectul întâi, apoi conectează pluginul DAW -- un proiect nesalvat nu poate fi transmis către DAW.</system:String>
+  <system:String x:Key="dawintegration.bpmmismatch">Tempo-ul proiectului DAW nu corespunde cu cel al acestui proiect. Cele două linii temporale se vor potrivi doar la nivel de secunde, nu de măsuri — aliniați tempo-urile pentru a le menține sincronizate.</system:String>
+  <system:String x:Key="dawintegration.state.connected">Conectat</system:String>
+  <system:String x:Key="dawintegration.state.connecting">În curs de conectare...</system:String>
+  <system:String x:Key="dawintegration.state.reconnecting">Se reconectează…</system:String>
+  <system:String x:Key="dawintegration.state.free">Neconectat.</system:String>
+  <system:String x:Key="dawintegration.connected.count">Conectat la {0} pluginuri.</system:String>
+  <system:String x:Key="dawintegration.guide.caption">Cum se folosește</system:String>
+  <system:String x:Key="dawintegration.guide.what">OpenUtau Bridge este un plugin gratuit (VST3/CLAP) pentru DAW-ul tău. Acesta preia proiectul și fișierele audio redate din OpenUtau și le plasează pe linia temporală a DAW-ului: continuă să compui și să ajustezi în OpenUtau, iar mixajul îl realizezi în DAW. Pluginul nu emite niciun sunet în sine și nu necesită nicio configurare suplimentară în OpenUtau.</system:String>
+  <system:String x:Key="dawintegration.guide.caps.header">Ce poate face</system:String>
+  <system:String x:Key="dawintegration.guide.caps.1">Se urmărește automat fiecare schimbare — proiectul și fiecare parte redată sunt trimise spre plugin în timp ce lucrezi.</system:String>
+  <system:String x:Key="dawintegration.guide.caps.2">O instanță de plugin pe fiecare pistă în DAW; alege care pistă OpenUtau redă fiecare instanță din fereastra pluginului sau din panoul de automatizare a DAW-ului.</system:String>
+  <system:String x:Key="dawintegration.guide.caps.3">Sincronizare playhead — playhead-ul din OpenUtau urmărește transportul spre DAW-ul tău.</system:String>
+  <system:String x:Key="dawintegration.guide.caps.4">Potrivit pentru export — o ricoșare din DAW așteaptă părțile care încă se încarcă, ca exportul să se potrivească redării.</system:String>
+  <system:String x:Key="dawintegration.guide.scope.header">Limite</system:String>
+  <system:String x:Key="dawintegration.guide.scope.1">Bridge-ul funcționează doar pe un singur computer, iar DAW-ul tău trebuie să încarce instrumente VST3 sau CLAP (REAPER, FL Studio, Studio One, Ableton Live, Bitwig ...)</system:String>
+  <system:String x:Key="dawintegration.guide.scope.2">Cele două cronologii se aliniază prin timp absolut — pune același BPM la ambele proiecte pentru ca barele să se alinieze.</system:String>
+  <system:String x:Key="dawintegration.guide.scope.3">OpenUtau trimite doar vocile: volumul, panning-ul, mut și alte efecte sunt live pe mixerul din DAW.</system:String>
+  <system:String x:Key="dawintegration.guide.steps.header">Configurare (trei pași)</system:String>
+  <system:String x:Key="dawintegration.guide.step1">1. Instalează pluginul: dă clic pe butonul de instalare deasupra (confirmă cerința de administrator dacă apare), sau descarcă-l manual și copiază întregul dosar ”OpenUtau Bridge.vst3” în dosarul cu pluginuri al DAW-ului tău:</system:String>
+  <system:String x:Key="dawintegration.guide.step2">2. În DAW-ul tău, adaugă un instrument și inserează ”OpenUtau Bridge” (vânzătorul este OpenUTAU). Efectuează asta în timp ce OpenUtau este încă închis — DAW-ul vine primul.</system:String>
+  <system:String x:Key="dawintegration.guide.step3">3. Deschide OpenUtau, salvează-ți proiectul, apoi reîntoarce-te aici: Reîmprospătează, selectează pluginul, Conectează.</system:String>
+  <system:String x:Key="dawintegration.guide.paths.win">VST3: C:\Program Files\Common Files\VST3
 CLAP: C:\Program Files\Common Files\CLAP
-No administrator rights? Use %LOCALAPPDATA%\Programs\Common\VST3 (or ...\CLAP) instead.</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.releases">All releases</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.scope.1">The bridge works on one computer only, and your DAW needs to load VST3 or CLAP instruments (REAPER, Cubase, FL Studio, Studio One, Ableton Live, Bitwig, ...).</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.scope.2">The two timelines align by absolute time — give both projects the same BPM to keep bars aligned.</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.scope.3">OpenUtau delivers the vocals only: volume, pan, mute and effects live on the DAW mixer.</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.scope.header">Boundaries</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.step1">1. Install the plugin: click an install button above (confirm the administrator prompt if it appears), or download it manually and copy the whole "OpenUtau Bridge.vst3" folder into your DAW's plugin folder:</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.step2">2. In your DAW, add an instrument track and insert "OpenUtau Bridge" (vendor OpenUTAU). Do this while OpenUtau is still closed — the DAW comes first.</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.step3">3. Open OpenUtau, save your project, then come back here: Refresh, select the plugin, Connect.</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.steps.header">Setup (three steps)</system:String>-->
-  <!--<system:String x:Key="dawintegration.guide.what">OpenUtau Bridge is a free plugin (VST3/CLAP) for your DAW. It receives OpenUtau's project and rendered audio and places them on the DAW's timeline: keep writing and tuning in OpenUtau, and mix in your DAW. It makes no sound by itself and needs no extra setup inside OpenUtau.</system:String>-->
-  <!--<system:String x:Key="dawintegration.hint">Connect to a DAW plugin listening on this machine. Editing stays in OpenUtau; the plugin receives the project and the rendered audio.</system:String>-->
-  <!--<system:String x:Key="dawintegration.incompatible">Unsupported API version</system:String>-->
-  <!--<system:String x:Key="dawintegration.lost">Connection lost: {0}</system:String>-->
-  <!--<system:String x:Key="dawintegration.none">No DAW plugin found. Load the OpenUtau Bridge plugin on an instrument track in your DAW, then refresh. New to this? Expand "How to use" above.</system:String>-->
-  <!--<system:String x:Key="dawintegration.none.installed">The bridge plugin is installed, but no running instance was found. Load OpenUtau Bridge on an instrument track in your DAW, then click Refresh.</system:String>-->
-  <!--<system:String x:Key="dawintegration.reconnecting">Reconnecting to {0}...</system:String>-->
-  <!--<system:String x:Key="dawintegration.refresh">Refresh</system:String>-->
-  <!--<system:String x:Key="dawintegration.state.connected">Connected</system:String>-->
-  <!--<system:String x:Key="dawintegration.state.connecting">Connecting</system:String>-->
-  <!--<system:String x:Key="dawintegration.state.free">Not connected</system:String>-->
-  <!--<system:String x:Key="dawintegration.state.reconnecting">Reconnecting</system:String>-->
-  <!--<system:String x:Key="dawintegration.unsavedproject">The project has not been saved yet. Save the project first, then connect the DAW plugin — an unsaved project cannot be sent to the DAW.</system:String>-->
+Fără drepturi de administrator? Folosește %LOCALAPPDATA%\Programs\Common\VST3 (or ...\CLAP).</system:String>
+  <system:String x:Key="dawintegration.guide.paths.mac">VST3: ~/Library/Audio/Plug-Ins/VST3
+CLAP: ~/Library/Audio/Plug-Ins/CLAP</system:String>
+  <system:String x:Key="dawintegration.guide.paths.linux">VST3: ~/.vst3
+CLAP: ~/.clap</system:String>
+  <system:String x:Key="dawintegration.guide.download">Descarcă pentru {0}</system:String>
+  <system:String x:Key="dawintegration.guide.install.header">Instalează pluginul (detectat pe acest calculator)</system:String>
+  <system:String x:Key="dawintegration.guide.install.clap">Instalează CLAP</system:String>
+  <system:String x:Key="dawintegration.guide.install.clap.reinstall">Reinstalează CLAP</system:String>
+  <system:String x:Key="dawintegration.guide.install.done">Instalat la {0}. Rescanează pluginurile în DAW-ul tău, apoi apasă pe Reîmprospătează aici.</system:String>
+  <system:String x:Key="dawintegration.guide.install.downloading">Se descarcă... {0}%</system:String>
+  <system:String x:Key="dawintegration.guide.install.extracting">Se despachetează...</system:String>
+  <system:String x:Key="dawintegration.guide.install.failed">Instalare eșuată: {0}</system:String>
+  <system:String x:Key="dawintegration.guide.install.fallback">Aprobarea administratorului a fost respinsă, deci pluginul a fost pus în dosarul per-utilizator {1}. Rescanează pluginurile în DAW-ul tău, apoi apasă pe Reîmprospătează aici. </system:String>
+  <system:String x:Key="dawintegration.guide.install.elevfail">Copia elevată a eșuat ({0}), deci pluginul a fost pus în dosarul per-utilizator {1}. Rescanează pluginurile în DAW-ul tău, apoi apasă pe Reîmprospătează aici. </system:String>
+  <system:String x:Key="dawintegration.guide.install.preparing">Se prepară descărcarea...</system:String>
+  <system:String x:Key="dawintegration.guide.install.vst3">Instalează VST3</system:String>
+  <system:String x:Key="dawintegration.guide.install.vst3.reinstall">Reinstalează VST3</system:String>
+  <system:String x:Key="dawintegration.guide.installed.no">Neinstalat</system:String>
+  <system:String x:Key="dawintegration.guide.installed.ok">Instalat</system:String>
+  <system:String x:Key="dawintegration.guide.manual">Manual întreg</system:String>
+  <system:String x:Key="dawintegration.guide.manual.zh">使用手册（中文）</system:String>
+  <system:String x:Key="dawintegration.guide.releases">Toate versiunile</system:String>
 
   <system:String x:Key="debug.clear">Curăță</system:String>
   <system:String x:Key="debug.copylog">Copiază log-ul</system:String>
-  <!--<system:String x:Key="debug.filter">Filter</system:String>-->
-  <!--<system:String x:Key="debug.filter.level">Lowest level shown</system:String>-->
-  <!--<system:String x:Key="debug.livereload">Live Reload Packages</system:String>-->
-  <!--<system:String x:Key="debug.livereload.tooltip">While this window is open, reload JavaScript phonemizers and themes when a file in the Dependencies folder changes.</system:String>-->
-  <!--<system:String x:Key="debug.packages">Packages</system:String>-->
-  <!--<system:String x:Key="debug.packages.createphonemizer">Create New Phonemizer...</system:String>-->
-  <!--<system:String x:Key="debug.packages.createphonemizer.prompt">Package id, also its folder name in Dependencies.</system:String>-->
-  <!--<system:String x:Key="debug.packages.openlocation">Open Packages Location</system:String>-->
+  <system:String x:Key="debug.filter">Filtrează</system:String>
+  <system:String x:Key="debug.filter.level">Cel mai jos nivel afișat</system:String>
+  <system:String x:Key="debug.livereload">Reîncarcă Pachetele Live</system:String>
+  <system:String x:Key="debug.livereload.tooltip">În timp ce această fereastră este deschisă, reîncarcă phonemizers JavaScript și temele când un fișier în dosarul cu Dependențe se schimbă.</system:String>
+  <system:String x:Key="debug.packages">Pachete</system:String>
+  <system:String x:Key="debug.packages.createphonemizer">Creează un Phonemizer nou...</system:String>
+  <system:String x:Key="debug.packages.createphonemizer.prompt">ID-ul Pachetului, asemenea și numele lui în Dependențe</system:String>
+  <system:String x:Key="debug.packages.openlocation">Deschide Locație Pachetelor</system:String>
   <system:String x:Key="debug.reverselogorder">Inversează Ordinea Logurilor</system:String>
 
   <system:String x:Key="dialogs.about.caption">Despre OpenUTAU</system:String>
@@ -194,12 +184,12 @@ OpenUtau țintește să fie un mediu open-source de editare pentru comunitatea U
   <system:String x:Key="dialogs.exitsave.message">Acest proiect conține schimbări ce nu au fost salvate. Dorești să îl salvezi?</system:String>
   <system:String x:Key="dialogs.export.caption">Exportă</system:String>
   <system:String x:Key="dialogs.export.savefirst">Salvează fișierul proiectului întâi</system:String>
-  <!--<system:String x:Key="dialogs.exportds.caption">Export DiffSinger Scripts</system:String>-->
-  <!--<system:String x:Key="dialogs.exportds.curves">Curves</system:String>-->
-  <!--<system:String x:Key="dialogs.exportds.notrendered">Please render all parts before exporting.</system:String>-->
-  <!--<system:String x:Key="dialogs.exportds.pitch">Pitch (f0)</system:String>-->
-  <!--<system:String x:Key="dialogs.exportds.variance">Variance expressions</system:String>-->
-  <!--<system:String x:Key="dialogs.exportds.variance.hint">Enable DiffSinger Tensor Cache in Preferences to export variance curves.</system:String>-->
+  <system:String x:Key="dialogs.exportds.caption">Exportă scripturi DiffSinger</system:String>
+  <system:String x:Key="dialogs.exportds.curves">Curbe</system:String>
+  <system:String x:Key="dialogs.exportds.notrendered">Toate părțile trebuie randate înainte de a exporta.</system:String>
+  <system:String x:Key="dialogs.exportds.pitch">Ton (f0)</system:String>
+  <system:String x:Key="dialogs.exportds.variance">Expresii de varianță</system:String>
+  <system:String x:Key="dialogs.exportds.variance.hint">Activează Cache-ul DiffSinger Tensor în Preferințe pentru a exporta curbele de varianță.</system:String>
   <system:String x:Key="dialogs.importtracks.caption">Importă track-uri</system:String>
   <system:String x:Key="dialogs.importtracks.importtempo">Proiectul importat conține următoarele marcări de tempo. Dorești să le folosești?</system:String>
   <system:String x:Key="dialogs.installdependency.caption">Se instalează dependența</system:String>
@@ -215,44 +205,44 @@ OpenUtau țintește să fie un mediu open-source de editare pentru comunitatea U
   <system:String x:Key="dialogs.recovery.caption">Proiect de recuperare</system:String>
   <system:String x:Key="dialogs.remaptimeaxis.message">Această unealtă va schimba tempo-ul proiectului fără a modifica pozițiile actuale și durata (în secunde) a notelor.
   Noul tempo:</system:String>
-  <!--<system:String x:Key="dialogs.splitpart.caption">Splitting Part</system:String>-->
-  <!--<system:String x:Key="dialogs.splitpart.intheway">There are one or more note(s) overlapping with the playhead.
-Do you want to continue by splitting at the nearest position after current playhead with no notes in the way?</system:String>-->
+  <system:String x:Key="dialogs.splitpart.caption">Partea de Separare</system:String>
+  <system:String x:Key="dialogs.splitpart.intheway">Sunt una sau mai multe note care se suprapun cu playheadul.
+Dorești să continui prin a împărți la cea mai apropiată poziție după playheadul curent fără nicio notă în cale?</system:String>
   <system:String x:Key="dialogs.timesig.caption">Măsura de timp:</system:String>
   <system:String x:Key="dialogs.tracksettings.caption">Setările Track-ului</system:String>
   <system:String x:Key="dialogs.tracksettings.location">Locație</system:String>
   <system:String x:Key="dialogs.tracksettings.renderer">Redator</system:String>
   <system:String x:Key="dialogs.tracksettings.setasdefault">Setați ca implicit</system:String>
-  <!--<system:String x:Key="dialogs.transcribe.allnotfound">No transcription models are installed. Please install GAME via the Package Manager or download manually from {0}.</system:String>-->
-  <!--<system:String x:Key="dialogs.transcribe.caption">Transcribe Audio</system:String>-->
-  <!--<system:String x:Key="dialogs.transcribe.game.batchduration">Max Batch Duration (s)</system:String>-->
-  <!--<system:String x:Key="dialogs.transcribe.game.batchsize">Batch Size</system:String>-->
-  <!--<system:String x:Key="dialogs.transcribe.game.estthreshold">Score Threshold</system:String>-->
-  <!--<system:String x:Key="dialogs.transcribe.game.language">Language</system:String>-->
-  <!--<system:String x:Key="dialogs.transcribe.game.language.universal">[universal]</system:String>-->
-  <!--<system:String x:Key="dialogs.transcribe.game.notfound">GAME is not installed.</system:String>-->
-  <!--<system:String x:Key="dialogs.transcribe.game.options">GAME Options</system:String>-->
-  <!--<system:String x:Key="dialogs.transcribe.game.segradius">Boundary Radius</system:String>-->
-  <!--<system:String x:Key="dialogs.transcribe.game.segthreshold">Boundary Threshold</system:String>-->
-  <!--<system:String x:Key="dialogs.transcribe.game.steps">Sampling Steps</system:String>-->
-  <!--<system:String x:Key="dialogs.transcribe.longchunk.message">One or more audio segments are very long and may consume large amount of memory when transcribing. This usually happens when the audio contains accompaniment. Still proceed?</system:String>-->
-  <!--<system:String x:Key="dialogs.transcribe.midialgorithm">Algorithm</system:String>-->
-  <!--<system:String x:Key="dialogs.transcribe.rmvpe">Extract pitch using RMVPE</system:String>-->
-  <!--<system:String x:Key="dialogs.transcribe.rmvpe.notfound">RMVPE is not installed. Install it from the Package Manager.</system:String>-->
-  <!--<system:String x:Key="dialogs.transcribe.some.notfound">SOME is not installed.</system:String>-->
+  <system:String x:Key="dialogs.transcribe.allnotfound">Niciun model de transcriere nu este instalat. Instalați GAME prin Managerul de Pachete sau descarcă-l manual din {0}.</system:String>
+  <system:String x:Key="dialogs.transcribe.caption">Transcrie Audio</system:String>
+  <system:String x:Key="dialogs.transcribe.game.batchduration">Durata Maximă a unui Lot (s)</system:String>
+  <system:String x:Key="dialogs.transcribe.game.batchsize">Dimensiune Lot</system:String>
+  <system:String x:Key="dialogs.transcribe.game.estthreshold">Pragul scorului</system:String>
+  <system:String x:Key="dialogs.transcribe.game.language">Limba</system:String>
+  <system:String x:Key="dialogs.transcribe.game.language.universal">[universal]</system:String>
+  <system:String x:Key="dialogs.transcribe.game.notfound">GAME nu este instalat.</system:String>
+  <system:String x:Key="dialogs.transcribe.game.options">Opțiuni GAME</system:String>
+  <system:String x:Key="dialogs.transcribe.game.segradius">Rază de Delimitare</system:String>
+  <system:String x:Key="dialogs.transcribe.game.segthreshold">Pragul de Delimitare</system:String>
+  <system:String x:Key="dialogs.transcribe.game.steps">Etape de Eșantionare</system:String>
+  <system:String x:Key="dialogs.transcribe.longchunk.message">Unul sau mai multe segmente audio sunt foarte lungi și pot consuma o cantitate largă de memorie în timpul transcrierii. Acest lucru se întâmplă adesea când fișierul audio conține acompaniament. Procedați?</system:String>
+  <system:String x:Key="dialogs.transcribe.midialgorithm">Algoritm</system:String>
+  <system:String x:Key="dialogs.transcribe.rmvpe">Extrage tonul folosind RMVPE</system:String>
+  <system:String x:Key="dialogs.transcribe.rmvpe.notfound">RMVPE nu este instalat. Instalează-l din Managerul de Pachete.</system:String>
+  <system:String x:Key="dialogs.transcribe.some.notfound">SOME nu este instalat.</system:String>
   <system:String x:Key="dialogs.unsupportedfile.caption">Format de fișier incompatibil</system:String>
   <system:String x:Key="dialogs.unsupportedfile.message">Format de fișier incompatibil: </system:String>
   <system:String x:Key="dialogs.voicecolorremapping">Realocarea culorilor vocale</system:String>
   <system:String x:Key="dialogs.voicecolorremapping.caption">Se aplică tuturor notelor din track:</system:String>
-  <system:String x:Key="dialogs.voicecolorremapping.error">Acest cântăreț nu are vreo culoare vocală</system:String>
+  <system:String x:Key="dialogs.voicecolorremapping.error">Această voce nu are o culoare vocală</system:String>
 
   <system:String x:Key="errors.caption">Eroare</system:String>
   <system:String x:Key="errors.details">Detalii eroare</system:String>
-  <system:String x:Key="errors.diffsinger.downloadvocoder">Eroare în timpul încărcării vocoder-ului "{0}". Vă rugăm descărcați vocoder-ul de la "{1}"</system:String>
+  <system:String x:Key="errors.diffsinger.downloadvocoder">Eroare în timpul încărcării vocoder-ului &quot;{0}&quot;. Vă rugăm descărcați vocoder-ul de la &quot;{1}&quot;</system:String>
   <system:String x:Key="errors.diffsinger.downloadvocoder1">Eroare în timpul încărcării vocoder-ului </system:String>
   <system:String x:Key="errors.diffsinger.downloadvocoder2">.Vă rugăm descărcați vocoder-ul de la </system:String>
-  <system:String x:Key="errors.editing.autopitch.unsupported">Cântărețul actual nu poate genera curbe de tonalitate. Vă rugăm să folosiți un cântăreț de tip DiffSinger sau ENUNU.</system:String>
-  <system:String x:Key="errors.encryptedarchive">Arhiva de fișiere criptate nu este suportată. Vă rugăm să deschideți folderul Cântăreț din Unelte > Preferințe > Căi și să extrageți arhiva manual în această locație.</system:String>
+  <system:String x:Key="errors.editing.autopitch.unsupported">Vocea actuală nu poate genera curbe de tonalitate. Vă rugăm să folosiți o voce de tip DiffSinger sau ENUNU.</system:String>
+  <system:String x:Key="errors.encryptedarchive">Arhiva de fișiere criptate nu este suportată. Vă rugăm să deschideți dosarul cu Voci din Unelte &gt; Preferințe &gt; Căi și să extrageți arhiva manual în această locație.</system:String>
   <system:String x:Key="errors.expression.abbrlong">Abrevierea trebuie să conțină între 1 sau 4 caractere</system:String>
   <system:String x:Key="errors.expression.abbrset">Abrevierea trebuie setată</system:String>
   <system:String x:Key="errors.expression.abbrunique">Abrevierile trebuie să fie unice</system:String>
@@ -266,133 +256,132 @@ Do you want to continue by splitting at the nearest position after current playh
   <system:String x:Key="errors.failed.importaudio">Importul audio a eșuat</system:String>
   <system:String x:Key="errors.failed.importfiles">Importul fișierelor a eșuat</system:String>
   <system:String x:Key="errors.failed.importmidi">Importul MIDI a eșuat</system:String>
-  <!--<system:String x:Key="errors.failed.importustandothers">Failed to open the projects. It contains a mix of ust and other file formats.</system:String>-->
-  <!--<system:String x:Key="errors.failed.importustflags">The following undefined flags within the project were not imported:</system:String>-->
-  <system:String x:Key="errors.failed.installsinger">Instalarea cântărețului a eșuat</system:String>
+  <system:String x:Key="errors.failed.importustandothers">Deschiderea proiectelor a eșuat deoarece conține un mix de UST și alte formate de fișiere.</system:String>
+  <system:String x:Key="errors.failed.importustflags">Următoarele flag-uri nedefinite din acest proiect nu au fost importate:</system:String>
+  <system:String x:Key="errors.failed.installsinger">Instalarea vocii a eșuat</system:String>
   <system:String x:Key="errors.failed.load">Încărcarea a eșuat</system:String>
   <system:String x:Key="errors.failed.loadprefs">Încărcarea preferințelor a eșuat. Inițializează.</system:String>
   <system:String x:Key="errors.failed.openfile">Deschiderea a eșuat</system:String>
   <system:String x:Key="errors.failed.openlocation">Deschiderea locației a eșuat</system:String>
   <system:String x:Key="errors.failed.opennewerproject">Versiunea proiectului este mai nouă decât programul! Actualizați OpenUtau!</system:String>
-  <!--<system:String x:Key="errors.failed.prerender">Failed to render in the background.</system:String>-->
+  <system:String x:Key="errors.failed.prerender">Randarea în fundal a eșuat.</system:String>
   <system:String x:Key="errors.failed.render">Randarea a eșuat.</system:String>
   <system:String x:Key="errors.failed.runeditingmacro">Executarea macro-ului de editare a eșuat</system:String>
   <system:String x:Key="errors.failed.save">Salvarea a eșuat</system:String>
-  <system:String x:Key="errors.failed.savesingerconfig">Salvarea fișierului de configurare a cântărețului a eșuat</system:String>
-  <system:String x:Key="errors.failed.searchsinger">Căutarea de cântăreți a eșuat</system:String>
-  <!--<system:String x:Key="errors.failed.synth.consonantexceedscutoff">Oto error: consonant exceeds cutoff</system:String>-->
+  <system:String x:Key="errors.failed.savesingerconfig">Salvarea fișierului de configurare a vocii a eșuat</system:String>
+  <system:String x:Key="errors.failed.searchsinger">Căutarea de voci a eșuat</system:String>
+  <system:String x:Key="errors.failed.synth.consonantexceedscutoff">Eroare oto: consonant depășește cutoff</system:String>
   <system:String x:Key="errors.failed.synth.cutoffbeforeoffset">Eroare Oto: cutoff înainte de offset</system:String>
   <system:String x:Key="errors.failed.synth.cutoffexceedduration">Eroare Oto: cutoff depășește durata audio</system:String>
-  <!--<system:String x:Key="errors.failed.transcribe.rmvpe">Error loading RMVPE ONNX model. Install it from the Package Manager, or put rmvpe.onnx in {0}</system:String>-->
-  <!--<system:String x:Key="errors.failed.transcribe.some">Error loading SOME. Please download SOME from {0}</system:String>-->
+  <system:String x:Key="errors.failed.transcribe.rmvpe">Eroare la încărcarea modelului ONNX RMVPE. Instalează-l din Managerul de Pachete sau pune rmvpe.onnx în {0}</system:String>
+  <system:String x:Key="errors.failed.transcribe.some">Eroare la încărcarea SOME. Descărcați SOME din {0}</system:String>
   <system:String x:Key="errors.install.cpp">Încercați să instalați cea mai nouă versiune de Visual C++ Redistributable. https://learn.microsoft.com/ro-ro/cpp/windows/latest-supported-vc-redist?view=msvc-170</system:String>
   <system:String x:Key="errors.lyrics.regex">Caracterul nu este permis în expresia obișnuită</system:String>
   <system:String x:Key="errors.lyrics.regexpreview">- eroare de expresie obișnuită -</system:String>
-  <!--<system:String x:Key="errors.resampler.failed.message">Resampler failed to create output file(s). Resampler errors like this are often caused by oto.ini configuration issues. Consider generating a singer error report to check for such issues.</system:String>-->
-  <!--<system:String x:Key="errors.toast.details">(Click here for details)</system:String>-->
+  <system:String x:Key="errors.resampler.failed.message">Resampler-ul nu a putut crea fișiere output. Erorile de resampler ca acestea sunt adesea cauzate de configurări greșite în oto.ini. Puteți genera un raport de erori al vocii pentru a verifica aceste probleme.</system:String>
+  <system:String x:Key="errors.toast.details">(Clic aici pentru detalii)</system:String>
 
-  <system:String x:Key="exesetup.installing">Se instalează "{0}"...</system:String>
+  <system:String x:Key="exesetup.installing">Se instalează &quot;{0}&quot;...</system:String>
   <system:String x:Key="exesetup.linux">Pentru a folosi resamplere sau wavtool-uri pe Linux:
 1. Instalați Wine de la {0}
-2. Setați calea către Wine în Preferințe > Avansat > Cale Wine</system:String>
+2. Setați calea către Wine în Preferințe &gt; Avansat &gt; Cale Wine</system:String>
   <system:String x:Key="exesetup.mac">Pentru a folosi resamplere sau wavtool-uri pe MacOS:
 1. Instalați Wine folosind următoarele comenzi
-2. Setați calea către Wine în Preferințe > Avansat > Cale Wine</system:String>
+2. Setați calea către Wine în Preferințe &gt; Avansat &gt; Cale Wine</system:String>
   <system:String x:Key="exesetup.resampler">Instalează ca resampler</system:String>
   <system:String x:Key="exesetup.title">Se Instalează Fișierul exe</system:String>
   <system:String x:Key="exesetup.wavtool">Instalează ca wavtool</system:String>
 
-  <!--<system:String x:Key="expressiongraph.category.input">Inputs</system:String>-->
-  <!--<system:String x:Key="expressiongraph.category.logic">Logic</system:String>-->
-  <!--<system:String x:Key="expressiongraph.category.math">Math</system:String>-->
-  <!--<system:String x:Key="expressiongraph.category.output">Outputs</system:String>-->
-  <!--<system:String x:Key="expressiongraph.category.time">Time</system:String>-->
-  <!--<system:String x:Key="expressiongraph.copy">copy</system:String>-->
-  <!--<system:String x:Key="expressiongraph.copynodes">Copy</system:String>-->
-  <!--<system:String x:Key="expressiongraph.cycle">That link would make a loop.</system:String>-->
-  <!--<system:String x:Key="expressiongraph.default">Default for this renderer</system:String>-->
-  <!--<system:String x:Key="expressiongraph.delete">Delete</system:String>-->
-  <!--<system:String x:Key="expressiongraph.deletenode">Delete Node</system:String>-->
-  <!--<system:String x:Key="expressiongraph.duplicate">Duplicate</system:String>-->
-  <!--<system:String x:Key="expressiongraph.duplicatenodes">Duplicate</system:String>-->
-  <!--<system:String x:Key="expressiongraph.error">Not used, because</system:String>-->
-  <!--<system:String x:Key="expressiongraph.export">Export...</system:String>-->
-  <!--<system:String x:Key="expressiongraph.graph">graph</system:String>-->
-  <!--<system:String x:Key="expressiongraph.help">How to use</system:String>-->
-  <!--<system:String x:Key="expressiongraph.help.add">Add a node</system:String>-->
-  <!--<system:String x:Key="expressiongraph.help.add.gesture">Right-click empty space</system:String>-->
-  <!--<system:String x:Key="expressiongraph.help.copy">Copy / Cut / Paste</system:String>-->
-  <!--<system:String x:Key="expressiongraph.help.fit">Fit all nodes</system:String>-->
-  <!--<system:String x:Key="expressiongraph.help.link">Link</system:String>-->
-  <!--<system:String x:Key="expressiongraph.help.link.gesture">Drag from an output to an input</system:String>-->
-  <!--<system:String x:Key="expressiongraph.help.move">Move</system:String>-->
-  <!--<system:String x:Key="expressiongraph.help.move.gesture">Drag a node's title; selected nodes move together</system:String>-->
-  <!--<system:String x:Key="expressiongraph.help.pan">Pan</system:String>-->
-  <!--<system:String x:Key="expressiongraph.help.pan.gesture">Drag empty space, or middle-drag anywhere</system:String>-->
-  <!--<system:String x:Key="expressiongraph.help.select">Select several</system:String>-->
-  <!--<system:String x:Key="expressiongraph.help.select.gesture">Shift-drag empty space, or Shift-click a node's title</system:String>-->
-  <!--<system:String x:Key="expressiongraph.help.selectall">Select all / none</system:String>-->
-  <!--<system:String x:Key="expressiongraph.help.unlink">Unlink</system:String>-->
-  <!--<system:String x:Key="expressiongraph.help.unlink.gesture">Drag a linked input away and drop it</system:String>-->
-  <!--<system:String x:Key="expressiongraph.help.zoom">Zoom</system:String>-->
-  <!--<system:String x:Key="expressiongraph.help.zoom.gesture">Mouse wheel</system:String>-->
-  <!--<system:String x:Key="expressiongraph.hint">Right-click to add a node. Drag from a node's output to an input to link them.</system:String>-->
-  <!--<system:String x:Key="expressiongraph.hint.nograph">Click New to create a graph for a renderer.</system:String>-->
-  <!--<system:String x:Key="expressiongraph.import">Import...</system:String>-->
-  <!--<system:String x:Key="expressiongraph.import.added">Added expressions</system:String>-->
-  <!--<system:String x:Key="expressiongraph.import.conflicts">Already defined differently in this project, so the project's definitions were kept</system:String>-->
-  <!--<system:String x:Key="expressiongraph.import.invalid">Not an expression graph file</system:String>-->
-  <!--<system:String x:Key="expressiongraph.import.newer">This expression graph file was saved by a newer version of OpenUtau</system:String>-->
-  <!--<system:String x:Key="expressiongraph.input">In</system:String>-->
-  <!--<system:String x:Key="expressiongraph.missing">unavailable</system:String>-->
-  <!--<system:String x:Key="expressiongraph.name">Name</system:String>-->
-  <!--<system:String x:Key="expressiongraph.new">New</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.abs">Abs</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.add">Add</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.and">AND</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.clamp">Clamp</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.compare">Compare</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.constant">Constant</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.curve_input">Curve</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.curve_output">Curve Output</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.divide">Divide</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.if_else">If / Else</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.lfo">LFO</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.map_range">Map Range</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.masked_curve_input">Masked Curve</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.max">Max</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.min">Min</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.mix">Mix</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.multiply">Multiply</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.not">NOT</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.note_envelope">Note Envelope</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.note_position">Position in Note</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.or">OR</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.phoneme_input">Phoneme Expression</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.phoneme_output">Phoneme Expression Output</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.phrase_notes">Phrase Note Counter</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.pitch_input">Pitch</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.pitch_output">Pitch Output</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.random_range">Random Range</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.slew">Rate Limiter</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.smooth">Smooth (Attack / Release)</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.subtract">Subtract</system:String>-->
-  <!--<system:String x:Key="expressiongraph.node.time">Project Time</system:String>-->
-  <!--<system:String x:Key="expressiongraph.noexpression">Choose an expression.</system:String>-->
-  <!--<system:String x:Key="expressiongraph.output">Out</system:String>-->
-  <!--<system:String x:Key="expressiongraph.param.easing">Easing</system:String>-->
-  <!--<system:String x:Key="expressiongraph.param.speed">Speed (units/s)</system:String>-->
-  <!--<system:String x:Key="expressiongraph.pastenodes">Paste</system:String>-->
-  <!--<system:String x:Key="expressiongraph.pitchcurve">Draw and load pitch into</system:String>-->
-  <!--<system:String x:Key="expressiongraph.pitchcurve.pitd">Pitch deviation (PITD)</system:String>-->
-  <!--<system:String x:Key="expressiongraph.pitchcurve.pito">Pitch override (PITO)</system:String>-->
-  <!--<system:String x:Key="expressiongraph.renderer">Renderer</system:String>-->
-  <!--<system:String x:Key="expressiongraph.tab">Graphs</system:String>-->
-  <!--<system:String x:Key="expressiongraph.unavailable">Not available for this graph's renderer.</system:String>-->
-  <!--<system:String x:Key="expressiongraph.unknownnode">Unknown node: this version can't run it.</system:String>-->
-  <!--<system:String x:Key="expressiongraph.unused">No track uses this graph.</system:String>-->
-  <!--<system:String x:Key="expressiongraph.usedby">Used by</system:String>-->
-
+  <system:String x:Key="expressiongraph.category.input">Intrări</system:String>
+  <system:String x:Key="expressiongraph.category.math">Matematică </system:String>
+  <system:String x:Key="expressiongraph.category.output">Ieșiri</system:String>
+  <system:String x:Key="expressiongraph.category.time">Timp</system:String>
+  <system:String x:Key="expressiongraph.category.logic">Logică</system:String>
+  <system:String x:Key="expressiongraph.node.time">Timp proiect</system:String>
+  <system:String x:Key="expressiongraph.node.smooth">Netezire (Atac / Eliberare)</system:String>
+  <system:String x:Key="expressiongraph.node.random_range">Interval Aleatoriu</system:String>
+  <system:String x:Key="expressiongraph.node.slew">Limitator de Rate</system:String>
+  <system:String x:Key="expressiongraph.param.speed">Viteză (unități/s)</system:String>
+  <system:String x:Key="expressiongraph.param.easing">Facilitare</system:String>
+  <system:String x:Key="expressiongraph.node.compare">Compară</system:String>
+  <system:String x:Key="expressiongraph.node.and">AND</system:String>
+  <system:String x:Key="expressiongraph.node.or">OR</system:String>
+  <system:String x:Key="expressiongraph.node.not">NOT</system:String>
+  <system:String x:Key="expressiongraph.node.if_else">If / Else</system:String>
+  <system:String x:Key="expressiongraph.copy">Copiază</system:String>
+  <system:String x:Key="expressiongraph.copynodes">Copiază</system:String>
+  <system:String x:Key="expressiongraph.cycle">Acea legătură ar crea o buclă.</system:String>
+  <system:String x:Key="expressiongraph.default">Implicit pentru acest renderer</system:String>
+  <system:String x:Key="expressiongraph.delete">Șterge</system:String>
+  <system:String x:Key="expressiongraph.deletenode">Şterge modul</system:String>
+  <system:String x:Key="expressiongraph.duplicate">Duplică</system:String>
+  <system:String x:Key="expressiongraph.duplicatenodes">Duplică</system:String>
+  <system:String x:Key="expressiongraph.error">Nu este folosit, deoarece</system:String>
+  <system:String x:Key="expressiongraph.export">Export...</system:String>
+  <system:String x:Key="expressiongraph.graph">Grafic</system:String>
+  <system:String x:Key="expressiongraph.hint">Clic dreapta pentru a adăuga o notă. Trage de ieșirea unui nod spre o intrare pentru a le lega.</system:String>
+  <system:String x:Key="expressiongraph.help">Cum se folosește</system:String>
+  <system:String x:Key="expressiongraph.help.add">Adaugă un nod</system:String>
+  <system:String x:Key="expressiongraph.help.add.gesture">Clic dreapta în spațiu gol</system:String>
+  <system:String x:Key="expressiongraph.help.copy">Copiază / Taie / Lipește</system:String>
+  <system:String x:Key="expressiongraph.help.fit">Potrivește toate nodurile</system:String>
+  <system:String x:Key="expressiongraph.help.link">Legătură</system:String>
+  <system:String x:Key="expressiongraph.help.link.gesture">Trage de la o ieșire la o intrare</system:String>
+  <system:String x:Key="expressiongraph.help.move">Mută</system:String>
+  <system:String x:Key="expressiongraph.help.move.gesture">Trage de titlul unui nod; nodurile selectate se mută împreună</system:String>
+  <system:String x:Key="expressiongraph.help.pan">Pan</system:String>
+  <system:String x:Key="expressiongraph.help.pan.gesture">Trage de spațiu gol, sau trage cu butonul din mijloc oriunde</system:String>
+  <system:String x:Key="expressiongraph.help.select">Selectează mai multe</system:String>
+  <system:String x:Key="expressiongraph.help.select.gesture">Trage + Shift spațiul gol, sau Clic + Shift titlul unui nod</system:String>
+  <system:String x:Key="expressiongraph.help.selectall">Selectează tot / niciunul</system:String>
+  <system:String x:Key="expressiongraph.help.unlink">Dezleagă </system:String>
+  <system:String x:Key="expressiongraph.help.unlink.gesture">Trage o intrare legată și eliberează-l</system:String>
+  <system:String x:Key="expressiongraph.help.zoom">Zoom</system:String>
+  <system:String x:Key="expressiongraph.help.zoom.gesture">Rotița mouse-ului</system:String>
+  <system:String x:Key="expressiongraph.hint.nograph">Clic pe ”Nou” pentru a crea un grafic al unui renderer</system:String>
+  <system:String x:Key="expressiongraph.import">Importă...</system:String>
+  <system:String x:Key="expressiongraph.import.added">Expresii adăugate</system:String>
+  <system:String x:Key="expressiongraph.import.conflicts">Deja definite diferit în acest proiect, deci definițiile proiectului au fost păstrate</system:String>
+  <system:String x:Key="expressiongraph.import.invalid">Nu este o expresie în fișierul graficului</system:String>
+  <system:String x:Key="expressiongraph.import.newer">Acest fișier al unui grafic de expresii a fost salvat într-o versiune mai nouă OpenUtau</system:String>
+  <system:String x:Key="expressiongraph.input">În</system:String>
+  <system:String x:Key="expressiongraph.missing">Indisponibil</system:String>
+  <system:String x:Key="expressiongraph.name">Nume</system:String>
+  <system:String x:Key="expressiongraph.new">Nou</system:String>
+  <system:String x:Key="expressiongraph.node.abs">Valoare Absolută</system:String>
+  <system:String x:Key="expressiongraph.node.add">Sumă</system:String>
+  <system:String x:Key="expressiongraph.node.clamp">Limitare</system:String>
+  <system:String x:Key="expressiongraph.node.constant">Constantă</system:String>
+  <system:String x:Key="expressiongraph.node.curve_input">Curbă</system:String>
+  <system:String x:Key="expressiongraph.node.curve_output">Ieșire curbă</system:String>
+  <system:String x:Key="expressiongraph.node.divide">Împarte</system:String>
+  <system:String x:Key="expressiongraph.node.lfo">LFO</system:String>
+  <system:String x:Key="expressiongraph.node.map_range">Interval Mapă</system:String>
+  <system:String x:Key="expressiongraph.node.masked_curve_input">Curbă Mascată</system:String>
+  <system:String x:Key="expressiongraph.node.max">Max</system:String>
+  <system:String x:Key="expressiongraph.node.min">Min</system:String>
+  <system:String x:Key="expressiongraph.node.mix">Mix</system:String>
+  <system:String x:Key="expressiongraph.node.multiply">Multiplică</system:String>
+  <system:String x:Key="expressiongraph.node.note_envelope">Envelope a notei</system:String>
+  <system:String x:Key="expressiongraph.node.note_position">Poziția în Notă</system:String>
+  <system:String x:Key="expressiongraph.node.phrase_notes">Contor de Note în Frază</system:String>
+  <system:String x:Key="expressiongraph.node.phoneme_input">Expresiile Fonemelor</system:String>
+  <system:String x:Key="expressiongraph.node.phoneme_output">Ieșirea Expresiilor Fonemelor</system:String>
+  <system:String x:Key="expressiongraph.node.pitch_input">Ton</system:String>
+  <system:String x:Key="expressiongraph.node.pitch_output">Ieșirea Tonului</system:String>
+  <system:String x:Key="expressiongraph.node.subtract">Scădere</system:String>
+  <system:String x:Key="expressiongraph.noexpression">Alege o expresie.</system:String>
+  <system:String x:Key="expressiongraph.output">Ieșire</system:String>
+  <system:String x:Key="expressiongraph.pastenodes">Lipește</system:String>
+  <system:String x:Key="expressiongraph.pitchcurve">Desenează și încarcă tonul în</system:String>
+  <system:String x:Key="expressiongraph.pitchcurve.pitd">Deviația tonului (PITD)</system:String>
+  <system:String x:Key="expressiongraph.pitchcurve.pito">Suprascrierea tonului (PITO)</system:String>
+  <system:String x:Key="expressiongraph.renderer">Renderer</system:String>
+  <system:String x:Key="expressiongraph.tab">Grafice</system:String>
+  <system:String x:Key="expressiongraph.unavailable">Nu este disponibil în graficul acestui renderer.</system:String>
+  <system:String x:Key="expressiongraph.unknownnode">Mod necunoscut: această versiune nu îl poate rula.</system:String>
+  <system:String x:Key="expressiongraph.unused">Nicio pistă nu folosește acest grafic.</system:String>
+  <system:String x:Key="expressiongraph.usedby">Folosit de</system:String>
   <system:String x:Key="exps.abbr">Abreviere</system:String>
   <system:String x:Key="exps.caption">Expresii</system:String>
   <system:String x:Key="exps.defaultvalue">Implicit</system:String>
@@ -408,20 +397,20 @@ Do you want to continue by splitting at the nearest position after current playh
   <system:String x:Key="exps.sepbycomma">Separă valorile folosind ','</system:String>
   <system:String x:Key="exps.skipoutput">Sari peste atribut când valoarea este prestabilită din sistem</system:String>
   <system:String x:Key="exps.systemdefault">Prestabilit din sistem</system:String>
-  <!--<system:String x:Key="exps.tab">Expressions</system:String>-->
+  <system:String x:Key="exps.tab">Expresii</system:String>
   <system:String x:Key="exps.track">Expresii ale track-ului (suprascrie)</system:String>
   <system:String x:Key="exps.trackdefault">Expresii implicite ale track-ului</system:String>
   <system:String x:Key="exps.type">Tip</system:String>
   <system:String x:Key="exps.type.curve">Curbă</system:String>
-  <!--<system:String x:Key="exps.type.maskedcurve">Masked Curve</system:String>-->
+  <system:String x:Key="exps.type.maskedcurve">Curbă Mascată</system:String>
   <system:String x:Key="exps.type.numerical">Numeric</system:String>
   <system:String x:Key="exps.type.options">Setări</system:String>
 
   <system:String x:Key="languages.de">Germană</system:String>
   <system:String x:Key="languages.en">Engleză</system:String>
   <system:String x:Key="languages.es">Spaniolă</system:String>
-  <!--<system:String x:Key="languages.fi">Finnish</system:String>-->
   <system:String x:Key="languages.fil">Filipineză</system:String>
+  <system:String x:Key="languages.fi">Finlandeză</system:String>
   <system:String x:Key="languages.fr">Franceză</system:String>
   <system:String x:Key="languages.invariant">Nu se traduce</system:String>
   <system:String x:Key="languages.it">Italiană</system:String>
@@ -432,7 +421,7 @@ Do you want to continue by splitting at the nearest position after current playh
   <system:String x:Key="languages.ru">Rusă</system:String>
   <system:String x:Key="languages.th">Thailandeză</system:String>
   <system:String x:Key="languages.tr">Turcă</system:String>
-  <!--<system:String x:Key="languages.uk">Ukrainian</system:String>-->
+  <system:String x:Key="languages.uk">Ucraineană</system:String>
   <system:String x:Key="languages.vi">Vietnameză</system:String>
   <system:String x:Key="languages.zh">Chineză</system:String>
   <system:String x:Key="languages.zh-yue">Cantoneză</system:String>
@@ -446,29 +435,29 @@ Do you want to continue by splitting at the nearest position after current playh
 
   <system:String x:Key="lyricsreplace.after">După:</system:String>
   <system:String x:Key="lyricsreplace.before">Înainte:</system:String>
-  <system:String x:Key="lyricsreplace.preset.rmvalphabet">Îndepărtare alfabet</system:String>
-  <system:String x:Key="lyricsreplace.preset.rmvnonhiragana">Îndepărtare non-hiragana</system:String>
-  <system:String x:Key="lyricsreplace.preset.rmvphonetichint">Îndepărtare indicii fonetice</system:String>
-  <system:String x:Key="lyricsreplace.preset.rmvspace">Îndepărtare spații și textul precedent</system:String>
-  <system:String x:Key="lyricsreplace.preset.rmvtone">Îndepărtare sufix de ton</system:String>
-  <system:String x:Key="lyricsreplace.presets">Valori prestabilite</system:String>
+  <system:String x:Key="lyricsreplace.preset.rmvalphabet">Înlăturare alfabet</system:String>
+  <system:String x:Key="lyricsreplace.preset.rmvnonhiragana">Înlăturare non-hiragana</system:String>
+  <system:String x:Key="lyricsreplace.preset.rmvphonetichint">Înlăturare indicii fonetice</system:String>
+  <system:String x:Key="lyricsreplace.preset.rmvspace">Înlăturare spații și textul precedent</system:String>
+  <system:String x:Key="lyricsreplace.preset.rmvtone">Înlăturare sufix de ton</system:String>
+  <system:String x:Key="lyricsreplace.presets">Presetări</system:String>
   <system:String x:Key="lyricsreplace.preview">Previzualizare</system:String>
   <system:String x:Key="lyricsreplace.regex">Expresii obișnuite pot fi folosite</system:String>
   <system:String x:Key="lyricsreplace.replace">Înlocuire generală a versurilor</system:String>
 
-  <system:String x:Key="menu.edit">Editare</system:String>
+  <system:String x:Key="menu.edit">Edit</system:String>
   <system:String x:Key="menu.edit.copy">Copiază</system:String>
   <system:String x:Key="menu.edit.cut">Decupează</system:String>
   <system:String x:Key="menu.edit.delete">Șterge</system:String>
   <system:String x:Key="menu.edit.lockunselectednotes">Blochează modificarea notelor neselectate</system:String>
   <system:String x:Key="menu.edit.lockunselectednotes.expressions">Expresii</system:String>
   <system:String x:Key="menu.edit.lockunselectednotes.pitchpoints">Puncte modulare ton</system:String>
-  <!--<system:String x:Key="menu.edit.lockunselectednotes.vibrato">Vibrato</system:String>-->
+  <system:String x:Key="menu.edit.lockunselectednotes.vibrato">Vibrato</system:String>
   <system:String x:Key="menu.edit.paste">Lipește</system:String>
   <system:String x:Key="menu.edit.pasteplainnotes">Lipește ca note simple</system:String>
-  <system:String x:Key="menu.edit.redo">Refă</system:String>
+  <system:String x:Key="menu.edit.redo">Refacere</system:String>
   <system:String x:Key="menu.edit.selectall">Selectează tot</system:String>
-  <system:String x:Key="menu.edit.undo">Recuperează</system:String>
+  <system:String x:Key="menu.edit.undo">Anulare</system:String>
   <system:String x:Key="menu.file">Filă</system:String>
   <system:String x:Key="menu.file.exit">Ieșire</system:String>
   <system:String x:Key="menu.file.exportaudio">Exportare Audio</system:String>
@@ -478,13 +467,13 @@ Do you want to continue by splitting at the nearest position after current playh
   <system:String x:Key="menu.file.exportproject">Exportă proiect</system:String>
   <system:String x:Key="menu.file.exportust">Exportă file UST</system:String>
   <system:String x:Key="menu.file.exportustto">Exportă file UST în</system:String>
-  <system:String x:Key="menu.file.exportwav">Exportă fișiere WAV</system:String>
+  <system:String x:Key="menu.file.exportwav">Exportă file WAV</system:String>
   <system:String x:Key="menu.file.exportwavto">Exportă fișiere WAV în</system:String>
   <system:String x:Key="menu.file.importaudio">Adaugă Audio</system:String>
   <system:String x:Key="menu.file.importmidi">Adaugă MIDI</system:String>
   <system:String x:Key="menu.file.importmidi.drywetmidi">Importator de DryWetMIDI</system:String>
   <system:String x:Key="menu.file.importmidi.naudio">Importator Naudio</system:String>
-  <system:String x:Key="menu.file.importtracks">Adaugă MIDI...</system:String>
+  <system:String x:Key="menu.file.importtracks">Adaugă Piste...</system:String>
   <system:String x:Key="menu.file.new">Nou</system:String>
   <system:String x:Key="menu.file.newfromtemplate">Nou Din Șablon</system:String>
   <system:String x:Key="menu.file.open">Deschide...</system:String>
@@ -496,9 +485,9 @@ Do you want to continue by splitting at the nearest position after current playh
   <system:String x:Key="menu.file.saveas">Salvează ca</system:String>
   <system:String x:Key="menu.file.savetemplate">Salvează șablon</system:String>
   <system:String x:Key="menu.help">Ajutor</system:String>
-  <system:String x:Key="menu.help.about">Despre OpenUTAU</system:String>
+  <system:String x:Key="menu.help.about">Despre OpenUtau</system:String>
   <system:String x:Key="menu.help.checkupdate">Verifică actualizări</system:String>
-  <system:String x:Key="menu.help.logslocation">Deschide locația jurnalului</system:String>
+  <system:String x:Key="menu.help.logslocation">Deschide Locația Jurnalului</system:String>
   <system:String x:Key="menu.help.reportissue">Raportează o problemă</system:String>
   <system:String x:Key="menu.help.wiki">Documentare OpenUtau</system:String>
   <system:String x:Key="menu.project">Proiect</system:String>
@@ -506,28 +495,28 @@ Do you want to continue by splitting at the nearest position after current playh
   <system:String x:Key="menu.project.remaptimeaxis">Ajustează Tempo (Păstrează Sincronizarea)</system:String>
   <system:String x:Key="menu.tools">Instrumente</system:String>
   <system:String x:Key="menu.tools.clearcache">Golește cache</system:String>
-  <!--<system:String x:Key="menu.tools.dawintegration">DAW Integration...</system:String>-->
-  <system:String x:Key="menu.tools.debugwindow">Fereastră depanare</system:String>
-  <!--<system:String x:Key="menu.tools.dependency.install">Install Dependency (.oudep)...</system:String>-->
+  <system:String x:Key="menu.tools.dawintegration">Integrare DAW...</system:String>
+  <system:String x:Key="menu.tools.debugwindow">Fereastră Dezvoltator</system:String>
+  <system:String x:Key="menu.tools.dependency.install">Instalează Funcții Externe (.oudep)...</system:String>
   <system:String x:Key="menu.tools.fullscreen">Ecran Complet</system:String>
   <system:String x:Key="menu.tools.layout">Amplasare</system:String>
   <system:String x:Key="menu.tools.layout.hsplit11">Orizontal 1:1</system:String>
   <system:String x:Key="menu.tools.layout.hsplit12">Orizontal 1:2</system:String>
   <system:String x:Key="menu.tools.layout.hsplit13">Orizontal 1:3</system:String>
   <system:String x:Key="menu.tools.layout.reset">Resetează Amplasarea</system:String>
-  <!--<system:String x:Key="menu.tools.layout.vsplit11">Vertical 1:1</system:String>-->
+  <system:String x:Key="menu.tools.layout.vsplit11">Vertical 1:1</system:String>
   <system:String x:Key="menu.tools.layout.vsplit12">Vertical 1:1</system:String>
-  <!--<system:String x:Key="menu.tools.layout.vsplit13">Vertical 1:3</system:String>-->
-  <!--<system:String x:Key="menu.tools.packages">Packages...</system:String>-->
+  <system:String x:Key="menu.tools.layout.vsplit13">Vertical 1:3</system:String>
+  <system:String x:Key="menu.tools.packages">Pachete...</system:String>
   <system:String x:Key="menu.tools.prefs">Preferinţe...</system:String>
-  <system:String x:Key="menu.tools.singer.install">Instalează Cântăreț...</system:String>
-  <system:String x:Key="menu.tools.singer.installadv">Instalează Cântăreț (Avansat)...</system:String>
-  <system:String x:Key="menu.tools.singers">Cântăreți...</system:String>
+  <system:String x:Key="menu.tools.singer.install">Instalează Voce...</system:String>
+  <system:String x:Key="menu.tools.singer.installadv">Instalează Voce (Avansat)...</system:String>
+  <system:String x:Key="menu.tools.singers">Voci...</system:String>
   <system:String x:Key="menu.tools.wavtoolresampler.install">Instalează Wavtool/Resampler (.exe)</system:String>
   <system:String x:Key="menu.view">Vizualizează</system:String>
 
   <system:String x:Key="mergevoicebank.back">Înapoi</system:String>
-  <system:String x:Key="mergevoicebank.error">Unirea cântărețului a eșuat.</system:String>
+  <system:String x:Key="mergevoicebank.error">Unirea vocii a eșuat.</system:String>
   <system:String x:Key="mergevoicebank.merge">Unește</system:String>
   <system:String x:Key="mergevoicebank.next">Următorul</system:String>
   <system:String x:Key="mergevoicebank.selectsinger">Acest instrument va uni o altă bază de voce în baza de voce curentă drept o nouă culoare a vocii. Alege baza de voce pe care dorești să o unești cu baza de voce curentă.</system:String>
@@ -535,24 +524,24 @@ Do you want to continue by splitting at the nearest position after current playh
   <system:String x:Key="mergevoicebank.setsubbank">Setează un prefix și sufix nou pentru sub-bănci.
 Sintaxă: prefix,sufix</system:String>
   <system:String x:Key="mergevoicebank.setvoicecolor">Setează nume noi pentru culorile de voce (arătate în expresia CLR)</system:String>
-  <system:String x:Key="mergevoicebank.title">Unește cântăreții</system:String>
+  <system:String x:Key="mergevoicebank.title">Unește vocile</system:String>
 
-  <!--<system:String x:Key="mixfx.applyonexport">Apply when exporting mixdown</system:String>-->
-  <!--<system:String x:Key="mixfx.caption">Track Polish</system:String>-->
-  <!--<system:String x:Key="mixfx.enabled">Enable on this track</system:String>-->
-  <!--<system:String x:Key="mixfx.library">Library</system:String>-->
-  <!--<system:String x:Key="mixfx.library.default">Default</system:String>-->
-  <!--<system:String x:Key="mixfx.library.delete">Delete</system:String>-->
-  <!--<system:String x:Key="mixfx.library.placeholder">Select a saved preset...</system:String>-->
-  <!--<system:String x:Key="mixfx.library.save">Save...</system:String>-->
-  <!--<system:String x:Key="mixfx.preset">Preset</system:String>-->
-  <!--<system:String x:Key="mixfx.recommended">Apply Default Settings</system:String>-->
-  <!--<system:String x:Key="mixfx.recommended.tip">Vocal Air + Gentle compression + Small Room</system:String>-->
+  <system:String x:Key="mixfx.applyonexport">Aplică în exportarea mixdown</system:String>
+  <system:String x:Key="mixfx.caption">Rafinarea Pistei</system:String>
+  <system:String x:Key="mixfx.enabled">Aplică pe această pistă</system:String>
+  <system:String x:Key="mixfx.library">Bibliotecă</system:String>
+  <system:String x:Key="mixfx.library.default">Implicit</system:String>
+  <system:String x:Key="mixfx.library.delete">Șterge</system:String>
+  <system:String x:Key="mixfx.library.placeholder">Selectează o presetare salvată...</system:String>
+  <system:String x:Key="mixfx.library.save">Salvează...</system:String>
+  <system:String x:Key="mixfx.preset">Presetare</system:String>
+  <system:String x:Key="mixfx.recommended">Aplică Setările Prestabilite</system:String>
+  <system:String x:Key="mixfx.recommended.tip">Aerația Vocii + Compresie Ușoară + Cameră Mică</system:String>
 
   <system:String x:Key="notedefaults.lyric">Vers</system:String>
   <system:String x:Key="notedefaults.lyric.enter">Când Enter</system:String>
   <system:String x:Key="notedefaults.lyric.knife">Când Cuțit</system:String>
-  <!--<system:String x:Key="notedefaults.portamento">Portamento</system:String>-->
+  <system:String x:Key="notedefaults.portamento">Portamento</system:String>
   <system:String x:Key="notedefaults.portamento.length">Lungime</system:String>
   <system:String x:Key="notedefaults.portamento.start">Pornește</system:String>
   <system:String x:Key="notedefaults.preset">Presetare</system:String>
@@ -562,7 +551,7 @@ Sintaxă: prefix,sufix</system:String>
   <system:String x:Key="notedefaults.reset">Resetează toate setările</system:String>
   <system:String x:Key="notedefaults.reset.tooltip">Resetează toate setările la valori implicite.
 Avertisment: această opțiune va elimina presetările personalizate.</system:String>
-  <!--<system:String x:Key="notedefaults.vibrato">Vibrato</system:String>-->
+  <system:String x:Key="notedefaults.vibrato">Vibrato</system:String>
   <system:String x:Key="notedefaults.vibrato.autominlength">Lungime minimă</system:String>
   <system:String x:Key="notedefaults.vibrato.autotoggle">Vibrato automat după lungime</system:String>
   <system:String x:Key="notedefaults.vibrato.depth">Adâncime</system:String>
@@ -576,15 +565,15 @@ Avertisment: această opțiune va elimina presetările personalizate.</system:St
 
   <system:String x:Key="noteproperty">Proprietățile notei</system:String>
   <system:String x:Key="noteproperty.basic">Bază</system:String>
-  <!--<system:String x:Key="noteproperty.parent.phonemizer">Follows Parent Phonemizer</system:String>-->
-  <!--<system:String x:Key="noteproperty.phonemizer">Phonemizer</system:String>-->
+  <system:String x:Key="noteproperty.parent.phonemizer">Urmează Phonemizer-ul Părinte</system:String>
+  <system:String x:Key="noteproperty.phonemizer">Phonemizer</system:String>
   <system:String x:Key="noteproperty.set">Setează</system:String>
   <system:String x:Key="noteproperty.setlongnote">Setează doar pe notele lungi</system:String>
   <system:String x:Key="noteproperty.tone">Nuanță</system:String>
   <system:String x:Key="noteproperty.tuning">Ajustare</system:String>
   <system:String x:Key="noteproperty.vibratoenable">Activați</system:String>
 
-  <!--<system:String x:Key="oto.alias">Alias</system:String>-->
+  <system:String x:Key="oto.alias">Alias</system:String>
   <system:String x:Key="oto.color">Culoare</system:String>
   <system:String x:Key="oto.consonant">Consoană</system:String>
   <system:String x:Key="oto.cutoff">Punct de tăiere</system:String>
@@ -594,48 +583,48 @@ Avertisment: această opțiune va elimina presetările personalizate.</system:St
   <system:String x:Key="oto.edit.overlap">Setează suprapunerea</system:String>
   <system:String x:Key="oto.edit.preutter">Setează preutter-ul</system:String>
   <system:String x:Key="oto.file">Fișier</system:String>
-  <!--<system:String x:Key="oto.offset">Offset</system:String>-->
+  <system:String x:Key="oto.offset">Offset</system:String>
   <system:String x:Key="oto.overlap">Suprapunere</system:String>
   <system:String x:Key="oto.phonetic">Fonetic</system:String>
-  <!--<system:String x:Key="oto.prefix">Prefix</system:String>-->
-  <!--<system:String x:Key="oto.preutter">Preutter</system:String>-->
+  <system:String x:Key="oto.prefix">Prefix</system:String>
+  <system:String x:Key="oto.preutter">Preutter</system:String>
   <system:String x:Key="oto.set">Setează</system:String>
   <system:String x:Key="oto.suffix">Sufix</system:String>
 
-  <!--<system:String x:Key="packages.caption">Packages</system:String>-->
-  <!--<system:String x:Key="packages.col.action">Action</system:String>-->
-  <!--<system:String x:Key="packages.col.developer">Developer</system:String>-->
-  <!--<system:String x:Key="packages.col.id">Id</system:String>-->
-  <!--<system:String x:Key="packages.col.installed">Installed</system:String>-->
-  <!--<system:String x:Key="packages.col.name">Name</system:String>-->
-  <!--<system:String x:Key="packages.col.version">Version</system:String>-->
-  <!--<system:String x:Key="packages.confirm.install.caption">Install package</system:String>-->
-  <!--<system:String x:Key="packages.confirm.install.message">Do you want to install {0}?</system:String>-->
-  <!--<system:String x:Key="packages.confirm.uninstall.caption">Uninstall package</system:String>-->
-  <!--<system:String x:Key="packages.confirm.uninstall.message">Do you want to uninstall {0}?</system:String>-->
-  <!--<system:String x:Key="packages.confirm.update.caption">Update package</system:String>-->
-  <!--<system:String x:Key="packages.confirm.update.message">Do you want to update {0} to version {1}?</system:String>-->
-  <!--<system:String x:Key="packages.errors.missing">Package {0} not found. Install it using the Package Manager.</system:String>-->
-  <!--<system:String x:Key="packages.install">Install</system:String>-->
-  <!--<system:String x:Key="packages.installed">Installed</system:String>-->
-  <!--<system:String x:Key="packages.installfromfile">Install From File (.oudep)...</system:String>-->
-  <!--<system:String x:Key="packages.openinstalllocation">Open Install Location</system:String>-->
-  <!--<system:String x:Key="packages.refresh">Refresh</system:String>-->
-  <!--<system:String x:Key="packages.status.error">Error</system:String>-->
-  <!--<system:String x:Key="packages.status.fetching">Fetching registry...</system:String>-->
-  <!--<system:String x:Key="packages.status.installfailed">Install failed</system:String>-->
-  <!--<system:String x:Key="packages.status.installfinished">Install finished</system:String>-->
-  <!--<system:String x:Key="packages.status.installing">Installing {0}...</system:String>-->
-  <!--<system:String x:Key="packages.status.listinginstalled">Listing installed...</system:String>-->
-  <!--<system:String x:Key="packages.status.ready">Ready</system:String>-->
-  <!--<system:String x:Key="packages.status.uninstallfailed">Uninstall failed</system:String>-->
-  <!--<system:String x:Key="packages.status.uninstallfinished">Uninstall finished</system:String>-->
-  <!--<system:String x:Key="packages.status.uninstalling">Uninstalling {0}...</system:String>-->
-  <!--<system:String x:Key="packages.uninstall">Uninstall</system:String>-->
-  <!--<system:String x:Key="packages.unknownversion">unknown version</system:String>-->
-  <!--<system:String x:Key="packages.update">Update</system:String>-->
+  <system:String x:Key="packages.caption">Pachete</system:String>
+  <system:String x:Key="packages.col.action">Acțiune</system:String>
+  <system:String x:Key="packages.col.developer">Dezvoltator</system:String>
+  <system:String x:Key="packages.col.id">Id</system:String>
+  <system:String x:Key="packages.col.installed">Instalat</system:String>
+  <system:String x:Key="packages.col.name">Nume</system:String>
+  <system:String x:Key="packages.col.version">Versiune</system:String>
+  <system:String x:Key="packages.confirm.install.caption">Instalează pachet</system:String>
+  <system:String x:Key="packages.confirm.install.message">Dorești să instalezi {0}?</system:String>
+  <system:String x:Key="packages.confirm.uninstall.caption">Dezinstalare pachet</system:String>
+  <system:String x:Key="packages.confirm.uninstall.message">Dorești să dezinstalezi {0}?</system:String>
+  <system:String x:Key="packages.confirm.update.caption">Actualizează pachetul</system:String>
+  <system:String x:Key="packages.confirm.update.message">Dorești să actualizezi {0} la versiunea {1}?</system:String>
+  <system:String x:Key="packages.errors.missing">Pachetul {0} nu a fost găsit. Instalează-l folosind Managerul de Pachete.</system:String>
+  <system:String x:Key="packages.install">Instalează</system:String>
+  <system:String x:Key="packages.installed">Instalat</system:String>
+  <system:String x:Key="packages.installfromfile">Instalează Din Fișier (.oudep)...</system:String>
+  <system:String x:Key="packages.openinstalllocation">Deschide Locația Instalării</system:String>
+  <system:String x:Key="packages.refresh">Reîmprospătează</system:String>
+  <system:String x:Key="packages.status.error">Eroare</system:String>
+  <system:String x:Key="packages.status.fetching">Se preia registrul...</system:String>
+  <system:String x:Key="packages.status.installfailed">Instalare eșuată</system:String>
+  <system:String x:Key="packages.status.installfinished">Instalare completă</system:String>
+  <system:String x:Key="packages.status.installing">Se instalează {0}...</system:String>
+  <system:String x:Key="packages.status.listinginstalled">Listare instalată...</system:String>
+  <system:String x:Key="packages.status.ready">Pregătit</system:String>
+  <system:String x:Key="packages.status.uninstallfailed">Dezinstalare eșuată</system:String>
+  <system:String x:Key="packages.status.uninstallfinished">Dezinstalare completă</system:String>
+  <system:String x:Key="packages.status.uninstalling">Se dezinstalează {0}...</system:String>
+  <system:String x:Key="packages.uninstall">Dezinstalează</system:String>
+  <system:String x:Key="packages.unknownversion">Versiune necunoscută</system:String>
+  <system:String x:Key="packages.update">Actualizează</system:String>
 
-  <!--<system:String x:Key="phoneme.show.error">Alt + Click to view the full error</system:String>-->
+  <system:String x:Key="phoneme.show.error">Alt + Clic pentru a vedea eroarea completă</system:String>
 
   <system:String x:Key="phoneticassistant.caption">Asistent fonetic</system:String>
   <system:String x:Key="phoneticassistant.copy">Copiază</system:String>
@@ -643,39 +632,39 @@ Avertisment: această opțiune va elimina presetările personalizate.</system:St
   <system:String x:Key="pianoroll.key">Tonalitate (pentru afișarea treptelor)</system:String>
   <system:String x:Key="pianoroll.menu.batch">Editare Multiplă</system:String>
   <system:String x:Key="pianoroll.menu.batch.running">Editarea multiplă rulează</system:String>
-  <!--<system:String x:Key="pianoroll.menu.external">External</system:String>-->
+  <system:String x:Key="pianoroll.menu.external">Extern</system:String>
   <system:String x:Key="pianoroll.menu.lyrics">Versuri</system:String>
-  <!--<system:String x:Key="pianoroll.menu.lyrics.addphonetichints">Add Phonetic Hint</system:String>-->
-  <system:String x:Key="pianoroll.menu.lyrics.dashtoplus">Înlocuiește "-" cu "+"</system:String>
-  <system:String x:Key="pianoroll.menu.lyrics.dashtoplustilda">Înlocuiește "-" cu "+~"</system:String>
+  <system:String x:Key="pianoroll.menu.lyrics.addphonetichints">Adaugă indicii fonetice</system:String>
+  <system:String x:Key="pianoroll.menu.lyrics.dashtoplus">Înlocuiește &quot;-&quot; cu &quot;+&quot;</system:String>
+  <system:String x:Key="pianoroll.menu.lyrics.dashtoplustilda">Înlocuiește &quot;-&quot; cu &quot;+~&quot;</system:String>
   <system:String x:Key="pianoroll.menu.lyrics.edit">Modificați versurile</system:String>
   <system:String x:Key="pianoroll.menu.lyrics.hiraganatoromaji">Hiragana către Romaji</system:String>
   <system:String x:Key="pianoroll.menu.lyrics.insertslur">Inserează vers prelungitor</system:String>
   <system:String x:Key="pianoroll.menu.lyrics.javcvtocv">Japoneză VCV către CV</system:String>
   <system:String x:Key="pianoroll.menu.lyrics.movesuffixtovoicecolor">Mută Sufixul la Culorile Vocii</system:String>
-  <system:String x:Key="pianoroll.menu.lyrics.removelettersuffix">Îndepărtare sufix</system:String>
-  <system:String x:Key="pianoroll.menu.lyrics.removephonetichint">Îndepărtare indicii fonetice</system:String>
-  <system:String x:Key="pianoroll.menu.lyrics.removetonesuffix">Îndepărtare sufix de ton</system:String>
+  <system:String x:Key="pianoroll.menu.lyrics.removelettersuffix">Înlăturare sufix</system:String>
+  <system:String x:Key="pianoroll.menu.lyrics.removephonetichint">Înlăturare indicii fonetice</system:String>
+  <system:String x:Key="pianoroll.menu.lyrics.removetonesuffix">Înlăturare sufix de ton</system:String>
   <system:String x:Key="pianoroll.menu.lyrics.romajitohiragana">Romaji către Hiragana</system:String>
   <system:String x:Key="pianoroll.menu.notedefaults">Valori implicite notă</system:String>
   <system:String x:Key="pianoroll.menu.notes">Note</system:String>
   <system:String x:Key="pianoroll.menu.notes.addbreath">Adaugă respirație</system:String>
-  <system:String x:Key="pianoroll.menu.notes.addtaildash">Adaugă "-" la final </system:String>
-  <system:String x:Key="pianoroll.menu.notes.addtailrest">Adaugă "R" la final </system:String>
-  <!--<system:String x:Key="pianoroll.menu.notes.autolegato">Auto Legato</system:String>-->
+  <system:String x:Key="pianoroll.menu.notes.addtaildash">Adaugă &quot;-&quot; la final </system:String>
+  <system:String x:Key="pianoroll.menu.notes.addtailrest">Adaugă &quot;R&quot; la final </system:String>
+  <system:String x:Key="pianoroll.menu.notes.autolegato">Auto Legato</system:String>
   <system:String x:Key="pianoroll.menu.notes.bakepitch">Convertiți PITD în puncte de control al tonului</system:String>
-  <!--<system:String x:Key="pianoroll.menu.notes.clear.vibratos">Clear vibratos</system:String>-->
+  <system:String x:Key="pianoroll.menu.notes.clear.vibratos">Golește vibrato</system:String>
   <system:String x:Key="pianoroll.menu.notes.commonnotecopy">Copiere ca notă comună</system:String>
   <system:String x:Key="pianoroll.menu.notes.commonnotepaste">Lipire ca notă comună</system:String>
   <system:String x:Key="pianoroll.menu.notes.fixoverlap">Repară notele suprapuse</system:String>
   <system:String x:Key="pianoroll.menu.notes.hanzitopinyin">Hanzi către pinyin</system:String>
   <system:String x:Key="pianoroll.menu.notes.lengthencrossfade">Prelungește tranzițiile</system:String>
-  <system:String x:Key="pianoroll.menu.notes.loadrenderedpitch">Încarcă modularea redată</system:String>
-  <system:String x:Key="pianoroll.menu.notes.octavedown">Mută cu o octavă mai jos</system:String>
-  <system:String x:Key="pianoroll.menu.notes.octaveup">Mută cu o octavă mai sus</system:String>
-  <system:String x:Key="pianoroll.menu.notes.quantize">Cuantificați la dimensiunea grilei</system:String>
-  <system:String x:Key="pianoroll.menu.notes.randomizeoffset">Randomizați decalajul fonemic</system:String>
-  <system:String x:Key="pianoroll.menu.notes.randomizetiming">Randomizați sincronizarea notelor</system:String>
+  <system:String x:Key="pianoroll.menu.notes.loadrenderedpitch">Încarcă tonul redat</system:String>
+  <system:String x:Key="pianoroll.menu.notes.octavedown">Mută cu o octavă în jos</system:String>
+  <system:String x:Key="pianoroll.menu.notes.octaveup">Mută cu o octavă în sus</system:String>
+  <system:String x:Key="pianoroll.menu.notes.quantize">Aliniază la dimensiunea grilei</system:String>
+  <system:String x:Key="pianoroll.menu.notes.randomizeoffset">Randomizează decalajul fonemic</system:String>
+  <system:String x:Key="pianoroll.menu.notes.randomizetiming">Randomizează sincronizarea notelor</system:String>
   <system:String x:Key="pianoroll.menu.notes.randomizetuning">Randomizează acordarea</system:String>
   <system:String x:Key="pianoroll.menu.notes.refreshrealcurves">Reîmprospătează curbele reale</system:String>
   <system:String x:Key="pianoroll.menu.notes.removetaildash">Șterge ”-” de la final</system:String>
@@ -684,17 +673,17 @@ Avertisment: această opțiune va elimina presetările personalizate.</system:St
   <system:String x:Key="pianoroll.menu.notes.reset.all">Resetează notele implicit</system:String>
   <system:String x:Key="pianoroll.menu.notes.reset.allparameters">Resetează toți parametrii</system:String>
   <system:String x:Key="pianoroll.menu.notes.reset.exps">Resetează toate expresiile</system:String>
-  <!--<system:String x:Key="pianoroll.menu.notes.reset.phonemetimings">Reset phoneme timings and envelopes</system:String>-->
+  <system:String x:Key="pianoroll.menu.notes.reset.phonemetimings">Resetează sincronizarea și envelope ale fonemelor</system:String>
   <system:String x:Key="pianoroll.menu.notes.reset.pitchbends">Resetează modulările de ton</system:String>
   <system:String x:Key="pianoroll.menu.notes.reset.vibratos">Resetează vibrato</system:String>
   <system:String x:Key="pianoroll.menu.part">Parte</system:String>
   <system:String x:Key="pianoroll.menu.part.legacypluginexp">Plugin Vechi (Experimental)</system:String>
-  <system:String x:Key="pianoroll.menu.part.singer">Setări Cântăreț și Oto</system:String>
+  <system:String x:Key="pianoroll.menu.part.singer">Setări Voce și Oto</system:String>
   <system:String x:Key="pianoroll.menu.plugin.openfolder">Deschide folder</system:String>
   <system:String x:Key="pianoroll.menu.plugin.reload">Reîncarcă</system:String>
   <system:String x:Key="pianoroll.menu.reset">Resetează</system:String>
   <system:String x:Key="pianoroll.menu.searchnote">Caută note</system:String>
-  <!--<system:String x:Key="pianoroll.menu.searchnote.alias">Alias</system:String>-->
+  <system:String x:Key="pianoroll.menu.searchnote.alias">Alias</system:String>
   <system:String x:Key="pianoroll.menu.searchnote.all">Selectează tot</system:String>
   <system:String x:Key="pianoroll.menu.searchnote.close">Închide</system:String>
   <system:String x:Key="pianoroll.menu.searchnote.next">Următorul</system:String>
@@ -704,52 +693,52 @@ Avertisment: această opțiune va elimina presetările personalizate.</system:St
   <system:String x:Key="pianoroll.snapdiv">Diviziune Instantanee</system:String>
   <system:String x:Key="pianoroll.toggle.expressions">Vizualizează Expresiile (L)</system:String>
   <system:String x:Key="pianoroll.toggle.finalpitch">Vizualizează Modularea Finală pentru Randare (R)</system:String>
-  <!--<system:String x:Key="pianoroll.toggle.hidepianoroll">Hide Piano Roll</system:String>-->
-  <!--<system:String x:Key="pianoroll.toggle.livepitch.fast">Live Pitch (Fast): auto-regenerate DiffSinger pitch after edits (fastest)</system:String>-->
-  <!--<system:String x:Key="pianoroll.toggle.livepitch.normal">Live Pitch (Normal): auto-regenerate DiffSinger pitch after edits</system:String>-->
-  <!--<system:String x:Key="pianoroll.toggle.mergephrases">Auto-merge nearby phrases (DiffSinger)</system:String>-->
+  <system:String x:Key="pianoroll.toggle.hidepianoroll">Ascunde Rola de Pian</system:String>
+  <system:String x:Key="pianoroll.toggle.livepitch.fast">Ton Live (Rapid): auto-regenerează tonul DiffSinger după edituri (cel mai rapid)</system:String>
+  <system:String x:Key="pianoroll.toggle.livepitch.normal">Ton Live (Normal): auto-regenerează tonul DiffSinger după edituri</system:String>
+  <system:String x:Key="pianoroll.toggle.mergephrases">Unește frazele apropiate automat (DiffSinger)</system:String>
   <system:String x:Key="pianoroll.toggle.noteparams">Vizualizează Parametrii Notelor (\)</system:String>
-  <!--<system:String x:Key="pianoroll.toggle.overwritepitch">Toggle Overwrite Pitch Mode</system:String>-->
+  <system:String x:Key="pianoroll.toggle.overwritepitch">Comutare Mod de Suprascriere al Tonului</system:String>
   <system:String x:Key="pianoroll.toggle.phoneme">Vizualizează Fonemele (O)</system:String>
-  <!--<system:String x:Key="pianoroll.toggle.phonemizer">View Phonemizer Tags</system:String>-->
+  <system:String x:Key="pianoroll.toggle.phonemizer">Vezi Tag-urile Phonemizer-ului</system:String>
   <system:String x:Key="pianoroll.toggle.pitch">Vizualizează Modularea de Ton (I)</system:String>
   <system:String x:Key="pianoroll.toggle.snap">Comutare Snap (P)</system:String>
-  <!--<system:String x:Key="pianoroll.toggle.snap.auto">Auto</system:String>-->
-  <!--<system:String x:Key="pianoroll.toggle.snap.autotriplet">Auto (triplet)</system:String>-->
+  <system:String x:Key="pianoroll.toggle.snap.auto">Auto</system:String>
+  <system:String x:Key="pianoroll.toggle.snap.autotriplet">Auto (triplet)</system:String>
   <system:String x:Key="pianoroll.toggle.tips">Vizualizează Sfaturi (T)</system:String>
   <system:String x:Key="pianoroll.toggle.tone">Comutare Tonul Notei (Y)</system:String>
   <system:String x:Key="pianoroll.toggle.vibrato">Vizualizează Vibrato (U)</system:String>
   <system:String x:Key="pianoroll.toggle.waveform">Vizualizează Formele de Undă (W)</system:String>
-  <!--<system:String x:Key="pianoroll.tool.curve.cursor">Cursor Tool
-    Left click to select</system:String>-->
-  <!--<system:String x:Key="pianoroll.tool.curve.eraser">Eraser Tool
-    Click to reset</system:String>-->
-  <!--<system:String x:Key="pianoroll.tool.curve.horizontalshift">Horizontal Shift Tool
-    Left click to move the curve horizontally
-    Right click to reset</system:String>-->
-  <!--<system:String x:Key="pianoroll.tool.curve.horizontalstretch">Horizontal Stretch Tool
-    Left click to stretch the curve horizontally
-    Right click to reset</system:String>-->
-  <!--<system:String x:Key="pianoroll.tool.curve.line">Line Tool
-    Left click to draw (draw straight line)
-    Hold Shift + Left click to draw (draw horizontal line)
-    Right click to reset</system:String>-->
-  <!--<system:String x:Key="pianoroll.tool.curve.pen">Pen Tool
-    Left click to draw
-    Hold Shift + Left click to draw (draw horizontal line)
-    Right click to reset</system:String>-->
-  <!--<system:String x:Key="pianoroll.tool.curve.verticalshift">Vertical Shift Tool
-    Left click to move the curve vertically
-    Right click to reset</system:String>-->
-  <!--<system:String x:Key="pianoroll.tool.curve.verticalstretch">Vertical Stretch Tool
-    Left click to stretch the curve vertically
-    Right click to reset</system:String>-->
-  <!--<system:String x:Key="pianoroll.tool.drawpitch">Draw Pitch Tool (Shift + 1)
-    Left click to draw
-    Right click to reset
-    Hold Ctrl to select</system:String>-->
+  <system:String x:Key="pianoroll.tool.curve.cursor">Cursor
+    Clic stânga pentru selectare</system:String>
+  <system:String x:Key="pianoroll.tool.curve.pen">Creion
+    Clic dreapta pentru desen
+    Ține apăsat Shift + Clic stânga pentru a desena orizontal
+    Clic dreapta pentru a reseta</system:String>
+  <system:String x:Key="pianoroll.tool.curve.line">Linie
+    Clic stânga pentru a desena linie dreaptă
+    Ține apăsat Shift + Clic stânga pentru a desena linie orizontală
+    Clic dreapta pentru a reseta</system:String>
+  <system:String x:Key="pianoroll.tool.curve.eraser">Radieră
+    Clic pentru a reseta</system:String>
+  <system:String x:Key="pianoroll.tool.curve.verticalstretch">Întindere Verticală
+    Clic stânga pentru a întinde curba vertical
+    Clic dreapta pentru a reseta</system:String>
+  <system:String x:Key="pianoroll.tool.curve.horizontalstretch">Întindere Orizontală
+    Clic stânga pentru a întinde curba orizontal
+    Clic dreapta pentru a reseta</system:String>
+  <system:String x:Key="pianoroll.tool.curve.verticalshift">Deplasare Verticală
+    Clic stânga pentru a deplasa curba vertical
+    Clic dreapta pentru a reseta</system:String>
+  <system:String x:Key="pianoroll.tool.curve.horizontalshift">Deplasare Orizontală
+    Clic stânga pentru a deplasa curba orizontal
+    Clic dreapta pentru a reseta</system:String>
+  <system:String x:Key="pianoroll.tool.drawpitch">Desenare Ton
+    Clic stânga pentru a desena
+    Clic dreapta pentru a reseta
+    Ține apăsat pe Ctrl pentru a selecta</system:String>
   <system:String x:Key="pianoroll.tool.eraser">Radieră (3)</system:String>
-  <!--<system:String x:Key="pianoroll.tool.knife">Knife Tool (4)</system:String>-->
+  <system:String x:Key="pianoroll.tool.knife">Cuțit (4)</system:String>
   <system:String x:Key="pianoroll.tool.penplus">Pix Special (Ctrl + 2)
     Clic stânga pentru a desena
     Clic dreapta pentru a șterge
@@ -757,37 +746,37 @@ Avertisment: această opțiune va elimina presetările personalizate.</system:St
   <system:String x:Key="pianoroll.tool.penv2">Creion (2)
     Clic stânga pentru a desena
     Ține apăsat pentru a selecta</system:String>
-  <!--<system:String x:Key="pianoroll.tool.pitchesinewave">Pitch Sine Wave Tool (Shift + 4)
-    Drag to draw sine wave, release to enter adjusting mode
-    Move mouse to adjust wavelength and amplitude, click to apply
-    Right click to reset
-    Hold Ctrl to select</system:String>-->
-  <!--<system:String x:Key="pianoroll.tool.pitchline">Pitch Line Tool (Shift + 2)
-    Left click to draw straight line
-    Right click to reset
-    Hold Ctrl to select</system:String>-->
-  <!--<system:String x:Key="pianoroll.tool.pitchpoint">Pitch Point Tool (5)
-    Left click to add point
-    Drag to move only the point
-    Hold Ctrl to select</system:String>-->
-  <!--<system:String x:Key="pianoroll.tool.pitchscurve">Pitch S-Curve Tool (Shift + 3)
-    Drag to draw S-curve, release to enter adjusting mode
-    Move mouse to tune S-curve strength, click to apply
-    Right click to reset
-    Hold Ctrl to select</system:String>-->
-  <!--<system:String x:Key="pianoroll.tool.pitchsmoothen">Pitch Smoothen Tool (Shift + 5)
-    Left click to smoothen pitch
-    Right click to reset
-    Hold Ctrl to select</system:String>-->
+  <system:String x:Key="pianoroll.tool.pitchesinewave">Undă Sin de Ton (Shift + 4)
+    Ține apăsat pentru a desena unde sinusoidale, eliberează pentru a intra în modul ajustare
+    Mută mouse-ul pentru a ajusta lungimea de undă și amplitudinea, clic pentru a aplica
+    Clic dreapta pentru a reseta
+    Ține apăsat Ctrl pentru a selecta</system:String>
+  <system:String x:Key="pianoroll.tool.pitchline">Desenare Ton Liniar (Shift + 2)
+    Clic stânga pentru a desena o linie dreaptă
+    Clic dreapta pentru a reseta
+    Ține apăsat pe Ctrl pentru a selecta</system:String>
+  <system:String x:Key="pianoroll.tool.pitchpoint">Puncte de Control pentru Ton (5)
+    Clic stânga pentru a adăuga un punct
+    Trage pentru a muta doar punctul
+    Ține apăsat Ctrl pentru a selecta</system:String>
+  <system:String x:Key="pianoroll.tool.pitchscurve">Ton în Curbă-S
+    Trage pentru a desena curbe-S, eliberează pentru a intra în modul ajustare
+    Mută mouse-ul pentru a regla amplitudinea curbei-S, clic pentru a aplica
+    Clic dreapta pentru a selecta
+    Ține apăsat Ctrl pentru a selecta</system:String>
+  <system:String x:Key="pianoroll.tool.pitchsmoothen">Netezire Ton (Shift + 5)
+    Clic stânga pentru a netezi tonul
+    Clic dreapta pentru a reseta
+    Ține apăsat Ctrl pentru a selecta</system:String>
   <system:String x:Key="pianoroll.tool.selectionv2">Instrument de Selectare (1)</system:String>
-  <!--<system:String x:Key="pianoroll.tooltip.attack">Attack time delta</system:String>-->
-  <!--<system:String x:Key="pianoroll.tooltip.overlap">Overlap</system:String>-->
-  <!--<system:String x:Key="pianoroll.tooltip.preutter">Preutter</system:String>-->
-  <!--<system:String x:Key="pianoroll.tooltip.release">Release time delta</system:String>-->
+  <system:String x:Key="pianoroll.tooltip.attack">Delta timpului de atac</system:String>
+  <system:String x:Key="pianoroll.tooltip.overlap">Overlap</system:String>
+  <system:String x:Key="pianoroll.tooltip.preutter">Preutter</system:String>
+  <system:String x:Key="pianoroll.tooltip.release">Delta timpului de eliberare</system:String>
 
   <system:String x:Key="prefs.advanced">Avansat</system:String>
-  <!--<system:String x:Key="prefs.advanced.beta">Beta</system:String>-->
-  <!--<system:String x:Key="prefs.advanced.defaultsnapcurve">Snap curves by default</system:String>-->
+  <system:String x:Key="prefs.advanced.beta">Beta</system:String>
+  <system:String x:Key="prefs.advanced.defaultsnapcurve">Aliniază curbele din implicit</system:String>
   <system:String x:Key="prefs.advanced.lyricshelper">Asistent pentru Versuri</system:String>
   <system:String x:Key="prefs.advanced.lyricshelper.brackets">Asistentul pentru Versuri Adaugă Paranteze</system:String>
   <system:String x:Key="prefs.advanced.rememberfiletypes">Amintește aceste fișiere în ”Deschide Recent”</system:String>
@@ -795,99 +784,98 @@ Avertisment: această opțiune va elimina presetările personalizate.</system:St
   <system:String x:Key="prefs.advanced.resamplerlogging.warn">Reține ieșirea resampler în fișierele de jurnal. Această opțiune va încetini interfața și viteza de randare</system:String>
   <system:String x:Key="prefs.advanced.stable">Stabil</system:String>
   <system:String x:Key="prefs.advanced.vlabelerpath">Cale vLabeler</system:String>
-  <!--<system:String x:Key="prefs.advanced.wayland">Use Wayland</system:String>-->
+  <system:String x:Key="prefs.advanced.wayland">Folosește Wayland</system:String>
   <system:String x:Key="prefs.advanced.winepath">Cale Wine (setează pentru a comuta wine pentru compatibilitate)</system:String>
   <system:String x:Key="prefs.appearance">Aspect</system:String>
-  <!--<system:String x:Key="prefs.appearance.customfont">UI font</system:String>-->
-  <!--<system:String x:Key="prefs.appearance.customfont.family">Font family</system:String>-->
-  <!--<system:String x:Key="prefs.appearance.customfont.none">System default</system:String>-->
-  <!--<system:String x:Key="prefs.appearance.customfont.notes">Use UI font for note text</system:String>-->
-  <!--<system:String x:Key="prefs.appearance.customfont.select">Select a TrueType or OpenType font</system:String>-->
-  <!--<system:String x:Key="prefs.appearance.customtheme.create.empty">Theme name cannot be empty.</system:String>-->
-  <!--<system:String x:Key="prefs.appearance.customtheme.create.prompt">Enter Theme Name</system:String>-->
-  <!--<system:String x:Key="prefs.appearance.customtheme.create.title">Create Custom Theme</system:String>-->
-  <!--<system:String x:Key="prefs.appearance.customtheme.delete.message">Are you sure you want to delete this theme?</system:String>-->
-  <!--<system:String x:Key="prefs.appearance.customtheme.delete.title">Delete Custom Theme</system:String>-->
-  <!--<system:String x:Key="prefs.appearance.customtheme.edit.title">Edit Custom Theme</system:String>-->
+  <system:String x:Key="prefs.appearance.customtheme.create.empty">Numele temei nu poate fi gol.</system:String>
+  <system:String x:Key="prefs.appearance.customtheme.create.prompt">Introdu Numele Temei</system:String>
+  <system:String x:Key="prefs.appearance.customtheme.create.title">Creează Temă Personalizată</system:String>
+  <system:String x:Key="prefs.appearance.customtheme.delete.message">Sunteți sigur/ă că doriți să ștergeți această temă?</system:String>
+  <system:String x:Key="prefs.appearance.customtheme.delete.title">Șterge Tema Personalizată</system:String>
+  <system:String x:Key="prefs.appearance.customtheme.edit.title">Editează Tema Personalizată</system:String>
   <system:String x:Key="prefs.appearance.degree">Stilul de afișare a gradelor pe scară</system:String>
   <system:String x:Key="prefs.appearance.degree.numbered">Numerotat (1 2 3 4 5 6 7)</system:String>
   <system:String x:Key="prefs.appearance.degree.off">Oprit</system:String>
   <system:String x:Key="prefs.appearance.degree.solfege">Solfegiu (do re mi fa sol la ti)</system:String>
-  <!--<system:String x:Key="prefs.appearance.detachpianoroll">Show piano roll in separate window</system:String>-->
+  <system:String x:Key="prefs.appearance.detachpianoroll">Arată Rola de Pian</system:String>
   <system:String x:Key="prefs.appearance.diffsingerlangcodehide">Ascunde prefixul limbilor din editorul fonetic</system:String>
   <system:String x:Key="prefs.appearance.lang">Limbă</system:String>
-  <!--<system:String x:Key="prefs.appearance.notehoverglow">Note hover glow</system:String>-->
-  <!--<system:String x:Key="prefs.appearance.playbacknotebounce">Bounce notes on playback</system:String>-->
-  <!--<system:String x:Key="prefs.appearance.playbacknotehighlight">Highlight notes on playback</system:String>-->
-  <!--<system:String x:Key="prefs.appearance.reduceanimations">Reduce animations</system:String>-->
-  <!--<system:String x:Key="prefs.appearance.renderbackground">Show render status in track background</system:String>-->
+  <system:String x:Key="prefs.appearance.notehoverglow">Luminează notele la atingere</system:String>
+  <system:String x:Key="prefs.appearance.playbacknotebounce">Ricoșează notele la redare</system:String>
+  <system:String x:Key="prefs.appearance.playbacknotehighlight">Evidențiază notele la redare</system:String>
   <system:String x:Key="prefs.appearance.showghostnotes">Afișează notele altor track-uri pe rola de pian</system:String>
   <system:String x:Key="prefs.appearance.showicon">Afișează iconița pe rola de pian</system:String>
+  <system:String x:Key="prefs.appearance.reduceanimations">Reduce animațiile</system:String>
+  <system:String x:Key="prefs.appearance.renderbackground">Vizualizează statusul randării în fundalul pistei</system:String>
   <system:String x:Key="prefs.appearance.showportrait">Afișează portretul pe rola de pian</system:String>
   <system:String x:Key="prefs.appearance.sortorder">Limba de afișare a cântăreților</system:String>
   <system:String x:Key="prefs.appearance.theme">Temă</system:String>
+  <system:String x:Key="prefs.appearance.customfont">font UI</system:String>
+  <system:String x:Key="prefs.appearance.customfont.none">Setări implicite</system:String>
+  <system:String x:Key="prefs.appearance.customfont.family">Familie de fonturi</system:String>
+  <system:String x:Key="prefs.appearance.customfont.select">Selectează un font TrueType sau OpenType</system:String>
+  <system:String x:Key="prefs.appearance.customfont.notes">Folosește fontul UI pentru textul notelor</system:String>
   <system:String x:Key="prefs.appearance.theme.dark">Întunecat</system:String>
   <system:String x:Key="prefs.appearance.theme.light">Luminos</system:String>
   <system:String x:Key="prefs.appearance.trackcolor">Folosește culoarea track-ului pe interfață</system:String>
-  <!--<system:String x:Key="prefs.cache">Cache</system:String>-->
+  <system:String x:Key="prefs.cache">Cache</system:String>
   <system:String x:Key="prefs.cache.clearonquit">Golește memoria cache la ieșire</system:String>
   <system:String x:Key="prefs.cache.diffsingertensorcache">Cache Tensor DiffSinger</system:String>
   <system:String x:Key="prefs.caption">Preferințe</system:String>
-  <!--<system:String x:Key="prefs.channel">Release Channel</system:String>-->
-  <!--<system:String x:Key="prefs.channel.alpha">Alpha</system:String>-->
-  <!--<system:String x:Key="prefs.channel.beta">Beta</system:String>-->
-  <!--<system:String x:Key="prefs.channel.stable">Stable</system:String>-->
-  <!--<system:String x:Key="prefs.diffsinger">DiffSinger</system:String>-->
+  <system:String x:Key="prefs.channel">Canal de lansări</system:String>
+  <system:String x:Key="prefs.channel.alpha">Alpha</system:String>
+  <system:String x:Key="prefs.channel.beta">Beta</system:String>
+  <system:String x:Key="prefs.channel.stable">Stabil</system:String>
+  <system:String x:Key="prefs.diffsinger">DiffSinger</system:String>
   <system:String x:Key="prefs.editing">Editare</system:String>
-  <!--<system:String x:Key="prefs.general">General</system:String>-->
-  <!--<system:String x:Key="prefs.general.sinewhennosinger">Play sine tone when no singer is selected</system:String>-->
+  <system:String x:Key="prefs.general">General</system:String>
+  <system:String x:Key="prefs.general.sinewhennosinger">Redă ton sinusoidal când nicio voce nu este selectată</system:String>
   <system:String x:Key="prefs.note.restart">Notiță: Vă rugăm să restartați OpenUtau după schimbarea acestei setări.</system:String>
   <system:String x:Key="prefs.otoeditor">Editor Oto</system:String>
   <system:String x:Key="prefs.otoeditor.select">Editor Oto Implicit</system:String>
   <system:String x:Key="prefs.otoeditor.setparampath">Cale setParam</system:String>
   <system:String x:Key="prefs.paths">Căi</system:String>
-  <system:String x:Key="prefs.paths.addlsinger">Cale Adițională pentru Cântăreți</system:String>
-  <system:String x:Key="prefs.paths.addlsinger.install">Instalează în Calea Adițională pentru Cântăreți</system:String>
+  <system:String x:Key="prefs.paths.addlsinger">Cale Adițională pentru Voci</system:String>
+  <system:String x:Key="prefs.paths.addlsinger.install">Instalează în Calea Adițională pentru Voci</system:String>
   <system:String x:Key="prefs.paths.detect">Detectează</system:String>
   <system:String x:Key="prefs.paths.loaddeepfolders">Încarcă toate folderele adânci</system:String>
-  <system:String x:Key="prefs.paths.singer">Cale Cântăreți</system:String>
-  <!--<system:String x:Key="prefs.placeholdertext.none">(None)</system:String>-->
+  <system:String x:Key="prefs.paths.singer">Cale Voci</system:String>
   <system:String x:Key="prefs.playback">Redare</system:String>
   <system:String x:Key="prefs.playback.autoscroll">Auto-derulare</system:String>
   <system:String x:Key="prefs.playback.autoscrollmode">Mod Auto-derulare</system:String>
-  <!--<system:String x:Key="prefs.playback.autoscrollmode.off">Off</system:String>-->
+  <system:String x:Key="prefs.playback.autoscrollmode.off">Oprit</system:String>
   <system:String x:Key="prefs.playback.autoscrollmode.pagescroll">Derularea în Pagină</system:String>
   <system:String x:Key="prefs.playback.autoscrollmode.stationarycursor">Cursor Staționar</system:String>
   <system:String x:Key="prefs.playback.backend">Backend Audio</system:String>
   <system:String x:Key="prefs.playback.backend.auto">Automat</system:String>
-  <!--<system:String x:Key="prefs.playback.backend.mini">MiniAudio</system:String>-->
-  <!--<system:String x:Key="prefs.playback.backend.sdl3">SDL 3</system:String>-->
+  <system:String x:Key="prefs.playback.backend.mini">MiniAudio</system:String>
+  <system:String x:Key="prefs.playback.backend.sdl3">SDL 3</system:String>
   <system:String x:Key="prefs.playback.cursorposition">Margine Auto-derulare</system:String>
   <system:String x:Key="prefs.playback.device">Dispozitiv de redare</system:String>
   <system:String x:Key="prefs.playback.lockstarttime">La Pauză</system:String>
   <system:String x:Key="prefs.playback.lockstarttime.off">Nicio acțiune</system:String>
   <system:String x:Key="prefs.playback.lockstarttime.on">Mută cursorul și vizualizează poziția înapoi de unde a început derularea</system:String>
   <system:String x:Key="prefs.playback.lockstarttime.onlycursor">Mișcă doar cursorul înapoi unde a început derularea</system:String>
-  <!--<system:String x:Key="prefs.playback.metronome">Metronome</system:String>-->
-  <!--<system:String x:Key="prefs.playback.metronome.highfrequency">Metronome High Frequency</system:String>-->
-  <!--<system:String x:Key="prefs.playback.metronome.lowfrequency">Metronome Low Frequency</system:String>-->
-  <!--<system:String x:Key="prefs.playback.metronome.volume">Metronome Volume</system:String>-->
-  <!--<system:String x:Key="prefs.playback.systemdefault">Use system default device</system:String>-->
-  <!--<system:String x:Key="prefs.playback.test">Test</system:String>-->
+  <system:String x:Key="prefs.playback.metronome">Metronom</system:String>
+  <system:String x:Key="prefs.playback.metronome.volume">Volum metronom</system:String>
+  <system:String x:Key="prefs.playback.metronome.highfrequency">Frecvență Înaltă Metronom</system:String>
+  <system:String x:Key="prefs.playback.metronome.lowfrequency">Frecvență Joasă Metronom</system:String>
+  <system:String x:Key="prefs.playback.systemdefault">Folosește dispozitivul implicit al sistemului</system:String>
+  <system:String x:Key="prefs.playback.test">Test</system:String>
   <system:String x:Key="prefs.rendering">Randare</system:String>
   <system:String x:Key="prefs.rendering.defaultrenderer">Randatorul implicit (pentru cântăreți clasici)</system:String>
   <system:String x:Key="prefs.rendering.diffsingerdepth">Adâncimea Randării DiffSinger</system:String>
-  <system:String x:Key="prefs.rendering.diffsingersteps">Pașii de Randare DiffSinger pentru Modelul Acustic</system:String>
-  <system:String x:Key="prefs.rendering.diffsingerstepspitch">Pașii de Randare DiffSinger pentru Modelul Tonal</system:String>
-  <system:String x:Key="prefs.rendering.diffsingerstepsvariance">Pașii de Randare DiffSinger pentru Modelul de Varianță</system:String>
-  <!--<system:String x:Key="prefs.rendering.diffsingervariancelocalpitchpatch">DiffSinger Local Variance Update for Pitch Edits</system:String>-->
-  <!--<system:String x:Key="prefs.rendering.gamebackend">GAME Inference Backend</system:String>-->
-  <!--<system:String x:Key="prefs.rendering.mergephrases">Phrase merge time (seconds)</system:String>-->
-  <!--<system:String x:Key="prefs.rendering.onnxgpu">GPU</system:String>-->
+  <system:String x:Key="prefs.rendering.diffsingersteps">Etapele de Randare DiffSinger pentru Modelul Acustic</system:String>
+  <system:String x:Key="prefs.rendering.diffsingerstepspitch">Etapele de Randare DiffSinger pentru Ton</system:String>
+  <system:String x:Key="prefs.rendering.diffsingerstepsvariance">Etapele de Randare DiffSinger pentru Varianță</system:String>
+  <system:String x:Key="prefs.rendering.diffsingervariancelocalpitchpatch">Actualizare ale Varianței Locale DiffSinger pentru Edituri Tonale</system:String>
+  <system:String x:Key="prefs.rendering.gamebackend">GAME: Inferență Backend</system:String>
+  <system:String x:Key="prefs.rendering.mergephrases">Timpul de împreunare ale frazelor (secunde)</system:String>
+  <system:String x:Key="prefs.rendering.onnxgpu">GPU</system:String>
   <system:String x:Key="prefs.rendering.onnxrunner">Motor de Învățare Automată</system:String>
   <system:String x:Key="prefs.rendering.phasecomp">Compensație de Fază</system:String>
   <system:String x:Key="prefs.rendering.prerender">Pre-randare</system:String>
-  <!--<system:String x:Key="prefs.rendering.resampler">Resampler</system:String>-->
+  <system:String x:Key="prefs.rendering.resampler">Resampler</system:String>
   <system:String x:Key="prefs.rendering.resampler.morewarn">Avertisment: moresampler nu este complet compatibil. Poate fi încet și poate cauza folosire ridicată a procesorului. Dacă insistați, vă rugăm să:
   1. Setați ”resampler-compatibility” pe ”on” (pornit) în moreconfig.txt
   2. Setați ”auto-update-llsm-mrq” pe ”off” (oprit) în moreconfig.txt
@@ -896,12 +884,13 @@ Avertisment: această opțiune va elimina presetările personalizate.</system:St
   <system:String x:Key="prefs.rendering.skipmuted">Sari peste track-urile amuțite</system:String>
   <system:String x:Key="prefs.rendering.threads.cpuwarn">Avertisment: prea multe thread-uri de randare pot cauza ca OpenUtau să ruleze mai încet.</system:String>
   <system:String x:Key="prefs.rendering.threads.numthreads">Thread-uri Maxime de Randare</system:String>
-  <!--<system:String x:Key="prefs.rendering.wavtool">Wavtool</system:String>-->
-  <!--<system:String x:Key="prefs.utau">UTAU</system:String>-->
+  <system:String x:Key="prefs.rendering.wavtool">Wavtool</system:String>
+  <system:String x:Key="prefs.utau">UTAU</system:String>
+  <system:String x:Key="prefs.placeholdertext.none">(Nul)</system:String>
 
   <system:String x:Key="progress.cachecleared">Memoria cache a golită.</system:String>
   <system:String x:Key="progress.clearingcache">Se șterge memoria cache...</system:String>
-  <system:String x:Key="progress.loadingsingers">Cântăreții se încarcă...</system:String>
+  <system:String x:Key="progress.loadingsingers">Vocile se încarcă...</system:String>
   <system:String x:Key="progress.saved">Proiectul a fost salvat. {0}</system:String>
   <system:String x:Key="progress.waitingrendering">Se procesează</system:String>
 
@@ -909,37 +898,37 @@ Avertisment: această opțiune va elimina presetările personalizate.</system:St
   <system:String x:Key="singererror.aliasisnfd">Aliasul este NFD.</system:String>
   <system:String x:Key="singererror.aliasmultiplespaces">Aliasul conține spații multiple.</system:String>
   <system:String x:Key="singererror.aliasstartwithspace">Aliasul începe sau se termină cu un spațiu.</system:String>
-  <system:String x:Key="singererror.bitdepth">Adâncimea de biți nu este în 16bit.</system:String>
+  <system:String x:Key="singererror.bitdepth">Adâncimea de biți al sunetului nu este 16bit.</system:String>
   <system:String x:Key="singererror.consonantoutofduration">Consoana este în afara duratei fișierului audio.</system:String>
-  <system:String x:Key="singererror.consonantshort">Consoana trebuie să fie >= 0.</system:String>
-  <system:String x:Key="singererror.cutoffconsonant">Tăierea trebuie să fie în dreapta consoanei.</system:String>
-  <system:String x:Key="singererror.cutoffoutofduration">Tăierea este în afara duratei fișierului audio.</system:String>
-  <system:String x:Key="singererror.cutoffoverlap">Tăierea trebuie să fie în dreapta suprapunerii.</system:String>
-  <system:String x:Key="singererror.cutoffpreutter">Tăierea trebuie să fie în dreapta preutter.</system:String>
+  <system:String x:Key="singererror.consonantshort">Consoana trebuie să fie &gt;= 0.</system:String>
+  <system:String x:Key="singererror.cutoffconsonant">Cutoff trebuie să fie în dreapta consoanei.</system:String>
+  <system:String x:Key="singererror.cutoffoutofduration">Cutoff este în afara duratei fișierului audio.</system:String>
+  <system:String x:Key="singererror.cutoffoverlap">Cutoff trebuie să fie în dreapta overlap-ului.</system:String>
+  <system:String x:Key="singererror.cutoffpreutter">Cutoff trebuie să fie în dreapta preutter.</system:String>
   <system:String x:Key="singererror.duplicatealias">Aliasuri duplice detectate.{0}</system:String>
-  <system:String x:Key="singererror.duplicatename">Nume de fișiere duplice când se ignoră capitalizarea găsite în setul oto "{0}": {1}.
-Cântărețul s-ar putea să nu funcționeze pe alt sistem de operare cu sensibilitate la capitalizare.</system:String>
-  <system:String x:Key="singererror.failedload">Încărcarea cântărețului a eșuat.</system:String>
+  <system:String x:Key="singererror.duplicatename">Nume de fișiere duplice când se ignoră capitalizarea găsite în setul oto &quot;{0}&quot;: {1}.
+Vocea s-ar putea să nu funcționeze pe alt OS cu sensibilitate la capitalizare.</system:String>
+  <system:String x:Key="singererror.failedload">Încărcarea vocii a eșuat.</system:String>
   <system:String x:Key="singererror.invalidduration">Durată nevalidă {0}.</system:String>
   <system:String x:Key="singererror.invalidoto">Format oto nevalid.</system:String>
   <system:String x:Key="singererror.mono">Fișierul audio nu este în canal mono.</system:String>
-  <system:String x:Key="singererror.offsetoutofduration">Decalajul se află în afara duratei fișierului audio.</system:String>
-  <system:String x:Key="singererror.offsetshort">Decalajul trebuie să fie >= 0.</system:String>
-  <system:String x:Key="singererror.overlapoutofduration">Suprapunerea se află în afara duratei fișierului audio.</system:String>
+  <system:String x:Key="singererror.offsetoutofduration">Offset este în afara duratei fișierului audio.</system:String>
+  <system:String x:Key="singererror.offsetshort">Offset trebuie să fie &gt;= 0.</system:String>
+  <system:String x:Key="singererror.overlapoutofduration">Overlap se află în afara duratei fișierului audio.</system:String>
   <system:String x:Key="singererror.preutteroutofduration">Preutter se află în afara duratei fișierului audio.</system:String>
-  <system:String x:Key="singererror.preuttershort">Preutter trebuie să fie >= 0.</system:String>
+  <system:String x:Key="singererror.preuttershort">Preutter trebuie să fie &gt;= 0.</system:String>
   <system:String x:Key="singererror.samplerate">Frecvența de eșantionare a fișierului audio nu este de 44100Hz.</system:String>
   <system:String x:Key="singererror.soundmissing">Fișierul audio lipsește</system:String>
   <system:String x:Key="singererror.soundnotopened">Fișierul audio nu poate fi deschis</system:String>
-  <system:String x:Key="singererror.txtnotfound">character.txt nu a putut fi găsit.</system:String>
-  <system:String x:Key="singererror.wavisnfd">Numele fișierului wav este NFD.</system:String>
+  <system:String x:Key="singererror.txtnotfound">character.txt nu a fost găsit.</system:String>
+  <system:String x:Key="singererror.wavisnfd">Numele filei Wav este NFD.</system:String>
   <system:String x:Key="singererror.wrongcase">Capitalizare greșită în numele fișierului:
 Așteptat: {0}
 Actual: {1}
 Cântărețul ar putea să nu funcționeze pe un alt sistem de operare.</system:String>
-  <system:String x:Key="singererror.yamlnotfound">character.yaml nu a putut fi găsit.</system:String>
+  <system:String x:Key="singererror.yamlnotfound">character.yaml nu a fost găsit.</system:String>
 
-  <system:String x:Key="singers.caption">Cântăreți</system:String>
+  <system:String x:Key="singers.caption">Voci</system:String>
   <system:String x:Key="singers.editoto.editinsetparam">Editează în setParam</system:String>
   <system:String x:Key="singers.editoto.editinvlabeler">Editează în vLabeler</system:String>
   <system:String x:Key="singers.editoto.gotosource">Du-te la Fișierul Sursă</system:String>
@@ -952,8 +941,8 @@ Cântărețul ar putea să nu funcționeze pe un alt sistem de operare.</system:
   <system:String x:Key="singers.editoto.setvlabelerpath">Descarcă vLabeler (1.0.0-beta1 sau mai nou) din https://github.com/sdercolin/vlabeler și setează calea vLabeler în Preferințe mai întâi!</system:String>
   <system:String x:Key="singers.errorreport">Generează Jurnal de Erori al Cântărețului</system:String>
   <system:String x:Key="singers.location">Locație</system:String>
-  <system:String x:Key="singers.merge">Combină cu o altă bază de voci</system:String>
-  <!--<system:String x:Key="singers.oto">Oto</system:String>-->
+  <system:String x:Key="singers.merge">Combină cu o altă bază de voce</system:String>
+  <system:String x:Key="singers.oto">Oto</system:String>
   <system:String x:Key="singers.otoview.moveleft">Mută spre Stânga</system:String>
   <system:String x:Key="singers.otoview.moveright">Mută spre Dreapta</system:String>
   <system:String x:Key="singers.otoview.selectnext">Selectează Următorul</system:String>
@@ -963,8 +952,8 @@ Cântărețul ar putea să nu funcționeze pe un alt sistem de operare.</system:
   <system:String x:Key="singers.otoview.zoomout">Micșorare</system:String>
   <system:String x:Key="singers.playsample">Redați exemplul</system:String>
   <system:String x:Key="singers.playselectedfile">Redați Fișierul Selectat</system:String>
-  <system:String x:Key="singers.publish">Publicați Cântărețul</system:String>
-  <system:String x:Key="singers.publish.description">Creează un pachet zip optimizat pentru distribuirea cântărețului tău.</system:String>
+  <system:String x:Key="singers.publish">Publicați Vocea</system:String>
+  <system:String x:Key="singers.publish.description">Creează un pachet zip optimizat pentru distribuirea vocii tale.</system:String>
   <system:String x:Key="singers.publish.ignoretypes">Ignoră aceste tipuri de fișier în timpul împachetării (sintaxă gitignore):</system:String>
   <system:String x:Key="singers.publish.publish">Publică</system:String>
   <system:String x:Key="singers.publish.useignore"> Folosește ignorarea al tipului de fișier</system:String>
@@ -975,7 +964,7 @@ Cântărețul ar putea să nu funcționeze pe un alt sistem de operare.</system:
   <system:String x:Key="singers.setencoding">Stabilește codarea</system:String>
   <system:String x:Key="singers.setimage">Setează Iconiță</system:String>
   <system:String x:Key="singers.setportrait">Setează Portret</system:String>
-  <system:String x:Key="singers.setsingertype">Setează Tipul de Cântăreț</system:String>
+  <system:String x:Key="singers.setsingertype">Setează Tipul de Voce</system:String>
   <system:String x:Key="singers.subbanks.clear">Curăță</system:String>
   <system:String x:Key="singers.subbanks.color">Culoare</system:String>
   <system:String x:Key="singers.subbanks.color.add">Adaugă Culoare</system:String>
@@ -988,36 +977,36 @@ Cântărețul ar putea să nu funcționeze pe un alt sistem de operare.</system:
   <system:String x:Key="singers.subbanks.set">Setează</system:String>
   <system:String x:Key="singers.subbanks.tone">Nuanță</system:String>
   <system:String x:Key="singers.subbanks.toneranges">Gamele de Nuanță</system:String>
-  <system:String x:Key="singers.usefilename">Folosește tipul de fișier ca alias</system:String>
+  <system:String x:Key="singers.usefilename">Folosește numele filei ca alias</system:String>
   <system:String x:Key="singers.visitwebsite">Vizitează Website-ul</system:String>
 
   <system:String x:Key="singersetup.archivefileencoding">Codarea Fișierului Arhivat</system:String>
   <system:String x:Key="singersetup.archivefileencoding.prompt">Alege o codare care nu afectează numele fișierelor.</system:String>
   <system:String x:Key="singersetup.back">Înapoi</system:String>
-  <system:String x:Key="singersetup.failed">Instalarea cântărețului a eșuat.</system:String>
+  <system:String x:Key="singersetup.failed">Instalarea vocii a eșuat.</system:String>
   <system:String x:Key="singersetup.install">Instalează</system:String>
-  <system:String x:Key="singersetup.missinginfo">Vă rugăm să adăugați următoarele setări în fișierul character.yaml a acestui cântăreț.</system:String>
+  <system:String x:Key="singersetup.missinginfo">Vă rugăm să adăugați următoarele setări în fișierul character.yaml a acestei voci.</system:String>
   <system:String x:Key="singersetup.next">Următorul</system:String>
-  <system:String x:Key="singersetup.singertype">Tipul Cântărețului</system:String>
+  <system:String x:Key="singersetup.singertype">Tipul Vocii</system:String>
   <system:String x:Key="singersetup.succeeded">Instalarea a avut succes.</system:String>
   <system:String x:Key="singersetup.textfileencoding">Codarea Fișierului Text</system:String>
   <system:String x:Key="singersetup.textfileencoding.prompt">Alege o codare care nu afectează conținutul fișierelor.</system:String>
-  <system:String x:Key="singersetup.title">Configurarea Cântărețului</system:String>
+  <system:String x:Key="singersetup.title">Configurarea Vocii</system:String>
 
-  <!--<system:String x:Key="themeeditor.cancel">Cancel</system:String>-->
-  <!--<system:String x:Key="themeeditor.save">Save</system:String>-->
-  <!--<system:String x:Key="themeeditor.title">Theme Editor</system:String>-->
+  <system:String x:Key="themeeditor.cancel">Anulează</system:String>
+  <system:String x:Key="themeeditor.save">Salvează</system:String>
+  <system:String x:Key="themeeditor.title">Editor de Teme</system:String>
 
   <system:String x:Key="tip.aliasbox">Suprascrie Aliasul</system:String>
-  <system:String x:Key="tip.exps">Numeric,Tipuri de Opțiuni
+  <system:String x:Key="tip.exps">Numeric, Tipuri de opțiuni
     Desenare cu Butonul Stâng: Setare expresii
-    Shift + Desenare cu Butonul Stâng: Setare expresii uniforme
-    Desenare cu Butonul Drept: Resetare expresii
-Curbat
-    Desenare cu Butonul Stâng: Desenare
-    Shift + Ctrl + Desenare cu Butonul Stâng: Desenare liniară
-    Shift + Desenare cu Butonul Stâng: Desenare cu Linii Orizontale
-    Desenare cu Butonul Drept: Resetează Linia</system:String>
+    Shift + Des. cu Butonul Stâng: Setare expresii uniforme
+    Dex. cu Butonul Drept: Resetare expresii
+Tipuri de curbe
+    Des. cu Butonul Stâng: Desenare
+    Des. Liniară cu Butonul Stâng: Desenare Linie
+    Des. Liniară cu Butonul Stâng + Shift: Desenare Linie Orizontală
+    Des. cu Butonul Drept: Resetare Linii</system:String>
   <system:String x:Key="tip.exps.notsupported">Expresia nu este suportată de către randator</system:String>
   <system:String x:Key="tip.lyricbox.next">Tab: Nota Următoare</system:String>
   <system:String x:Key="tip.lyricbox.prev">Shift + Tab: Nota Anterioară</system:String>
@@ -1038,20 +1027,17 @@ General
     Spațiu: Redare</system:String>
   <system:String x:Key="tip.notes.zoomx">◀ Derulați aici pentru a mări orizontal ▶</system:String>
   <system:String x:Key="tip.notes.zoomy">Derulați aici pentru a mări vertical ▶</system:String>
-  <!--<system:String x:Key="tip.playback.loop">Loop playback</system:String>-->
+  <system:String x:Key="tip.playback.loop">Redare în buclă</system:String>
 
-  <!--<system:String x:Key="tracks.clearsinger">Remove singer from this track</system:String>-->
   <system:String x:Key="tracks.duplicate">Dublați Track-ul</system:String>
   <system:String x:Key="tracks.duplicatesettings">Dublează Setările Track-ului</system:String>
-  <!--<system:String x:Key="tracks.expressiongraph">Expression Graph</system:String>-->
-  <!--<system:String x:Key="tracks.expressiongraph.default">Renderer default</system:String>-->
-  <!--<system:String x:Key="tracks.expressiongraph.none">none</system:String>-->
   <system:String x:Key="tracks.favorite">Favorite</system:String>
-  <!--<system:String x:Key="tracks.filtertype.all">All</system:String>-->
-  <!--<system:String x:Key="tracks.filtertype.all.tip">Show all singer types</system:String>-->
-  <!--<system:String x:Key="tracks.filtertype.only">Show only {0} singers</system:String>-->
-  <system:String x:Key="tracks.installsinger">Instalează Cântăreț</system:String>
-  <!--<system:String x:Key="tracks.mixfx">Track Polish...</system:String>-->
+  <system:String x:Key="tracks.filtertype.all">Tot</system:String>
+  <system:String x:Key="tracks.filtertype.all.tip">Arată toate tipurile de voci</system:String>
+  <system:String x:Key="tracks.filtertype.only">Arată doar {0} voci</system:String>
+  <system:String x:Key="tracks.clearsinger">Elimină vocea din această pistă</system:String>
+  <system:String x:Key="tracks.installsinger">Instalează Voce</system:String>
+  <system:String x:Key="tracks.mixfx">Rafinarea Pistei...</system:String>
   <system:String x:Key="tracks.more">Mai multe</system:String>
   <system:String x:Key="tracks.movedown">Mută în jos</system:String>
   <system:String x:Key="tracks.moveup">Mută în sus</system:String>
@@ -1059,33 +1045,36 @@ General
   <system:String x:Key="tracks.mute.allothers">Dezactivează sunetul pentru toate celelalte</system:String>
   <system:String x:Key="tracks.mute.only">Dezactivează sunetul doar pentru acesta</system:String>
   <system:String x:Key="tracks.mute.unmuteall">Activează sunetul pentru toate</system:String>
-  <system:String x:Key="tracks.nosinger">Nu este niciun cântăreț</system:String>
-  <!--<system:String x:Key="tracks.nosingermatch">No matching singer</system:String>-->
-  <system:String x:Key="tracks.openaddsingers">Deschide locația adițională a cântăreților</system:String>
-  <!--<system:String x:Key="tracks.openlocation">Open location</system:String>-->
-  <system:String x:Key="tracks.opensingers">Deschide locația cântăreților</system:String>
+  <system:String x:Key="tracks.nosinger">Nu este nicio voce</system:String>
+  <system:String x:Key="tracks.nosingermatch">Nicio voce nu se potrivește</system:String>
+  <system:String x:Key="tracks.openaddsingers">Deschide locația adițională a vocilor</system:String>
+  <system:String x:Key="tracks.openlocation">Deschideți locația</system:String>
+  <system:String x:Key="tracks.opensingers">Deschide locația vocilor</system:String>
   <system:String x:Key="tracks.remove">Elimină</system:String>
-  <!--<system:String x:Key="tracks.removefromrecent">Remove from recent</system:String>-->
+  <system:String x:Key="tracks.removefromrecent">Elimină din recente</system:String>
   <system:String x:Key="tracks.rename">Redenumește track-ul</system:String>
-  <!--<system:String x:Key="tracks.searchsinger">Search singers</system:String>-->
-  <!--<system:String x:Key="tracks.searchterms">Search terms</system:String>-->
-  <!--<system:String x:Key="tracks.searchterms.edit">Edit search terms...</system:String>-->
-  <!--<system:String x:Key="tracks.searchterms.prompt">Extra words that find this singer, separated by commas.</system:String>-->
+  <system:String x:Key="tracks.searchsinger">Caută voci</system:String>
+  <system:String x:Key="tracks.searchterms">Termeni de căutare</system:String>
+  <system:String x:Key="tracks.searchterms.edit">Editează termenii de căutare...</system:String>
+  <system:String x:Key="tracks.searchterms.prompt">Cuvinte extra care găsesc această voce, separate de virgule.</system:String>
+  <system:String x:Key="tracks.expressiongraph">Grafic de Expresie</system:String>
+  <system:String x:Key="tracks.expressiongraph.default">Implicit pentru Renderer</system:String>
+  <system:String x:Key="tracks.expressiongraph.none">nimic</system:String>
   <system:String x:Key="tracks.selectrenderer">Selectează Randatorul</system:String>
-  <system:String x:Key="tracks.selectsinger">Selectează Cântărețul</system:String>
-  <system:String x:Key="tracks.singerdefault">(Implicit pentru Cântăreț) </system:String>
-  <!--<system:String x:Key="tracks.solo">Solo</system:String>-->
+  <system:String x:Key="tracks.selectsinger">Selectează o Voce</system:String>
+  <system:String x:Key="tracks.singerdefault">(Implicit pentru voce) </system:String>
+  <system:String x:Key="tracks.solo">Solo</system:String>
   <system:String x:Key="tracks.solo.add">Solo adițional (care nu elimină solo din alte track-uri)</system:String>
   <system:String x:Key="tracks.solo.only">Solo doar acesta (care elimină solo din alte track-uri)</system:String>
   <system:String x:Key="tracks.solo.unsoloall">Dezactivează solo pentru toți</system:String>
   <system:String x:Key="tracks.trackcolor">Schimbă culoarea track-ului</system:String>
   <system:String x:Key="tracks.tracksettings">Setări ale track-ului</system:String>
 
-  <!--<FontFamily x:Key="ui.fontfamily">Segoe UI,San Francisco,Helvetica Neue</FontFamily>-->
+  <FontFamily x:Key="ui.fontfamily">Segoe UI,San Francisco,Helvetica Neue</FontFamily>
 
   <system:String x:Key="updater.caption">Verifică Actualizări</system:String>
   <system:String x:Key="updater.description">Platformă de sintetizare vocală open-source</system:String>
-  <!--<system:String x:Key="updater.github">GitHub</system:String>-->
+  <system:String x:Key="updater.github">GitHub</system:String>
   <system:String x:Key="updater.status.available">Actualizarea {0} disponibilă!</system:String>
   <system:String x:Key="updater.status.checking">Se caută actualizări...</system:String>
   <system:String x:Key="updater.status.notavailable">La zi</system:String>
@@ -1093,45 +1082,43 @@ General
   <system:String x:Key="updater.update">Actualizează</system:String>
 
   <system:String x:Key="warning">Avertisment</system:String>
-  <system:String x:Key="warning.asciipath">Calea implicită OpenUtau "{0}" conține caractere non-ASCII. Este posibil ca resamplerele exe să nu funcționeze.</system:String>
+  <system:String x:Key="warning.asciipath">Calea implicită OpenUtau &quot;{0}&quot; conține caractere non-ASCII. Este posibil ca resamplerele exe să nu funcționeze.</system:String>
   <system:String x:Key="warning.renderer">Fără setări pentru acest randator.</system:String>
-
-  <!--<system:String x:Key="warnings">Warnings</system:String>-->
-  <!--<system:String x:Key="warnings.clear">Clear all</system:String>-->
-  <!--<system:String x:Key="warnings.dismiss">Dismiss</system:String>-->
-  <!--<system:String x:Key="warnings.singers.duplicate">Duplicate voicebank folder "{0}"</system:String>-->
-  <!--<system:String x:Key="warnings.singers.duplicate.detail">Using: {1}
-Ignored: {2}
-Rename the ignored folder to load it.</system:String>-->
+  <system:String x:Key="warnings">Avertizări</system:String>
+  <system:String x:Key="warnings.clear">Elimină tot</system:String>
+  <system:String x:Key="warnings.dismiss">Renunță</system:String>
+  <system:String x:Key="warnings.singers.duplicate">Duplică dosarul vocii &quot;{0}&quot;</system:String>
+  <system:String x:Key="warnings.singers.duplicate.detail">Se folosește: {1}
+Se ignoră: {2}
+Redenumește dosarul ignorat pentru a-l încărca.</system:String>
 
   <system:String x:Key="welcome.new">Nou</system:String>
   <system:String x:Key="welcome.new.description">Creează un proiect nou</system:String>
   <system:String x:Key="welcome.open">Deschide</system:String>
   <system:String x:Key="welcome.open.description">Deschide un proiect local</system:String>
-  <!--<system:String x:Key="welcome.recent">Recent</system:String>-->
-  <!--<system:String x:Key="welcome.start">Start</system:String>-->
+  <system:String x:Key="welcome.recent">Recent</system:String>
+  <system:String x:Key="welcome.start">Start</system:String>
   <system:String x:Key="welcome.template">Șablon</system:String>
-
-  <!--<system:String x:Key="yamleditor.default">Default: {0}</system:String>-->
-  <!--<system:String x:Key="yamleditor.discarded">{0} has errors, so it can't be saved. Your changes to it were discarded.</system:String>-->
-  <!--<system:String x:Key="yamleditor.errors">Errors: {0}, warnings: {1}. OpenUtau could not load this file; fix the errors to save.</system:String>-->
-  <!--<system:String x:Key="yamleditor.noproblems">No problems found</system:String>-->
-  <!--<system:String x:Key="yamleditor.revert">Revert</system:String>-->
-  <!--<system:String x:Key="yamleditor.save">Save</system:String>-->
-  <!--<system:String x:Key="yamleditor.syntax">Not valid YAML: {0}</system:String>-->
-  <!--<system:String x:Key="yamleditor.type.bool">true or false</system:String>-->
-  <!--<system:String x:Key="yamleditor.type.choice">one of {0}</system:String>-->
-  <!--<system:String x:Key="yamleditor.type.integer">whole number</system:String>-->
-  <!--<system:String x:Key="yamleditor.type.list">list of {0}</system:String>-->
-  <!--<system:String x:Key="yamleditor.type.map">map of {0}</system:String>-->
-  <!--<system:String x:Key="yamleditor.type.number">number</system:String>-->
-  <!--<system:String x:Key="yamleditor.type.section">section of keys</system:String>-->
-  <!--<system:String x:Key="yamleditor.type.text">text</system:String>-->
-  <!--<system:String x:Key="yamleditor.unknownkey">Unknown key "{0}", which OpenUtau ignores. Check the spelling.</system:String>-->
-  <!--<system:String x:Key="yamleditor.unsaved">Save changes to {0}?</system:String>-->
-  <!--<system:String x:Key="yamleditor.unsaved.caption">Unsaved changes</system:String>-->
-  <!--<system:String x:Key="yamleditor.unsaved.errors">{0} has errors, so it can't be saved. Discard your changes?</system:String>-->
-  <!--<system:String x:Key="yamleditor.value">Value: {0}</system:String>-->
-  <!--<system:String x:Key="yamleditor.warnings">Warnings: {0}. OpenUtau ignores these parts; you can still save.</system:String>-->
-  <!--<system:String x:Key="yamleditor.wrongtype">Expected {0}.</system:String>-->
+  <system:String x:Key="yamleditor.default">Implicit: {0}</system:String>
+  <system:String x:Key="yamleditor.discarded">{0} are erori, deci nu poate fi salvat. Schimbările tale au fost respinse.</system:String>
+  <system:String x:Key="yamleditor.errors">Erori: {0}, avertizări: {1}. OpenUtau nu a putu încărca acest fișier; rezolvă erorile pentru a salva.</system:String>
+  <system:String x:Key="yamleditor.noproblems">Nicio problemă depistată</system:String>
+  <system:String x:Key="yamleditor.revert">Revenire</system:String>
+  <system:String x:Key="yamleditor.save">Salvează</system:String>
+  <system:String x:Key="yamleditor.syntax">YAML nevalid: {0}</system:String>
+  <system:String x:Key="yamleditor.type.bool">adevărat sau fals</system:String>
+  <system:String x:Key="yamleditor.type.choice">unul din {0}</system:String>
+  <system:String x:Key="yamleditor.type.integer">număr întreg</system:String>
+  <system:String x:Key="yamleditor.type.list">listă de {0}</system:String>
+  <system:String x:Key="yamleditor.type.map">mapă de {0}</system:String>
+  <system:String x:Key="yamleditor.type.number">număr</system:String>
+  <system:String x:Key="yamleditor.type.section">secțiune de chei</system:String>
+  <system:String x:Key="yamleditor.type.text">text</system:String>
+  <system:String x:Key="yamleditor.unknownkey">Cheie necunoscută ”{0}”, pe care OpenUtau o ignoră. Verifică ortografia.</system:String>
+  <system:String x:Key="yamleditor.unsaved">Salvezi modificările în {0}?</system:String>
+  <system:String x:Key="yamleditor.unsaved.caption">Modificări nesalvate</system:String>
+  <system:String x:Key="yamleditor.unsaved.errors">{0} are erori, deci nu poate fi salvat. Respingi schimbările?</system:String>
+  <system:String x:Key="yamleditor.value">Valoare: {0}</system:String>
+  <system:String x:Key="yamleditor.warnings">Avertizări: {0}. OpenUtau ignoră aceste părți; încă poți salva.</system:String>
+  <system:String x:Key="yamleditor.wrongtype">S-a prevăzut {0}.</system:String>
 </ResourceDictionary>
