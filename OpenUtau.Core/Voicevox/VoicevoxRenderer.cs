@@ -1,8 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
-using System.Text.Json.Nodes;
 using System.Threading;
 using K4os.Hash.xxHash;
 using NAudio.Wave;
@@ -31,9 +31,12 @@ namespace OpenUtau.Core.Voicevox {
             Format.Ustx.VOL,
             Format.Ustx.DIR,
             Format.Ustx.SHFT,
+            Format.Ustx.TENC,
             VOLC,
             SMOC,
             REPM,
+            VoicevoxUtils.SEED,
+            VoicevoxUtils.TEAC,
         };
 
         // Serializes Render against other callers (e.g. LoadRenderedPitch) and guards shared engine/dictionary
@@ -72,17 +75,11 @@ namespace OpenUtau.Core.Voicevox {
                 phrase.AddCacheFile(wavPath);
                 var result = Layout(phrase);
                 if (!File.Exists(wavPath)) {
-                    if (VoicevoxUtils.dic == null) {
-                        VoicevoxUtils.Loaddic(singer);
-                    }
                     try {
                         VoicevoxSynthParams vsParams = PhraseToVoicevoxSynthParams(phrase, singer, false);
 
-                        int vvTotalFrames = 0;
-                        double frameMs = (1000d / VoicevoxUtils.fps);
-                        vsParams.phonemes.ForEach(x => vvTotalFrames += x.frame_length);
                         if (!phrase.phones[0].direct) {
-                            vsParams.f0 = VoicevoxUtils.SampleCurve(phrase, phrase.pitches, 0, frameMs, vvTotalFrames, vsParams.phonemes[0].frame_length, vsParams.phonemes[^1].frame_length, 0, x => MusicMath.ToneToFreq(x * 0.01)).ToList();
+                            vsParams.f0 = VoicevoxUtils.SampleCurve(phrase, phrase.pitches, vsParams.phonemes, 0, x => MusicMath.ToneToFreq(x * 0.01)).ToList();
                         } else {
                             //vsParams.f0 = ToneShift(phrase, vsParams);
                             vsParams.f0 = vsParams.f0.Select(f0 => f0 = f0 * Math.Pow(2, ((phrase.phones[0].toneShift * -1) / 12d))).ToList();
@@ -91,7 +88,7 @@ namespace OpenUtau.Core.Voicevox {
                         //Volume parameter for synthesis. Scheduled to be revised
                         var volumeCurve = phrase.curves.FirstOrDefault(c => c.Item1 == VOLC);
                         if (volumeCurve != null) {
-                            var volumes = VoicevoxUtils.SampleCurve(phrase, volumeCurve.Item2, 0, frameMs, vvTotalFrames, vsParams.phonemes[0].frame_length, vsParams.phonemes[^1].frame_length, -10, x => x * 0.01);
+                            var volumes = VoicevoxUtils.SampleCurve(phrase, volumeCurve.Item2, vsParams.phonemes, -10, x => x * 0.01);
                             vsParams.volume = vsParams.volume.Select((vol, i) => vol = vol * volumes[i]).ToList();
                         } else {
                             vsParams.volume = vsParams.volume.Select(vol => vol = vol * phrase.phones[0].volume).ToList();
@@ -103,41 +100,29 @@ namespace OpenUtau.Core.Voicevox {
                             vsParams.volume[i] = 0;
                         }
 
-                        int speakerID = 0;
-                        singer.voicevoxConfig.styles.ForEach(style => {
-                            if (style.name.Equals(phrase.singer.Subbanks[1].Suffix) && style.type.Equals("frame_decode")) {
-                                speakerID = style.id;
-                            }
-                            // Apply the voice color setting value
-                            if (style.name.Equals(phrase.phones[0].suffix) && style.type.Equals("frame_decode")) {
-                                speakerID = style.id;
-                            } else // Supports styles with the same name but different types
-                            if ((style.name + "_" + style.type).Equals(phrase.phones[0].suffix)) {
-                                speakerID = style.id;
-                            }
-                        });
-                        VoicevoxUtils.InitializedSpeaker(speakerID.ToString(), false);
-                        var queryurl = new VoicevoxURL() { method = "POST", path = "/frame_synthesis", query = new Dictionary<string, string> { { "speaker", speakerID.ToString() } }, body = Json.Serialize(vsParams), accept = "audio/wav" };
+                        // The first style can be a teacher ("sing") style, so look for frame_decode.
+                        string suffix = phrase.phones[0].suffix;
+                        var style = config.styles.FirstOrDefault(s => s.type == "frame_decode" && s.name == suffix)
+                            // Supports styles with the same name but different types
+                            ?? config.styles.FirstOrDefault(s => $"{s.name}_{s.type}" == suffix)
+                            ?? config.styles.FirstOrDefault(s => s.type == "frame_decode");
+                        string speakerID = style?.id.ToString() ?? VoicevoxUtils.getBaseSingerID(singer, GetFlag(phrase.phones[0], VoicevoxUtils.TEAC)?.Item1);
+                        VoicevoxUtils.InitializedSpeaker(speakerID, false);
+                        var queryurl = new VoicevoxURL() { method = "POST", path = "/frame_synthesis", query = new Dictionary<string, string> { { "speaker", speakerID } }, body = Json.Serialize(vsParams), accept = "audio/wav" };
                         var response = VoicevoxClient.Inst.SendRequest(queryurl);
-                        byte[] bytes = null;
-                        if (!response.Item2.Equals(null)) {
-                            bytes = response.Item2;
-                        } else if (!string.IsNullOrEmpty(response.Item1)) {
-                            var jObj = JsonObject.Parse(response.Item1);
-                            if (jObj?.AsObject().ContainsKey("detail") == true) {
-                                Log.Error($"Voice synthesis failed with the VOICEVOX engine. : {jObj}");
-                            }
+                        //Do not cache an error as audio.
+                        if (!response.Item2.AsSpan().StartsWith("RIFF"u8)) {
+                            throw new VoicevoxResponseException($"Voice synthesis failed with the VOICEVOX engine. : {response.Item1}");
                         }
-                        if (bytes != null) {
-                            File.WriteAllBytes(wavPath, bytes);
-                        }
+                        File.WriteAllBytes(wavPath, response.Item2);
                     } catch (MessageCustomizableException) {
                         //BuildVNotes has already built a message for the user.
                         throw;
-                    } catch (VoicevoxException e) {
+                    } catch (VoicevoxException e) when (e is not VoicevoxResponseException) {
                         throw new MessageCustomizableException("Failed to create the audio.", e.Message, e);
                     } catch (Exception e) {
-                        Log.Error(e, "Failed to create the audio.");
+                        //Leave only this phrase silent.
+                        Log.Error(e, $"Failed to create the audio. : {string.Join(" ", phrase.notes.Select(n => n.lyric))}");
                     }
                     if (cancellation.IsCancellationRequested) {
                         return new RenderResult();
@@ -152,16 +137,21 @@ namespace OpenUtau.Core.Voicevox {
                     if (result.samples != null) {
                         Renderers.ApplyDynamics(phrase, result);
                     }
+                } else {
+                    result.samples = new float[0];
                 }
                 return result;
             }
         }
 
+        static Tuple<string, int?, string>? GetFlag(RenderPhone phone, string abbr) {
+            return phone.flags.FirstOrDefault(f => f.Item3 == abbr);
+        }
+
         //Match the phonemes in the synthesis parameters to the scores in the score to update F0 and volume  
         private VoicevoxSynthParams PhraseToVoicevoxSynthParams(RenderPhrase phrase, VoicevoxSinger singer, bool pitch_slur) {
 
-            //Prepare for future additions of Teacher Singer.
-            string baseSingerID = VoicevoxUtils.getBaseSingerID(singer);
+            string baseSingerID = VoicevoxUtils.getBaseSingerID(singer, GetFlag(phrase.phones[0], VoicevoxUtils.TEAC)?.Item1);
             VoicevoxUtils.InitializedSpeaker(baseSingerID, true);
             List<VoicevoxNote> vNotes = BuildVNotes(phrase);
 
@@ -170,12 +160,27 @@ namespace OpenUtau.Core.Voicevox {
             VoicevoxSynthParams vsParams;
             if (VoicevoxUtils.IsPhonemeNoteCountMatch(phrase)) {
                 vsParams = VoicevoxUtils.VoicevoxVoiceBase(vqMain, baseSingerID);
+                bool seeded = vsParams.phonemes.Any(p => p.seeding != null);
+                if (seeded) {
+                    VoicevoxUtils.AssignSeeds(vsParams.phonemes, NoteSeedKeys(phrase, vqMain, vsParams.phonemes));
+                }
+                bool tensioned = ApplyTension(phrase, vsParams, vsParams.tension != null);
+                //The first query used random seeds and no tension.
+                if (seeded || tensioned) {
+                    vsParams.f0 = VoicevoxUtils.QueryToF0(vqMain, vsParams, baseSingerID);
+                    vsParams.volume = VoicevoxUtils.QueryToVolume(vqMain, vsParams, baseSingerID);
+                }
             } else {
                 //vsParamsServer is a parameter to hold phonemes generated from note lyrics
                 VoicevoxSynthParams vsParamsServer = VoicevoxUtils.VoicevoxVoiceBase(vqMain, baseSingerID);
 
                 //Create parameters for the update destination.
                 vsParams = PhonemeToVoicevoxSynthParams(phrase);
+                vsParams.outputSamplingRate = vsParamsServer.outputSamplingRate;
+                if (vsParamsServer.phonemes.Any(p => p.seeding != null)) {
+                    VoicevoxUtils.AssignSeeds(vsParams.phonemes, PhoneSeedKeys(phrase));
+                }
+                ApplyTension(phrase, vsParams, vsParamsServer.tension != null);
                 //vsParamsUser is a parameter to hold phonemes changed by the user
                 VoicevoxSynthParams vsParamsUser = vsParams.Clone();
                 if (vsParams.phonemes.Count == vsParamsServer.phonemes.Count) {
@@ -197,27 +202,49 @@ namespace OpenUtau.Core.Voicevox {
             return vsParams;
         }
 
+        //Call before querying the volume: frame_decode styles ignore tension at synthesis.
+        static bool ApplyTension(RenderPhrase phrase, VoicevoxSynthParams vsParams, bool supported) {
+            if (!supported || phrase.tension == null) {
+                return false;
+            }
+            vsParams.tension = VoicevoxUtils.SampleCurve(phrase, phrase.tension, vsParams.phonemes, -10, x => x * VoicevoxUtils.TensionScale).ToList();
+            return vsParams.tension.Any(x => x != 0);
+        }
+
+        static List<(int source, int notePosition)?> NoteSeedKeys(RenderPhrase phrase, VoicevoxQueryMain vqMain, List<Phonemes> phonemes) {
+            var sources = new Dictionary<int, int>();
+            int phoneIndex = 0;
+            for (int i = 0; i < phrase.notes.Length && phoneIndex < phrase.phones.Length; i++) {
+                if (!VoicevoxUtils.IsSyllableVowelExtensionNote(phrase.notes[i].lyric)) {
+                    sources[i] = GetFlag(phrase.phones[phoneIndex++], VoicevoxUtils.SEED)?.Item2 ?? 0;
+                }
+            }
+            return VoicevoxUtils.MapPhonemesToNotes(vqMain, phonemes)
+                .Select(i => i < 0
+                    ? ((int, int)?)null
+                    : (sources.GetValueOrDefault(i), phrase.notes[i].position - phrase.notes[0].position))
+                .ToList();
+        }
+
+        static List<(int source, int notePosition)?> PhoneSeedKeys(RenderPhrase phrase) {
+            var keys = new List<(int source, int notePosition)?> { null };
+            foreach (var phone in phrase.phones) {
+                var note = phrase.notes.FirstOrDefault(n => n.noteIndex == phone.noteIndex);
+                int position = note?.position ?? phone.position;
+                keys.Add((GetFlag(phone, VoicevoxUtils.SEED)?.Item2 ?? 0, position - phrase.notes[0].position));
+            }
+            keys.Add(null);
+            return keys;
+        }
+
         private List<VoicevoxNote> BuildVNotes(RenderPhrase phrase) {
             List<VoicevoxNote> vNotes = new List<VoicevoxNote>();
             try {
                 for (int i = 0; i < phrase.notes.Length; i++) {
                     var durationMs = phrase.notes[i].durationMs;
-                    var currentLyric = phrase.notes[i].lyric.Normalize();
-                    var lyricList = currentLyric.Split(" ");
                     var shiftTone = phrase.phones[0].toneShift;
-                    if (!VoicevoxUtils.IsSyllableVowelExtensionNote(lyricList[^1])) {
-                        if (VoicevoxUtils.IsPau(lyricList[^1])) {
-                            currentLyric = string.Empty;
-                        } else if (VoicevoxUtils.dic.IsDic(lyricList[^1])) {
-                            currentLyric = VoicevoxUtils.dic.Lyrictodic(lyricList[^1]);
-                        } else if (VoicevoxUtils.IsKana(lyricList[^1])) {
-                            currentLyric = lyricList[^1];
-                        } else {
-                            currentLyric = string.Empty;
-                        }
-                    }
                     vNotes.Add(new VoicevoxNote() {
-                        lyric = currentLyric,
+                        lyric = VoicevoxUtils.ToQueryLyric(phrase.notes[i].lyric),
                         positionMs = phrase.notes[i].positionMs,
                         durationMs = durationMs,
                         tone = (int)(phrase.notes[i].tone + shiftTone)
@@ -236,12 +263,10 @@ namespace OpenUtau.Core.Voicevox {
 
         private VoicevoxSynthParams PhonemeToVoicevoxSynthParams(RenderPhrase phrase) {
             VoicevoxSynthParams vsParams = new VoicevoxSynthParams();
-            int headFrames = (int)Math.Round((VoicevoxUtils.headS * VoicevoxUtils.fps), MidpointRounding.AwayFromZero);
-            int tailFrames = (int)Math.Round((VoicevoxUtils.tailS * VoicevoxUtils.fps), MidpointRounding.AwayFromZero);
             try {
                 vsParams.phonemes.Add(new Phonemes() {
                     phoneme = "pau",
-                    frame_length = headFrames
+                    frame_length = VoicevoxUtils.headFrames
                 });
                 //Holds the end frame of the previous phoneme so that phonemes stay contiguous.
                 int cursor = phrase.phones.Length > 0
@@ -267,7 +292,7 @@ namespace OpenUtau.Core.Voicevox {
                 }
                 vsParams.phonemes.Add(new Phonemes() {
                     phoneme = "pau",
-                    frame_length = tailFrames
+                    frame_length = VoicevoxUtils.tailFrames
                 });
             } catch (Exception e) {
                 throw new VoicevoxException("Failed to create a voice base.", e);
@@ -282,12 +307,13 @@ namespace OpenUtau.Core.Voicevox {
         }
 
         public Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
-            //under development
             var result = new List<Doc.ExpressionDescriptorDoc> {
                 //volumes
                 Doc.ExpressionDescriptorDoc.CreateCurve("input volume (curve)", VOLC, 0, 200, 100),
                 //expressiveness
                 Doc.ExpressionDescriptorDoc.CreateCurve("pitch smoothened (curve)", SMOC, 0, 10, 0),
+                Doc.ExpressionDescriptorDoc.CreateNumerical("phoneme seed", VoicevoxUtils.SEED, 0, 9999, 0, VoicevoxUtils.SEED)
+                    with { SkipOutputIfDefault = true },
                 //phoneme replace mode
                 //new UExpressionDescriptor{
                 //    name = "phoneme replace mode",
@@ -298,6 +324,24 @@ namespace OpenUtau.Core.Voicevox {
                 //},
             };
 
+            var teachers = (singer as VoicevoxSinger)?.voicevoxConfig?.base_singer_style;
+            if (teachers != null && teachers.Count > 1) {
+                //The option text is output as a flag even on other renderers' tracks, so the default must be empty.
+                var options = teachers.Select(VoicevoxUtils.TeacherLabel).ToImmutableArray();
+                result.Add(new Doc.ExpressionDescriptorDoc(
+                    Name: "teacher singer",
+                    Abbr: VoicevoxUtils.TEAC,
+                    Type: UExpressionType.Options,
+                    Min: 0,
+                    Max: options.Length - 1,
+                    DefaultValue: 0,
+                    CustomDefaultValue: 0,
+                    IsFlag: true,
+                    Flag: string.Empty,
+                    Options: options,
+                    SkipOutputIfDefault: false));
+            }
+
             return result.ToArray();
         }
 
@@ -307,10 +351,7 @@ namespace OpenUtau.Core.Voicevox {
             try {
                 var singer = phrase.singer as VoicevoxSinger;
                 if (singer != null) {
-                    // TODO: Support Teacher Singer in the future
-                    // string baseSingerID = VoicevoxUtils.getBaseSingerID(singer);
                     VoicevoxSynthParams vsParams = PhraseToVoicevoxSynthParams(phrase, singer, true);
-                    double frameMs = (1000d / VoicevoxUtils.fps);
                     int vvTotalFrames = 0;
                     vsParams.phonemes.ForEach(x => vvTotalFrames += x.frame_length);
                     //vsParams.f0 = ToneShift(phrase, vsParams);
@@ -320,7 +361,7 @@ namespace OpenUtau.Core.Voicevox {
 
                     var exprCurve = phrase.curves.FirstOrDefault(curve => curve.Item1.Equals(SMOC));
                     if (exprCurve != null) {
-                        List<int> exprs = VoicevoxUtils.SampleCurve(phrase, exprCurve.Item2, 0, frameMs, vvTotalFrames, vsParams.phonemes[0].frame_length, vsParams.phonemes[^1].frame_length, -(VoicevoxUtils.headS + 10), x => x).Select(x => (int)x).ToList();
+                        List<int> exprs = VoicevoxUtils.SampleCurve(phrase, exprCurve.Item2, vsParams.phonemes, -(VoicevoxUtils.headS + 10), x => x).Select(x => (int)x).ToList();
                         var f0S = new F0Smoother(f0);
                         f0S.SmoothenWidthList = exprs;
                         f0 = f0S.GetSmoothenedF0List(f0);
@@ -336,7 +377,7 @@ namespace OpenUtau.Core.Voicevox {
                     var layout = Layout(phrase);
                     var t = layout.positionMs - layout.leadingMs;
                     for (int i = 0; i < result.tones.Length; i++) {
-                        t += (1000d / VoicevoxUtils.fps);
+                        t += VoicevoxUtils.frameMs;
                         result.ticks[i] = phrase.timeAxis.MsPosToTickPos(t) - phrase.position;
                     }
                     return result;

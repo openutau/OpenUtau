@@ -7,12 +7,15 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using OpenUtau.App.Controls;
 using OpenUtau.App.ViewModels;
 using OpenUtau.App.Views;
 using OpenUtau.Classic;
 using OpenUtau.Core;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 using Xunit;
@@ -105,6 +108,46 @@ namespace OpenUtau.UiTest {
                 AssertHasSize(window.GetVisualDescendants().OfType<Menu>().FirstOrDefault());
                 AssertHasSize(FindButtonWithText(window, "welcome.new"));
                 AssertRendered(window);
+            });
+        }
+
+        [Theory]
+        [InlineData(60)]
+        [InlineData(240)]
+        public void AdjustTempoPreservesPartAndNoteBoundaries(int bpm) {
+            WithMainWindow($"{nameof(AdjustTempoPreservesPartAndNoteBoundaries)}-{bpm}", window => {
+                Click(window, FindButtonWithText(window, "welcome.new"));
+                var project = new UProject();
+                var part = new UVoicePart { position = 480, Duration = 1920 };
+                part.notes.Add(project.CreateNote(60, 240, 480));
+                project.parts.Add(part);
+                project.timeAxis.BuildSegments(project);
+                var manager = DocManager.Inst;
+                manager.ExecuteCmd(new LoadProjectNotification(MutableProjectBridge.FromMutable(project)));
+                HeadlessUi.Flush();
+                var original = manager.ProjectDoc;
+
+                var header = window.FindResource("menu.project.remaptimeaxis");
+                var item = window.GetLogicalDescendants().OfType<MenuItem>().Single(i => Equals(i.Header, header));
+                item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                HeadlessUi.Flush();
+                var dialog = window.OwnedWindows.OfType<TypeInDialog>().Single();
+                dialog.SetText(bpm.ToString());
+                Click(dialog, dialog.FindControl<Button>("OkButton")!);
+
+                var doc = manager.ProjectDoc;
+                var remapped = Assert.IsType<VoicePartDoc>(Assert.Single(doc.Parts));
+                var note = Assert.Single(remapped.Notes);
+                Assert.Equal(bpm, doc.TimeAxis.Tempos[0].Bpm);
+                Assert.Equal(500, doc.TimeAxis.TickPosToMsPos(remapped.Position), 5);
+                Assert.Equal(750, doc.TimeAxis.TickPosToMsPos(remapped.Position + note.Position), 5);
+                Assert.Equal(1250, doc.TimeAxis.TickPosToMsPos(remapped.Position + note.End), 5);
+                Assert.Equal(2500, doc.TimeAxis.TickPosToMsPos(remapped.End), 5);
+
+                manager.Undo();
+                Assert.Equal(original.Parts[0], Assert.Single(manager.ProjectDoc.Parts));
+                manager.Redo();
+                Assert.Equal(remapped, Assert.Single(manager.ProjectDoc.Parts));
             });
         }
 
