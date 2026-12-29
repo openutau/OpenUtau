@@ -172,6 +172,36 @@ namespace OpenUtau.App.Views {
             return tcs.Task;
         }
 
+        /// <summary>
+        /// Shows a message with custom buttons. Returns the index of the clicked button,
+        /// or -1 when the window is closed without choosing.
+        /// </summary>
+        public static Task<int> ShowChoices(Window parent, string text, string title, params string[] captions) {
+            var msgbox = new MessageBox() {
+                Title = title
+            };
+            msgbox.TextPanel.IsVisible = false;
+            msgbox.Text.Text = text;
+            int result = -1;
+            for (int i = 0; i < captions.Length; i++) {
+                int index = i;
+                var btn = new Button { Content = captions[i] };
+                btn.Click += (_, __) => {
+                    result = index;
+                    msgbox.Close();
+                };
+                msgbox.Buttons.Children.Add(btn);
+            }
+            var tcs = new TaskCompletionSource<int>();
+            msgbox.Closed += delegate { tcs.TrySetResult(result); };
+            if (parent != null) {
+                msgbox.ShowDialog(parent);
+            } else {
+                msgbox.Show();
+            }
+            return tcs.Task;
+        }
+
         public static MessageBox ShowModal(Window parent, string text, string title) {
             var msgbox = new MessageBox() {
                 Title = title

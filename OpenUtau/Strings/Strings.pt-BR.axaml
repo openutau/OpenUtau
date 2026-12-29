@@ -479,6 +479,8 @@ O OpenUtau é um ambiente de edição de código aberto para a comunidade UTAU, 
   <system:String x:Key="menu.file.exportustto">Exportar Ust para...</system:String>
   <system:String x:Key="menu.file.exportwav">Exportar Arquivos Wav</system:String>
   <system:String x:Key="menu.file.exportwavto">Exportar Wav para...</system:String>
+  <system:String x:Key="menu.file.exportwavlab">Exportar Wav + Lab</system:String>
+  <system:String x:Key="menu.file.exportwavlabto">Exportar Wav + Lab para...</system:String>
   <system:String x:Key="menu.file.importaudio">Importar Áudio...</system:String>
   <system:String x:Key="menu.file.importmidi">Importar Midi...</system:String>
   <system:String x:Key="menu.file.importmidi.drywetmidi">Importador DryWetMidi</system:String>
@@ -814,6 +816,12 @@ Aviso: esta opção remove predefinições personalizadas.</system:String>
   <system:String x:Key="prefs.appearance.degree.off">Desligado</system:String>
   <system:String x:Key="prefs.appearance.degree.solfege">Solfejo (dó ré mi fá sol lá si)</system:String>
   <system:String x:Key="prefs.appearance.detachpianoroll">Mostrar rolo de piano em uma janela separada</system:String>
+  <system:String x:Key="prefs.appearance.pianorollbg">Imagem de fundo do piano roll</system:String>
+  <system:String x:Key="prefs.appearance.pianorollbg.choose">Escolher...</system:String>
+  <system:String x:Key="prefs.appearance.pianorollbg.clear">Limpar</system:String>
+  <system:String x:Key="prefs.appearance.pianorollbg.opacity">Opacidade da imagem de fundo</system:String>
+  <system:String x:Key="prefs.appearance.pianorollicons">Abrir a pasta de ícones do piano roll</system:String>
+  <system:String x:Key="prefs.appearance.pianorollicons.hint">Para substituir o ícone de uma ferramenta, coloque nessa pasta um PNG com o nome da ferramenta (por exemplo penTool.png ou eraserTool.png) e volte a abrir o piano roll.</system:String>
   <system:String x:Key="prefs.appearance.diffsingerlangcodehide">Esconder prefixo de linguagem do editor de fonema</system:String>
   <system:String x:Key="prefs.appearance.lang">Idioma</system:String>
   <system:String x:Key="prefs.appearance.notehoverglow">Brilho ao pairar sobre a nota</system:String>
@@ -1108,6 +1116,15 @@ Renomeie a pasta ignorada para carregá-la.</system:String>
   <system:String x:Key="welcome.new.description">Criar um novo projeto</system:String>
   <system:String x:Key="welcome.open">Abrir</system:String>
   <system:String x:Key="welcome.open.description">Abrir um projeto local</system:String>
+  <system:String x:Key="welcome.singers">Cantores</system:String>
+  <system:String x:Key="welcome.singers.description">Ver o quadro de cantores</system:String>
+  <system:String x:Key="lab.format.title">Formato do ficheiro Label (HTK)</system:String>
+  <system:String x:Key="lab.format.text">NNSVS: pausas são sil / pau, respirações br.&#10;DiffSinger: pausas são SP, respirações AP.&#10;O áudio é exportado como WAV mono.</system:String>
+  <system:String x:Key="lab.format.nnsvs">NNSVS</system:String>
+  <system:String x:Key="lab.format.diffsinger">DiffSinger</system:String>
+  <system:String x:Key="singergallery.caption">Quadro de cantores</system:String>
+  <system:String x:Key="singergallery.select">Selecione um cantor à esquerda.</system:String>
+  <system:String x:Key="singergallery.nodescription">Este cantor não tem descrição (readme.txt).</system:String>
   <system:String x:Key="welcome.recent">Recente</system:String>
   <system:String x:Key="welcome.start">Início</system:String>
   <system:String x:Key="welcome.template">Modelo</system:String>

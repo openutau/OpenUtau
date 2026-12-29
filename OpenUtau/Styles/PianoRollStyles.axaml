@@ -1,5 +1,6 @@
 ﻿<Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="clr-namespace:OpenUtau.App.Controls">
 
   <Style Selector="Button,ToggleButton">
     <Setter Property="Focusable" Value="False"/>
@@ -98,6 +99,8 @@
                 </TransformGroup>
               </Path.RenderTransform>
             </Path>
+            <c:ToolIconImage Name="PART_ToolImage" Width="18" Height="18" Stretch="Uniform"
+                             IsVisible="False" IsHitTestVisible="False"/>
             <Path Name="PART_SubToolArrow" 
                 Data="M 0,4 L 4,4 L 4,0 Z" 
                 Classes="filled"

@@ -3,12 +3,16 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using OpenUtau.App.ViewModels;
 using OpenUtau.Colors;
 using OpenUtau.Core;
+using OpenUtau.Core.Util;
+using ReactiveUI;
+using ReactiveUI.Primitives;
 
 namespace OpenUtau.App.Views {
     public partial class PreferencesDialog : Window {
@@ -16,6 +20,43 @@ namespace OpenUtau.App.Views {
 
         public PreferencesDialog() {
             InitializeComponent();
+            PianoRollBgPathBox.Text = Preferences.Default.PianoRollBgImage;
+            PianoRollBgOpacitySlider.Value = Preferences.Default.PianoRollBgOpacity;
+            PianoRollBgOpacitySlider.PropertyChanged += (sender, args) => {
+                if (args.Property == RangeBase.ValueProperty) {
+                    Preferences.Default.PianoRollBgOpacity = PianoRollBgOpacitySlider.Value;
+                    Preferences.Save();
+                    MessageBus.Current.SendMessage(new Controls.PianoRollBgChangedEvent());
+                }
+            };
+        }
+
+        async void OnChoosePianoRollBg(object sender, RoutedEventArgs e) {
+            var path = await FilePicker.OpenFile(this, "prefs.appearance.pianorollbg", FilePicker.Images);
+            if (string.IsNullOrEmpty(path)) {
+                return;
+            }
+            Preferences.Default.PianoRollBgImage = path;
+            Preferences.Save();
+            PianoRollBgPathBox.Text = path;
+            MessageBus.Current.SendMessage(new Controls.PianoRollBgChangedEvent());
+        }
+
+        void OnClearPianoRollBg(object sender, RoutedEventArgs e) {
+            Preferences.Default.PianoRollBgImage = string.Empty;
+            Preferences.Save();
+            PianoRollBgPathBox.Text = string.Empty;
+            MessageBus.Current.SendMessage(new Controls.PianoRollBgChangedEvent());
+        }
+
+        void OnOpenPianoRollIconsFolder(object sender, RoutedEventArgs e) {
+            try {
+                var dir = Controls.ToolIconImage.IconFolder;
+                Directory.CreateDirectory(dir);
+                OS.OpenFolder(dir);
+            } catch (Exception ex) {
+                DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(ex));
+            }
         }
 
         void OnMetronomeSliderPointerPressed(object? sender, PointerPressedEventArgs e) {

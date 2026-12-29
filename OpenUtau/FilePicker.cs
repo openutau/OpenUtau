@@ -54,6 +54,9 @@ namespace OpenUtau.App {
         public static FilePickerFileType WAV { get; } = new("WAV") {
             Patterns = new[] { "*.wav" },
         };
+        public static FilePickerFileType Images { get; } = new("Images") {
+            Patterns = new[] { "*.png", "*.jpg", "*.jpeg", "*.bmp", "*.webp" },
+        };
         public static FilePickerFileType ArchiveFiles { get; } = new("Archive File") {
             Patterns = new[] { "*.zip", "*.rar", "*.uar", "*.vogeon", "*.oudep" },
         };

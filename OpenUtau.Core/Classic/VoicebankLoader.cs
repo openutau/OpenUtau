@@ -96,7 +96,10 @@ namespace OpenUtau.Classic {
                 // Legacy detection code. Do not add more here.
                 var enuconfigFile = Path.Combine(dir, kEnuconfigYaml);
                 var dsconfigFile = Path.Combine(dir, kDsconfigYaml);
-                if (File.Exists(enuconfigFile)) {
+                var leapsingerFile = Path.Combine(dir, "leapsinger.yaml");
+                if (File.Exists(leapsingerFile)) {
+                    voicebank.SingerType = USingerType.LeapSinger;
+                } else if (File.Exists(enuconfigFile)) {
                     voicebank.SingerType = USingerType.Enunu;
                 } else if (File.Exists(dsconfigFile)) {
                     voicebank.SingerType = USingerType.DiffSinger;
@@ -113,6 +116,23 @@ namespace OpenUtau.Classic {
             }
             if (bankConfig != null) {
                 ApplyConfig(voicebank, bankConfig);
+            }
+            ResolveImage(voicebank, dir);
+        }
+
+        /// <summary>
+        /// Makes sure the singer image follows the "image" entry of character.yaml and/or character.txt:
+        /// the character.yaml image is used when that file exists, otherwise the character.txt image.
+        /// Also copes with stray spaces, quotes and file names that differ only in case.
+        /// </summary>
+        static void ResolveImage(Voicebank voicebank, string dir) {
+            string? resolved = SingerImageResolver.Resolve(dir);
+            if (resolved != null) {
+                voicebank.Image = Path.GetRelativePath(dir, resolved);
+                return;
+            }
+            if (!string.IsNullOrWhiteSpace(voicebank.Image)) {
+                voicebank.Image = voicebank.Image.Trim().Trim('"', '\'').Trim();
             }
         }
 

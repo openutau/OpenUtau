@@ -48,6 +48,8 @@
             <MenuItem Header="{DynamicResource menu.file.exportaudio}">
               <MenuItem Header="{DynamicResource menu.file.exportwav}" Click="OnMenuExportWav"/>
               <MenuItem Header="{DynamicResource menu.file.exportwavto}" Click="OnMenuExportWavTo"/>
+              <MenuItem Header="{DynamicResource menu.file.exportwavlab}" Click="OnMenuExportWavLab"/>
+              <MenuItem Header="{DynamicResource menu.file.exportwavlabto}" Click="OnMenuExportWavLabTo"/>
               <MenuItem Header="{DynamicResource menu.file.exportmixdown}" Click="OnMenuExportMixdown"/>
               <MenuItem Header="-" Height="1"/>
               <MenuItem Header="{DynamicResource menu.file.exportwavrangeto}" Click="OnMenuExportWavRangeTo"
@@ -217,6 +219,38 @@
 
                     <TextBlock HorizontalAlignment="Stretch"
                       Text="{DynamicResource welcome.open.description}"
+                      FontSize="12"
+                      FontWeight="Normal"
+                      TextWrapping="Wrap" />
+                  </StackPanel>
+                </Grid>
+              </Button>
+
+              <Button Margin="4" Click="OnWelcomeSingerGallery" Height="60" Padding="12">
+                <Grid ColumnDefinitions="Auto,*">
+                  <Viewbox
+                    Grid.RowSpan="2"
+                    Width="24"
+                    Height="24"
+                    Margin="8,4,12,4">
+                    <Path Classes="clear" Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center"
+                      Data="M16,17V19H2V17S2,13 9,13 16,17 16,17M12.5,7.5A3.5,3.5 0 1,0 9,11A3.5,3.5 0 0,0 12.5,7.5M15.94,13A5.32,5.32 0 0,1 18,17V19H22V17S22,13.37 15.94,13M15,4A3.39,3.39 0 0,0 13.07,4.59A5,5 0 0,1 13.07,10.41A3.39,3.39 0 0,0 15,11A3.5,3.5 0 0,0 15,4Z"
+                      Fill="{StaticResource NeutralAccentBrush}"/>
+                  </Viewbox>
+
+                  <StackPanel Grid.Column="1"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Center"
+                    Margin="0,0,8,0">
+
+                    <TextBlock HorizontalAlignment="Stretch"
+                      Text="{DynamicResource welcome.singers}"
+                      FontSize="14"
+                      FontWeight="Normal"
+                      TextWrapping="Wrap" />
+
+                    <TextBlock HorizontalAlignment="Stretch"
+                      Text="{DynamicResource welcome.singers.description}"
                       FontSize="12"
                       FontWeight="Normal"
                       TextWrapping="Wrap" />

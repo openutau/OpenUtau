@@ -200,6 +200,10 @@ namespace OpenUtau.Core.Util {
             public string UiFontFamily = string.Empty;
             public bool UseUiFontForNotes = false;
             public int DegreeStyle;
+            /// <summary>Path of the image drawn behind the piano roll notes (empty = none).</summary>
+            public string PianoRollBgImage = string.Empty;
+            /// <summary>Opacity (0 to 1) of the piano roll background image.</summary>
+            public double PianoRollBgOpacity = 0.35;
             public bool UseTrackColor = false;
             public bool ClearCacheOnQuit = false;
             public bool PreRender = true;

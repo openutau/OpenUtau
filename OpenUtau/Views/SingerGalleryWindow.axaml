@@ -1,0 +1,59 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:OpenUtau.App.Views"
+        x:Class="OpenUtau.App.Views.SingerGalleryWindow"
+        Icon="/Assets/open-utau.ico"
+        Title="{DynamicResource singergallery.caption}"
+        Width="980" Height="620" MinWidth="720" MinHeight="460"
+        WindowStartupLocation="CenterScreen">
+  <Window.Styles>
+    <!-- The app-wide ListBoxItem style forces a height of 24, which would squash the cards. -->
+    <Style Selector="ListBox#SingerList ListBoxItem">
+      <Setter Property="Height" Value="NaN"/>
+      <Setter Property="MinHeight" Value="0"/>
+      <Setter Property="Padding" Value="2"/>
+    </Style>
+  </Window.Styles>
+  <Grid Margin="{Binding $parent[Window].WindowDecorationMargin}" ColumnDefinitions="*,360">
+    <!-- Gallery of singers -->
+    <ListBox Name="SingerList" Grid.Column="0" Margin="8" Background="Transparent"
+             SelectionMode="Single" SelectionChanged="OnSingerSelected">
+      <ListBox.ItemsPanel>
+        <ItemsPanelTemplate>
+          <WrapPanel Orientation="Horizontal"/>
+        </ItemsPanelTemplate>
+      </ListBox.ItemsPanel>
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="views:SingerCard">
+          <StackPanel Width="110" Margin="4">
+            <Border Width="96" Height="96" CornerRadius="6" ClipToBounds="True"
+                    HorizontalAlignment="Center"
+                    Background="{DynamicResource SystemControlBackgroundBaseLowBrush}">
+              <Image Source="{Binding Avatar}" Stretch="UniformToFill"/>
+            </Border>
+            <TextBlock Text="{Binding Name}" TextAlignment="Center" TextWrapping="Wrap"
+                       MaxHeight="36" FontSize="12" Margin="0,4,0,0"/>
+          </StackPanel>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <!-- Details of the selected singer -->
+    <Border Grid.Column="1" BorderThickness="1,0,0,0"
+            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+      <ScrollViewer>
+        <StackPanel Margin="16" Spacing="10">
+          <TextBlock Name="PlaceholderText" Text="{DynamicResource singergallery.select}"
+                     TextWrapping="Wrap" Opacity="0.7"/>
+          <StackPanel Name="DetailPanel" Spacing="10" IsVisible="False">
+            <TextBlock Name="DetailName" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <Border Name="DetailImageBorder" CornerRadius="6" ClipToBounds="True"
+                    HorizontalAlignment="Left">
+              <Image Name="DetailImage" MaxWidth="320" MaxHeight="320" Stretch="Uniform"/>
+            </Border>
+            <TextBlock Name="DetailDescription" TextWrapping="Wrap"/>
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+  </Grid>
+</Window>

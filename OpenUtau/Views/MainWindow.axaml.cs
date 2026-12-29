@@ -574,6 +574,51 @@ namespace OpenUtau.App.Views {
             }
         }
 
+        async void OnMenuExportWavLab(object sender, RoutedEventArgs args) {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (await WarnToSave(doc.FilePath)) {
+                var format = await AskLabFormat();
+                if (format == null) {
+                    return;
+                }
+                var name = Path.GetFileNameWithoutExtension(doc.FilePath);
+                var path = Path.GetDirectoryName(doc.FilePath);
+                path = Path.Combine(path!, "Export", $"{name}.wav");
+                await PlaybackManager.Inst.RenderToFiles(doc, path, labFormat: format);
+            }
+        }
+
+        /// <summary>Asks which label convention (NNSVS or DiffSinger) the .lab files should use.</summary>
+        private async Task<LabFormat?> AskLabFormat() {
+            int choice = await MessageBox.ShowChoices(
+                this,
+                ThemeManager.GetString("lab.format.text"),
+                ThemeManager.GetString("lab.format.title"),
+                ThemeManager.GetString("lab.format.nnsvs"),
+                ThemeManager.GetString("lab.format.diffsinger"),
+                ThemeManager.GetString("button.cancel"));
+            if (choice == 0) {
+                return LabFormat.NNSVS;
+            }
+            if (choice == 1) {
+                return LabFormat.DiffSinger;
+            }
+            return null;
+        }
+
+        async void OnMenuExportWavLabTo(object sender, RoutedEventArgs args) {
+            var doc = DocManager.Inst.ProjectDoc;
+            var format = await AskLabFormat();
+            if (format == null) {
+                return;
+            }
+            var file = await FilePicker.SaveFileAboutProject(
+                this, "menu.file.exportwavlabto", FilePicker.WAV);
+            if (!string.IsNullOrEmpty(file)) {
+                await PlaybackManager.Inst.RenderToFiles(doc, file, labFormat: format);
+            }
+        }
+
         async void OnMenuExportDsTo(object sender, RoutedEventArgs e) {
             var doc = DocManager.Inst.ProjectDoc;
             var workGraph = Core.Execution.AppSession.Current.WorkGraph;
@@ -2043,6 +2088,16 @@ namespace OpenUtau.App.Views {
                 DocManager.Inst.ExecuteCmd(new AddPartCommand(nextPart));
                 DocManager.Inst.EndUndoGroup();
             }
+        }
+
+        void OnWelcomeSingerGallery(object sender, RoutedEventArgs args) {
+            var lifetime = Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime;
+            var existing = lifetime?.Windows.FirstOrDefault(w => w is SingerGalleryWindow);
+            if (existing != null) {
+                existing.Activate();
+                return;
+            }
+            new SingerGalleryWindow().Show(this);
         }
 
         public void OnWelcomeRecovery(object sender, RoutedEventArgs args) {
