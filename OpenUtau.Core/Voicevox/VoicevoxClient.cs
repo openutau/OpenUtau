@@ -34,6 +34,8 @@ namespace OpenUtau.Core.Voicevox {
             try {
                 using (var request = new HttpRequestMessage(new HttpMethod(voicevoxURL.method.ToUpper()), this.RequestURL(voicevoxURL))) {
                     request.Headers.TryAddWithoutValidation("accept", voicevoxURL.accept);
+                    // If an internal error occurs, the connection will be disconnected because it affects subsequent synthesis.
+                    request.Headers.ConnectionClose = true;
 
                     request.Content = new StringContent(voicevoxURL.body);
                     request.Content.Headers.ContentType = MediaTypeHeaderValue.Parse("application/json");
@@ -43,7 +45,7 @@ namespace OpenUtau.Core.Voicevox {
                         Log.Information($"VoicevoxProcess received");
                         string str = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                         //May not fit json format
-                        if (!str.StartsWith("{") || !str.EndsWith("}")) {
+                        if ((!str.StartsWith("{") || !str.EndsWith("}")) && !string.IsNullOrEmpty(str)) {
                             str = "{ \"json\":" + str + "}";
                         }
                         Log.Information($"VoicevoxResponse StatusCode :{response.StatusCode}");

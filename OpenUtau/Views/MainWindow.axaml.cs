@@ -310,6 +310,29 @@ namespace OpenUtau.App.Views {
             if (files == null || files.Length == 0) {
                 return;
             }
+            await OpenFiles(files);
+        }
+
+        /// <summary>
+        /// Opens files the OS passed to the application, if no project has been opened yet.
+        /// </summary>
+        public async void OpenRequestedFiles(string[] files) {
+            // The OS can ask at any time, even while a file picker or a dialog is open. Replacing the
+            // project then could, for example, save the new one as the file picked for the old one.
+            // Nothing can be saved from the start page, so it is safe there. As with a file argument,
+            // the offer to recover a project comes first.
+            if (viewModel.Page != 0 || viewModel.HasRecovery) {
+                Log.Warning("Ignored files to open because a project is open or can be recovered.");
+                return;
+            }
+            if (WindowState == WindowState.Minimized) {
+                WindowState = WindowState.Normal;
+            }
+            Activate();
+            await OpenFiles(files);
+        }
+
+        private async Task OpenFiles(string[] files) {
             try {
                 await viewModel.OpenProjectAsync(files);
                 viewModel.Page = 1;
@@ -1070,8 +1093,6 @@ namespace OpenUtau.App.Views {
                 args.Handled = true;
                 switch (args.Key) {
                     case Key.A: viewModel.TracksViewModel.SelectAllParts(); break;
-                    case Key.N: NewProject(); break;
-                    case Key.O: Open(); break;
                     case Key.S: _ = Save(); break;
                     case Key.Z: viewModel.Undo(); break;
                     case Key.Y: viewModel.Redo(); break;

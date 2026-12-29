@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using Serilog;
 
 namespace OpenUtau.Core.Util {
@@ -89,51 +90,78 @@ namespace OpenUtau.Core.Util {
             return devices[0].deviceId;
         }
 
-        public static bool IsCudaAvailable(int minMajor = 12, int minMinor = 0) {
+        /// <summary>
+        /// What this machine offers for CUDA, answered once and kept.
+        /// </summary>
+        public sealed record CudaStatus(
+            bool DriverPresent,
+            int DriverVersion,
+            bool CuDnnPresent,
+            long CuDnnVersion,
+            IReadOnlyList<GpuInfo> Devices);
+
+        static readonly Lazy<CudaStatus> status = new(ProbeAll, LazyThreadSafetyMode.ExecutionAndPublication);
+
+        /// <summary>
+        /// The single probe, run on first touch. Each question below is a native call into a
+        /// library that may not be installed, and the loader searches for it on every call, so
+        /// the answers are kept instead of being asked again: the runner setup asks for the
+        /// driver, cuDNN and the devices back to back on the same path.
+        /// </summary>
+        public static CudaStatus Status => status.Value;
+
+        static CudaStatus ProbeAll() {
+            var (driverPresent, driverVersion) = ProbeDriver();
+            var (cuDnnPresent, cuDnnVersion) = ProbeCuDnn();
+            // Asking the driver for its devices only means anything once it has answered.
+            var devices = driverPresent ? ProbeDevices() : Array.Empty<GpuInfo>();
+            if (driverPresent) {
+                string cuDnn = cuDnnPresent
+                    ? $"{cuDnnVersion / 1000}.{(cuDnnVersion % 1000) / 100}"
+                    : "none";
+                Log.Information($"[CUDA DETECTOR] Driver {driverVersion / 1000}.{(driverVersion % 1000) / 10}, " +
+                    $"cuDNN {cuDnn}, {devices.Count} device(s)");
+            }
+            return new CudaStatus(driverPresent, driverVersion, cuDnnPresent, cuDnnVersion, devices);
+        }
+
+        static (bool present, int version) ProbeDriver() {
             try {
                 int res = CuInit(0);
                 Log.Debug($"[CUDA DETECTOR] cuInit -> {res}");
-                if (res != 0) return false;
+                if (res != 0) return (false, 0);
 
                 res = CuDriverGetVersion(out int version);
                 Log.Debug($"[CUDA DETECTOR] cuDriverGetVersion -> {res}, version={version}");
-                if (res != 0) return false;
+                if (res != 0) return (false, 0);
 
-                int major = version / 1000;
-                int minor = (version % 1000) / 10;
-                Log.Information($"[CUDA DETECTOR] Detected CUDA driver version {major}.{minor}");
-
-                return IsDriverVersionSupported(version, minMajor, minMinor);
+                return (true, version);
             } catch (DllNotFoundException ex) {
                 // Not an error: most machines do not have an NVIDIA driver.
                 // Same level as a missing runtime library above.
                 Log.Warning($"[CUDA DETECTOR] CUDA driver library not found: {ex.Message}");
-                return false;
+                return (false, 0);
             } catch (Exception ex) {
-                Log.Error($"[CUDA DETECTOR] Exception in IsCudaAvailable: {ex}");
-                return false;
+                Log.Error($"[CUDA DETECTOR] Exception in the CUDA driver probe: {ex}");
+                return (false, 0);
             }
         }
 
-        public static bool IsCuDnnAvailable() {
+        static (bool present, long version) ProbeCuDnn() {
             try {
                 long version = CuDnnGetVersion();
-                int major = (int)(version / 1000);
-                int minor = (int)((version % 1000) / 100);
-                Log.Information($"[CUDA DETECTOR] cuDNN version {major}.{minor} (raw {version})");
-
-                return major >= 9;
+                return (true, version);
             } catch (DllNotFoundException ex) {
                 // Optional dependency, shipped separately: absent is the normal case.
                 Log.Warning($"[CUDA DETECTOR] cuDNN library not found: {ex.Message}");
-                return false;
+                return (false, 0);
             } catch (Exception ex) {
-                Log.Error($"[CUDA DETECTOR] Exception in IsCuDnnAvailable: {ex}");
-                return false;
+                Log.Error($"[CUDA DETECTOR] Exception in the cuDNN probe: {ex}");
+                return (false, 0);
             }
         }
 
-        public static List<GpuInfo> GetCudaDevices() {
+        static IReadOnlyList<GpuInfo> ProbeDevices() {
             var list = new List<GpuInfo>();
             try {
                 int res = CuDeviceGetCount(out int count);
@@ -158,6 +186,17 @@ namespace OpenUtau.Core.Util {
             }
             return list;
         }
+
+        public static bool IsCudaAvailable(int minMajor = 12, int minMinor = 0) {
+            return Status.DriverPresent && IsDriverVersionSupported(Status.DriverVersion, minMajor, minMinor);
+        }
+
+        public static bool IsCuDnnAvailable() {
+            return Status.CuDnnPresent && Status.CuDnnVersion / 1000 >= 9;
+        }
+
+        public static List<GpuInfo> GetCudaDevices() {
+            return new List<GpuInfo>(Status.Devices);
+        }
     }
 }
-

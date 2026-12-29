@@ -21,12 +21,14 @@ namespace OpenUtau.UiTest {
             .Where(b => b.Parent is Canvas)
             .ToArray();
 
-        // A node view by its title, the first text in it.
-        static Border Node(ExpressionGraphCanvas canvas, string title) =>
-            Nodes(canvas).Single(b => b.GetVisualDescendants().OfType<TextBlock>().First().Text == title);
+        // A node view by its localized title, the first text in it.
+        static Border Node(ExpressionGraphCanvas canvas, string type) {
+            var title = ExpressionGraphCanvas.NodeTitle(type);
+            return Nodes(canvas).Single(b => b.GetVisualDescendants().OfType<TextBlock>().First().Text == title);
+        }
 
-        static Ellipse[] Dots(ExpressionGraphCanvas canvas, string title) =>
-            Node(canvas, title).GetVisualDescendants().OfType<Ellipse>().ToArray();
+        static Ellipse[] Dots(ExpressionGraphCanvas canvas, string type) =>
+            Node(canvas, type).GetVisualDescendants().OfType<Ellipse>().ToArray();
 
         static Point Center(Control control, TopLevel window) =>
             control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
@@ -95,25 +97,28 @@ namespace OpenUtau.UiTest {
                 Assert.Equal(ThemeManagerString("expressiongraph.unused"), status.Text);
 
                 // Drag from the curve's output to the map's input, then from the map to the output node.
-                Drag(window, Center(Dots(canvas, "Curve").Single(), window), Center(Dots(canvas, "Map Range").First(), window));
-                Drag(window, Center(Dots(canvas, "Map Range").Last(), window), Center(Dots(canvas, "Curve Output").Single(), window));
+                Drag(window, Center(Dots(canvas, GraphNodeTypes.CurveInput).Single(), window),
+                    Center(Dots(canvas, GraphNodeTypes.MapRange).First(), window));
+                Drag(window, Center(Dots(canvas, GraphNodeTypes.MapRange).Last(), window),
+                    Center(Dots(canvas, GraphNodeTypes.CurveOutput).Single(), window));
                 var stored = DocManager.Inst.ProjectDoc.ExpressionGraphs.Single();
                 Assert.Equal(new[] { (1, 2), (2, 3) }, stored.Links.Select(l => (l.From, l.To)).OrderBy(l => l));
                 Assert.NotNull(ExpressionGraphProgram.Compile(stored, out _));
 
                 // A node linked into itself would close a loop: refused.
-                Drag(window, Center(Dots(canvas, "Map Range").Last(), window), Center(Dots(canvas, "Map Range").First(), window));
+                Drag(window, Center(Dots(canvas, GraphNodeTypes.MapRange).Last(), window),
+                    Center(Dots(canvas, GraphNodeTypes.MapRange).First(), window));
                 Assert.Equal(2, DocManager.Inst.ProjectDoc.ExpressionGraphs.Single().Links.Length);
 
                 // A masked curve has a fallback input and two outputs; a link leaves the one it's dragged from.
-                var masked = Dots(canvas, "Masked Curve");
+                var masked = Dots(canvas, GraphNodeTypes.MaskedCurveInput);
                 Assert.Equal(3, masked.Length);
-                Drag(window, Center(masked.Last(), window), Center(Dots(canvas, "Subtract")[2], window));
+                Drag(window, Center(masked.Last(), window), Center(Dots(canvas, GraphNodeTypes.Subtract)[2], window));
                 Assert.Contains(DocManager.Inst.ProjectDoc.ExpressionGraphs.Single().Links,
                     l => l.From == 9 && l.FromPort == "mask" && l.To == 4 && l.ToPort == "b");
 
                 // Move the map node by its header.
-                var header = Node(canvas, "Map Range").GetVisualDescendants().OfType<TextBlock>().First();
+                var header = Node(canvas, GraphNodeTypes.MapRange).GetVisualDescendants().OfType<TextBlock>().First();
                 var start = Center(header, window);
                 Drag(window, start, start + new Point(30, 120));
                 var movedNode = DocManager.Inst.ProjectDoc.ExpressionGraphs.Single().Nodes[1];
