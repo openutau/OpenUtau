@@ -413,10 +413,12 @@ namespace OpenUtau.App.ViewModels {
                     Command = SelectPhonemizerCommand,
                     CommandParameter = factory,
                 }));
+            //one factory list for both menus, so the header does not scan the plugins twice
+            var factories = PhonemizerFactory.GetAll();
             //more phonemizers grouped by singing language
             items.Add(new MenuItemViewModel() {
                 Header = $"{ThemeManager.GetString("tracks.more")} ...",
-                Items = PhonemizerFactory.GetAll().GroupBy(factory => factory.language)
+                Items = factories.GroupBy(factory => factory.language)
                 .OrderBy(group => group.Key)
                 .Select(group => new MenuItemViewModel() {
                     Header = GetPhonemizerGroupHeader(group.Key),
@@ -430,7 +432,7 @@ namespace OpenUtau.App.ViewModels {
             //First stage, for tracks that need two phonemizers in a row
             items.Add(new MenuItemViewModel() {
                 Header = ThemeManager.GetString("tracks.prephonemizer"),
-                Items = BuildPrePhonemizerMenuItems(),
+                Items = BuildPrePhonemizerMenuItems(factories),
             });
             PhonemizerMenuItems = items.ToArray();
             this.RaisePropertyChanged(nameof(PhonemizerMenuItems));
@@ -457,14 +459,14 @@ namespace OpenUtau.App.ViewModels {
         /// The first-stage submenu: a "none" entry, then the installed phonemizers grouped by the
         /// singing language they declare, the same way the main list is grouped.
         /// </summary>
-        IList<MenuItemViewModel> BuildPrePhonemizerMenuItems() {
+        IList<MenuItemViewModel> BuildPrePhonemizerMenuItems(IEnumerable<PhonemizerFactory> factories) {
             var items = new List<MenuItemViewModel> {
                 new MenuItemViewModel(!HasPrePhonemizer) {
                     Header = ThemeManager.GetString("tracks.prephonemizer.none"),
                     Command = ClearPrePhonemizerCommand,
                 }
             };
-            items.AddRange(PhonemizerFactory.GetAll()
+            items.AddRange(factories
                 .Where(factory => factory.Id != CurrentPhonemizerFactory?.Id)
                 .GroupBy(factory => factory.language)
                 .OrderBy(group => group.Key)
