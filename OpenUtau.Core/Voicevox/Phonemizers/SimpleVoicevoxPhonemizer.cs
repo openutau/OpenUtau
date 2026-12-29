@@ -28,7 +28,7 @@ namespace Voicevox {
                 if (!VoicevoxUtils.IsSyllableVowelExtensionNote(currentLyric)) {
                     if (VoicevoxUtils.TryGetPau(currentLyric, out string pau)) {
                         phonemes.Add(new Phoneme { phoneme = pau });
-                    } else if (VoicevoxUtils.phoneme_List.kanas.ContainsKey(currentLyric)) {
+                    } else if (VoicevoxUtils.IsKana(currentLyric)) {
                         phonemes.Add(new Phoneme { phoneme = currentLyric });
                     } else if (VoicevoxUtils.dic.IsDic(currentLyric)) {
                         phonemes.Add(new Phoneme { phoneme = VoicevoxUtils.dic.Lyrictodic(currentLyric) });
