@@ -1,99 +1,84 @@
-# D_OpenUtau
 
-**Duarte's OpenUTAU fork**, maintained by [DuduTSN](https://github.com/DuduTSN) for **UniverStars**.
+# OpenUtau
 
-> We are dedicated to creating virtual vocalists and voicebanks for free vocal synthesis software.
+OpenUtau is a free, open-source editor made for the UTAU community.
 
-This fork is based on [OpenUTAU](https://github.com/stakira/OpenUtau) by stakira and the OpenUTAU contributors. It adds native **LeapSinger** support, a **Singers** gallery, piano roll **customization options** and **WAV + Lab** export. Everything else works as in upstream OpenUTAU.
+[![Build](https://img.shields.io/github/actions/workflow/status/stakira/OpenUtau/build.yml?style=for-the-badge)](https://github.com/stakira/OpenUtau/actions/workflows/build.yml)
+[![Discord](https://img.shields.io/discord/551606189386104834?style=for-the-badge&label=discord&logo=discord&logoColor=ffffff&color=7389D8&labelColor=6A7EC2)](https://discord.gg/UfpMnqMmEM)
+[![QQ Qroup](https://img.shields.io/badge/QQ-485658015-blue?style=for-the-badge)](https://qm.qq.com/cgi-bin/qm/qr?k=8EtEpehB1a-nfTNAnngTVqX3o9xoIxmT&jump_from=webapi)
+[![Trello](https://img.shields.io/badge/trello-go-blue?style=for-the-badge&logo=trello)](https://trello.com/b/93ANoCIV/openutau)
 
-<!-- Optional screenshot: ![D_OpenUtau](docs/screenshot.png) -->
+## Getting started
 
-## Features
+[![Download](https://img.shields.io/static/v1?style=for-the-badge&logo=github&label=download&message=windows-x64&labelColor=FF347C&color=4ea6ea)](https://github.com/stakira/OpenUtau/releases/latest/download/OpenUtau-win-x64.zip)</br>
+[![Download](https://img.shields.io/static/v1?style=for-the-badge&logo=github&label=download&message=linux-x64&labelColor=FF347C&color=4ea6ea)](https://github.com/stakira/OpenUtau/releases/latest/download/OpenUtau-linux-x64.tar.gz)
 
-### Native LeapSinger support
+It is **strongly recommended** that you read these Github wiki pages before using the software.
+- [Getting-Started](https://github.com/stakira/OpenUtau/wiki/Getting-Started)
+- [Resamplers](https://github.com/stakira/OpenUtau/wiki/Resamplers-and-Wavtools)
+- [Phonemizers](https://github.com/stakira/OpenUtau/wiki/Phonemizers)
+- [FAQ](https://github.com/stakira/OpenUtau/wiki/FAQ)
 
-LeapSinger voicebanks are a singer type of their own (`leapsinger`). They are not loaded as DiffSinger, and DiffSinger code is not changed.
+- [中文使用说明](https://opensynth.miraheze.org/wiki/OpenUTAU/%E4%BD%BF%E7%94%A8%E6%96%B9%E6%B3%95)
 
-- **Voicebank format.** Put the voicebank in the `Singers` folder:
+## How to contribute
 
-  ```text
-  Singers/
-    My LeapSinger Voice/
-      character.txt
-      character.yaml        (singer_type: leapsinger)
-      leapsinger.yaml
-      leapsinger/
-        acoustic.onnx
-        phonemes.json
-        speakers.json       (when the model uses spk_embed)
-      dsvocoder/
-        vocoder.onnx
-        vocoder.yaml
-  ```
+Tried OpenUtau and not satisfied? Don't just walk away! You can help:
+- Report issues on our [Discord server](https://discord.gg/UfpMnqMmEM) or Github.
+- Suggest features on Discord or Github.
+- Add or update translations for your language by editing the matching file in [OpenUtau/Strings](OpenUtau/Strings).
 
-  A voicebank is recognized as LeapSinger by `singer_type: leapsinger` in `character.yaml`, or, if no singer type is set, by a `leapsinger.yaml` file in its folder.
-- **LEAP JA phonemizer.** A Japanese phonemizer with a built-in hiragana, katakana and romaji table. The vowel starts on the beat and the consonants are placed before it, with consonant lengths taken from built-in duration tables (for example `ts`, `s`, `sh` and `ch`).
-- **NHVSing vocoder.** The renderer runs the vocoder bundled in the voicebank's `dsvocoder` folder. If the vocoder has a `uv` input it is treated as NHVSing; otherwise it is treated like NSF-HiFiGAN. The acoustic model takes `tokens`, `durations` and `f0`, plus the optional `spk_embed`, `exc_noise` and `x0_loggain` inputs.
+Know how to code? Got an idea for an improvement? Don't keep it to yourself!
+- Contribute fixes via pull requests.
+- Check out the development roadmap on [Trello](https://trello.com/b/93ANoCIV/openutau) and discuss it on Discord.
 
-### Singers tab
+## Plugin development
 
-The welcome screen has a **Singers** button that opens the **Singer Gallery**. It shows every installed singer as a card with its image and name. Selecting a singer shows a larger image and the text of the voicebank's `readme.txt`, with web links clickable.
+Want to contribute plugins to help other users? Check out our API documentation:
+- [Editing Macros API Document](OpenUtau.Core/Editing/README.md)
+- [Phonemizers API Document](OpenUtau.Core/Api/README.md)
 
-<!-- Optional screenshot: ![Singer Gallery](docs/singer-gallery.png) -->
+## Main features
 
-#### Singer images
+Navigate the interface naturally and fluently using the mouse and scroll wheel. Keyboard shortcuts are also available.
 
-The gallery shows the image named in the voicebank's configuration files, as a path relative to the voicebank folder:
+![Editor](Misc/GIFs/editor.gif)
 
-- `character.txt`: `image=<file>`, for example `image=icon.png`
-- `character.yaml`: `image: <file>`, for example `image: icon.png`
+Easily create songs and covers using the feature-rich MIDI editor.
 
-If both files name an image, `character.yaml` is used. If the `character.yaml` image is missing or is not a valid image, the `character.txt` image is used instead. Key names are case-insensitive, and extra spaces and quotes around the value are ignored. `character.txt` can be UTF-8 (with or without BOM) or Shift-JIS. This works for classic UTAU, DiffSinger, ENUNU and LeapSinger singers.
+![Editor](Misc/GIFs/editor2.gif)
 
-### Customization options
+Create expressive vibratos with the easy-to-use vibrato editor.
 
-In **Tools > Preferences > Appearance**:
+![Vibrato](Misc/GIFs/vibrato.gif)
 
-- **Piano roll background image:** choose an image (PNG, JPG, BMP or WebP) to draw behind the notes, set its opacity, or clear it.
-- **Piano roll tool icons:** the **Open piano roll icons folder** button opens the `PianoRollIcons` folder in OpenUTAU's data folder. To replace a tool icon, put a PNG named after the tool there (for example `penTool.png` or `eraserTool.png`) and reopen the piano roll.
+Pre-rendering and built-in resamplers let you quickly preview your work.
 
+![Playback](Misc/GIFs/playback.gif)
 
-### WAV + Lab export
+See the [Getting-Started Wiki page](https://github.com/stakira/OpenUtau/wiki/Getting-Started) for more!
 
-**File > Export Audio** has two new entries, **Export Wav + Lab Files** and **Export Wav + Lab Files To...**. They export each track as a mono WAV, as the normal WAV export does, and also write an HTK label file (`.lab`) with the same name. The labels use the phonemes produced by the phonemizer, and gaps are filled with rests so the labels match the WAV timeline.
+## All features
+- Modern user experience.
+- Easy navigation using the mouse and keyboard.
+- Feature-rich MIDI editor.
+  - Support for importing VSQX (Vocaloid 4) tracks.
+- Selective backward compatibility with UTAU.
+  - OpenUtau aims to solve problems with fewer steps. It is not designed to replicate UTAU features exactly.
+- Extensible real-time phonetic editing.
+  - Includes phonemizers for different phonetic systems (VCV, CVVC, Arpasing, etc.) in many different languages (English, Japanese, Chinese, Korean, Russian and more).
+- Expressions replace the standard UTAU "flags" for tuning.
+  - The built-in WORLDLINE-R resampler supports curve tuning, similar to many vocal synth editors.
+- Internationalisation, including UI translation and file system encoding support.
+  - Unlike UTAU, there is no need to change your system locale to use OpenUtau.
+- Smooth preview/rendering experience.
+  - Pre-rendering allows OpenUtau to render vocals before playback, saving time during editing and tuning.
+- Supports ENUNU AI singers. See the [ENUNU wiki page](https://github.com/stakira/OpenUtau/wiki/ENUNU-NNSVS-Support) for more info.
+- Easy-to-use plugin system.
+- Versatile resampling engine interface.
+  - Compatible with most UTAU resamplers.
+- Runs on Windows (32/64 bit), macOS, and Linux.
 
-Before exporting, choose the label format:
-
-- **NNSVS:** rests are `sil` at the start and end and `pau` in between; breaths are `br`.
-- **DiffSinger:** rests are `SP`; breaths are `AP`.
-
-## Building
-
-Requirements: the [.NET SDK](https://dotnet.microsoft.com/download) version required by the project (.NET 10 or newer).
-
-On Windows, run `Compilar_OpenUTAU.bat` from the repository root. It publishes a self-contained win-x64 build to `D_OpenUtau_Compilado`, a folder next to the repository, and keeps the `Singers`, settings and other user data of the previous build in that folder.
-
-Or build manually:
-
-```sh
-dotnet build OpenUtau/OpenUtau.csproj -c Release
-dotnet publish OpenUtau/OpenUtau.csproj -c Release -r win-x64 --self-contained true -o publish_win_x64
-```
-
-## Credits
-
-- [OpenUTAU](https://github.com/stakira/OpenUtau) by stakira and the OpenUTAU contributors, the base editor this fork is built on.
-- [LeapSinger](https://github.com/wavtechyukky/LeapSinger), [NHVSing](https://github.com/wavtechyukky/NHVSing), [VocaTab](https://github.com/wavtechyukky/vocatab) and [PrettyPitch](https://github.com/wavtechyukky/PrettyPitch) by wavtechyukky.
-- [pc-NSF-HiFiGAN](https://github.com/openvpi/vocoders) by OpenVPI.
-- [ONNX Runtime](https://github.com/microsoft/onnxruntime) by Microsoft.
-- LeapSinger integration, LEAP JA phonemizer, Singers tab, customization options and WAV + Lab export: Duarte Alves ([DuduTSN](https://github.com/DuduTSN)), UniverStars.
-
-## License
-
-This project is licensed under the MIT License, like upstream OpenUTAU. See [LICENSE.txt](LICENSE.txt).
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2014 Stakira
-```
+### What it doesn't do
+- While OpenUtau can do very minimal mixing, it will not replace your digital audio workstation of choice.
+- OpenUtau does not aim for Vocaloid compatibility, except for some limited features.

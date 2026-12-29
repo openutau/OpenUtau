@@ -494,8 +494,6 @@ Do you want to continue by splitting at the nearest position after current playh
   <system:String x:Key="menu.file.exportwav">Export Wav Files</system:String>
   <system:String x:Key="menu.file.exportwavrangeto">Export Wav Files Of Selected Range To...</system:String>
   <system:String x:Key="menu.file.exportwavto">Export Wav Files To...</system:String>
-  <system:String x:Key="menu.file.exportwavlab">Export Wav + Lab Files</system:String>
-  <system:String x:Key="menu.file.exportwavlabto">Export Wav + Lab Files To...</system:String>
   <system:String x:Key="menu.file.importaudio">Import Audio...</system:String>
   <system:String x:Key="menu.file.importmidi">Import Midi...</system:String>
   <system:String x:Key="menu.file.importmidi.drywetmidi">DryWetMidi Importer</system:String>
@@ -831,12 +829,6 @@ Warning: this option removes custom presets.</system:String>
   <system:String x:Key="prefs.appearance.degree.off">Off</system:String>
   <system:String x:Key="prefs.appearance.degree.solfege">Solfège (do re mi fa sol la ti)</system:String>
   <system:String x:Key="prefs.appearance.detachpianoroll">Show piano roll in separate window</system:String>
-  <system:String x:Key="prefs.appearance.pianorollbg">Piano roll background image</system:String>
-  <system:String x:Key="prefs.appearance.pianorollbg.choose">Choose...</system:String>
-  <system:String x:Key="prefs.appearance.pianorollbg.clear">Clear</system:String>
-  <system:String x:Key="prefs.appearance.pianorollbg.opacity">Background image opacity</system:String>
-  <system:String x:Key="prefs.appearance.pianorollicons">Open piano roll icons folder</system:String>
-  <system:String x:Key="prefs.appearance.pianorollicons.hint">To replace a tool icon, put a PNG named after the tool (for example penTool.png or eraserTool.png) in this folder, then reopen the piano roll.</system:String>
   <system:String x:Key="prefs.appearance.diffsingerlangcodehide">Hide language prefix from phoneme editor</system:String>
   <system:String x:Key="prefs.appearance.lang">Language</system:String>
   <system:String x:Key="prefs.appearance.notehoverglow">Note hover glow</system:String>
@@ -1175,15 +1167,6 @@ Rename the ignored folder to load it.</system:String>
   <system:String x:Key="welcome.new.description">Create a new project</system:String>
   <system:String x:Key="welcome.open">Open</system:String>
   <system:String x:Key="welcome.open.description">Open a local project</system:String>
-  <system:String x:Key="welcome.singers">Singers</system:String>
-  <system:String x:Key="welcome.singers.description">Browse your singers</system:String>
-  <system:String x:Key="lab.format.title">HTK Label Format</system:String>
-  <system:String x:Key="lab.format.text">NNSVS: rests are sil / pau, breaths br.&#10;DiffSinger: rests are SP, breaths AP.&#10;The audio is exported as a mono WAV.</system:String>
-  <system:String x:Key="lab.format.nnsvs">NNSVS</system:String>
-  <system:String x:Key="lab.format.diffsinger">DiffSinger</system:String>
-  <system:String x:Key="singergallery.caption">Singer Gallery</system:String>
-  <system:String x:Key="singergallery.select">Select a singer on the left.</system:String>
-  <system:String x:Key="singergallery.nodescription">This singer has no description (readme.txt).</system:String>
   <system:String x:Key="welcome.recent">Recent</system:String>
   <system:String x:Key="welcome.start">Start</system:String>
   <system:String x:Key="welcome.template">Template</system:String>

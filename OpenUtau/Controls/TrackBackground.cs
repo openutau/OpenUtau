@@ -67,8 +67,6 @@ namespace OpenUtau.App.Controls {
         public TrackBackground() {
             MessageBus.Current.Listen<ThemeChangedEvent>()
                 .Subscribe(e => InvalidateVisual());
-            MessageBus.Current.Listen<PianoRollBgChangedEvent>()
-                .Subscribe(e => InvalidateVisual());
         }
 
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change) {
@@ -103,27 +101,16 @@ namespace OpenUtau.App.Controls {
                     degreeNames = Enumerable.Repeat("", 12).ToArray();
                     break;
             }
-            bool overImage = IsPianoRoll && !IsKeyboard && PianoRollBackgroundImage.HasImage;
             while (top < Bounds.Height) {
                 bool isAltTrack = IsAltTrack(track) ^ (ThemeManager.IsDarkMode && !IsKeyboard);
                 bool isCenterKey = IsKeyboard && IsCenterKey(track);
                 var brush = isCenterKey ? ThemeManager.CenterKeyBrush
                     : IsKeyboard ? (isAltTrack ? ThemeManager.BlackKeyBrush : ThemeManager.WhiteKeyBrush)
                     : isAltTrack ? Foreground : Background;
-                if (overImage) {
-                    // Let the background image show through the note rows.
-                    using (context.PushOpacity(0.5)) {
-                        context.DrawRectangle(
-                            brush,
-                            null,
-                            new Rect(0, (int)top, Bounds.Width, TrackHeight));
-                    }
-                } else {
-                    context.DrawRectangle(
-                        brush,
-                        null,
-                        new Rect(0, (int)top, Bounds.Width, TrackHeight));
-                }
+                context.DrawRectangle(
+                    brush,
+                    null,
+                    new Rect(0, (int)top, Bounds.Width, TrackHeight));
                 if (IsKeyboard && TrackHeight >= 12) {
                     brush = isCenterKey ? ThemeManager.CenterKeyNameBrush
                         : isAltTrack ? ThemeManager.BlackKeyNameBrush

@@ -15,14 +15,6 @@ using Serilog;
 using System.Collections.Concurrent;
 
 namespace OpenUtau.Core {
-    /// <summary>Phoneme conventions for the exported HTK (.lab) label files.</summary>
-    public enum LabFormat {
-        /// <summary>Rests are sil / pau, breaths are br.</summary>
-        NNSVS,
-        /// <summary>Rests are SP, breaths are AP.</summary>
-        DiffSinger,
-    }
-
     public class SineGenerator : ISampleProvider {
         public WaveFormat WaveFormat => waveFormat;
         private WaveFormat waveFormat;
@@ -601,7 +593,7 @@ namespace OpenUtau.Core {
         }
 
         // Exporting each tracks
-        public async Task RenderToFiles(Doc.ProjectDoc doc, string exportPath, int startTick = 0, int endTick = -1, LabFormat? labFormat = null) {
+        public async Task RenderToFiles(Doc.ProjectDoc doc, string exportPath, int startTick = 0, int endTick = -1) {
             string file = "";
             try {
                 var cts = Execution.WorkLanes.SwapCancellation(ref exportCancellation);
@@ -626,18 +618,6 @@ namespace OpenUtau.Core {
                         WaveFileWriter.CreateWaveFile16(trackFile, new ExportAdapter(trackMix, startMs, endMs).ToMono(1, 0));
                     }).ConfigureAwait(false);
                     DocManager.Inst.Post(new ProgressBarNotification(0, $"Exported to {trackFile}."));
-                    if (labFormat != null) {
-                        var labFile = Path.ChangeExtension(trackFile, ".lab");
-                        double totalMs = 0;
-                        await Execution.AppSession.Current.Lanes.Io.RunAsync(() => {
-                            CheckFileWritable(labFile);
-                            using (var reader = new WaveFileReader(trackFile)) {
-                                totalMs = reader.TotalTime.TotalMilliseconds;
-                            }
-                        }).ConfigureAwait(false);
-                        WriteHtsLab(doc, i, labFile, labFormat.Value, totalMs);
-                        DocManager.Inst.Post(new ProgressBarNotification(0, $"Exported to {labFile}."));
-                    }
                 }
             } catch (IOException ioe) {
                 var customEx = new MessageCustomizableException($"Failed to export {file}.", $"<translate:errors.failed.export>: {file}", ioe);
@@ -655,78 +635,6 @@ namespace OpenUtau.Core {
                 return (0, double.PositiveInfinity);
             }
             return (doc.TimeAxis.TickPosToMsPos(startTick), doc.TimeAxis.TickPosToMsPos(endTick));
-        }
-
-        /// <summary>
-        /// Writes an HTK/HTS-style .lab file (start end phoneme, times in 100 ns units)
-        /// with the phonemes the phonemizer produced for every voice part on the track.
-        /// Gaps between phonemes (and before the first / after the last one, up to the end of
-        /// the exported wav) are filled with a rest label so the timeline matches the wav,
-        /// which starts at project time 0. The format decides how rests and breaths are named.
-        /// </summary>
-        private void WriteHtsLab(Doc.ProjectDoc doc, int trackNo, string labPath, LabFormat format, double totalMs) {
-            const double MsToHts = 10000.0; // 1 ms = 10000 * 100 ns
-            var workGraph = Execution.AppSession.Current.WorkGraph;
-            var phones = doc.Parts
-                .OfType<Doc.VoicePartDoc>()
-                .Where(part => part.TrackNo == trackNo)
-                .SelectMany(part => workGraph.TryGetRenderPhrases(part.Id, out var phrases)
-                    ? phrases
-                    : System.Collections.Immutable.ImmutableArray<RenderPhrase>.Empty)
-                .SelectMany(phrase => phrase.phones)
-                .OrderBy(phone => phone.positionMs)
-                .ToList();
-            var sb = new System.Text.StringBuilder();
-            double cursorMs = 0;
-            bool wroteAny = false;
-            void AddLine(double startMs, double endMs, string label) {
-                long start = (long)Math.Round(startMs * MsToHts);
-                long end = (long)Math.Round(endMs * MsToHts);
-                if (end <= start) {
-                    return;
-                }
-                sb.Append(start).Append(' ').Append(end).Append(' ').Append(label).Append('\n');
-                wroteAny = true;
-            }
-            // DiffSinger: every rest is SP.
-            // NNSVS: silence at the start and end of the file is sil, pauses in between are pau.
-            string RestLabel(bool atEdge) {
-                if (format == LabFormat.DiffSinger) {
-                    return "SP";
-                }
-                return atEdge ? "sil" : "pau";
-            }
-            foreach (var phone in phones) {
-                double startMs = Math.Max(phone.positionMs, cursorMs); // avoid overlaps
-                double endMs = phone.endMs;
-                if (endMs <= startMs) {
-                    continue;
-                }
-                if (startMs > cursorMs) {
-                    AddLine(cursorMs, startMs, RestLabel(!wroteAny));
-                }
-                AddLine(startMs, endMs, MapLabLabel(phone.phoneme, format));
-                cursorMs = endMs;
-            }
-            if (totalMs > cursorMs) {
-                AddLine(cursorMs, totalMs, RestLabel(true));
-            }
-            File.WriteAllText(labPath, sb.ToString(), new System.Text.UTF8Encoding(false));
-        }
-
-        /// <summary>Renames rest and breath phonemes to the chosen format's convention.</summary>
-        private static string MapLabLabel(string phoneme, LabFormat format) {
-            switch (phoneme.ToLowerInvariant()) {
-                case "sp":
-                case "sil":
-                case "pau":
-                    return format == LabFormat.DiffSinger ? "SP" : "pau";
-                case "ap":
-                case "br":
-                    return format == LabFormat.DiffSinger ? "AP" : "br";
-                default:
-                    return phoneme;
-            }
         }
 
         private void CheckFileWritable(string filePath) {

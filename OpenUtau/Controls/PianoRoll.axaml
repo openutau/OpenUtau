@@ -120,8 +120,6 @@
               Fill="{DynamicResource NeutralAccentBrushSemi}"
               Data="M -6.5 0 L 6.5 0 L 6.5 3 L 0 9 L -6.5 3 Z"/>
       </Canvas>
-      <!-- Custom background image (behind the note rows) -->
-      <c:PianoRollBackgroundImage Grid.Row="3" Grid.Column="1" IsHitTestVisible="False"/>
       <!-- Notes backgrounds -->
       <c:TrackBackground Grid.Row="3" Grid.Column="1" IsHitTestVisible="False"
                          Foreground="{DynamicResource TrackBackgroundAltBrush}"
