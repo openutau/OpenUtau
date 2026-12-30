@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using OpenUtau.Core.Render;
@@ -536,9 +537,37 @@ namespace OpenUtau.Core.Voicevox {
             }
             return result;
         }
+        /// <summary>
+        /// Rewrites katakana as hiragana. The VOICEVOX lyric and dictionary tables hold hiragana
+        /// spellings (plus a few katakana such as ヴァ as aliases), so katakana lyrics would
+        /// otherwise miss the lookup and be dropped from the query.
+        /// WanaKana.ToHiragana is deliberately not used here: it also rewrites the long vowel mark
+        /// (らー -> らあ) and lowercases latin lyrics, both of which would change what is sung.
+        /// </summary>
+        public static string ToHiragana(string lyric) {
+            if (string.IsNullOrEmpty(lyric) || !lyric.Any(c => c >= 'ァ' && c <= 'ヺ')) {
+                return lyric;
+            }
+            var sb = new StringBuilder(lyric.Length);
+            foreach (var c in lyric) {
+                sb.Append(c >= 'ァ' && c <= 'ヶ' ? (char)(c - 0x60) : c);
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Normalizes a lyric for the VOICEVOX lyric and dictionary tables: NFC, then hiragana.
+        /// </summary>
+        public static string NormalizeLyric(string lyric) {
+            if (string.IsNullOrEmpty(lyric)) {
+                return lyric;
+            }
+            return ToHiragana(lyric.Normalize());
+        }
+
         //Converts a note lyric to the kana sent to the engine. Empty means a rest.
         public static string ToQueryLyric(string noteLyric) {
-            string normalized = noteLyric.Normalize();
+            string normalized = NormalizeLyric(noteLyric);
             string lyric = normalized.Split(" ")[^1];
             if (IsSyllableVowelExtensionNote(lyric)) {
                 return normalized;
@@ -549,7 +578,13 @@ namespace OpenUtau.Core.Voicevox {
             if (dic.IsDic(lyric)) {
                 return dic.Lyrictodic(lyric);
             }
-            return IsKana(lyric) ? lyric : string.Empty;
+            if (IsKana(lyric)) {
+                return lyric;
+            }
+            //A lyric the engine cannot use is dropped from the query, which turns into an
+            //unexplainable silence. Say which one it was instead of leaving the user guessing.
+            Log.Warning($"VOICEVOX does not recognize lyric \"{noteLyric}\"; the note is rendered as silence.");
+            return string.Empty;
         }
 
         public static bool IsKana(string s) {
