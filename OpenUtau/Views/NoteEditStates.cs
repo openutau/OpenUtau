@@ -129,15 +129,20 @@ namespace OpenUtau.App.Views {
         public override void Update(IPointer pointer, Point point) {
             var notesVm = vm.NotesViewModel;
             int tick = notesVm.PointToTick(point);
-            int tone = notesVm.PointToTone(point);
+            int lastTone = notesVm.PointToTone(point);
+            int tone = startTone;
+            if (shiftHeld) {
+                lastTone = 0;
+                tone = ViewConstants.MaxTone;
+            }
 
             int minTick = Math.Min(tick, startTick);
             int maxTick = Math.Max(tick, startTick);
             notesVm.TickToLineTick(minTick, out int x0, out int _);
             notesVm.TickToLineTick(maxTick, out int _, out int x1);
 
-            int y0 = Math.Min(tone, startTone) - 1;
-            int y1 = Math.Max(tone, startTone);
+            int y0 = Math.Min(lastTone, tone) - 1;
+            int y1 = Math.Max(lastTone, tone);
 
             var leftTop = notesVm.TickToneToPoint(x0, y1);
             var Size = notesVm.TickToneToSize(x1 - x0, y1 - y0);
@@ -1502,6 +1507,142 @@ namespace OpenUtau.App.Views {
             int minY = ys.Min();
             int maxY = ys.Max();
             return (minY + maxY) / 2;
+        }
+    }
+
+    abstract class PhonemeExpTransformState : NoteEditState {
+        protected readonly ExpressionDescriptorDoc descriptor;
+        // Each target keeps the phoneme as it was at Begin and its value then.
+        // The phoneme is only used to find its note and index; the current value
+        // is read from the latest ProjectDoc on every update.
+        private readonly List<(Core.WorkGraph.PhonemeDoc phoneme, int value)> targets =
+            new List<(Core.WorkGraph.PhonemeDoc, int)>();
+
+        protected override bool ShowValueTip => targets.Count > 0;
+        protected override string? commandNameKey => "command.exp.edit";
+
+        public PhonemeExpTransformState(
+            Control control,
+            PianoRollViewModel vm,
+            IValueTip valueTip,
+            ExpressionDescriptorDoc descriptor) : base(control, vm, valueTip) {
+            this.descriptor = descriptor;
+        }
+
+        public override void Begin(IPointer pointer, Point point) {
+            targets.Clear();
+            var notesVm = vm.NotesViewModel;
+            if (notesVm.Selection.Count > 0 && TryGetPart(out var doc, out var partId, out var partDoc, out var trackDoc) &&
+                Core.Execution.AppSession.Current.WorkGraph.TryGetLivePhonemes(partId, out var live) && live != null) {
+                var layout = Core.Execution.AppSession.Current.WorkGraph.GetOrBuildNoteLayout(doc, partId);
+                foreach (var phoneme in live.Phonemes) {
+                    if (notesVm.Selection.Contains(phoneme.NoteId)) {
+                        float value = phoneme.GetExpression(doc, trackDoc, partDoc, layout, descriptor.Abbr).Value;
+                        targets.Add((phoneme, (int)value));
+                    }
+                }
+            }
+            base.Begin(pointer, point);
+            if (targets.Count > 0) {
+                OnBegin(targets.Select(t => t.value).ToList());
+            }
+        }
+
+        public override void End(IPointer pointer, Point point) {
+            base.End(pointer, point);
+            targets.Clear();
+        }
+
+        public override void Update(IPointer pointer, Point point) {
+            if (targets.Count == 0 || !TryGetPart(out var doc, out var partId, out var partDoc, out var trackDoc)) {
+                return;
+            }
+            var layout = Core.Execution.AppSession.Current.WorkGraph.GetOrBuildNoteLayout(doc, partId);
+            double deltaValue = PointToValue(point) - PointToValue(startPoint);
+            foreach (var (phoneme, value) in targets) {
+                int newValue = (int)Math.Round(Math.Clamp(
+                    TransformValue(value, deltaValue), descriptor.Min, descriptor.Max));
+                int currentValue = (int)phoneme.GetExpression(doc, trackDoc, partDoc, layout, descriptor.Abbr).Value;
+                if (newValue == currentValue) {
+                    continue;
+                }
+                Guid leadingNoteId = layout?.ResolveLeadingNote(partDoc, phoneme.NoteId)?.Id ?? phoneme.NoteId;
+                DocManager.Inst.ExecuteCmd(new SetPhonemeExpressionCommand(
+                    partId, leadingNoteId, phoneme.PhonemeIndex, descriptor.Abbr, newValue));
+            }
+            valueTip.UpdateValueTip(GetValueTip(deltaValue));
+        }
+
+        protected virtual void OnBegin(IReadOnlyList<int> values) { }
+        protected abstract double TransformValue(int value, double deltaValue);
+        protected abstract string GetValueTip(double deltaValue);
+
+        private bool TryGetPart(out ProjectDoc doc, out Guid partId, out VoicePartDoc partDoc, out TrackDoc trackDoc) {
+            doc = DocManager.Inst.ProjectDoc;
+            partId = Guid.Empty;
+            partDoc = null!;
+            trackDoc = null!;
+            if (vm.NotesViewModel.PartId is not Guid id || !doc.TryGetVoicePart(id, out var part) ||
+                doc.GetTrackByNo(part.TrackNo) is not { } track) {
+                return false;
+            }
+            partId = id;
+            partDoc = part;
+            trackDoc = track;
+            return true;
+        }
+
+        private double PointToValue(Point point) {
+            if (control.Bounds.Height <= 0) {
+                return Math.Clamp(descriptor.CustomDefaultValue, descriptor.Min, descriptor.Max);
+            }
+            return Math.Clamp(
+                Math.Round(descriptor.Min + (descriptor.Max - descriptor.Min) * (1 - point.Y / control.Bounds.Height)),
+                descriptor.Min, descriptor.Max);
+        }
+    }
+
+    class PhonemeExpVerticalShiftState : PhonemeExpTransformState {
+        public PhonemeExpVerticalShiftState(
+            Control control,
+            PianoRollViewModel vm,
+            IValueTip valueTip,
+            ExpressionDescriptorDoc descriptor) : base(control, vm, valueTip, descriptor) {
+        }
+
+        protected override double TransformValue(int value, double deltaValue) => value + deltaValue;
+        protected override string GetValueTip(double deltaValue) => $"add:{deltaValue:0}";
+    }
+
+    class PhonemeExpVerticalStretchState : PhonemeExpTransformState {
+        private double center;
+
+        public PhonemeExpVerticalStretchState(
+            Control control,
+            PianoRollViewModel vm,
+            IValueTip valueTip,
+            ExpressionDescriptorDoc descriptor) : base(control, vm, valueTip, descriptor) {
+        }
+
+        protected override void OnBegin(IReadOnlyList<int> values) {
+            center = values.Count == 0
+                ? descriptor.CustomDefaultValue
+                : (values.Min() + values.Max()) / 2.0;
+        }
+
+        protected override double TransformValue(int value, double deltaValue) {
+            double range = descriptor.Max - descriptor.Min;
+            if (range <= 0) {
+                return value;
+            }
+            double scale = 1.0 + deltaValue / range;
+            return center + (value - center) * scale;
+        }
+
+        protected override string GetValueTip(double deltaValue) {
+            double range = descriptor.Max - descriptor.Min;
+            double scale = range <= 0 ? 1.0 : 1.0 + deltaValue / range;
+            return $"scale:{scale:0.00}";
         }
     }
 
