@@ -118,7 +118,7 @@ namespace OpenUtau.Core.Pipeline {
                 }
                 volLink *= -1;
             }
-            float t = (nPos - nStart) / nPeriod + Shift / 100f;
+            float t = (nPos - nStart) / nPeriod + shift / 100f;
             float reduction = (-(float)Math.Sin(2 * Math.PI * t) / 2 + 0.3f) * volLink / 100;
             if (nPos < nStart) {
                 reduction = 0;

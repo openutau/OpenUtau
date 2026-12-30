@@ -637,6 +637,7 @@ namespace OpenUtau.App.ViewModels {
                     Preferences.Default.Language = lang?.Name ?? string.Empty;
                     Preferences.Save();
                     App.SetLanguage(Preferences.Default.Language);
+                    MessageBus.Current.SendMessage(new NotesRefreshEvent());
                     foreach (var row in OnnxWorkloadRows) {
                         row.RefreshLocalizedText();
                     }

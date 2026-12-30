@@ -41,6 +41,8 @@
                 <string>OpenUtau.icns</string>
                 <key>CFBundleTypeRole</key>
                 <string>Editor</string>
+                <key>LSHandlerRank</key>
+                <string>Owner</string>
                 <key>LSItemContentTypes</key>
                 <array>
                     <string>com.stakira.openutau.ustx</string>
@@ -48,6 +50,27 @@
             </dict>
         </array>          
   </CFBundleDocumentTypes>
+    <UTExportedTypeDeclarations>
+        <array>
+            <dict>
+                <key>UTTypeIdentifier</key>
+                <string>com.stakira.openutau.ustx</string>
+                <key>UTTypeDescription</key>
+                <string>OpenUtau Sequence File</string>
+                <key>UTTypeConformsTo</key>
+                <array>
+                    <string>public.data</string>
+                </array>
+                <key>UTTypeTagSpecification</key>
+                <dict>
+                    <key>public.filename-extension</key>
+                    <array>
+                        <string>ustx</string>
+                    </array>
+                </dict>
+            </dict>
+        </array>
+    </UTExportedTypeDeclarations>
   </PropertyGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
@@ -145,6 +168,14 @@
                 <Aliases>SystemReactiveHidden</Aliases>
             </ReferencePath>
         </ItemGroup>
+    </Target>
+    <!-- Dotnet.Bundle does not write these keys to Info.plist -->
+    <Target Name="AddFileAssociationToInfoPlist" AfterTargets="BundleApp" Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+        <PropertyGroup>
+            <InfoPlistPath>$(PublishDir)$(CFBundleName).app/Contents/Info.plist</InfoPlistPath>
+        </PropertyGroup>
+        <Exec Command="plutil -replace CFBundleDocumentTypes -xml '$(CFBundleDocumentTypes)' &quot;$(InfoPlistPath)&quot;" />
+        <Exec Command="plutil -replace UTExportedTypeDeclarations -xml '$(UTExportedTypeDeclarations)' &quot;$(InfoPlistPath)&quot;" />
     </Target>
     <PropertyGroup>
         <DefineConstants Condition="$([MSBuild]::IsOSPlatform('OSX'))">$(DefineConstants);MACOS</DefineConstants>

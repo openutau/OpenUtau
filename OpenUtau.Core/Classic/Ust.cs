@@ -249,7 +249,7 @@ namespace OpenUtau.Classic {
                             note.tuning = flag.Value * 10;
                             break;
                     }
-                    return;
+                    continue;
                 }
                 var abbr = FindAbbrFromFlagKey(project.expressions, flag);
                 if (string.IsNullOrEmpty(abbr)) {

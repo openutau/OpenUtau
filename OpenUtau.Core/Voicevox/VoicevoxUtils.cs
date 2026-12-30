@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using OpenUtau.Core.Render;
 using Serilog;
 
@@ -19,6 +20,10 @@ namespace OpenUtau.Core.Voicevox {
         public VoicevoxException(string message, Exception innerException) : base(message, innerException) { }
     }
 
+    public class VoicevoxResponseException : VoicevoxException {
+        public VoicevoxResponseException(string message) : base(message) { }
+    }
+
     public struct VoicevoxNote {
         public string lyric;
         public double positionMs;
@@ -26,20 +31,31 @@ namespace OpenUtau.Core.Voicevox {
         public int tone;
     }
 
+    public class Seeding {
+        public int seed;
+        public int offset;
+    }
+
     public class Phonemes {
         public string phoneme;
         public int frame_length;
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Seeding? seeding;
 
         public Phonemes Clone() {
             return new Phonemes {
                 phoneme = this.phoneme,
-                frame_length = this.frame_length
+                frame_length = this.frame_length,
+                seeding = this.seeding == null ? null : new Seeding { seed = this.seeding.seed, offset = this.seeding.offset }
             };
         }
     }
     public class VoicevoxSynthParams {
         public List<double> f0 = new List<double>();
         public List<double> volume = new List<double>();
+        //tension and Phonemes.seeding are null before engine 0.27.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<double>? tension;
         public List<Phonemes> phonemes = new List<Phonemes>();
         public double volumeScale = 1;
         public int outputSamplingRate = 24000;
@@ -49,6 +65,7 @@ namespace OpenUtau.Core.Voicevox {
             return new VoicevoxSynthParams() {
                 f0 = new List<double>(this.f0),
                 volume = new List<double>(this.volume),
+                tension = this.tension == null ? null : new List<double>(this.tension),
                 phonemes = this.phonemes.Select(p => p.Clone()).ToList(),
                 volumeScale = this.volumeScale,
                 outputSamplingRate = this.outputSamplingRate,
@@ -136,16 +153,6 @@ namespace OpenUtau.Core.Voicevox {
                 Log.Error($"Failed to read dictionary file. : {e}");
             }
         }
-        public string Notetodic(VoicevoxNote[] notes, int index) {
-            if (dict.TryGetValue(notes[index].lyric, out var lyric_)) {
-                if (string.IsNullOrEmpty(lyric_)) {
-                    return "";
-                }
-                return lyric_;
-            }
-            return notes[index].lyric;
-        }
-
         public string Lyrictodic(string lyric) {
             if (dict.TryGetValue(lyric, out var lyric_)) {
                 if (string.IsNullOrEmpty(lyric_)) {
@@ -167,6 +174,8 @@ namespace OpenUtau.Core.Voicevox {
         public const string VOLC = "volc";
         public const string REPM = "repm";
         public const string SMOC = "smoc";
+        public const string SEED = "seed";
+        public const string TEAC = "teac";
         // phoneme replace mode
         public const string REPLACE = "replace";
         public const string OVERWRITE = "overwrite";
@@ -174,9 +183,14 @@ namespace OpenUtau.Core.Voicevox {
         public const int headS = 1;
         public const int tailS = 1;
         public const double fps = 93.75;
+        public const double frameMs = 1000d / fps;
+        public static readonly int headFrames = ToFrame(headS * 1000);
+        public static readonly int tailFrames = ToFrame(tailS * 1000);
         public const string defaultID = "6000";
         // Minimum number of frames the engine needs in order to synthesize a segment.
         public const int minFrames = 2;
+        // -100..100 to the official editor's -3..3.
+        public const double TensionScale = 0.03;
         // Phonemes and dictionaries
         public static Dictionary_list dic = new Dictionary_list();
         public static Phoneme_list phoneme_List = new Phoneme_list();
@@ -185,33 +199,75 @@ namespace OpenUtau.Core.Voicevox {
             var queryurl = new VoicevoxURL() { method = "GET", path = "/is_initialized_speaker", query = new Dictionary<string, string> { { "speaker", id } } };
             var response = VoicevoxClient.Inst.SendRequest(queryurl);
             var jObj = JsonObject.Parse(response.Item1) as JsonObject;
-            if (jObj?.AsObject().ContainsKey("detail") == true) {
-                Log.Error($"Response was incorrect. : {jObj}");
+            if (IsErrorResponse(jObj) || !jObj.TryGetPropertyValue("json", out var initialized)) {
+                Log.Error($"Response was incorrect. : {response.Item1}");
                 return false;
-            } else if (jObj.TryGetPropertyValue("json", out var jsonToken)) {
-                if (!jsonToken.GetValue<bool>()) {
-                    queryurl = new VoicevoxURL() { method = "POST", path = "/initialize_speaker", query = new Dictionary<string, string> { { "speaker", id }, { "skip_reinit", skipReinit.ToString() } } };
-                    response = VoicevoxClient.Inst.SendRequest(queryurl);
-                    jObj = JsonObject.Parse(response.Item1) as JsonObject;
-                    if (jObj.ContainsKey("detail")) {
-                        Log.Error($"Response was incorrect. : {jObj}");
-                        return false;
-                    }
-                    return true;
-                } else {
-                    return true;
+            }
+            if (initialized.GetValue<bool>()) {
+                return true;
+            }
+            queryurl = new VoicevoxURL() { method = "POST", path = "/initialize_speaker", query = new Dictionary<string, string> { { "speaker", id }, { "skip_reinit", skipReinit.ToString() } } };
+            response = VoicevoxClient.Inst.SendRequest(queryurl);
+            //The body is empty on success.
+            if (response.Item2.Length == 0) {
+                return true;
+            }
+            Log.Error($"Failed to initialize speaker {id}. : {response.Item1}");
+            return false;
+        }
+
+        //Errors come as either "detail" or "message".
+        internal static bool IsErrorResponse(JsonObject? jObj) {
+            return jObj == null || jObj.ContainsKey("detail") || jObj.ContainsKey("message");
+        }
+
+        //Depends only on the note itself, so editing a note keeps the seeds of the others.
+        internal static int DeriveSeed(int source, int notePosition, int phonemeIndex) {
+            unchecked {
+                uint h = 0x9E3779B9;
+                foreach (int v in new[] { source, notePosition, phonemeIndex }) {
+                    h ^= (uint)v;
+                    h = (h ^ (h >> 16)) * 0x85EBCA6B;
+                    h = (h ^ (h >> 13)) * 0xC2B2AE35;
+                    h ^= h >> 16;
+                }
+                return (int)h;
+            }
+        }
+
+        //Returns the vqnindex for each phoneme. Every note ends with a vowel, pau or cl.
+        internal static int[] MapPhonemesToNotes(VoicevoxQueryMain vqMain, IReadOnlyList<Phonemes> phonemes) {
+            var result = new int[phonemes.Count];
+            int n = 0;
+            for (int i = 0; i < phonemes.Count; i++) {
+                result[i] = n < vqMain.notes.Count ? vqMain.notes[n].vqnindex : -1;
+                if (IsVowel(phonemes[i].phoneme)) {
+                    n++;
                 }
             }
-            return false;
+            return result;
+        }
+
+        //keys are null for the head and tail pau.
+        internal static void AssignSeeds(IReadOnlyList<Phonemes> phonemes, IReadOnlyList<(int source, int notePosition)?> keys) {
+            int index = 0;
+            for (int i = 0; i < phonemes.Count; i++) {
+                if (keys[i] is (int source, int notePosition)) {
+                    index = i > 0 && keys[i - 1]?.notePosition == notePosition ? index + 1 : 0;
+                    phonemes[i].seeding = new Seeding { seed = DeriveSeed(source, notePosition, index) };
+                } else {
+                    phonemes[i].seeding = new Seeding { seed = DeriveSeed(0, i == 0 ? -1 : -2, 0) };
+                }
+            }
         }
 
         public static VoicevoxSynthParams VoicevoxVoiceBase(VoicevoxQueryMain vqMain, string id) {
             var queryurl = new VoicevoxURL() { method = "POST", path = "/sing_frame_audio_query", query = new Dictionary<string, string> { { "speaker", id } }, body = Json.Serialize(vqMain) };
             var response = VoicevoxClient.Inst.SendRequest(queryurl);
             var jObj = JsonObject.Parse(response.Item1) as JsonObject;
-            if (jObj.ContainsKey("detail")) {
+            if (IsErrorResponse(jObj)) {
                 Log.Error($"Response was incorrect. : {jObj}");
-                throw new VoicevoxException($"Response was incorrect. : \n{jObj}\nScore:{string.Join(" ", vqMain.notes.Select(n => n.lyric))}");
+                throw new VoicevoxResponseException($"Response was incorrect. : \n{jObj}\nScore:{string.Join(" ", vqMain.notes.Select(n => n.lyric))}");
             }
             return Json.Deserialize<VoicevoxSynthParams>(jObj);
         }
@@ -246,7 +302,7 @@ namespace OpenUtau.Core.Voicevox {
         }
 
         public static bool IsPhonemeNoteCountMatch(RenderPhrase phrase) {
-            return phrase.phones.Length == phrase.notes.Where(note => !IsSyllableVowelExtensionNote(note.lyric)).Count() && phrase.phones.All(p => phoneme_List.kanas.ContainsKey(p.phoneme));
+            return phrase.phones.Length == phrase.notes.Where(note => !IsSyllableVowelExtensionNote(note.lyric)).Count() && phrase.phones.All(p => IsKana(p.phoneme));
         }
 
         //Returns the absolute range (ms) that the synthesized frames cover, excluding the head and tail pau.
@@ -261,9 +317,6 @@ namespace OpenUtau.Core.Voicevox {
 
         //Builds the layout of a phrase whose synthesized frames start at startMs and end at endMs.
         public static RenderResult ComputeLayout(double startMs, double endMs, double leadingMs) {
-            double frameMs = 1000.0 / fps;
-            int headFrames = (int)Math.Round(headS * fps);
-            int tailFrames = (int)Math.Round(tailS * fps);
             const int AlignmentFrames = 1;
 
             double correctionMs = (headFrames + AlignmentFrames) * frameMs;
@@ -296,7 +349,7 @@ namespace OpenUtau.Core.Voicevox {
             try {
                 vqMain.notes.Add(new VoicevoxQueryNotes() {
                     lyric = "",
-                    frame_length = (int)Math.Round((headS * fps), MidpointRounding.AwayFromZero),
+                    frame_length = headFrames,
                     key = null,
                     vqnindex = -1
                 });
@@ -307,7 +360,7 @@ namespace OpenUtau.Core.Voicevox {
                     ? ToFrame(vNotes[0].positionMs)
                     : 0;
                 for (int index = 0; index < vNotes.Length;) {
-                    string lyric = dic.Notetodic(vNotes, index);
+                    string lyric = dic.Lyrictodic(vNotes[index].lyric);
                     // When slurs are considered in pitch generation, vowel-stretched notes inherit the Kana of the previous note
                     if (IsSyllableVowelExtensionNote(vNotes[index].lyric) && pitch_slur) {
                         if (index > 0 && !String.IsNullOrEmpty(lastNote.lyric)) {
@@ -362,7 +415,7 @@ namespace OpenUtau.Core.Voicevox {
                 }
                 vqMain.notes.Add(new VoicevoxQueryNotes {
                     lyric = "",
-                    frame_length = (int)Math.Round((tailS * fps), MidpointRounding.AwayFromZero),
+                    frame_length = tailFrames,
                     key = null,
                     vqnindex = -1
                 });
@@ -396,9 +449,9 @@ namespace OpenUtau.Core.Voicevox {
             var response = VoicevoxClient.Inst.SendRequest(queryurl);
             List<double> f0s = new List<double>();
             var jObj = JsonObject.Parse(response.Item1) as JsonObject;
-            if (jObj.ContainsKey("detail")) {
+            if (IsErrorResponse(jObj)) {
                 Log.Error($"Response was incorrect. : {jObj}");
-                throw new VoicevoxException($"Response was incorrect. : \n{jObj}\nScore:{string.Join(" ", vqMain.notes.Select(n => n.lyric))}");
+                throw new VoicevoxResponseException($"Response was incorrect. : \n{jObj}\nScore:{string.Join(" ", vqMain.notes.Select(n => n.lyric))}");
             } else {
                 f0s = Json.Deserialize<List<double>>(jObj?["json"]);
             }
@@ -411,9 +464,9 @@ namespace OpenUtau.Core.Voicevox {
             var response = VoicevoxClient.Inst.SendRequest(queryurl);
             List<double> volumes = new List<double>();
             var jObj = JsonObject.Parse(response.Item1) as JsonObject;
-            if (jObj.ContainsKey("detail")) {
+            if (IsErrorResponse(jObj)) {
                 Log.Error($"Response was incorrect. : {jObj}");
-                throw new VoicevoxException($"Response was incorrect. : \n{jObj}\nScore:{string.Join(" ", vqMain.notes.Select(n => n.lyric))}");
+                throw new VoicevoxResponseException($"Response was incorrect. : \n{jObj}\nScore:{string.Join(" ", vqMain.notes.Select(n => n.lyric))}");
             } else {
                 volumes = Json.Deserialize<List<double>>(jObj?["json"]);
             }
@@ -452,28 +505,30 @@ namespace OpenUtau.Core.Voicevox {
             }
         }
 
-        public static double[] SampleCurve(RenderPhrase phrase, float[] curve, double defaultValue, double frameMs, int length, int headFrames, int tailFrames, double offset, Func<double, double> convert) {
+        public static double[] SampleCurve(RenderPhrase phrase, float[] curve, List<Phonemes> phonemes, double offset, Func<double, double> convert) {
             const int interval = 5;
+            int length = phonemes.Sum(p => p.frame_length);
+            int head = phonemes[0].frame_length;
+            int tail = phonemes[^1].frame_length;
             var result = new double[length];
             try {
                 if (curve == null) {
-                    Array.Fill(result, defaultValue);
                     return result;
                 }
                 double synthStartMs = SnapMs(GetSynthSpan(phrase).startMs);
 
-                for (int i = 0; i < length - headFrames - tailFrames; i++) {
+                for (int i = 0; i < length - head - tail; i++) {
                     //Frame i is synthesized at snapped start frame + i, so sample at that time.
                     double posMs = synthStartMs - phrase.leadingMs + (i * frameMs) + offset;
                     int ticks = phrase.timeAxis.MsPosToTickPos(posMs) - (phrase.position - phrase.leading);
                     int index = Math.Max(0, (int)((double)ticks / interval));
                     if (index < curve.Length) {
-                        result[i + headFrames] = convert(curve[index]);
+                        result[i + head] = convert(curve[index]);
                     }
                 }
                 //Fill head and tail
-                Array.Fill(result, convert(curve[0]), 0, headFrames);
-                Array.Fill(result, convert(curve[^1]), length - tailFrames, tailFrames);
+                Array.Fill(result, convert(curve[0]), 0, head);
+                Array.Fill(result, convert(curve[^1]), length - tail, tail);
             } catch (IndexOutOfRangeException e) {
                 Log.Error($"SampleCurve (IndexOutOfRangeException): {e}");
             } catch (ArgumentException e) {
@@ -481,6 +536,22 @@ namespace OpenUtau.Core.Voicevox {
             }
             return result;
         }
+        //Converts a note lyric to the kana sent to the engine. Empty means a rest.
+        public static string ToQueryLyric(string noteLyric) {
+            string normalized = noteLyric.Normalize();
+            string lyric = normalized.Split(" ")[^1];
+            if (IsSyllableVowelExtensionNote(lyric)) {
+                return normalized;
+            }
+            if (IsPau(lyric)) {
+                return string.Empty;
+            }
+            if (dic.IsDic(lyric)) {
+                return dic.Lyrictodic(lyric);
+            }
+            return IsKana(lyric) ? lyric : string.Empty;
+        }
+
         public static bool IsKana(string s) {
             return phoneme_List.kanas.ContainsKey(s);
         }
@@ -499,11 +570,24 @@ namespace OpenUtau.Core.Voicevox {
             return phoneme_List.paus.ContainsKey(s);
         }
 
-        public static string getBaseSingerID(VoicevoxSinger singer) {
+        public static string TeacherLabel((string name, Styles styles) teacher) {
+            return $"{teacher.name}_{teacher.styles.name}_{teacher.styles.id}";
+        }
+
+        public static string getBaseSingerID(VoicevoxSinger singer, string? teacher = null) {
             if (singer.voicevoxConfig == null) {
                 return defaultID;
             }
             if (singer.voicevoxConfig.base_singer_style == null) {
+                return defaultID;
+            }
+            if (!string.IsNullOrEmpty(teacher)) {
+                foreach (var s in singer.voicevoxConfig.base_singer_style) {
+                    if (TeacherLabel(s) == teacher) {
+                        return s.styles.id.ToString();
+                    }
+                }
+                Log.Warning($"Teacher \"{teacher}\" is not available in the VOICEVOX engine. Using the default teacher.");
                 return defaultID;
             }
             foreach (var s in singer.voicevoxConfig.base_singer_style) {

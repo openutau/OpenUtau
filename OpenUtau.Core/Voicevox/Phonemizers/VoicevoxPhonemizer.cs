@@ -9,7 +9,7 @@ namespace OpenUtau.Core.Voicevox {
     public class VoicevoxPhonemizer : MachineLearningPhonemizer {
 
         protected VoicevoxSinger? singer;
-        VoicevoxConfig? config;
+        readonly Dictionary<int, string> teachers = new Dictionary<int, string>();
 
         public override void SetSinger(USinger singer) {
             this.singer = singer as VoicevoxSinger;
@@ -23,55 +23,45 @@ namespace OpenUtau.Core.Voicevox {
                 // The engine may have been started after OpenUtau. VoicevoxClient's cooldown keeps this cheap while it is down.
                 singer.Reload();
             }
-            config = singer.voicevoxConfig
-                ?? throw new VoicevoxException("Could not connect to the VOICEVOX engine. Please start the engine.");
+            if (singer.voicevoxConfig == null) {
+                throw new VoicevoxException("Could not connect to the VOICEVOX engine. Please start the engine.");
+            }
+            LoadTeachers(project, track);
             // Splits the part into phrases at rests and calls ProcessPart for each,
             // the same way the renderer queries the engine per phrase.
             base.SetUp(groups, project, track);
         }
 
-        protected override void ProcessPart(Note[][] phrase) {
-            var config = this.config ?? throw new VoicevoxException("VOICEVOX singer is not loaded.");
-            VoicevoxNote[] vNotes = new VoicevoxNote[phrase.Length];
-            for (int i = 0; i < phrase.Length; i++) {
-                var currentLyric = phrase[i][0].lyric.Normalize();
-                var lyricList = currentLyric.Split(" ");
-                if (!VoicevoxUtils.IsSyllableVowelExtensionNote(lyricList[^1])) {
-                    if (VoicevoxUtils.IsPau(lyricList[^1])) {
-                        currentLyric = string.Empty;
-                    } else if (VoicevoxUtils.dic.IsDic(lyricList[^1])) {
-                        currentLyric = VoicevoxUtils.dic.Lyrictodic(lyricList[^1]);
-                    } else if (VoicevoxUtils.IsKana(lyricList[^1])) {
-                        currentLyric = lyricList[^1];
-                    } else {
-                        currentLyric = string.Empty;
+        void LoadTeachers(UProject project, UTrack track) {
+            teachers.Clear();
+            if (!track.TryGetExpDescriptor(project, VoicevoxUtils.TEAC, out var descriptor) || descriptor.options == null) {
+                return;
+            }
+            foreach (var part in project.parts.OfType<UVoicePart>()) {
+                foreach (var note in part.notes) {
+                    var exp = note.phonemeExpressions.FirstOrDefault(e => e.abbr == VoicevoxUtils.TEAC && e.index == 0);
+                    int option = (int)(exp?.value ?? descriptor.CustomDefaultValue);
+                    if (option > 0 && option < descriptor.options.Length) {
+                        teachers[part.position + note.position] = descriptor.options[option];
                     }
                 }
+            }
+        }
+
+        protected override void ProcessPart(Note[][] phrase) {
+            //One query has one teacher. The renderer also takes it from the first note of the phrase.
+            string teacherID = VoicevoxUtils.getBaseSingerID(singer!, teachers.GetValueOrDefault(phrase[0][0].position));
+            VoicevoxNote[] vNotes = new VoicevoxNote[phrase.Length];
+            for (int i = 0; i < phrase.Length; i++) {
                 vNotes[i] = new VoicevoxNote() {
-                    lyric = currentLyric,
+                    lyric = VoicevoxUtils.ToQueryLyric(phrase[i][0].lyric),
                     positionMs = timeAxis.TickPosToMsPos(phrase[i][0].position),
                     durationMs = timeAxis.TickPosToMsPos(phrase[i][0].position + phrase[i][0].duration) - timeAxis.TickPosToMsPos(phrase[i][0].position),
                     tone = phrase[i][0].tone + (phrase[i][0].phonemeAttributes.FirstOrDefault().toneShift ?? 0)
                 };
             }
             VoicevoxQueryMain vqMain = VoicevoxUtils.NoteGroupsToVQuery(vNotes, timeAxis);
-            VoicevoxSynthParams vsParams = new VoicevoxSynthParams();
-            string singerID = VoicevoxUtils.defaultID;
-            if (config.base_singer_style != null) {
-                foreach (var s in config.base_singer_style) {
-                    if (s.name.Equals(config.base_singer_name)) {
-                        vsParams = VoicevoxUtils.VoicevoxVoiceBase(vqMain, s.styles.id.ToString());
-                        if (s.styles.name.Equals(config.base_singer_style_name)) {
-                            break;
-                        }
-                    } else {
-                        vsParams = VoicevoxUtils.VoicevoxVoiceBase(vqMain, singerID);
-                        break;
-                    }
-                }
-            } else {
-                vsParams = VoicevoxUtils.VoicevoxVoiceBase(vqMain, singerID);
-            }
+            VoicevoxSynthParams vsParams = VoicevoxUtils.VoicevoxVoiceBase(vqMain, teacherID);
 
             List<Phonemes> list = vsParams.phonemes;
             foreach (var note in vqMain.notes) {
@@ -88,10 +78,10 @@ namespace OpenUtau.Core.Voicevox {
                 while (list.Count > 0) {
                     var current = list[0];
                     list.RemoveAt(0);
-                    if (VoicevoxUtils.phoneme_List.vowels.Contains(current.phoneme)) {
+                    if (VoicevoxUtils.IsVowel(current.phoneme)) {
                         phonemes.Add(Tuple.Create(current.phoneme, 0));
                         break;
-                    } else if (VoicevoxUtils.phoneme_List.consonants.Contains(current.phoneme)) {
+                    } else if (VoicevoxUtils.IsConsonant(current.phoneme)) {
                         double consonantMs = (current.frame_length / VoicevoxUtils.fps) * 1000;
                         int consonantStart = timeAxis.MsPosToTickPos(timeAxis.TickPosToMsPos(notePos) - consonantMs);
                         phonemes.Add(Tuple.Create(current.phoneme, consonantStart - notePos));
