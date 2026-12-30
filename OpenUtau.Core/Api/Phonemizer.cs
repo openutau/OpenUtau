@@ -74,6 +74,12 @@ namespace OpenUtau.Api {
             public override string ToString() => $"\"{lyric}\" pos:{position}";
         }
 
+        /// <summary>
+        /// Sentinel value for the ALT expression representing automatic alternate selection.
+        /// Values are ordered: Auto (-1) &lt; 0 (base alias) &lt; 1..max (numbered alternates).
+        /// </summary>
+        public const int AutoAlternate = -1;
+
         public struct PhonemeAttributes {
             /// <summary>
             /// Index of phoneme.
@@ -88,7 +94,7 @@ namespace OpenUtau.Api {
             /// </summary>
             public int? toneShift;
             /// <summary>
-            /// Alternate index. The number suffix of duplicate aliases.
+            /// Alternate index. Null or <see cref="AutoAlternate"/> (-1) for auto, 0 for base alias, or the number suffix of duplicate aliases.
             /// </summary>
             public int? alternate;
             /// <summary>
@@ -187,17 +193,14 @@ namespace OpenUtau.Api {
         /// </summary>
         public virtual bool LegacyMapping => false;
 
+        /// <summary>
+        /// True if this phonemizer runs AutoAltsSelector itself before timing calculations.
+        /// </summary>
+        public virtual bool HandlesAutoAlts => false;
+
         public UProject? project;
         public UTrack? track;
 
-        /// <summary>
-        /// Called before phonemizing a part, on the thread that phonemizes it. <paramref name="project"/>
-        /// and <paramref name="track"/> are copies made from the document for this call: the project
-        /// holds the timing, the expressions, the track at its index (earlier tracks are empty
-        /// placeholders) and only the part being phonemized, with its notes but no curves and
-        /// no derived note links (Prev, Next, PositionMs). <c>track.Phonemizer</c> is this
-        /// phonemizer. Changes to them are not kept.
-        /// </summary>
         public virtual void SetUp(Note[][] notes, UProject project, UTrack track) {
             this.project = project;
             this.track = track;
@@ -295,8 +298,9 @@ namespace OpenUtau.Api {
         public int? GetParentAlternate() {
             if (project != null && track != null) {
                 if (track.TryGetExpDescriptor(project, Core.Format.Ustx.ALT, out var trackAlt)) {
-                    if (trackAlt.CustomDefaultValue != 0) {
-                        return (int)trackAlt.CustomDefaultValue;
+                    int val = (int)trackAlt.CustomDefaultValue;
+                    if (val >= 0) {
+                        return val;
                     }
                 }
             }

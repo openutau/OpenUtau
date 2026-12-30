@@ -67,7 +67,7 @@ namespace OpenUtau.App.Controls {
             get => showRealCurve;
             set => SetAndRaise(ShowRealCurveProperty, ref showRealCurve, value);
         }
-        
+
         public ExpDisMode DisplayMode {
             get => displayMode;
             set => SetAndRaise(DisplayModeProperty, ref displayMode, value);
@@ -118,7 +118,7 @@ namespace OpenUtau.App.Controls {
 
         public override void Render(DrawingContext context) {
             base.Render(context);
-            
+
             // Skip rendering if hidden
             if (DisplayMode == ExpDisMode.Hidden) {
                 return;
@@ -141,11 +141,11 @@ namespace OpenUtau.App.Controls {
             if (descriptor.Max <= descriptor.Min) {
                 return;
             }
-            
+
             if (DisplayMode != ExpDisMode.Shadow) {
                 DrawBackgroundForHitTest(context);
             }
-            
+
             double leftTick = TickOffset - 480;
             double rightTick = TickOffset + Bounds.Width / TickWidth + 480;
             double optionHeight = descriptor.Type == UExpressionType.Options && descriptor.Options.Length > 0
@@ -177,14 +177,14 @@ namespace OpenUtau.App.Controls {
                     hasCurve = true;
                 }
                 double defaultHeight = Math.Round(Bounds.Height - Bounds.Height * (descriptor.DefaultValue - descriptor.Min) / (descriptor.Max - descriptor.Min));
-                
+
                 var lPen = DisplayMode == ExpDisMode.Shadow ? ThemeManager.NeutralAccentPen : ThemeManager.AccentPen1;
                 var lPen2 = DisplayMode == ExpDisMode.Shadow ? ThemeManager.NeutralAccentPenThickness3 : ThemeManager.AccentPen1Thickness3;
                 var lPenSelected = DisplayMode == ExpDisMode.Shadow ? ThemeManager.NeutralAccentPen : ThemeManager.AccentPen2;
                 var lPen2Selected = DisplayMode == ExpDisMode.Shadow ? ThemeManager.NeutralAccentPenThickness3 : ThemeManager.AccentPen2Thickness3;
                 var lPen3 = new Pen(ThemeManager.NeutralAccentBrush, 1, new DashStyle(new double[] { 4, 4 }, 0));
                 var brush = DisplayMode == ExpDisMode.Shadow ? ThemeManager.NeutralAccentBrush : ThemeManager.AccentBrush1;
-                
+
                 double x3 = Math.Round(viewModel.TickToneToPoint(leftTick, 0).X);
                 double x4 = Math.Round(viewModel.TickToneToPoint(rightTick, 0).X);
                 context.DrawLine(lPen3, new Point(x3, defaultHeight), new Point(x4, defaultHeight));
@@ -244,14 +244,14 @@ namespace OpenUtau.App.Controls {
                     float value2 = index == xs.Count - 1 ? descriptor.DefaultValue : ys[index + 1];
                     double x2 = viewModel.TickToneToPoint(tick2, 0).X;
                     double y2 = defaultHeight - Bounds.Height * (value2 - descriptor.DefaultValue) / (descriptor.Max - descriptor.Min);
-                    
+
                     if (!fillStarted) {
                         fillFigure.StartPoint = new Point(x1, defaultHeight);
                         fillFigure.Segments!.Add(new LineSegment { Point = new Point(x1, y1), IsStroked = false });
                         fillStarted = true;
                     }
                     fillFigure.Segments!.Add(new LineSegment { Point = new Point(x2, y2), IsStroked = false });
-                    
+
                     if (tick2 >= rTick || index == xs.Count - 1) {
                         fillFigure.Segments!.Add(new LineSegment { Point = new Point(x2, defaultHeight), IsStroked = false });
                     }
@@ -285,7 +285,7 @@ namespace OpenUtau.App.Controls {
                     }
                 }
                 FlushRun();
-                
+
                 if (fillStarted) {
                     fillGeometry.Figures!.Add(fillFigure);
                     using (var state = context.PushOpacity(0.2)) {
@@ -345,11 +345,15 @@ namespace OpenUtau.App.Controls {
                 DrawDrivenCurve(context, viewModel, partDoc, descriptor, lTick, rTick);
                 return;
             }
+            bool isAutoAlt = descriptor.Type == UExpressionType.Numerical
+                && Key == OpenUtau.Core.Format.Ustx.ALT
+                && descriptor.Min < 0;
             if (descriptor.Type == UExpressionType.Numerical) {
                 double p1 = Math.Round(viewModel.TickToneToPoint(leftTick, 0).X);
                 double p2 = Math.Round(viewModel.TickToneToPoint(rightTick, 0).X);
                 var dashedPen = new Pen(ThemeManager.NeutralAccentBrushSemi, 1, new DashStyle(new double[] { 4, 4 }, 0));
-                double defaultHeight = Math.Round(Bounds.Height - Bounds.Height * (descriptor.DefaultValue - descriptor.Min) / (descriptor.Max - descriptor.Min));
+                double baselineValue = isAutoAlt ? 0f : descriptor.DefaultValue;
+                double defaultHeight = Math.Round(Bounds.Height - Bounds.Height * (baselineValue - descriptor.Min) / (descriptor.Max - descriptor.Min));
                 context.DrawLine(dashedPen, new Point(p1, defaultHeight), new Point(p2, defaultHeight));
             }
             var drivenValues = DrivenPhonemeValues(partDoc);
@@ -423,7 +427,19 @@ namespace OpenUtau.App.Controls {
                     }
                 }
             }
-            
+
+            if (isAutoAlt && DisplayMode != ExpDisMode.Shadow) {
+                var autoLayout = TextLayoutCache.Get("auto", ThemeManager.ForegroundBrush, 12);
+                double autoY = Math.Round(Bounds.Height - autoLayout.Height - 2);
+                var autoSize = new Size(autoLayout.Width + 8, autoLayout.Height + 2);
+                using (var state = context.PushTransform(Matrix.CreateTranslation(12, autoY))) {
+                    context.DrawRectangle(
+                        ThemeManager.BackgroundBrush,
+                        ThemeManager.NeutralAccentPenSemi,
+                        new Rect(new Point(-4, -0.5), autoSize), 4, 4);
+                    autoLayout.Draw(context, new Point());
+                }
+            }
             if (descriptor.Type == UExpressionType.Options && DisplayMode != ExpDisMode.Shadow) {
                 for (int i = 0; i < descriptor.Options.Length; ++i) {
                     string option = descriptor.Options[i];

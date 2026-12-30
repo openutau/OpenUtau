@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 using OpenUtau.Api;
+using OpenUtau.Classic;
 using OpenUtau.Core.Ustx;
 using System.Linq;
 using System.IO;
@@ -1713,7 +1714,17 @@ namespace OpenUtau.Plugin.Builtin {
         /// Child phonemizers can override this hook to dynamically populate attributes (alts, vel, etc.) 
         /// before timing and layout calculations occur.
         /// </summary>
+        private readonly AutoAltsSelector autoAlts = new();
+
+        public override bool HandlesAutoAlts => true;
+
+        public override void SetUp(Note[][] notes, UProject project, UTrack track) {
+            base.SetUp(notes, project, track);
+            autoAlts.SetUp(project, track);
+        }
+
         protected virtual void SyncAttributes(Note[] notes, List<string> phonemeSymbols, int startIndex, List<PhonemeAttributes> attrList) {
+            autoAlts.SyncAttributes(singer, notes, phonemeSymbols, startIndex, attrList, GetSymbols);
             for (int i = 0; i < phonemeSymbols.Count; i++) {
                 int globalIdx = startIndex + i;
                 int existingIdx = attrList.FindIndex(a => a.index == globalIdx);
