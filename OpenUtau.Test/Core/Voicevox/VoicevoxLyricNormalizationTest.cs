@@ -1,4 +1,6 @@
-﻿using Xunit;
+﻿using System;
+using System.IO;
+using Xunit;
 
 namespace OpenUtau.Core.Voicevox {
     public class VoicevoxLyricNormalizationTest {
@@ -10,6 +12,12 @@ namespace OpenUtau.Core.Voicevox {
         [InlineData("ヴァ", "ゔぁ")]
         [InlineData("ヴぁ", "ゔぁ")]
         [InlineData("ニンゲン", "にんげん")]
+        //Half-width katakana is composed to its full-width form first.
+        [InlineData("ｶ", "か")]
+        [InlineData("ｶﾀｶﾅ", "かたかな")]
+        [InlineData("ｳﾞ", "ゔ")]
+        //ヷヸヹヺ have no single hiragana counterpart, so they are left alone.
+        [InlineData("ヷ", "ヷ")]
         //The long vowel mark and latin lyrics are left alone.
         [InlineData("ラー", "らー")]
         [InlineData("R", "R")]
@@ -35,6 +43,7 @@ namespace OpenUtau.Core.Voicevox {
         [Theory]
         [InlineData("カ", "か")]
         [InlineData("か", "か")]
+        [InlineData("ｶ", "か")]
         [InlineData("ヴァ", "ゔぁ")]
         //Lyrics the engine cannot use come back empty, which is a rest, not silence without a reason.
         [InlineData("カタカナ", "")]
@@ -50,6 +59,28 @@ namespace OpenUtau.Core.Voicevox {
             string hiragana = VoicevoxUtils.NormalizeLyric("ニンゲン");
             Assert.Equal("にんげん", hiragana);
             Assert.False(VoicevoxUtils.IsKana(hiragana));
+        }
+
+        [Fact]
+        public void DictionaryEntriesSpelledInKatakanaAreFoundByBothSpellings() {
+            //Kana lyrics are looked up as hiragana, so a dictionary entry spelled in katakana
+            //needs the hiragana alias it gets at load time, or it would stop matching.
+            string dir = Path.Combine(Path.GetTempPath(), "openutau-voicevox-dict-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try {
+                File.WriteAllText(Path.Combine(dir, "dictionary.yaml"),
+                    "list:\n" +
+                    "- カタカナ: かたかな\n" +
+                    "- 漢字: カンジ\n");
+                var dic = new Dictionary_list();
+                dic.Loaddic(Path.Combine(dir, "character.yaml"));
+                Assert.True(dic.IsDic("カタカナ"));
+                Assert.True(dic.IsDic("かたかな"));
+                Assert.Equal("かたかな", dic.Lyrictodic("かたかな"));
+                Assert.True(dic.IsDic("漢字"));
+            } finally {
+                Directory.Delete(dir, true);
+            }
         }
     }
 }

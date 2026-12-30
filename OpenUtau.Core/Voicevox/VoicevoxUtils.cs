@@ -146,6 +146,12 @@ namespace OpenUtau.Core.Voicevox {
                     foreach (var item in list) {
                         foreach (var pair in item) {
                             dict[pair.Key] = pair.Value;
+                            //Lyrics are looked up as hiragana, so an entry spelled in katakana
+                            //would stop matching; keep a hiragana alias next to the original.
+                            string hiragana = VoicevoxUtils.ToHiragana(pair.Key);
+                            if (hiragana != pair.Key && !dict.ContainsKey(hiragana)) {
+                                dict[hiragana] = pair.Value;
+                            }
                         }
                     }
 
@@ -171,6 +177,8 @@ namespace OpenUtau.Core.Voicevox {
 
 
     public static class VoicevoxUtils {
+        //Lyrics already reported as unrecognized, so a phrase does not repeat the same warning.
+        static readonly HashSet<string> unrecognizedLyrics = new HashSet<string>();
         // expression addr
         public const string VOLC = "volc";
         public const string REPM = "repm";
@@ -541,15 +549,21 @@ namespace OpenUtau.Core.Voicevox {
         /// Rewrites katakana as hiragana. The VOICEVOX lyric and dictionary tables hold hiragana
         /// spellings (plus a few katakana such as ヴァ as aliases), so katakana lyrics would
         /// otherwise miss the lookup and be dropped from the query.
+        /// Half-width katakana (ｶ, ｳﾞ) is composed to its full-width form first. The ヷヸヹヺ
+        /// letters are left as they are: they have no single hiragana counterpart (わ + ゛ would be
+        /// two characters, which the engine does not take as one mora), so they still fall through
+        /// to the warning.
         /// WanaKana.ToHiragana is deliberately not used here: it also rewrites the long vowel mark
         /// (らー -> らあ) and lowercases latin lyrics, both of which would change what is sung.
         /// </summary>
         public static string ToHiragana(string lyric) {
-            if (string.IsNullOrEmpty(lyric) || !lyric.Any(c => c >= 'ァ' && c <= 'ヺ')) {
+            if (string.IsNullOrEmpty(lyric)
+                || !lyric.Any(c => (c >= 'ァ' && c <= 'ヺ') || (c >= 'ｦ' && c <= 'ﾟ'))) {
                 return lyric;
             }
-            var sb = new StringBuilder(lyric.Length);
-            foreach (var c in lyric) {
+            string composed = lyric.Normalize(NormalizationForm.FormKC);
+            var sb = new StringBuilder(composed.Length);
+            foreach (var c in composed) {
                 sb.Append(c >= 'ァ' && c <= 'ヶ' ? (char)(c - 0x60) : c);
             }
             return sb.ToString();
@@ -583,7 +597,12 @@ namespace OpenUtau.Core.Voicevox {
             }
             //A lyric the engine cannot use is dropped from the query, which turns into an
             //unexplainable silence. Say which one it was instead of leaving the user guessing.
-            Log.Warning($"VOICEVOX does not recognize lyric \"{noteLyric}\"; the note is rendered as silence.");
+            //The renderer and the phonemizer both ask for the same lyric, so warn once per lyric.
+            lock (unrecognizedLyrics) {
+                if (unrecognizedLyrics.Add(noteLyric)) {
+                    Log.Warning($"VOICEVOX does not recognize lyric \"{noteLyric}\"; the note is rendered as silence.");
+                }
+            }
             return string.Empty;
         }
 
