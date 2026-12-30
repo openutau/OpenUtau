@@ -56,6 +56,26 @@ namespace OpenUtau.App.ViewModels {
                 return Core.Render.Renderers.GetOrCreate(name);
             }
         }
+
+        // The doc stores the requested renderer id only; load failures are
+        // detected on demand by attempting to instantiate it.
+        public string? RendererLoadError {
+            get {
+                var td = CurrentTrack;
+                if (td == null || string.IsNullOrEmpty(td.RendererSettings.Renderer)) {
+                    return null;
+                }
+                try {
+                    var renderer = Core.Render.Renderers.GetOrCreate(td.RendererSettings.Renderer!);
+                    return renderer == null
+                        ? $"Renderer '{td.RendererSettings.Renderer}' is not installed."
+                        : null;
+                } catch (Exception e) {
+                    return e.Message;
+                }
+            }
+        }
+        public bool HasRendererLoadError => !string.IsNullOrEmpty(RendererLoadError);
         public ReactiveCommand<USinger, RxVoid> SelectSingerCommand { get; }
         public IReadOnlyList<MenuItemViewModel>? PhonemizerMenuItems { get; set; }
         public ReactiveCommand<PhonemizerFactory, RxVoid> SelectPhonemizerCommand { get; }
@@ -110,6 +130,8 @@ namespace OpenUtau.App.ViewModels {
                 MessageBus.Current.SendMessage(new TracksRefreshEvent());
                 this.RaisePropertyChanged(nameof(Singer));
                 this.RaisePropertyChanged(nameof(Renderer));
+                this.RaisePropertyChanged(nameof(RendererLoadError));
+                this.RaisePropertyChanged(nameof(HasRendererLoadError));
                 RefreshAvatar();
             });
             SelectPhonemizerCommand = ReactiveCommand.Create<PhonemizerFactory>(factory => {
@@ -135,11 +157,27 @@ namespace OpenUtau.App.ViewModels {
                 this.RaisePropertyChanged(nameof(PhonemizerTag));
             });
             SelectRendererCommand = ReactiveCommand.Create<string>(name => {
-                var settings = new RenderSettingsDoc(name, null, null);
+                var project = DocManager.Inst.ExportMutableProject();
+                var uTrack = project?.tracks?.FirstOrDefault(t => t.Id == trackId);
+                if (project == null || uTrack == null) {
+                    return;
+                }
+                var settings = new URenderSettings {
+                    renderer = name,
+                };
                 DocManager.Inst.StartUndoGroup("command.track.setting");
-                DocManager.Inst.ExecuteCmd(new TrackChangeRenderSettingCommand(trackId, settings));
-                DocManager.Inst.EndUndoGroup();
+                try {
+                    DocManager.Inst.ExecuteCmd(new TrackChangeRenderSettingCommand(project, uTrack, settings));
+                    DocManager.Inst.EndUndoGroup();
+                } catch (Exception e) {
+                    Log.Error(e, "Failed to select renderer {Renderer}", name);
+                    DocManager.Inst.RollBackUndoGroup();
+                    DocManager.Inst.EndUndoGroup();
+                    DocManager.Inst.ExecuteCmd(new ErrorMessageNotification($"Failed to load renderer {name}.", e));
+                }
                 this.RaisePropertyChanged(nameof(Renderer));
+                this.RaisePropertyChanged(nameof(RendererLoadError));
+                this.RaisePropertyChanged(nameof(HasRendererLoadError));
             });
 
             Activator = new ViewModelActivator();
@@ -412,11 +450,11 @@ namespace OpenUtau.App.ViewModels {
             var items = new List<MenuItemViewModel>();
             var singer = Singer;
             if (singer != null && singer.Found) {
-                items.AddRange(Core.Render.Renderers.GetSupportedRenderers(singer.SingerType)
-                    .Select(name => new MenuItemViewModel() {
-                        Header = name,
+                items.AddRange(Core.Render.Renderers.GetSupportedRendererOptions(singer.SingerType)
+                    .Select(option => new MenuItemViewModel() {
+                        Header = option.Name,
                         Command = SelectRendererCommand,
-                        CommandParameter = name,
+                        CommandParameter = option.Id,
                     }));
             }
             RenderersMenuItems = items.ToArray();
@@ -461,6 +499,8 @@ namespace OpenUtau.App.ViewModels {
             this.RaisePropertyChanged(nameof(Phonemizer));
             this.RaisePropertyChanged(nameof(PhonemizerTag));
             this.RaisePropertyChanged(nameof(Renderer));
+            this.RaisePropertyChanged(nameof(RendererLoadError));
+            this.RaisePropertyChanged(nameof(HasRendererLoadError));
             Mute = td.Mute;
             Solo = td.Solo;
             Muted = td.Muted;

@@ -71,7 +71,13 @@ namespace OpenUtau.Core.Doc {
         public static TrackDoc FromMutable(UTrack track, int trackNo) {
             var renderSettings = track.RendererSettings == null
                 ? RenderSettingsDoc.Empty
-                : new RenderSettingsDoc(track.RendererSettings.renderer, track.RendererSettings.resampler, track.RendererSettings.wavtool);
+                : new RenderSettingsDoc(
+                    track.RendererSettings.renderer,
+                    track.RendererSettings.resampler,
+                    track.RendererSettings.wavtool,
+                    track.RendererSettings.rendererSettings is { Count: > 0 }
+                        ? ImmutableDictionary.CreateRange(track.RendererSettings.rendererSettings)
+                        : null);
             var trackExpressions = (track.TrackExpressions ?? new List<UExpressionDescriptor>())
                 .Select(FromMutable)
                 .ToImmutableArray();
@@ -355,6 +361,9 @@ namespace OpenUtau.Core.Doc {
                     renderer = trackDoc.RendererSettings.Renderer,
                     resampler = trackDoc.RendererSettings.Resampler,
                     wavtool = trackDoc.RendererSettings.Wavtool,
+                    rendererSettings = trackDoc.RendererSettings.Settings.Count > 0
+                        ? new Dictionary<string, string>(trackDoc.RendererSettings.Settings)
+                        : null,
                     Renderer = Render.Renderers.ResolveRenderer(trackDoc),
                 },
                 Mute = trackDoc.Mute,

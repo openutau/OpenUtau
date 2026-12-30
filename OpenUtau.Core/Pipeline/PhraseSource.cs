@@ -436,6 +436,7 @@ namespace OpenUtau.Core.Pipeline {
         public readonly IRenderer Renderer;
         public readonly string Resampler;
         public readonly string Wavtool;
+        public readonly IReadOnlyDictionary<string, string> RendererSettings;
         public readonly ClassicSinger ClassicSinger;
         public readonly bool ModpSupported;
 
@@ -481,6 +482,7 @@ namespace OpenUtau.Core.Pipeline {
             Renderer = renderer;
             Resampler = resampler;
             Wavtool = wavtool;
+            RendererSettings = track.RendererSettings.Settings;
             ClassicSinger = singer as ClassicSinger;
             ModpSupported = doc.TryGetTrackExpression(track.TrackNo, Format.Ustx.MODP, out var modpDoc)
                 && renderer.SupportsExpression(modpDoc);

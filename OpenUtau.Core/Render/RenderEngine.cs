@@ -235,12 +235,19 @@ namespace OpenUtau.Core.Render {
             return (resultMix, faders);
         }
 
-        private static async Task HandleRenderFaultAsync(Task renderTask, CancellationToken passCt) {
+        internal static async Task HandleRenderFaultAsync(Task renderTask, CancellationToken passCt) {
             try {
                 await renderTask.ConfigureAwait(false);
             } catch (OperationCanceledException) when (passCt.IsCancellationRequested) {
                 // Normal cancellation when superseded or stopped.
             } catch (Exception ex) {
+                // A replacement pass cancels the old pass. A failure of the old
+                // pass that is not a cancellation must neither report an error
+                // nor stop the new playback.
+                if (passCt.IsCancellationRequested) {
+                    Log.Debug(ex, "Ignoring failure from a cancelled render pass.");
+                    return;
+                }
                 Log.Error(ex, "Failed to render.");
                 await AppSession.Current.Lanes.Ui.RunAsync(() => {
                     PlaybackManager.Inst.StopPlayback();

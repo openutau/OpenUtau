@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using OpenUtau.Classic;
+using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 using Serilog;
@@ -15,6 +16,13 @@ using Serilog;
 namespace OpenUtau.Core.Format {
     public class Ustx {
         public static readonly Version kUstxVersion = new Version(0, 10);
+
+        /// <summary>
+        /// USTX version for projects that reference an external renderer. Versions
+        /// before the external renderer API refuse to open such files ("newer than
+        /// software") instead of silently misrendering them.
+        /// </summary>
+        public static readonly Version kUstxVersionExternalRenderer = new Version(0, 11);
 
         public const string DYN = "dyn";
         public const string PITD = "pitd";
@@ -192,13 +200,29 @@ namespace OpenUtau.Core.Format {
             return (utf8Bytes, sha256);
         }
 
+        // Renderer ids OpenUtau itself can create; anything else is an external
+        // renderer (installed or not), which needs the bumped USTX version.
+        static bool IsBuiltInRendererId(string id) =>
+            id.Equals(Renderers.CLASSIC, StringComparison.OrdinalIgnoreCase)
+            || id.Equals(Renderers.DIFFSINGER, StringComparison.OrdinalIgnoreCase)
+            || id.Equals(Renderers.ENUNU, StringComparison.OrdinalIgnoreCase)
+            || id.Equals(Renderers.VOGEN, StringComparison.OrdinalIgnoreCase)
+            || id.Equals(Renderers.VOICEVOX, StringComparison.OrdinalIgnoreCase)
+            || id.StartsWith("WORLDLINE", StringComparison.OrdinalIgnoreCase);
+
+        static bool UsesExternalRenderer(Doc.ProjectDoc doc) =>
+            doc.Tracks.Any(track => !string.IsNullOrEmpty(track.RendererSettings.Renderer)
+                && !IsBuiltInRendererId(track.RendererSettings.Renderer));
+
         /// <summary>
         /// The <c>.ustx</c> YAML of <paramref name="doc"/>, with wave paths relative to the project's
         /// folder, or to <paramref name="filePath"/>'s when the project has no file yet.
         /// </summary>
         public static string Serialize(Doc.ProjectDoc doc, string filePath) {
             var snapshot = Doc.MutableProjectBridge.ToMutable(doc);
-            snapshot.ustxVersion = kUstxVersion;
+            snapshot.ustxVersion = UsesExternalRenderer(doc)
+                ? kUstxVersionExternalRenderer
+                : kUstxVersion;
             string? projectDir = Path.GetDirectoryName(string.IsNullOrEmpty(snapshot.FilePath) ? filePath : snapshot.FilePath);
             if (snapshot.waveParts != null) {
                 foreach (var wp in snapshot.waveParts) {
@@ -268,7 +292,7 @@ namespace OpenUtau.Core.Format {
             }
             project.waveParts = null;
             ExpressionGraph.ExpressionGraphProgram.LogProblems(project);
-            if (project.ustxVersion > kUstxVersion) {
+            if (project.ustxVersion > kUstxVersionExternalRenderer) {
                 throw new MessageCustomizableException($"Project file is newer than software: {filePath}", $"<translate:errors.failed.opennewerproject>:\n{filePath}", new FileFormatException("Project file is newer than software."));
             }
             if (project.ustxVersion < kUstxVersion) {
