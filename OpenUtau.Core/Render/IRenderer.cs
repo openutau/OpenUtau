@@ -102,6 +102,23 @@ namespace OpenUtau.Core.Render {
         int CpuBatchConcurrency = 1);
 
     /// <summary>
+    /// How expensive pitch generation is when it runs automatically after edits (live pitch).
+    /// </summary>
+    public enum LivePitchCost {
+        /// <summary>Live pitch is not available for this renderer.</summary>
+        Unsupported,
+        /// <summary>Fast enough to regenerate shortly after each edit.</summary>
+        Light,
+        /// <summary>Slow: waits longer after edits and never runs twice at once for the same part.</summary>
+        Heavy,
+    }
+
+    /// <summary>
+    /// Sampling options for pitch generation. Renderers that cannot tune sampling ignore them.
+    /// </summary>
+    public sealed record PitchGenerationOptions(double? Steps = null, bool FastRealtime = false);
+
+    /// <summary>
     /// Interface of phrase-based renderer.
     /// </summary>
     public interface IRenderer : IWorkUnit<RenderPhraseWorkInput, RenderResult> {
@@ -123,6 +140,17 @@ namespace OpenUtau.Core.Render {
         bool SupportsRenderPitch => false;
         bool SupportsRealCurve => false;
         bool SupportsPhonemeEnvelope => true;
+        LivePitchCost LivePitchCost => LivePitchCost.Unsupported;
+        /// <summary>
+        /// Whether live pitch Fast mode (fewer sampling steps) makes a difference.
+        /// When false, Fast mode runs as Normal for this renderer.
+        /// </summary>
+        bool SupportsFastLivePitch => false;
+        /// <summary>
+        /// Whether <see cref="LoadRenderedPitch(RenderPhrase, HashSet{int})"/> regenerates only the selected notes.
+        /// When false, the whole phrase is regenerated and only the selected notes are written back.
+        /// </summary>
+        bool SupportsPartialRetake => false;
         bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor);
         RenderResult Layout(RenderPhrase phrase);
 
@@ -156,6 +184,7 @@ namespace OpenUtau.Core.Render {
         RenderResult Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender = false, RenderPhraseEvents? renderEvents = null);
         RenderPitchResult LoadRenderedPitch(RenderPhrase phrase);
         RenderPitchResult LoadRenderedPitch(RenderPhrase phrase, HashSet<int> selectedNotePositions) { return LoadRenderedPitch(phrase); }
+        RenderPitchResult LoadRenderedPitch(RenderPhrase phrase, HashSet<int> selectedNotePositions, PitchGenerationOptions options) { return LoadRenderedPitch(phrase, selectedNotePositions); }
         List<RenderRealCurveResult> LoadRenderedRealCurves(RenderPhrase phrase) { return new List<RenderRealCurveResult>(0);}
         void ScheduleRealCurveRefresh(UProject project, UVoicePart part, UCommand command) { }
         void ScheduleRealCurveRefresh(Doc.ProjectDoc doc, Guid partId, UCommand command) { }

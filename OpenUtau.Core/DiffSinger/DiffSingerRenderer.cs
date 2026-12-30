@@ -48,6 +48,12 @@ namespace OpenUtau.Core.DiffSinger {
 
         public bool SupportsPhonemeEnvelope => false;
 
+        public LivePitchCost LivePitchCost => LivePitchCost.Light;
+
+        public bool SupportsFastLivePitch => true;
+
+        public bool SupportsPartialRetake => true;
+
         public bool IsVoiceColorCurve(string abbr, out int subBankId) {
             subBankId = 0;
             if (abbr.StartsWith(VoiceColorHeader) && int.TryParse(abbr.Substring(2), out subBankId)) {;
@@ -550,10 +556,10 @@ namespace OpenUtau.Core.DiffSinger {
             return LoadRenderedPitch(phrase, selectedNotePositions, pitchSteps: null, fastRealtime: false);
         }
 
-        /// <summary>Live pitch: partial retake for changed notes with fast sampling settings.</summary>
-        internal RenderPitchResult LoadRenderedPitchLive(
-            RenderPhrase phrase, HashSet<int> selectedNotePositions, double pitchSteps, bool fastRealtime) {
-            return LoadRenderedPitch(phrase, selectedNotePositions, pitchSteps, fastRealtime);
+        /// <summary>Partial retake for the selected notes with the given sampling settings.</summary>
+        public RenderPitchResult LoadRenderedPitch(
+            RenderPhrase phrase, HashSet<int> selectedNotePositions, PitchGenerationOptions options) {
+            return LoadRenderedPitch(phrase, selectedNotePositions, options.Steps, options.FastRealtime);
         }
 
         RenderPitchResult LoadRenderedPitch(
@@ -572,7 +578,7 @@ namespace OpenUtau.Core.DiffSinger {
             // must not produce an all-false retake mask.
             var includedNotes = DiffSingerUtils.NotesForPitch(phrase);
             var noteRelativePositions = includedNotes.Select(note => note.position).ToArray();
-            var includedRetakeIndexes = DiffSingerRetake.MapSelectedPositionsToNoteIndexes(
+            var includedRetakeIndexes = PitchRetake.MapSelectedPositionsToNoteIndexes(
                 phrase.position, noteRelativePositions, selectedNotePositions);
             // Use the reference inside SessionLock so a concurrent FreeMemory cannot dispose it first.
             lock (singer.SessionLock) {

@@ -49,6 +49,8 @@ namespace OpenUtau.Core.Voicevox {
 
         public bool SupportsPhonemeEnvelope => false;
 
+        public LivePitchCost LivePitchCost => LivePitchCost.Light;
+
         public bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor) {
             return supportedExp.Contains(descriptor.Abbr);
         }

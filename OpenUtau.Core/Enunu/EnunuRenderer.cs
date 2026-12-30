@@ -56,6 +56,8 @@ namespace OpenUtau.Core.Enunu {
 
         public bool SupportsPhonemeEnvelope => false;
 
+        public LivePitchCost LivePitchCost => LivePitchCost.Heavy;
+
         public bool SupportsExpression(Doc.ExpressionDescriptorDoc descriptor) {
             return supportedExp.Contains(descriptor.Abbr);
         }

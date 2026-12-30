@@ -9,9 +9,10 @@ using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 using Serilog;
 
-namespace OpenUtau.Core.DiffSinger {
+namespace OpenUtau.Core.Render {
     /// <summary>
-    /// When enabled, regenerates DiffSinger pitch curves (Ctrl+R) after relevant piano roll edits.
+    /// When enabled, regenerates pitch curves (Ctrl+R) after relevant piano roll edits,
+    /// for renderers whose <see cref="IRenderer.LivePitchCost"/> is not Unsupported.
     /// </summary>
     public sealed class RealTimePitchGenerationService : ICmdSubscriber {
         public static RealTimePitchGenerationService Inst { get; } = new();
@@ -34,14 +35,19 @@ namespace OpenUtau.Core.DiffSinger {
         readonly Dictionary<Guid, CancellationTokenSource> debounceTokens = new();
         readonly Dictionary<Guid, HashSet<Guid>> pendingNotesByPart = new();
         readonly HashSet<Guid> lyricPendingParts = new();
+        // Heavy renderers: parts currently generating, and parts edited meanwhile that need one more run.
+        readonly HashSet<Guid> runningParts = new();
+        readonly HashSet<Guid> rerunParts = new();
         readonly LoadRenderedPitch pitchLoader = new();
 
+        /// <summary>Delay multiplier for <see cref="LivePitchCost.Heavy"/> renderers.</summary>
+        const int HeavyDelayScale = 4;
+
         readonly struct RealtimePitchSettings {
-            public double PitchSteps { get; init; }
+            public PitchGenerationOptions Options { get; init; }
             public int DebounceMs { get; init; }
             public int LyricFallbackMs { get; init; }
             public int AfterPhonemizeMs { get; init; }
-            public bool FastRealtime { get; init; }
         }
 
         static LivePitchMode ActiveMode =>
@@ -49,20 +55,30 @@ namespace OpenUtau.Core.DiffSinger {
 
         static bool IsEnabled => ActiveMode != LivePitchMode.Off;
 
-        static RealtimePitchSettings GetSettings() => ActiveMode switch {
+        /// <summary>
+        /// Settings for the part's renderer. Fast mode runs as Normal when the renderer
+        /// does not support it.
+        /// </summary>
+        static RealtimePitchSettings GetSettings(Guid partId) {
+            var mode = ActiveMode;
+            if (mode == LivePitchMode.Fast && GetRenderer(DocManager.Inst.ProjectDoc, partId)?.SupportsFastLivePitch != true) {
+                mode = LivePitchMode.Normal;
+            }
+            return GetSettings(mode);
+        }
+
+        static RealtimePitchSettings GetSettings(LivePitchMode mode) => mode switch {
             LivePitchMode.Normal => new RealtimePitchSettings {
-                PitchSteps = 2,
+                Options = new PitchGenerationOptions(Steps: 2, FastRealtime: false),
                 DebounceMs = 200,
                 LyricFallbackMs = 1200,
                 AfterPhonemizeMs = 50,
-                FastRealtime = false,
             },
             LivePitchMode.Fast => new RealtimePitchSettings {
-                PitchSteps = 0.1,
+                Options = new PitchGenerationOptions(Steps: 0.1, FastRealtime: true),
                 DebounceMs = 80,
                 LyricFallbackMs = 800,
                 AfterPhonemizeMs = 30,
-                FastRealtime = true,
             },
             _ => default,
         };
@@ -77,14 +93,28 @@ namespace OpenUtau.Core.DiffSinger {
             if (isUndo || SuppressCallbacks || !IsEnabled) {
                 return;
             }
-            var settings = GetSettings();
             if (cmd is ChangeNoteLyricCommand lyricCmd) {
                 var partId = lyricCmd.PartId;
                 lock (scheduleLock) {
                     lyricPendingParts.Add(partId);
                     TrackAffectedNotes(partId, lyricCmd.TargetNoteIds);
                 }
-                SchedulePart(partId, settings.LyricFallbackMs);
+                SchedulePart(partId, GetSettings(partId).LyricFallbackMs);
+                return;
+            }
+            if (cmd is ExpCommand expCmd && ToneShiftNotes(cmd) is { } shiftedNotes) {
+                var partId = expCmd.PartId;
+                var doc = DocManager.Inst.ProjectDoc;
+                if (!SupportsToneShift(GetRenderer(doc, partId), doc)) {
+                    return;
+                }
+                // The tone shift changes what the renderer is given (for Voicevox, the key the engine sings in)
+                // and the notes are phonemized again: wait for that, as for a lyric change.
+                lock (scheduleLock) {
+                    lyricPendingParts.Add(partId);
+                    TrackAffectedNotes(partId, shiftedNotes);
+                }
+                SchedulePart(partId, GetSettings(partId).LyricFallbackMs);
                 return;
             }
             if (cmd is PhonemizedNotification phonemized) {
@@ -93,7 +123,7 @@ namespace OpenUtau.Core.DiffSinger {
                     schedule = lyricPendingParts.Remove(phonemized.PartId);
                 }
                 if (schedule) {
-                    SchedulePart(phonemized.PartId, settings.AfterPhonemizeMs);
+                    SchedulePart(phonemized.PartId, GetSettings(phonemized.PartId).AfterPhonemizeMs);
                 }
                 return;
             }
@@ -102,8 +132,32 @@ namespace OpenUtau.Core.DiffSinger {
                 lock (scheduleLock) {
                     TrackAffectedNotes(partId, noteCmd.TargetNoteIds);
                 }
-                SchedulePart(partId, settings.DebounceMs);
+                SchedulePart(partId, GetSettings(partId).DebounceMs);
             }
+        }
+
+        /// <summary>The notes whose tone shift (SHFT) the command changes, or null for any other command.</summary>
+        internal static Guid[]? ToneShiftNotes(UCommand cmd) {
+            switch (cmd) {
+                case SetNoteExpressionCommand c when c.Key == Format.Ustx.SHFT:
+                    return new[] { c.noteId };
+                case SetNotesSameExpressionCommand c when c.Key == Format.Ustx.SHFT:
+                    return c.noteIds;
+                case SetPhonemeExpressionCommand c when c.Key == Format.Ustx.SHFT:
+                    return new[] { c.noteId };
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>
+        /// Whether the renderer uses the tone shift, so that a change to it changes the pitch it generates.
+        /// DiffSinger only supports the tone shift curve (SHFC), which is added after the pitch model runs.
+        /// </summary>
+        internal static bool SupportsToneShift(IRenderer? renderer, Doc.ProjectDoc doc) {
+            return renderer != null
+                && doc.TryGetExpression(Format.Ustx.SHFT, out var descriptor)
+                && renderer.SupportsExpression(descriptor);
         }
 
         void TrackAffectedNotes(Guid partId, Guid[] noteIds) {
@@ -120,8 +174,12 @@ namespace OpenUtau.Core.DiffSinger {
         }
 
         void SchedulePart(Guid partId, int delayMs) {
-            if (!IsDiffSingerPart(DocManager.Inst.ProjectDoc, partId)) {
+            var cost = GetLivePitchCost(DocManager.Inst.ProjectDoc, partId);
+            if (cost == LivePitchCost.Unsupported) {
                 return;
+            }
+            if (cost == LivePitchCost.Heavy) {
+                delayMs *= HeavyDelayScale;
             }
             CancellationTokenSource cts;
             lock (scheduleLock) {
@@ -133,10 +191,10 @@ namespace OpenUtau.Core.DiffSinger {
                 debounceTokens[partId] = cts;
             }
             var token = cts.Token;
-            _ = SchedulePartAsync(partId, cts, token, delayMs);
+            _ = SchedulePartAsync(partId, cts, token, delayMs, cost);
         }
 
-        async Task SchedulePartAsync(Guid partId, CancellationTokenSource cts, CancellationToken token, int delayMs) {
+        async Task SchedulePartAsync(Guid partId, CancellationTokenSource cts, CancellationToken token, int delayMs, LivePitchCost cost) {
             try {
                 await Task.Delay(delayMs, token).ConfigureAwait(false);
             } catch (OperationCanceledException) {
@@ -149,12 +207,28 @@ namespace OpenUtau.Core.DiffSinger {
                 if (debounceTokens.TryGetValue(partId, out var current) && current == cts) {
                     debounceTokens.Remove(partId);
                 }
+                if (cost == LivePitchCost.Heavy && !runningParts.Add(partId)) {
+                    // Still generating: keep the pending notes and run once more when it finishes.
+                    rerunParts.Add(partId);
+                    return;
+                }
             }
             try {
                 await Execution.AppSession.Current.Lanes.Inference
                     .RunAsync(() => RunForPart(partId, token), token)
                     .ConfigureAwait(false);
             } catch (OperationCanceledException) {
+            } finally {
+                if (cost == LivePitchCost.Heavy) {
+                    bool rerun;
+                    lock (scheduleLock) {
+                        runningParts.Remove(partId);
+                        rerun = rerunParts.Remove(partId);
+                    }
+                    if (rerun) {
+                        SchedulePart(partId, 0);
+                    }
+                }
             }
         }
 
@@ -162,9 +236,9 @@ namespace OpenUtau.Core.DiffSinger {
             if (cancellationToken.IsCancellationRequested || !IsEnabled) {
                 return;
             }
-            var settings = GetSettings();
+            var settings = GetSettings(partId);
             var doc = DocManager.Inst.ProjectDoc;
-            if (!IsDiffSingerPart(doc, partId)) {
+            if (GetLivePitchCost(doc, partId) == LivePitchCost.Unsupported) {
                 return;
             }
             List<Guid> affectedNoteIds;
@@ -180,16 +254,24 @@ namespace OpenUtau.Core.DiffSinger {
                     doc, partId, affectedNoteIds,
                     DocManager.Inst,
                     cancellationToken,
-                    settings.PitchSteps,
-                    settings.FastRealtime);
+                    settings.Options);
             } catch (Exception e) {
                 Log.Warning(e, "Real-time pitch generation failed.");
             }
         }
 
-        static bool IsDiffSingerPart(Doc.ProjectDoc doc, Guid partId) {
+        static IRenderer? GetRenderer(Doc.ProjectDoc doc, Guid partId) {
             return doc.TryGetPart(partId, out var partDoc)
-                && Render.Renderers.ResolveRenderer(doc.GetTrackByNo(partDoc.TrackNo)) is { SupportsRenderPitch: true, SingerType: USingerType.DiffSinger };
+                ? Renderers.ResolveRenderer(doc.GetTrackByNo(partDoc.TrackNo))
+                : null;
+        }
+
+        static LivePitchCost GetLivePitchCost(Doc.ProjectDoc doc, Guid partId) {
+            var renderer = GetRenderer(doc, partId);
+            if (renderer == null || !renderer.SupportsRenderPitch) {
+                return LivePitchCost.Unsupported;
+            }
+            return renderer.LivePitchCost;
         }
     }
 }

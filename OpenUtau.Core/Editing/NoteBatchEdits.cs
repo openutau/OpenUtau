@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
-using OpenUtau.Core.DiffSinger;
 using OpenUtau.Core.Doc;
 using OpenUtau.Core.Format;
 using OpenUtau.Core.Render;
@@ -579,6 +578,12 @@ namespace OpenUtau.Core.Editing {
         public bool IsAsync => true;
         private readonly string name = "pianoroll.menu.notes.loadrenderedpitch";
 
+        /// <summary>
+        /// Crossfade length at the edges of a partial write-back for renderers without partial retake,
+        /// so the new pitch joins the pitch kept on neighbouring notes without a step.
+        /// </summary>
+        const double WriteBackFadeMs = 50;
+
         public void Run(ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager) {
             RunAsync(doc, partId, selectedNoteIds, docManager, (_, _) => { }, CancellationToken.None);
         }
@@ -597,21 +602,20 @@ namespace OpenUtau.Core.Editing {
         /// <summary>Live pitch only; must not replace <see cref="RunAsync"/> (BatchEdit interface).</summary>
         internal void RunLive(
             ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager,
-            CancellationToken cancellationToken, double pitchSteps, bool fastRealtime) {
+            CancellationToken cancellationToken, PitchGenerationOptions options) {
             RunInternal(
                 doc, partId, selectedNoteIds, docManager,
                 (_, _) => { }, cancellationToken,
                 recordUndo: false,
                 showUnsupportedError: false,
-                pitchSteps: pitchSteps,
-                fastRealtime: fastRealtime);
+                options: options);
         }
 
         void RunInternal(
             ProjectDoc doc, Guid partId, IReadOnlyList<Guid> selectedNoteIds, DocManager docManager,
             Action<int, int> setProgressCallback, CancellationToken cancellationToken,
-            bool recordUndo = true, bool showUnsupportedError = true, double? pitchSteps = null,
-            bool fastRealtime = false) {
+            bool recordUndo = true, bool showUnsupportedError = true,
+            PitchGenerationOptions? options = null) {
             if (!BatchEditHelpers.TryGetVoicePart(doc, partId, out var part)) {
                 return;
             }
@@ -650,28 +654,38 @@ namespace OpenUtau.Core.Editing {
             bool prefersOverride = ExpressionGraph.ExpressionGraphProgram.PrefersPitchOverride(doc, track);
             for (int ph_i = phrases.Length - 1; ph_i >= 0; ph_i--) {
                 var phrase = phrases[ph_i];
-                RenderPitchResult result;
-                if (pitchSteps.HasValue && renderer is DiffSingerRenderer diffSingerRenderer) {
-                    result = diffSingerRenderer.LoadRenderedPitchLive(
-                        phrase, positions, pitchSteps.Value, fastRealtime);
-                } else {
-                    result = renderer.LoadRenderedPitch(phrase, positions);
-                }
+                RenderPitchResult result = options != null
+                    ? renderer.LoadRenderedPitch(phrase, positions, options)
+                    : renderer.LoadRenderedPitch(phrase, positions);
                 if (result == null) {
                     continue;
                 }
-                int clearedBefore = cleared.Count;
-                int phraseStart = phrase.position - part.Position;
-                CollectRenderedPitch(result, phraseStart, phrase.duration, cleared, rendered);
-                ClampRanges(cleared, clearedBefore, phraseStart - phrase.leading, phraseStart + phrase.duration);
+                // Renderers without partial retake regenerate the whole phrase;
+                // write back only the selected notes so other notes' pitch is kept.
+                var retakeMask = result.retakeMask;
+                float[]? fadeWeights = null;
+                if (retakeMask == null && !renderer.SupportsPartialRetake) {
+                    retakeMask = PitchRetake.BuildWriteBackMask(
+                        phrase.position, phrase.notes.Select(n => n.position).ToArray(), positions, result.ticks);
+                    if (retakeMask != null) {
+                        var frameMs = result.ticks
+                            .Select(t => phrase.timeAxis.TickPosToMsPos(phrase.position + t))
+                            .ToArray();
+                        fadeWeights = PitchRetake.BuildCrossfadeWeights(
+                            retakeMask, frameMs, result.voiced, WriteBackFadeMs);
+                    }
+                }
+                CollectPhraseRenderedPitch(
+                    result, phrase.position - part.Position, phrase.duration, phrase.leading,
+                    cleared, rendered, retakeMask);
                 if (cancellationToken.IsCancellationRequested) break;
                 if (prefersOverride) {
                     finished += 1;
                     setProgressCallback(finished, phrases.Length);
                     continue;
                 }
-                foreach (var (start, end) in DiffSingerRetake.GetRetakeFrameRanges(
-                    result.retakeMask, result.tones.Length)) {
+                foreach (var (start, end) in PitchRetake.GetRetakeFrameRanges(
+                    retakeMask, result.tones.Length)) {
                     int? lastX = null;
                     int? lastY = null;
                     for (int i = start; i < end; i++) {
@@ -692,6 +706,10 @@ namespace OpenUtau.Core.Editing {
                         int pitchIndex = Math.Clamp((x - (phrase.position - part.Position - phrase.leading)) / 5, 0, phrase.pitches.Length - 1);
                         float basePitch = phrase.pitchesBeforeDeviation[pitchIndex];
                         int y = (int)(result.tones[i] * 100 - basePitch);
+                        if (fadeWeights != null && i < fadeWeights.Length && fadeWeights[i] < 1) {
+                            float existingPitD = phrase.pitches[pitchIndex] - basePitch;
+                            y = (int)(existingPitD + (y - existingPitD) * fadeWeights[i]);
+                        }
                         lastX ??= x;
                         lastY ??= y;
                         if (y > minPitD) {
@@ -744,11 +762,31 @@ namespace OpenUtau.Core.Editing {
                 if (recordUndo) {
                     docManager.ExecuteDocEdit(reducer, nameKey: "command.batch.note", validateOptions: validateOptions);
                 } else {
-                    docManager.ApplyTransientDocEdit(reducer, validateOptions, preRender: !fastRealtime);
+                    docManager.ApplyTransientDocEdit(reducer, validateOptions, preRender: options?.FastRealtime != true);
                 }
             });
         }
 
+        /// <summary>
+        /// <see cref="CollectRenderedPitch"/> for one phrase, with the cleared ranges limited to the phrase's own span.
+        /// The result's padding (1 s for Voicevox) overlaps the neighbouring phrases; clearing there would erase
+        /// their rendered pitch. Call it once per phrase, with the mask of the frames that are written back.
+        /// </summary>
+        /// <param name="phraseStart">The part-relative tick of the phrase.</param>
+        /// <param name="duration">The length of the phrase in ticks.</param>
+        /// <param name="leading">The ticks before the phrase start that the phrase's first phoneme occupies.</param>
+        internal static void CollectPhraseRenderedPitch(RenderPitchResult result, int phraseStart, int duration,
+                int leading, List<(int from, int to)> cleared, List<(int x, float y)> values, bool[]? retakeMask) {
+            int clearedBefore = cleared.Count;
+            CollectRenderedPitch(result, phraseStart, duration, cleared, values, retakeMask);
+            ClampRanges(cleared, clearedBefore, phraseStart - leading, phraseStart + duration);
+        }
+
+        /// <summary>
+        /// Limits the ranges from <paramref name="startIndex"/> on to [<paramref name="min"/>, <paramref name="max"/>],
+        /// dropping those left empty. A phrase's result also covers its silent padding, which overlaps the
+        /// neighbouring phrases; clearing the pitch stored there would erase pitch the phrase does not own.
+        /// </summary>
         internal static void ClampRanges(List<(int from, int to)> ranges, int startIndex, int min, int max) {
             for (int i = ranges.Count - 1; i >= startIndex; i--) {
                 var (from, to) = ranges[i];
@@ -762,11 +800,21 @@ namespace OpenUtau.Core.Editing {
             }
         }
 
+        /// <summary>
+        /// A result's pitch resampled onto the masked curve grid, in absolute cents: the part-relative tick ranges it
+        /// retakes, and values on the grid between voiced frames, linear from frame to frame. Padding, unvoiced
+        /// frames and rests leave gaps.
+        /// </summary>
+        /// <param name="offset">The part-relative tick of the result's tick 0, i.e. of the phrase.</param>
+        /// <param name="limit">The last tick of the phrase, relative to it; frames after it are padding.</param>
+        /// <param name="retakeMask">The frames written back, if not the result's own mask (see
+        /// <see cref="PitchRetake.BuildWriteBackMask"/>).</param>
         internal static void CollectRenderedPitch(RenderPitchResult result, int offset, int limit,
-                List<(int from, int to)> cleared, List<(int x, float y)> values) {
+                List<(int from, int to)> cleared, List<(int x, float y)> values, bool[]? retakeMask = null) {
             bool Voiced(int i) => result.tones[i] >= 0 && result.ticks[i] <= limit
                 && (result.voiced == null || i >= result.voiced.Length || result.voiced[i]);
-            foreach (var (start, end) in DiffSingerRetake.GetRetakeFrameRanges(result.retakeMask, result.tones.Length)) {
+            foreach (var (start, end) in PitchRetake.GetRetakeFrameRanges(
+                    retakeMask ?? result.retakeMask, result.tones.Length)) {
                 cleared.Add((offset + (int)Math.Floor(result.ticks[start]), offset + (int)Math.Ceiling(result.ticks[end - 1])));
                 int i = start;
                 while (i < end) {

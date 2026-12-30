@@ -103,6 +103,8 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial bool LivePitchFast { get; set; }
         [Reactive] public partial bool MergeNearbyPhrases { get; set; }
         [Reactive] public partial bool IsDiffSinger { get; set; }
+        [Reactive] public partial bool SupportsLivePitch { get; set; }
+        [Reactive] public partial bool SupportsFastLivePitch { get; set; }
         bool livePitchSyncing;
         [Reactive] public partial bool ShowWaveform { get; set; }
         [Reactive] public partial bool ShowPhoneme { get; set; }
@@ -276,7 +278,8 @@ namespace OpenUtau.App.ViewModels {
                     }
                     if (checkedNormal) {
                         SetLivePitchMode(LivePitchMode.Normal);
-                    } else if (Preferences.Default.RealTimePitchMode == (int)LivePitchMode.Normal) {
+                    } else if (!LivePitchFast) {
+                        // Also covers Fast shown as Normal on renderers without Fast mode.
                         SetLivePitchMode(LivePitchMode.Off);
                     }
                 });
@@ -689,21 +692,28 @@ namespace OpenUtau.App.ViewModels {
                 return;
             }
             TickOrigin = partDoc.Position;
-            UpdateIsDiffSinger();
+            UpdateRendererFlags();
             Notify();
             // The other parts' notes are indexed relative to the open part.
             RebuildPlaybackNoteIndex();
         }
 
-        void UpdateIsDiffSinger() {
+        void UpdateRendererFlags() {
             var partDoc = CurrentPartDoc;
             var trackDoc = partDoc != null ? DocManager.Inst.ProjectDoc.GetTrackByNo(partDoc.TrackNo) : null;
             if (trackDoc == null) {
                 IsDiffSinger = false;
+                SupportsLivePitch = false;
+                SupportsFastLivePitch = false;
                 return;
             }
             var renderer = Renderers.ResolveRenderer(trackDoc);
             IsDiffSinger = renderer != null && renderer.SingerType == USingerType.DiffSinger;
+            SupportsLivePitch = renderer != null
+                && renderer.SupportsRenderPitch
+                && renderer.LivePitchCost != Core.Render.LivePitchCost.Unsupported;
+            SupportsFastLivePitch = SupportsLivePitch && renderer!.SupportsFastLivePitch;
+            ApplyLivePitchModeFromPreferences();
         }
 
         public void DeselectNotes() {
@@ -1475,7 +1485,7 @@ namespace OpenUtau.App.ViewModels {
                         LoadPortrait(PartId);
                     }
                 }
-                UpdateIsDiffSinger();
+                UpdateRendererFlags();
                 PrimaryKeyNotSupported = !IsExpSupported(PrimaryKey);
             }
         }
@@ -1523,6 +1533,10 @@ namespace OpenUtau.App.ViewModels {
         void ApplyLivePitchModeFromPreferences() {
             livePitchSyncing = true;
             var mode = (LivePitchMode)Preferences.Default.RealTimePitchMode;
+            if (mode == LivePitchMode.Fast && !SupportsFastLivePitch) {
+                // Fast runs as Normal on this renderer (see RealTimePitchGenerationService).
+                mode = LivePitchMode.Normal;
+            }
             LivePitchNormal = mode == LivePitchMode.Normal;
             LivePitchFast = mode == LivePitchMode.Fast;
             livePitchSyncing = false;
