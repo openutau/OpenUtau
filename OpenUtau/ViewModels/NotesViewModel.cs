@@ -225,7 +225,7 @@ namespace OpenUtau.App.ViewModels {
                         } else {
                             ExpTrackHeight = 0;
                         }
-                        ShowCurveToolbar = descriptor.Type == UExpressionType.Curve;
+                        ShowCurveToolbar = descriptor.Type == UExpressionType.Curve || descriptor.Type == UExpressionType.MorphingCurve;
                     } else {
                         ExpTrackHeight = 0;
                         ExpShadowOpacity = 0.3;

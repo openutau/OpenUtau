@@ -65,8 +65,8 @@ namespace OpenUtau.App.ViewModels {
             this.WhenAnyValue(x => x.Abbr)
                 .Select(abbr => !Core.Format.Ustx.required.Contains(abbr) || ExpressionsViewModel.isTrackOverride)
                 .ToProperty(this, x => x.IsRemovable, out isRemovable);
-            this.WhenAnyValue(x => x.ExpressionType)
-                .Select(type => type == 0) // Numerical
+            this.WhenAnyValue(x => x.ExpressionType )
+                .Select(type => type == 0 || type == 4) // Numerical or MorphingCurve
                 .ToProperty(this, x => x.IsNumerical, out isNumerical);
             this.WhenAnyValue(x => x.ExpressionType)
                 .Select(type => type == 1) // Options
@@ -86,7 +86,7 @@ namespace OpenUtau.App.ViewModels {
             if ((ExpressionType is (int)UExpressionType.Curve or (int)UExpressionType.MaskedCurve) && Min >= Max) {
                 return new string[] { "Min must be smaller than max.", $"<translate:errors.expression.min>: {Name}" };
             }
-            if (ExpressionType == 0) { // Numerical
+            if (ExpressionType == 0 || ExpressionType == 4) { // Numerical or MorphingCurve
                 if (Abbr.Trim().Length < 1 || Abbr.Trim().Length > 4) {
                     return new string[] { "Abbreviation must be between 1 and 4 characters long.", $"<translate:errors.expression.abbrlong>: {Name}" };
                 }
@@ -163,6 +163,19 @@ namespace OpenUtau.App.ViewModels {
                         Flag: string.Empty,
                         Options: System.Collections.Immutable.ImmutableArray<string>.Empty,
                         SkipOutputIfDefault: false);
+                case UExpressionType.MorphingCurve:
+                    return new Core.Doc.ExpressionDescriptorDoc(
+                        Name: name,
+                        Abbr: abbr,
+                        Type: UExpressionType.MorphingCurve,
+                        Min: Min,
+                        Max: Max,
+                        DefaultValue: DefaultValue,
+                        CustomDefaultValue: Math.Clamp(CustomeDefaultValue, Min, Max),
+                        IsFlag: !string.IsNullOrEmpty(Flag),
+                        Flag: Flag ?? string.Empty,
+                        Options: System.Collections.Immutable.ImmutableArray<string>.Empty,
+                        SkipOutputIfDefault: SkipOutputIfDefault);
             }
             throw new Exception("Unexpected expression type");
         }

@@ -18,8 +18,6 @@ namespace OpenUtau.Classic {
             Ustx.DYN,
             Ustx.PITD,
             Ustx.CLR,
-            Ustx.CLRY,
-            Ustx.XSY,
             Ustx.ENG,
             Ustx.VEL,
             Ustx.VOL,
@@ -43,7 +41,9 @@ namespace OpenUtau.Classic {
         public bool SupportsExpression(Core.Doc.ExpressionDescriptorDoc descriptor) {
             return descriptor.IsFlag
                 || !string.IsNullOrEmpty(descriptor.Flag)
-                || supportedExp.Contains(descriptor.Abbr);
+                || supportedExp.Contains(descriptor.Abbr)
+                || descriptor.Type == UExpressionType.MorphingCurve
+                || descriptor.Abbr.StartsWith("cl", StringComparison.OrdinalIgnoreCase);
         }
 
         public RenderResult Layout(RenderPhrase phrase) {
@@ -142,11 +142,33 @@ namespace OpenUtau.Classic {
         }
 
         public Core.Doc.ExpressionDescriptorDoc[] GetSuggestedExpressions(USinger singer, URenderSettings renderSettings) {
+            var expressions = new List<Core.Doc.ExpressionDescriptorDoc>();
             var manifest = renderSettings.Resampler?.Manifest;
-            if (manifest == null) {
-                return Array.Empty<Core.Doc.ExpressionDescriptorDoc>();
+            if (manifest?.expressions != null) {
+                expressions.AddRange(manifest.expressions.Values.Select(d => Core.Doc.MutableProjectBridge.FromMutable(d)));
             }
-            return manifest.expressions.Values.Select(d => Core.Doc.MutableProjectBridge.FromMutable(d)).ToArray();
+            if (singer?.Subbanks != null) {
+                var uniqueColors = singer.Subbanks
+                    .Select(s => s.Color)
+                    .Where(c => !string.IsNullOrEmpty(c))
+                    .Distinct()
+                    .ToList();
+                int colorIndex = 1;
+                foreach (var colorName in uniqueColors) {
+                    expressions.Add(Core.Doc.MutableProjectBridge.FromMutable(new UExpressionDescriptor {
+                        name = $"voice color {colorIndex:D2} {colorName}",
+                        abbr = $"cl{colorIndex:D2}",
+                        type = UExpressionType.MorphingCurve,
+                        min = 0,
+                        max = 100,
+                        defaultValue = 0,
+                        isFlag = false,
+                        flag = ""
+                    }));
+                    colorIndex++;
+                }
+            }
+            return expressions.ToArray();
         }
 
         public override string ToString() => Renderers.CLASSIC;

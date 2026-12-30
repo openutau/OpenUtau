@@ -1,189 +1,285 @@
-using System;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using NWaves.Transforms;
+using OpenUtau.Core.Util;
 
 namespace OpenUtau.Core.SignalChain {
     public class CrossSynthDSP {
+        const int SAMPLE_RATE = 44100;
+        const float EPS = 1e-8f;
+        const int FFT_SIZE = 1024;
+        const int HOP_SIZE = 256;
+        const int HALF = FFT_SIZE / 2 + 1;
+        const float BYPASS_RATIO = 0.005f;
 
-        const int   SAMPLE_RATE = 44100;
-        const float EPS         = 1e-8f;
-        const bool  NWAVES_INVERSE_NORMALIZES = false;
+        public static float[] MorphN(
+            float[] baseAudio,
+            List<float[]> colorAudios,
+            List<float[]> colorCurves,
+            List<double[]> trackAnchors = null,
+            double[] baseAnchors = null) {
 
-        public static float[] StftBlend(
-            float[]  a, float[]  b,
-            float[]  frameRatios,
-            double[] anchorA = null,
-            double[] anchorB = null) {
+            if (baseAudio == null || baseAudio.Length == 0) return Array.Empty<float>();
+            if (colorAudios == null || colorAudios.Count == 0 || colorCurves == null || colorCurves.Count == 0) {
+                return (float[])baseAudio.Clone();
+            }
 
-            if (a == null && b != null) return (float[])b.Clone();
-            if (b == null && a != null) return (float[])a.Clone();
-            if (a == null && b == null) return new float[0];
-            int length = Math.Max(a.Length, b.Length);
-            if (a.Length < length) Array.Resize(ref a, length);
-            if (b.Length < length) Array.Resize(ref b, length);
-            if (frameRatios == null || frameRatios.All(r => r < 0.01f)) return (float[])a.Clone();
-            if (frameRatios.All(r => r > 0.99f)) return (float[])b.Clone();
+            int numColors = Math.Min(colorAudios.Count, colorCurves.Count);
 
-            const int fftSize = 2048;
-            const int hopSize = 512;
-            const int half    = fftSize / 2 + 1;
-            float invN = NWAVES_INVERSE_NORMALIZES ? 1f : 1f / fftSize;
-            var fft  = new Fft(fftSize);
-            var win  = MakeHann(fftSize);
-            float[] omega = new float[half];
-            for (int k = 0; k < half; k++)
-                omega[k] = 2f * MathF.PI * k / fftSize;
+            bool anyActive = false;
+            for (int c = 0; c < numColors; c++) {
+                if (colorCurves[c] != null && colorCurves[c].Any(w => w > 0.001f)) {
+                    anyActive = true;
+                    break;
+                }
+            }
+            if (!anyActive) {
+                return (float[])baseAudio.Clone();
+            }
 
-            float[] phsAccA  = new float[half];
-            float[] phsAccB  = new float[half];
-            float[] prevPhsA = new float[half];
-            float[] prevPhsB = new float[half];
-            bool firstFrame  = true;
-            float prevEnergyA = 0f;
-            float prevEnergyB = 0f;
-            const float TRANSIENT_THRESHOLD = 4.0f;
+            int maxLen = baseAudio.Length;
+            for (int c = 0; c < numColors; c++) {
+                if (colorAudios[c] != null && colorAudios[c].Length > maxLen) {
+                    maxLen = colorAudios[c].Length;
+                }
+            }
 
-            float[] output = new float[length];
-            float[] wsum   = new float[length];
+            float[] baseBuf = PadBuffer(baseAudio, maxLen);
+            List<float[]> colorBufs = new List<float[]>(numColors);
+            for (int c = 0; c < numColors; c++) {
+                colorBufs.Add(PadBuffer(colorAudios[c] ?? baseAudio, maxLen));
+            }
 
-            float[] reA = new float[fftSize];
-            float[] imA = new float[fftSize];
-            float[] reB = new float[fftSize];
-            float[] imB = new float[fftSize];
+            var fft = new Fft(FFT_SIZE);
+            float[] win = MakeHann(FFT_SIZE);
+            float invN = 1.0f / FFT_SIZE;
 
-            bool hasAnchors  = anchorA != null && anchorB != null && anchorA.Length >= 2;
-            int totalFrames  = (length - fftSize) / hopSize + 1;
+            float[] output = new float[maxLen];
+            float[] wsum = new float[maxLen];
+
+            int totalFrames = (maxLen - FFT_SIZE) / HOP_SIZE + 1;
+            if (totalFrames <= 0) return (float[])baseAudio.Clone();
+
+            // Remember the original curve hop assumption (512 in caller) so curve indexing stays aligned
+            const double callerHopSize = 512.0;
+
+            bool usePhaseLocked = Preferences.Default.PhaseLocked;
+
+            float[] reBase = new float[FFT_SIZE];
+            float[] imBase = new float[FFT_SIZE];
+            float[] reOut = new float[FFT_SIZE];
+            float[] imOut = new float[FFT_SIZE];
+
+            var reColors = new float[numColors][];
+            var imColors = new float[numColors][];
+            for (int c = 0; c < numColors; c++) {
+                reColors[c] = new float[FFT_SIZE];
+                imColors[c] = new float[FFT_SIZE];
+            }
 
             for (int f = 0; f < totalFrames; f++) {
-                int posA = f * hopSize;
+                int posBase = f * HOP_SIZE;
+                double callerFramePos = f * (HOP_SIZE / callerHopSize);
 
-                int posB = posA;
-                if (hasAnchors) {
-                    double tA_ms = posA * 1000.0 / SAMPLE_RATE;
-                    double tB_ms;
-                    if      (tA_ms <= anchorA[0])                  tB_ms = anchorB[0];
-                    else if (tA_ms >= anchorA[anchorA.Length - 1]) tB_ms = anchorB[anchorB.Length - 1];
-                    else                                           tB_ms = PiecewiseLerp(anchorA, anchorB, tA_ms);
-                    posB = (int)Math.Max(0, Math.Min(length - fftSize, tB_ms * SAMPLE_RATE / 1000.0));
+                double sumWeights = 0;
+                double[] weights = new double[numColors];
+                for (int c = 0; c < numColors; c++) {
+                    float r = SampleCurveLinear(colorCurves[c], callerFramePos);
+                    weights[c] = Math.Clamp(r / 100.0, 0.0, 1.0);
+                    sumWeights += weights[c];
                 }
 
-                float ratio = frameRatios != null && f < frameRatios.Length
-                    ? frameRatios[f]
-                    : (frameRatios?.Length > 0 ? frameRatios[frameRatios.Length - 1] : 0f);
-
-                for (int i = 0; i < fftSize; i++) { reA[i] = a[posA + i] * win[i]; imA[i] = 0f; }
-                fft.Direct(reA, imA);
-
-                for (int i = 0; i < fftSize; i++) { reB[i] = b[posB + i] * win[i]; imB[i] = 0f; }
-                fft.Direct(reB, imB);
-
-                float energyA = 0f, energyB = 0f;
-                for (int k = 0; k < half; k++) {
-                    energyA += reA[k]*reA[k] + imA[k]*imA[k];
-                    energyB += reB[k]*reB[k] + imB[k]*imB[k];
+                // Bypass unmodulated frames
+                if (sumWeights < BYPASS_RATIO) {
+                    for (int i = 0; i < FFT_SIZE; i++) {
+                        float ww = win[i] * win[i];
+                        output[posBase + i] += baseBuf[posBase + i] * ww;
+                        wsum[posBase + i] += ww;
+                    }
+                    continue;
                 }
-                bool silenceToSignalA = !firstFrame && prevEnergyA <= EPS && energyA > EPS;
-                bool transientA = !firstFrame && prevEnergyA > EPS && energyA / prevEnergyA > TRANSIENT_THRESHOLD;
-                bool silenceToSignalB = !firstFrame && prevEnergyB <= EPS && energyB > EPS;
-                bool transientB = !firstFrame && prevEnergyB > EPS && energyB / prevEnergyB > TRANSIENT_THRESHOLD;
-                bool resetA = firstFrame || silenceToSignalA || transientA;
-                bool resetB = firstFrame || silenceToSignalB || transientB;
-                prevEnergyA = energyA;
-                prevEnergyB = energyB;
-                const float BYPASS_RATIO = 0.005f;
-                bool bypass = ratio < BYPASS_RATIO;
 
-                for (int k = 0; k < half; k++) {
-                    float magA = MathF.Sqrt(reA[k]*reA[k] + imA[k]*imA[k]);
-                    float magB = MathF.Sqrt(reB[k]*reB[k] + imB[k]*imB[k]);
+                if (sumWeights > 1.0) {
+                    for (int c = 0; c < numColors; c++) weights[c] /= sumWeights;
+                    sumWeights = 1.0;
+                }
+                double baseWeight = 1.0 - sumWeights;
 
-                    float rawPhsA = MathF.Atan2(imA[k], reA[k]);
-                    float rawPhsB = MathF.Atan2(imB[k], reB[k]);
+                // Determine the dominant source for clean, echo-free phase locking
+                int dominantIdx = -1; // -1 = baseAudio
+                double dominantWeight = baseWeight;
+                for (int c = 0; c < numColors; c++) {
+                    if (weights[c] > dominantWeight) {
+                        dominantWeight = weights[c];
+                        dominantIdx = c;
+                    }
+                }
 
-                    if (resetA) {
-                        phsAccA[k] = rawPhsA;
+                Array.Clear(reBase, 0, FFT_SIZE);
+                Array.Clear(imBase, 0, FFT_SIZE);
+                for (int i = 0; i < FFT_SIZE; i++) reBase[i] = baseBuf[posBase + i] * win[i];
+                fft.Direct(reBase, imBase);
+
+                for (int c = 0; c < numColors; c++) {
+                    if (weights[c] <= 1e-4) continue;
+                    int posColor = posBase;
+                    if (trackAnchors != null && baseAnchors != null && c < trackAnchors.Count && trackAnchors[c] != null) {
+                        posColor = ResolveAnchoredPosition(posBase, maxLen, baseAnchors, trackAnchors[c]);
+                    }
+                    Array.Clear(reColors[c], 0, FFT_SIZE);
+                    Array.Clear(imColors[c], 0, FFT_SIZE);
+                    for (int i = 0; i < FFT_SIZE; i++) reColors[c][i] = colorBufs[c][posColor + i] * win[i];
+                    fft.Direct(reColors[c], imColors[c]);
+                }
+
+                for (int k = 0; k < HALF; k++) {
+                    double reB = reBase[k];
+                    double imB = imBase[k];
+                    double magBase = Math.Sqrt(reB * reB + imB * imB);
+
+                    // Power-weighted magnitude blend preserves vocal body even when harmonics/transients aren't aligned
+                    double linMag = baseWeight * magBase;
+                    double powMag = baseWeight * magBase * magBase;
+
+                    double reDom = reB;
+                    double imDom = imB;
+                    double magDom = magBase;
+
+                    for (int c = 0; c < numColors; c++) {
+                        if (weights[c] <= 1e-4) continue;
+                        double reC = reColors[c][k];
+                        double imC = imColors[c][k];
+                        double magC = Math.Sqrt(reC * reC + imC * imC);
+
+                        linMag += weights[c] * magC;
+                        powMag += weights[c] * magC * magC;
+
+                        if (c == dominantIdx) {
+                            reDom = reC;
+                            imDom = imC;
+                            magDom = magC;
+                        }
+                    }
+
+                    double rmsMag = Math.Sqrt(Math.Max(0.0, powMag));
+                    // Gentle 50/50 mix of linear and RMS magnitude avoids both hollowing and harsh peaks
+                    double magOut = 0.5 * linMag + 0.5 * rmsMag;
+
+                    double reOutBin;
+                    double imOutBin;
+
+                    if (usePhaseLocked) {
+                        // Lock strictly to the dominant source's phase to prevent comb-filtering and echoing
+                        if (magDom > EPS) {
+                            double scale = magOut / magDom;
+                            reOutBin = reDom * scale;
+                            imOutBin = imDom * scale;
+                        } else if (magBase > EPS) {
+                            double scale = magOut / magBase;
+                            reOutBin = reB * scale;
+                            imOutBin = imB * scale;
+                        } else {
+                            reOutBin = 0.0;
+                            imOutBin = 0.0;
+                        }
                     } else {
-                        float dpA = WrapPi(rawPhsA - prevPhsA[k] - omega[k] * hopSize);
-                        phsAccA[k] += omega[k] * hopSize + dpA;
-                    }
-                    if (resetB) {
-                        phsAccB[k] = rawPhsB;
-                    } else {
-                        float dpB = WrapPi(rawPhsB - prevPhsB[k] - omega[k] * hopSize);
-                        phsAccB[k] += omega[k] * hopSize + dpB;
+                        // Unlocked: blend unit-direction phase vectors with dominant fallback when cancelling
+                        double sumRe = reB * baseWeight;
+                        double sumIm = imB * baseWeight;
+                        for (int c = 0; c < numColors; c++) {
+                            if (weights[c] <= 1e-4) continue;
+                            sumRe += reColors[c][k] * weights[c];
+                            sumIm += imColors[c][k] * weights[c];
+                        }
+                        double sumMag = Math.Sqrt(sumRe * sumRe + sumIm * sumIm);
+                        if (sumMag > EPS) {
+                            double scale = magOut / sumMag;
+                            reOutBin = sumRe * scale;
+                            imOutBin = sumIm * scale;
+                        } else if (magDom > EPS) {
+                            double scale = magOut / magDom;
+                            reOutBin = reDom * scale;
+                            imOutBin = imDom * scale;
+                        } else {
+                            reOutBin = 0.0;
+                            imOutBin = 0.0;
+                        }
                     }
 
-                    prevPhsA[k] = rawPhsA;
-                    prevPhsB[k] = rawPhsB;
+                    reOut[k] = (float)reOutBin;
+                    imOut[k] = (k == 0 || k == HALF - 1) ? 0f : (float)imOutBin;
 
-                    if (bypass) continue;
-                    const float SILENCE_GATE_FLOOR = 0.001f;
-                    float silenceGateA = MathF.Min(1f, magA / SILENCE_GATE_FLOOR);
-                    float linBlend = magA * (1f - ratio) + magB * ratio;
-                    float geoBlend = MathF.Exp(
-                        MathF.Log(magA + EPS) * (1f - ratio) +
-                        MathF.Log(magB + EPS) * ratio);
-                    float minMag = MathF.Min(magA, magB);
-                    float silenceWeight = MathF.Min(1f, minMag / 0.01f);
-                    float magOut = (linBlend + silenceWeight * (geoBlend - linBlend)) * silenceGateA;
-                    float phsOut = phsAccA[k];
-                    reA[k] = magOut * MathF.Cos(phsOut);
-                    imA[k] = (k == 0 || k == half - 1) ? 0f : magOut * MathF.Sin(phsOut);
-
-                    if (k > 0 && k < fftSize - k) {
-                        reA[fftSize - k] =  reA[k];
-                        imA[fftSize - k] = -imA[k];
-                    }
-                }
-
-                firstFrame = false;
-                if (bypass) {
-                    for (int i = 0; i < fftSize; i++) {
-                        float w = win[i];
-                        output[posA + i] += a[posA + i] * w * w;
-                        wsum  [posA + i] += w * w;
-                    }
-                } else {
-                    fft.Inverse(reA, imA);
-                    for (int i = 0; i < fftSize; i++) {
-                        float w = win[i];
-                        output[posA + i] += reA[i] * invN * w * w;
-                        wsum  [posA + i] += w * w;
+                    if (k > 0 && k < FFT_SIZE - k) {
+                        reOut[FFT_SIZE - k] = reOut[k];
+                        imOut[FFT_SIZE - k] = -imOut[k];
                     }
                 }
 
+                fft.Inverse(reOut, imOut);
+                for (int i = 0; i < FFT_SIZE; i++) {
+                    float w = win[i];
+                    // Analysis already applied w, so synthesis applies a single w to match wsum += w * w
+                    output[posBase + i] += reOut[i] * invN * w;
+                    wsum[posBase + i] += w * w;
+                }
             }
-            for (int i = 0; i < length; i++) {
-                output[i] = wsum[i] > EPS ? output[i] / wsum[i] : 0f;
+
+            const float steadyWsum = 1.5f;
+            for (int i = 0; i < maxLen; i++) {
+                if (wsum[i] >= 0.25f) {
+                    output[i] /= wsum[i];
+                } else if (wsum[i] > EPS) {
+                    // At the very start/end where OLA lacks full coverage, fade cleanly
+                    // from the unwindowed base sample to avoid 1/w division spikes because it pops off slay
+                    float t = wsum[i] / 0.25f;
+                    float morphed = output[i] / steadyWsum;
+                    output[i] = baseBuf[i] * (1f - t) + morphed * t;
+                } else {
+                    output[i] = baseBuf[i];
+                }
             }
 
             return output;
         }
 
-        static float WrapPi(float x) {
-            x = (x + MathF.PI) % (2f * MathF.PI);
-            if (x < 0f) x += 2f * MathF.PI;
-            return x - MathF.PI;
+        private static float SampleCurveLinear(float[] curve, double pos) {
+            if (curve == null || curve.Length == 0) return 0f;
+            if (pos <= 0) return curve[0];
+            if (pos >= curve.Length - 1) return curve[^1];
+            int idx = (int)Math.Floor(pos);
+            double frac = pos - idx;
+            return (float)(curve[idx] + frac * (curve[idx + 1] - curve[idx]));
         }
 
-        static float[] MakeHann(int size) {
+        private static int ResolveAnchoredPosition(int posBase, int maxLen, double[] anchorBase, double[] anchorTarget) {
+            double tMs = posBase * 1000.0 / SAMPLE_RATE;
+            double targetMs;
+            if (tMs <= anchorBase[0]) targetMs = anchorTarget[0];
+            else if (tMs >= anchorBase[^1]) targetMs = anchorTarget[^1];
+            else {
+                int idx = 0;
+                while (idx < anchorBase.Length - 1 && anchorBase[idx + 1] < tMs) idx++;
+                double span = anchorBase[idx + 1] - anchorBase[idx];
+                double factor = span < 1e-9 ? 0 : (tMs - anchorBase[idx]) / span;
+                targetMs = anchorTarget[idx] + factor * (anchorTarget[idx + 1] - anchorTarget[idx]);
+            }
+            return (int)Math.Clamp(targetMs * SAMPLE_RATE / 1000.0, 0, maxLen - FFT_SIZE);
+        }
+
+        private static float[] PadBuffer(float[] src, int length) {
+            if (src.Length == length) return src;
+            float[] b = new float[length];
+            Array.Copy(src, b, Math.Min(src.Length, length));
+            return b;
+        }
+
+        private static float[] MakeHann(int size) {
             var w = new float[size];
             for (int i = 0; i < size; i++) {
                 w[i] = (float)(0.5 * (1.0 - Math.Cos(2.0 * Math.PI * i / size)));
             }
             return w;
-        }
-
-        static double PiecewiseLerp(double[] xs, double[] ys, double x) {
-            for (int i = 0; i < xs.Length - 1; i++) {
-                double lo = xs[i], hi = xs[i + 1];
-                if (x >= lo && x <= hi) {
-                    double span = hi - lo;
-                    if (span < 1e-9) return ys[i];
-                    return ys[i] + (x - lo) / span * (ys[i + 1] - ys[i]);
-                }
-            }
-            return ys[ys.Length - 1];
         }
     }
 }

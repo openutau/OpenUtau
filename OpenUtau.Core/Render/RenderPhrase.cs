@@ -74,7 +74,6 @@ namespace OpenUtau.Core.Render {
         public readonly double adjustedTempo;
         public readonly Tuple<string, int?, string>[] flags;// flag, value, abbr. Abbr is kept here for flag filtering.
         public readonly string suffix;
-        public readonly string suffix2; // only set when the part has an xsy curve
         public readonly float volume;
         public readonly float velocity;
         public readonly float modulation;
@@ -87,23 +86,7 @@ namespace OpenUtau.Core.Render {
         public readonly int toneShift;
 
         public UOto oto { get; private set; }
-        public readonly UOto oto2;
         public ulong hash { get; private set; }
-
-        // Masks the hashes of an xsy secondary-variant render so its cache
-        // files stay distinct from the primary render's.
-        internal const ulong Oto2HashMask = 0x5858585858585858;
-
-        /// <summary>
-        /// A copy of this phone carrying a different oto (the secondary oto of an
-        /// xsy render) with the matching hash mask.
-        /// </summary>
-        internal RenderPhone WithOto(UOto oto) {
-            var copy = (RenderPhone)MemberwiseClone();
-            copy.oto = oto;
-            copy.hash = hash ^ Oto2HashMask;
-            return copy;
-        }
 
         internal RenderPhone(Pipeline.PhraseSource source, Pipeline.PhonemeSource phoneme, int phrasePosition) {
             position = source.PartPosition + phoneme.Position - phrasePosition;
@@ -129,7 +112,6 @@ namespace OpenUtau.Core.Render {
             resampler = phoneme.Resampler;
             flags = phoneme.Flags;
             suffix = phoneme.Suffix;
-            suffix2 = phoneme.Suffix2;
             volume = phoneme.Volume;
             velocity = phoneme.Velocity;
             modulation = phoneme.Modulation;
@@ -139,7 +121,6 @@ namespace OpenUtau.Core.Render {
             drivenExpressions = phoneme.Driven;
 
             oto = phoneme.Oto;
-            oto2 = phoneme.Oto2;
             hash = Hash();
         }
         private ulong Hash() {
@@ -158,9 +139,6 @@ namespace OpenUtau.Core.Render {
                         }
                     }
                     writer.Write(suffix);
-                    if (suffix2 != null) {
-                        writer.Write(suffix2);
-                    }
                     writer.Write(volume);
                     writer.Write(velocity);
                     writer.Write(modulation);
@@ -201,7 +179,6 @@ namespace OpenUtau.Core.Render {
         public readonly float[] toneShift;
         public readonly float[] tension;
         public readonly float[] voicing;
-        public readonly float[] xsy;
         public readonly Tuple<string, float[]>[] curves;//custom curves defined by renderer
         /// <summary>
         /// The curves the expression graph drove, in the curves' own units on the pitch grid, for display.
@@ -210,6 +187,7 @@ namespace OpenUtau.Core.Render {
         public readonly IReadOnlyDictionary<string, float[]>? drivenCurves;
         public readonly ulong preEffectHash;
         public ulong hash { get; private set; }
+        public ulong renderSalt = 0;
 
         internal readonly IRenderer renderer;
         public readonly string wavtool;
@@ -508,27 +486,21 @@ namespace OpenUtau.Core.Render {
                 } else {
                     curveSampled = SampleCurve(curve, pitchStart, pitches.Length, convert);
                 }
-                switch (curve.Abbr) {
-                    case Format.Ustx.PITD: break;
-                    case Format.Ustx.DYN : dynamics = curveSampled; break;
-                    case Format.Ustx.SHFC: toneShift = curveSampled; break;
-                    case Format.Ustx.GENC: gender = curveSampled; break;
-                    case Format.Ustx.TENC: tension = curveSampled; break;
-                    case Format.Ustx.BREC: breathiness = curveSampled; break;
-                    case Format.Ustx.VOIC: voicing = curveSampled; break;
-                    case Format.Ustx.XSY:
-                        xsy = curveSampled;
-                        foreach (var phone in phones) {
-                            int startIdx = Math.Max(0, (phone.position - phone.leading - pitchStart) / pitchInterval);
-                            int endIdx = Math.Min(xsy.Length, Math.Max(0, (phone.position - pitchStart) / pitchInterval));
-                            for (int k = startIdx; k < endIdx; k++) {
-                                xsy[k] = 0f;
-                            }
-                        }
-                        break;
-                    default:
-                        curves.Add(Tuple.Create(curve.Abbr,curveSampled));
-                        break;
+                if (descriptor.Type == UExpressionType.MorphingCurve || descriptor.Abbr.StartsWith("cl", StringComparison.OrdinalIgnoreCase)) {
+                    curves.Add(Tuple.Create(curve.Abbr, curveSampled));
+                } else {
+                    switch (curve.Abbr) {
+                        case Format.Ustx.PITD: break;
+                        case Format.Ustx.DYN : dynamics = curveSampled; break;
+                        case Format.Ustx.SHFC: toneShift = curveSampled; break;
+                        case Format.Ustx.GENC: gender = curveSampled; break;
+                        case Format.Ustx.TENC: tension = curveSampled; break;
+                        case Format.Ustx.BREC: breathiness = curveSampled; break;
+                        case Format.Ustx.VOIC: voicing = curveSampled; break;
+                        default:
+                            curves.Add(Tuple.Create(curve.Abbr, curveSampled));
+                            break;
+                    }
                 }
             }
             // Linking vibrato and volume
@@ -586,7 +558,8 @@ namespace OpenUtau.Core.Render {
                         writer.Write(phone.hash);
                     }
                     if (postEffect) {
-                        foreach (var array in new float[][] { pitches, dynamics, gender, breathiness, toneShift, tension, voicing, xsy }) {
+                        // The trailing null preserves binary parity with legacy cache hashes
+                        foreach (var array in new float[][] { pitches, dynamics, gender, breathiness, toneShift, tension, voicing, null }) {
                             if (array == null) {
                                 writer.Write("null");
                             } else {
@@ -605,25 +578,6 @@ namespace OpenUtau.Core.Render {
                     return XXH64.DigestOf(stream.ToArray());
                 }
             }
-        }
-
-        /// <summary>
-        /// The secondary variant of an xsy cross-synthesis render: a separate phrase
-        /// in which every phone that has an oto2 carries the oto2 instead of the oto,
-        /// with the xsy hash mask applied. The live phrase is never mutated. The copy
-        /// shares the cache-file list, so both variants' cache files are cleaned up
-        /// together.
-        /// </summary>
-        internal static RenderPhrase BuildXsyVariant(RenderPhrase src) {
-            var variant = (RenderPhrase)src.MemberwiseClone();
-            var phones = new RenderPhone[src.phones.Length];
-            for (int i = 0; i < src.phones.Length; ++i) {
-                var phone = src.phones[i];
-                phones[i] = phone.oto2 != null ? phone.WithOto(phone.oto2) : phone;
-            }
-            variant.phones = phones;
-            variant.hash = src.hash ^ RenderPhone.Oto2HashMask;
-            return variant;
         }
 
         public void AddCacheFile(string file) {

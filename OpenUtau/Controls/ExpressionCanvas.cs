@@ -155,7 +155,7 @@ namespace OpenUtau.App.Controls {
                 DrawMaskedCurve(context, viewModel, partDoc, descriptor, leftTick, rightTick);
                 return;
             }
-            if (descriptor.Type == UExpressionType.Curve) {
+            if (descriptor.Type == UExpressionType.Curve || descriptor.Type == UExpressionType.MorphingCurve) {
                 IReadOnlyList<int>? curveXs = null;
                 IReadOnlyList<int>? curveYs = null;
                 IReadOnlyList<int>? realXs = null;

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
@@ -132,7 +132,7 @@ namespace OpenUtau.Core.Doc {
         public bool TryGetTrackExpression(int trackNo, string abbr, [NotNullWhen(true)] out ExpressionDescriptorDoc? expression) {
             var track = GetTrackByNo(trackNo);
             if (track != null) {
-                if ((abbr == Format.Ustx.CLR || abbr == Format.Ustx.CLRY) &&
+                if ((abbr == Format.Ustx.CLR) &&
                     TryGetExpression(abbr, out var baseClr)) {
                     ImmutableArray<string> colors = default;
                     if (!string.IsNullOrEmpty(track.SingerId)) {
@@ -356,8 +356,7 @@ namespace OpenUtau.Core.Doc {
             }
             return abbr != Format.Ustx.DYN && abbr != Format.Ustx.PITD && abbr != Format.Ustx.TENC &&
                 abbr != Format.Ustx.BREC && abbr != Format.Ustx.GENC && abbr != Format.Ustx.VOIC &&
-                abbr != Format.Ustx.SHFC && abbr != Format.Ustx.CLR && abbr != Format.Ustx.CLRY &&
-                abbr != Format.Ustx.XSY && abbr != Format.Ustx.GRWC && abbr != "opec";
+                abbr != Format.Ustx.SHFC && abbr != Format.Ustx.CLR && abbr != Format.Ustx.GRWC && abbr != "opec";
         }
     }
 

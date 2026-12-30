@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -535,7 +535,7 @@ namespace OpenUtau.Core.ExpressionGraph {
             var lines = new List<string>();
             foreach (var phrase in phrases) {
                 lines.Add($"p {phrase.hash:x16} {phrase.preEffectHash:x16}");
-                foreach (var array in new[] { phrase.pitches, phrase.dynamics, phrase.tension, phrase.xsy }) {
+                foreach (var array in new[] { phrase.pitches, phrase.dynamics, phrase.tension }) {
                     lines.Add(string.Join(",", array.Select(v => BitConverter.SingleToInt32Bits(v))));
                 }
                 foreach (var curve in phrase.curves) {
@@ -570,7 +570,9 @@ namespace OpenUtau.Core.ExpressionGraph {
             var nodes = new List<UGraphNode>();
             var links = new List<UGraphLink>();
             AddIdentity(nodes, links,
-                project.expressions.Values.Where(d => d.type == UExpressionType.Curve).Select(d => d.abbr),
+                project.expressions.Values
+                    .Where(d => d.type == UExpressionType.Curve || d.type == UExpressionType.MorphingCurve)
+                    .Select(d => d.abbr),
                 GraphNodeTypes.CurveInput, GraphNodeTypes.CurveOutput);
             AddIdentity(nodes, links,
                 project.expressions.Values.Where(d => d.type == UExpressionType.Numerical).Select(d => d.abbr),

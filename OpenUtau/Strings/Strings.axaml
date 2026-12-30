@@ -1193,4 +1193,10 @@ Rename the ignored folder to load it.</system:String>
   <system:String x:Key="yamleditor.value">Value: {0}</system:String>
   <system:String x:Key="yamleditor.warnings">Warnings: {0}. OpenUtau ignores these parts; you can still save.</system:String>
   <system:String x:Key="yamleditor.wrongtype">Expected {0}.</system:String>
+
+  <system:String x:Key="dialogs.voicecolorremapping.legacyxsy.notif">Legacy voice color expressions (xsy / clry) on track "{0}" have been converted to morphing curves (cl01, cl02, ...).</system:String>
+  <system:String x:Key="dialogs.xsyvoicecolorremapping.caption">Legacy voice color expressions (xsy / clry) on track "{0}" have been converted to morphing curves (cl01, cl02, ...).</system:String>
+  <system:String x:Key="exps.type.morphingcurve">Morphing Curve</system:String>
+  <system:String x:Key="prefs.advanced.autodeletemorphcache">Auto Delete Morph Cache</system:String>
+  <system:String x:Key="prefs.advanced.phasemorphing">Auto Phase-locked Morphing</system:String>
 </ResourceDictionary>
