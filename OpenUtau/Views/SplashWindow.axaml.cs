@@ -77,6 +77,7 @@ namespace OpenUtau.App.Views {
                     mainWindow.InitProject();
                     LoadingWindow.InitializeLoadingWindow();
                     Close();
+                    (App.Current as App)?.SetMainWindowReady(mainWindow);
                 }
             }, CancellationToken.None, TaskContinuationOptions.None, mainScheduler);
         }

@@ -1,6 +1,6 @@
 using System.Collections.Generic;
-#if ONNXRUNTIME_CUDA_LEGACY
 using System.Linq;
+#if ONNXRUNTIME_CUDA_LEGACY
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 #endif
@@ -42,6 +42,30 @@ namespace OpenUtau.Core.Util {
         public void DirectMlAdapterIndexFallsBackToTheFirstCudaDevice() {
             Assert.Equal(0, CudaGpuDetector.ResolveDeviceId(Devices(0), 1));
         }
+
+#if !ONNXRUNTIME_CUDA_LEGACY
+        [Fact]
+        public void QueriesAnswerFromTheSingleProbe() {
+            // Whatever this machine has, the answers must come from the one snapshot rather than
+            // from a fresh native call per question.
+            var probe = CudaGpuDetector.Status;
+            Assert.Same(probe, CudaGpuDetector.Status);
+            Assert.Equal(probe.DriverPresent, CudaGpuDetector.IsCudaAvailable(0, 0));
+            Assert.Equal(probe.DriverPresent, CudaGpuDetector.IsCudaAvailable(12, 8));
+            Assert.Equal(
+                probe.CuDnnPresent && probe.CuDnnVersion / 1000 >= 9,
+                CudaGpuDetector.IsCuDnnAvailable());
+        }
+
+        [Fact]
+        public void DeviceListIsHandedOutAsACopy() {
+            var devices = CudaGpuDetector.GetCudaDevices();
+            Assert.NotSame(CudaGpuDetector.Status.Devices, devices);
+            Assert.Equal(
+                CudaGpuDetector.Status.Devices.Select(device => device.deviceId),
+                devices.Select(device => device.deviceId));
+        }
+#endif
 
         [Fact]
         public void NoDevicesKeepsThePreferenceNonNegative() {

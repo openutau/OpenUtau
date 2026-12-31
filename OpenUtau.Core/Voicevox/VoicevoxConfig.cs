@@ -20,14 +20,13 @@ namespace OpenUtau.Core.Voicevox {
         public Supported_features supported_features;
         public string name = string.Empty;
         public string speaker_uuid = string.Empty;
-        public List<Styles> styles;
+        public List<Styles> styles = null;
         public string version = string.Empty;
         public string policy = string.Empty;
         public string portraitPath = string.Empty;
 
-        public List<Style_infos> style_infos;
-        //Prepare for future additions of Teacher Singer.
-        public List<(string name, Styles styles)> base_singer_style;
+        public List<Style_infos> style_infos = null;
+        public List<(string name, Styles styles)> base_singer_style = new List<(string name, Styles styles)>();
         public string base_singer_name = string.Empty;
         public string base_singer_style_name = string.Empty;
 
@@ -93,18 +92,24 @@ namespace OpenUtau.Core.Voicevox {
                     }
                     vvList.Add(voicevoxConfig);
                 }
+                //Set teachers for all Voicebacks singers
+                var teachers = vvList
+                    .SelectMany(vv => vv.styles.Select(s => (vv.name, styles: s)))
+                    .Where(t => t.styles.type == "sing" || t.styles.type == "singing_teacher")
+                    .OrderBy(t => t.styles.id.ToString() == VoicevoxUtils.defaultID ? 0 : 1)
+                    .ThenBy(t => t.styles.id)
+                    .ToList();
+                vvList.ForEach(vv => vv.base_singer_style = teachers);
                 return vvList.Where(vv => vv.name.Equals(singer.Name)).ToList()[0];
             } catch (Exception e) {
                 var errorMessage = "Could not load VOICEVOX singer.";
                 Log.Error(errorMessage);
                 throw new VoicevoxException(errorMessage, e);
             }
-
-            return new VoicevoxConfig();
         }
-        public void LoadInfo(VoicevoxConfig voicevoxConfig, string location) {
-            if (voicevoxConfig.style_infos == null) {
-                var queryurl = new VoicevoxURL() { method = "GET", path = "/singer_info", query = new Dictionary<string, string> { { "speaker_uuid", voicevoxConfig.speaker_uuid } } };
+        public void LoadInfo(string location) {
+            if (style_infos == null) {
+                var queryurl = new VoicevoxURL() { method = "GET", path = "/singer_info", query = new Dictionary<string, string> { { "speaker_uuid", speaker_uuid } } };
                 var response = VoicevoxClient.Inst.SendRequest(queryurl);
                 var jObj = JsonObject.Parse(response.Item1);
                 if (jObj?.AsObject().ContainsKey("detail") == true) {
@@ -112,7 +117,7 @@ namespace OpenUtau.Core.Voicevox {
                 } else {
                     var rawSinger_Info = Json.Deserialize<RawSinger_info>(jObj);
                     if (rawSinger_Info != null) {
-                        rawSinger_Info.SetInfo(voicevoxConfig, location);
+                        rawSinger_Info.SetInfo(this, location);
                     }
                 }
             }
@@ -122,45 +127,45 @@ namespace OpenUtau.Core.Voicevox {
 
     public class Engine_manifest {
         public class Update_infos {
-            public string version;
-            public IList<string> descriptions;
-            public IList<string> contributors;
+            public string version = string.Empty;
+            public IList<string> descriptions = new List<string>();
+            public IList<string> contributors = new List<string>();
 
         }
         public class Dependency_licenses {
-            public string name;
-            public string version;
-            public string license;
-            public string text;
+            public string name = string.Empty;
+            public string version = string.Empty;
+            public string license = string.Empty;
+            public string text = string.Empty;
 
         }
         public class Supported_features {
-            public bool adjust_mora_pitch;
-            public bool adjust_phoneme_length;
-            public bool adjust_speed_scale;
-            public bool adjust_pitch_scale;
-            public bool adjust_intonation_scale;
-            public bool adjust_volume_scale;
-            public bool interrogative_upspeak;
-            public bool synthesis_morphing;
-            public bool sing;
-            public bool manage_library;
+            public bool adjust_mora_pitch = false;
+            public bool adjust_phoneme_length = false;
+            public bool adjust_speed_scale = false;
+            public bool adjust_pitch_scale = false;
+            public bool adjust_intonation_scale = false;
+            public bool adjust_volume_scale = false;
+            public bool interrogative_upspeak = false;
+            public bool synthesis_morphing = false;
+            public bool sing = false;
+            public bool manage_library = false;
 
         }
 
-        public string manifest_version;
-        public string name;
-        public string brand_name;
-        public string uuid;
-        public string url;
-        public string icon;
-        public int default_sampling_rate;
-        public double frame_rate;
-        public string terms_of_service;
-        public IList<Update_infos> update_infos;
-        public IList<Dependency_licenses> dependency_licenses;
-        public string supported_vvlib_manifest_version;
-        public Supported_features supported_features;
+        public string manifest_version = string.Empty;
+        public string name = string.Empty;
+        public string brand_name = string.Empty;
+        public string uuid = string.Empty;
+        public string url = string.Empty;
+        public string icon = string.Empty;
+        public int default_sampling_rate = 0;
+        public double frame_rate = 0.0;
+        public string terms_of_service = string.Empty;
+        public IList<Update_infos> update_infos = new List<Update_infos>();
+        public IList<Dependency_licenses> dependency_licenses = new List<Dependency_licenses>();
+        public string supported_vvlib_manifest_version = string.Empty;
+        public Supported_features supported_features = new Supported_features();
 
         const string VersionFileName = "manifest_version.txt";
 
@@ -235,18 +240,20 @@ namespace OpenUtau.Core.Voicevox {
                 if (this.style_infos != null) {
                     voicevoxConfig.style_infos = new List<Style_infos>();
                     for (int i = 0; i < this.style_infos.Count; i++) {
-                        voicevoxConfig.style_infos.Add(new Style_infos());
-                        for (int a = 0; a < style_infos[i].voice_samples.Count; a++) {
-                            voicevoxConfig.style_infos[i].voice_samples.Add(Path.Join(location, $"{voicevoxConfig.name}_{voicevoxConfig.styles[i].name}_{a}.wav"));
-                            checkAndSetFiles(this.style_infos[i].voice_samples[a], voicevoxConfig.style_infos[i].voice_samples[a]);
+                        var raw = this.style_infos[i];
+                        var prefix = Path.Join(location, $"{voicevoxConfig.name}_{voicevoxConfig.styles[i].name}");
+                        var info = new Style_infos() {
+                            id = raw.id,
+                            icon = $"{prefix}_icon.png",
+                            portrait = $"{prefix}_portrait.png"
+                        };
+                        voicevoxConfig.style_infos.Add(info);
+                        for (int a = 0; a < raw.voice_samples.Count; a++) {
+                            info.voice_samples.Add($"{prefix}_{a}.wav");
+                            checkAndSetFiles(raw.voice_samples[a], info.voice_samples[a]);
                         }
-                        voicevoxConfig.style_infos[i].icon = Path.Join(location, $"{voicevoxConfig.name}_{voicevoxConfig.styles[i].name}_icon.png");
-                        checkAndSetFiles(this.style_infos[i].icon, voicevoxConfig.style_infos[i].icon);
-
-                        voicevoxConfig.style_infos[i].portrait = Path.Join(location, $"{voicevoxConfig.name}_{voicevoxConfig.styles[i].name}_portrait.png");
-                        checkAndSetFiles(this.portrait, voicevoxConfig.style_infos[i].portrait);
-
-                        voicevoxConfig.style_infos[i].id = this.style_infos[i].id;
+                        checkAndSetFiles(raw.icon, info.icon);
+                        checkAndSetFiles(this.portrait, info.portrait);
                     }
                 }
             } catch (Exception e) {
@@ -267,19 +274,19 @@ namespace OpenUtau.Core.Voicevox {
 
     }
     public class Styles {
-        public string name;
+        public string name = string.Empty;
         public int id;
-        public string type;
+        public string type = string.Empty;
 
     }
     class RawVoicevoxConfig {
         public Supported_features supported_features;
-        public string name;
-        public string speaker_uuid;
-        public List<Styles> styles;
-        public string version;
-        public string base_singer_name;
-        public string base_singer_style_name;
+        public string name = string.Empty;
+        public string speaker_uuid = string.Empty;
+        public List<Styles> styles = new List<Styles>();
+        public string version = string.Empty;
+        public string base_singer_name = string.Empty;
+        public string base_singer_style_name = string.Empty;
 
         public VoicevoxConfig Convert() {
             VoicevoxConfig voicevoxConfig = new VoicevoxConfig();
