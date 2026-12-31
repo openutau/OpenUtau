@@ -16,6 +16,12 @@ namespace OpenUtau.App.Views {
 
         public PreferencesDialog() {
             InitializeComponent();
+#if ONNXRUNTIME_CUDA_LEGACY
+            if (OS.IsWindows()) {
+                OnnxCudaStatusText.Text = OnnxCoreLoader.CudaStatus.GetSummary();
+                OnnxCudaStatusText.IsVisible = true;
+            }
+#endif
         }
 
         void OnMetronomeSliderPointerPressed(object? sender, PointerPressedEventArgs e) {
