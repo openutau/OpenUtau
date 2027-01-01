@@ -152,6 +152,68 @@ namespace OpenUtau.UiTest {
         }
 
         [Fact]
+        public void OpeningNotePropertiesPreservesAnActiveEdit() {
+            HeadlessUi.Run(() => {
+                InitCore();
+                var manager = DocManager.Inst;
+                manager.StartUndoGroup("command.part.move");
+                try {
+                    var panel = new NotePropertiesViewModel();
+                    manager.RemoveSubscriber(panel);
+                    Assert.True(manager.HasOpenUndoGroup);
+                } finally {
+                    if (manager.HasOpenUndoGroup) {
+                        manager.EndUndoGroup();
+                    }
+                }
+            });
+        }
+
+        [Fact]
+        public void LosingPartCaptureEndsTheDrag() {
+            WithMainWindow(nameof(LosingPartCaptureEndsTheDrag), window => {
+                var project = new UProject();
+                var part = new UVoicePart { position = 0, Duration = 15360 };
+                part.notes.Add(project.CreateNote(60, 480, 480));
+                project.parts.Add(part);
+                project.timeAxis.BuildSegments(project);
+                var manager = DocManager.Inst;
+                manager.ExecuteCmd(new LoadProjectNotification(MutableProjectBridge.FromMutable(project)));
+                ViewModelOf(window).Page = 1;
+                HeadlessUi.Flush();
+
+                var canvas = window.FindControl<Control>("partsCanvas")!;
+                var tracks = ViewModelOf(window).TracksViewModel;
+                var middle = tracks.TickTrackToPoint(1440, 0) + new Point(0, tracks.TrackHeight / 2);
+                AssertHasSize(canvas);
+                var start = canvas.TranslatePoint(middle, window)!.Value;
+                IPointer? pointer = null;
+                canvas.AddHandler(InputElement.PointerPressedEvent, (_, e) => pointer = e.Pointer, RoutingStrategies.Tunnel);
+                window.MouseMove(start);
+                window.MouseDown(start, MouseButton.Left);
+                Assert.NotNull(pointer);
+                Assert.True(manager.HasOpenUndoGroup);
+                pointer.Capture(null);
+                var next = start + new Point(120, 0);
+                window.MouseMove(next);
+                Assert.False(manager.HasOpenUndoGroup);
+                Assert.Equal(0, Assert.Single(manager.ProjectDoc.Parts).Position);
+                Assert.False(manager.GetUndoState(out _));
+
+                // The very next press must start a new drag with its own offset and undo group.
+                window.MouseDown(next, MouseButton.Left);
+                var end = next + new Point(60, 0);
+                window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+                window.MouseUp(end, MouseButton.Left);
+                Assert.False(manager.HasOpenUndoGroup);
+                Assert.True(Assert.Single(manager.ProjectDoc.Parts).Position > 0);
+                manager.Undo();
+                Assert.Equal(0, Assert.Single(manager.ProjectDoc.Parts).Position);
+                Assert.False(manager.GetUndoState(out _));
+            });
+        }
+
+        [Fact]
         public void NewProjectOpensEditor() {
             WithMainWindow(nameof(NewProjectOpensEditor), window => {
                 Click(window, FindButtonWithText(window, "welcome.new"));
