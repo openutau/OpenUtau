@@ -233,6 +233,8 @@ namespace OpenUtau.Classic {
                 }
                 double posMs = item.phone.positionMs - item.phone.leadingMs - (phrase.positionMs - phrase.leadingMs);
                 int startPhraseIndex = (int)(posMs / 1000 * 44100);
+                int skipOverSamples = (int)(item.skipOver * 44100 / 1000);
+                startPhraseIndex -= skipOverSamples;
                 using (var waveStream = Wave.OpenFile(item.phone.oto.File)) {
                     if (waveStream == null) {
                         continue;
@@ -243,7 +245,12 @@ namespace OpenUtau.Classic {
                     int length = cutoff >= 0 ? (samples.Length - offset - cutoff) : -cutoff;
                     samples = samples.Skip(offset).Take(length).ToArray();
                     item.ApplyEnvelope(samples);
-                    for (int i = 0; i < Math.Min(samples.Length, result.samples.Length - startPhraseIndex); ++i) {
+                    var envelope = item.EnvelopeMsToSamples();
+                    int first = (int)Math.Ceiling(envelope[0].X);
+                    int end = (int)Math.Ceiling(envelope[^1].X);
+                    first = Math.Max(first, Math.Max(0, -startPhraseIndex));
+                    end = Math.Min(end, Math.Min(samples.Length, result.samples.Length - startPhraseIndex));
+                    for (int i = first; i < end; ++i) {
                         result.samples[startPhraseIndex + i] = samples[i];
                     }
                 }
