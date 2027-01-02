@@ -233,6 +233,8 @@ namespace OpenUtau.Classic {
                 }
                 double posMs = item.phone.positionMs - item.phone.leadingMs - (phrase.positionMs - phrase.leadingMs);
                 int startPhraseIndex = (int)(posMs / 1000 * 44100);
+                int skipOverSamples = (int)(item.skipOver * 44100 / 1000);
+                startPhraseIndex -= skipOverSamples;
                 using (var waveStream = Wave.OpenFile(item.phone.oto.File)) {
                     if (waveStream == null) {
                         continue;
