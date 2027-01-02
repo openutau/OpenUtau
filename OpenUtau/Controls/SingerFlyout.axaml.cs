@@ -62,6 +62,7 @@ namespace OpenUtau.App.Controls {
                 hideIconsSubscription = viewModel.WhenAnyValue(x => x.HideIcons)
                     .Subscribe(v => {
                         TileHeight = v ? 26 : 40;
+                        UpdateSize();
                         UpdateTiles();
                     });
             }
@@ -113,7 +114,10 @@ namespace OpenUtau.App.Controls {
         void UpdateSize() {
             int count = (DataContext as SingerFlyoutViewModel)?.GridTileCount ?? 0;
             rows = Math.Clamp(count, 1, Math.Max(1, maxRows));
-            TileScroller.MaxHeight = maxRows * TileHeight;
+            int columns = Math.Max(1, (count + rows - 1) / rows);
+            TileScroller.Height = rows * TileHeight;
+            // At least wide enough for the tiles; the filter row widens the flyout beyond that when it is wider.
+            TileScroller.MinWidth = Math.Min(columns, maxColumns) * TileWidth;
             // The flyout presenter measures its content with unlimited width, so without a cap
             // the grid grows to fit every column and has nothing left to scroll.
             TileScroller.MaxWidth = maxColumns * TileWidth;
