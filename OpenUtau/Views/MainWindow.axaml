@@ -62,6 +62,7 @@
               <MenuItem Header="{DynamicResource menu.file.exportvvproj}" Click="OnMenuExportVvproj"/>
               <MenuItem Header="{DynamicResource menu.file.exportsvp}" Click="OnMenuExportSvp"/>
               <MenuItem Header="{DynamicResource menu.file.exportsvpsv1}" Click="OnMenuExportSvpSv1"/>
+              <MenuItem Header="{DynamicResource menu.file.exportustxcompat}" Click="OnMenuExportUstxCompat"/>
               <MenuItem Header="{DynamicResource menu.file.exportds}" Click="OnMenuExportDsTo"/>
             </MenuItem>
             <MenuItem Header="{DynamicResource menu.file.openexportlocation}" Click="OnMenuOpenProjectLocation"/>

@@ -201,6 +201,8 @@ OpenUtau 是一个开源项目, 旨在为 UTAU 用户社区提供现代的用户
   <system:String x:Key="dialogs.exportds.variance">Variance 变化量</system:String>
   <system:String x:Key="dialogs.exportds.variance.hint">在首选项中启用 DiffSinger Tensor 缓存，以导出 variance 曲线。</system:String>
   <system:String x:Key="dialogs.importtracks.caption">导入音轨</system:String>
+  <system:String x:Key="dialogs.exportustxcompat.caption">已导出 0.9 兼容的 ustx</system:String>
+  <system:String x:Key="dialogs.exportustxcompat.dropped">文件可被旧版 OpenUtau 打开。以下内容无法保留，因为 ustx 0.9 没有对应的表示方式：</system:String>
   <system:String x:Key="dialogs.importtracks.importtempo">导入的工程文件包含以下曲速标记。是否应用到当前文件？</system:String>
   <system:String x:Key="dialogs.installdependency.caption">安装扩展包</system:String>
   <system:String x:Key="dialogs.installdependency.message">安装 </system:String>
@@ -478,6 +480,7 @@ OpenUtau 是一个开源项目, 旨在为 UTAU 用户社区提供现代的用户
   <system:String x:Key="menu.file.exportproject">导出工程</system:String>
   <system:String x:Key="menu.file.exportsvp">导出Svp文件</system:String>
   <system:String x:Key="menu.file.exportsvpsv1">导出Svp文件（SV1兼容）</system:String>
+  <system:String x:Key="menu.file.exportustxcompat">导出Ustx文件（0.9兼容）</system:String>
   <system:String x:Key="menu.file.exportust">导出Ust文件</system:String>
   <system:String x:Key="menu.file.exportustto">导出Ust文件至...</system:String>
   <system:String x:Key="menu.file.exportwav">导出Wav文件</system:String>
