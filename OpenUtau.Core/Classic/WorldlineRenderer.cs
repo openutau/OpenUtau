@@ -243,7 +243,12 @@ namespace OpenUtau.Classic {
                     int length = cutoff >= 0 ? (samples.Length - offset - cutoff) : -cutoff;
                     samples = samples.Skip(offset).Take(length).ToArray();
                     item.ApplyEnvelope(samples);
-                    for (int i = 0; i < Math.Min(samples.Length, result.samples.Length - startPhraseIndex); ++i) {
+                    var envelope = item.EnvelopeMsToSamples();
+                    int first = (int)Math.Ceiling(envelope[0].X);
+                    int end = (int)Math.Ceiling(envelope[^1].X);
+                    first = Math.Max(first, Math.Max(0, -startPhraseIndex));
+                    end = Math.Min(end, Math.Min(samples.Length, result.samples.Length - startPhraseIndex));
+                    for (int i = first; i < end; ++i) {
                         result.samples[startPhraseIndex + i] = samples[i];
                     }
                 }
