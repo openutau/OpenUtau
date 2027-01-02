@@ -124,6 +124,8 @@ namespace OpenUtau.App.ViewModels {
         /// <summary>The filter row is only worth its space when there is more than one type to choose from.</summary>
         public bool ShowTypeFilter => TypeChips.Count > 1;
 
+        [Reactive] public partial bool HideIcons { get; set; } = Preferences.Default.SingerFlyoutHideIcons;
+
         /// <summary>
         /// Tiles the grid shows for the current type filter, ignoring the search text.
         /// Sizes the flyout, so searching doesn't resize it while filtering does.
@@ -151,6 +153,12 @@ namespace OpenUtau.App.ViewModels {
             this.selectSingerCommand = selectSingerCommand;
             Rebuild();
             this.WhenAnyValue(x => x.SearchText).Subscribe(_ => ApplyFilters());
+            this.WhenAnyValue(x => x.HideIcons)
+                .Skip(1)
+                .Subscribe(hideIcons => {
+                    Preferences.Default.SingerFlyoutHideIcons = hideIcons;
+                    Preferences.Save();
+                });
             this.Changed
                 .Where(e => e.PropertyName == nameof(TypeFilter))
                 .Subscribe(_ => ApplyTypeFilter());
