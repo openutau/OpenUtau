@@ -20,7 +20,7 @@ namespace Voicevox {
         public override Result Process(Note[] notes, Note? prev, Note? next, Note? prevNeighbour, Note? nextNeighbour, Note[] prevNeighbours) {
             List<Phoneme> phonemes = new List<Phoneme>();
             for (int i = 0; i < notes.Length; i++) {
-                var currentLyric = notes[i].lyric.Normalize();
+                var currentLyric = VoicevoxUtils.NormalizeLyric(notes[i].lyric);
                 var lyricList = currentLyric.Split(" ");
                 if (lyricList.Length > 1) {
                     currentLyric = lyricList[1];
