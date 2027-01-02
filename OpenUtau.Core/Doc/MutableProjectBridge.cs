@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -80,7 +80,8 @@ namespace OpenUtau.Core.Doc {
                 : ImmutableArray<string>.Empty;
             return new TrackDoc(
                 track.Id, trackNo, track.TrackName ?? string.Empty, track.TrackColor ?? string.Empty,
-                track.Singer?.Id ?? track.singer, track.Phonemizer?.Id ?? track.phonemizer, renderSettings,
+                track.Singer?.Id ?? track.singer, track.Phonemizer?.Id ?? track.phonemizer,
+                track.PrePhonemizer?.Id ?? track.prePhonemizer, renderSettings,
                 track.Mute, track.Solo, track.Muted, track.Volume, track.Pan,
                 FromMutable(track.MixFx), trackExpressions, track.ExpressionGraph, vcNames);
         }
@@ -351,6 +352,7 @@ namespace OpenUtau.Core.Doc {
                 singer = trackDoc.SingerId,
                 Singer = singer,
                 phonemizer = trackDoc.PhonemizerName,
+                prePhonemizer = trackDoc.PrePhonemizerName,
                 RendererSettings = new URenderSettings {
                     renderer = trackDoc.RendererSettings.Renderer,
                     resampler = trackDoc.RendererSettings.Resampler,

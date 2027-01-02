@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -334,13 +334,19 @@ namespace OpenUtau.Core.Doc {
         private static TrackDoc NormalizeLoaded(TrackDoc track) {
             // A phonemizer that isn't installed falls back to the default.
             string phonemizer = (PhonemizerFactory.Get(track.PhonemizerName!) ?? PhonemizerFactory.Get(typeof(DefaultPhonemizer))).Id;
+            // The first stage is optional, so a missing one is simply dropped: the track still sings,
+            // only without the extra step.
+            string? prePhonemizer = string.IsNullOrEmpty(track.PrePhonemizerName)
+                ? null
+                : PhonemizerFactory.Get(track.PrePhonemizerName!)?.Id;
             // Older files name singers by a path like "%VOICE%singer".
             string? singerId = string.IsNullOrEmpty(track.SingerId)
                 ? track.SingerId
                 : SingerManager.Inst.GetSinger(track.SingerId)?.Id ?? track.SingerId;
             return track.PhonemizerName == phonemizer && track.SingerId == singerId
+                && track.PrePhonemizerName == prePhonemizer
                 ? track
-                : track with { PhonemizerName = phonemizer, SingerId = singerId };
+                : track with { PhonemizerName = phonemizer, SingerId = singerId, PrePhonemizerName = prePhonemizer };
         }
 
         private static VoicePartDoc NormalizeLoaded(ProjectDoc doc, VoicePartDoc part) {

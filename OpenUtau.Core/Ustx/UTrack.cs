@@ -35,6 +35,11 @@ namespace OpenUtau.Core.Ustx {
         }
         public string singer;
         public string phonemizer;
+        /// <summary>
+        /// Optional first-stage phonemizer: notes go through it before <see cref="phonemizer"/>,
+        /// which reads its syllables. Null when the track has one stage only, the usual case.
+        /// </summary>
+        public string? prePhonemizer;
         public URenderSettings RendererSettings { get; set; } = new URenderSettings();
 
         private USinger singer_;
@@ -56,6 +61,12 @@ namespace OpenUtau.Core.Ustx {
         /// </summary>
         [YamlIgnore] public Phonemizer? Phonemizer { get; set; }
         [YamlIgnore] public string? PhonemizerTag => Phonemizer?.Tag;
+        /// <summary>
+        /// The first-stage phonemizer instance, set only on the track handed to
+        /// <see cref="Phonemizer.SetUp"/> like <see cref="Phonemizer"/>.
+        /// </summary>
+        [YamlIgnore] public Phonemizer? PrePhonemizer { get; set; }
+        [YamlIgnore] public string? PrePhonemizerTag => PrePhonemizer?.Tag;
         [YamlIgnore] public int TrackNo { set; get; }
         public string TrackName { get; set; } = "New Track";
         public string TrackColor { get; set; } = "Blue";

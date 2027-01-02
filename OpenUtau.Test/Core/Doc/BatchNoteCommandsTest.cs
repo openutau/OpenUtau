@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -16,6 +16,7 @@ namespace OpenUtau.Core.Doc.Tests {
             TrackColor: "Blue",
             SingerId: null,
             PhonemizerName: null,
+            PrePhonemizerName: null,
             RendererSettings: RenderSettingsDoc.Empty,
             Mute: false,
             Solo: false,

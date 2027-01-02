@@ -19,6 +19,9 @@ namespace OpenUtau.Api {
         public int trackNo;
         public string? trackPhonemizerId;
         public Func<Phonemizer?>? resolveTrackPhonemizer;
+        /// <summary>Id of the phonemizer run before the track's own, when the track has two stages.</summary>
+        public string? trackPrePhonemizerId;
+        public Func<Phonemizer?>? resolveTrackPrePhonemizer;
         public string?[] notePhonemizerOverrides;
         public Func<string, Phonemizer?>? resolveOverridePhonemizer;
         public TimeAxis timeAxis;
@@ -71,6 +74,17 @@ namespace OpenUtau.Api {
                 }
                 notePhonemizerIndices[i] = pIndex;
             }
+            // The first stage is only worth running when it differs from the second one; the same
+            // phonemizer twice would just read its own output back.
+            var prePhonemizer = request.resolveTrackPrePhonemizer?.Invoke();
+            if (prePhonemizer != null && string.Equals(prePhonemizer.Id, trackPhonemizer.Id, StringComparison.Ordinal)) {
+                prePhonemizer = null;
+            }
+            if (prePhonemizer != null) {
+                // Appended after the per-note indices are worked out so it can never be mistaken for
+                // a note's override phonemizer. It only takes part in SetSinger / SetUp / CleanUp.
+                phonemizerList.Add(prePhonemizer);
+            }
             var phonemizers = phonemizerList.ToArray();
             // The pass competes with these CPU models for cores, and the phonemes produced
             // here invalidate it anyway.
@@ -84,6 +98,7 @@ namespace OpenUtau.Api {
             if (setupTrack != null) {
                 // The track's phonemizer is the one phonemizing it.
                 setupTrack.Phonemizer = trackPhonemizer;
+                setupTrack.PrePhonemizer = prePhonemizer;
             }
             try {
                 foreach (var p in phonemizers) {
@@ -140,13 +155,26 @@ namespace OpenUtau.Api {
                         notes[i][notes[i].Length - 1].duration += endPushback;
                     }
                     try {
-                        phonemizerResult = phonemizer.Process(
-                            notes[i],
-                            prev,
-                            next,
-                            prevIsNeighbour ? prev : null,
-                            nextIsNeighbour ? next : null,
-                            (prevIsNeighbour ? prevs : null) ?? new Phonemizer.Note[0]);
+                        Phonemizer.Note? prevNeighbour = prevIsNeighbour ? prev : null;
+                        Phonemizer.Note? nextNeighbour = nextIsNeighbour ? next : null;
+                        Phonemizer.Note[] prevNeighbourNotes = (prevIsNeighbour ? prevs : null) ?? new Phonemizer.Note[0];
+                        phonemizerResult = prePhonemizer != null && phonemizer == trackPhonemizer
+                            ? PrePhonemizerChain.Process(
+                                prePhonemizer,
+                                phonemizer,
+                                notes[i],
+                                prev,
+                                next,
+                                prevNeighbour,
+                                nextNeighbour,
+                                prevNeighbourNotes)
+                            : phonemizer.Process(
+                                notes[i],
+                                prev,
+                                next,
+                                prevNeighbour,
+                                nextNeighbour,
+                                prevNeighbourNotes);
                     } catch (Exception e) {
                         Log.Error(e, $"phonemizer error {notes[i][0].lyric}");
                         phonemizerResult = new Phonemizer.Result() {

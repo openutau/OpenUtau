@@ -179,6 +179,22 @@ namespace OpenUtau.Core {
         }
     }
 
+    /// <summary>
+    /// Chooses the phonemizer run before the track's own one, or clears it with null.
+    /// </summary>
+    public class TrackChangePrePhonemizerCommand : TrackCommand {
+        readonly string? newPrePhonemizerId;
+        public TrackChangePrePhonemizerCommand(Guid trackId, string? prePhonemizerId) {
+            TrackId = trackId;
+            newPrePhonemizerId = prePhonemizerId;
+        }
+        public override string ToString() => "Change pre phonemizer";
+        public override ProjectDoc Reduce(ProjectDoc doc) {
+            return ProjectDocReducers.UpdateTrack(doc, TrackId,
+                t => t.PrePhonemizerName == newPrePhonemizerId ? t : t with { PrePhonemizerName = newPrePhonemizerId });
+        }
+    }
+
     public class TrackChangeRenderSettingCommand : TrackCommand {
         public RenderSettingsDoc NewSettings { get; }
         public TrackChangeRenderSettingCommand(UProject project, UTrack track, URenderSettings newSettings) {
