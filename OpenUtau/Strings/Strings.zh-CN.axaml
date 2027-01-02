@@ -81,6 +81,7 @@
   <system:String x:Key="context.part.nopitchdetected">未从源音频片段检测到音高。</system:String>
   <system:String x:Key="context.part.nopitchregion">源音频片段与目标音符片段之间没有重叠区域。</system:String>
   <system:String x:Key="context.part.nopitchsource">没有可用的音频片段</system:String>
+  <system:String x:Key="context.part.removingaccompaniment">正在去除伴奏</system:String>
   <system:String x:Key="context.part.rename">重命名片段</system:String>
   <system:String x:Key="context.part.replaceaudio">替换音频</system:String>
   <system:String x:Key="context.part.split">在播放头处拆分部分</system:String>
@@ -238,6 +239,9 @@ OpenUtau 是一个开源项目, 旨在为 UTAU 用户社区提供现代的用户
   <system:String x:Key="dialogs.transcribe.midialgorithm">算法</system:String>
   <system:String x:Key="dialogs.transcribe.rmvpe">使用 RMVPE 提取音高</system:String>
   <system:String x:Key="dialogs.transcribe.rmvpe.notfound">未安装RMVPE。请从扩展包管理器中安装。</system:String>
+  <system:String x:Key="dialogs.transcribe.separator">先去除伴奏再识别</system:String>
+  <system:String x:Key="dialogs.transcribe.separator.hint">先运行 {0}，只用人声部分识别。</system:String>
+  <system:String x:Key="dialogs.transcribe.separator.notfound">未安装人声分离工具。可从包管理器安装后再使用此选项。</system:String>
   <system:String x:Key="dialogs.transcribe.some.notfound">未安装SOME。</system:String>
   <system:String x:Key="dialogs.unsupportedfile.caption">不支持的文件格式</system:String>
   <system:String x:Key="dialogs.unsupportedfile.message">不支持的文件格式： </system:String>
@@ -283,6 +287,7 @@ OpenUtau 是一个开源项目, 旨在为 UTAU 用户社区提供现代的用户
   <system:String x:Key="errors.failed.synth.cutoffbeforeoffset">Oto错误: 结束点在开始点之前</system:String>
   <system:String x:Key="errors.failed.synth.cutoffexceedduration">Oto错误: 结束点超出音频时长</system:String>
   <system:String x:Key="errors.failed.transcribe.rmvpe">加载 RMVPE ONNX 模型时出错。请从包管理器安装，或将 rmvpe.onnx 放置在 {0}</system:String>
+  <system:String x:Key="errors.failed.transcribe.separator">运行人声分离工具时出错。请确认其扩展包已安装，且所需的 Python 或可执行程序可用。</system:String>
   <system:String x:Key="errors.failed.transcribe.some">加载SOME时发生错误。请从{0}下载SOME</system:String>
   <system:String x:Key="errors.install.cpp">请安装最新的 Visual C++ 运行环境。 https://learn.microsoft.com/en-US/cpp/windows/latest-supported-vc-redist?view=msvc-170</system:String>
   <system:String x:Key="errors.lyrics.regex">正则表达式包含不支持的字符</system:String>
