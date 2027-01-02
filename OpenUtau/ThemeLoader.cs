@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -27,11 +27,13 @@ public static class OudepLoaderRegistry {
     public static void EnsureRegistered() {
         Register("ThemeLoader", () => new ThemeLoader());
         Register(Core.Js.JsPhonemizerFactory.LoaderName, () => new CoreLoader());
+        Register(Core.Plugins.PluginDllLoader.EntrypointLoaderName, () => new PackagedPluginLoader());
     }
 
     public static async Task LoadAllAsync() {
         OudepLoaderRegistry.EnsureRegistered();
         CustomTheme.ClearPackageThemes();
+        DocManager.Inst.DllPlugins.ClearPackages();
         var entrypoints = await PackageManager.Inst.GetInstalledEntrypointsAsync();
         foreach (var ep in entrypoints) {
             var loader = OudepLoaderRegistry.Create(ep.Entrypoint.loader);
@@ -45,6 +47,19 @@ public static class OudepLoaderRegistry {
                 Log.Error(e, "Loader '{loader}' failed for entrypoint '{path}' in package {id}", ep.Entrypoint.loader, ep.Entrypoint.path, ep.Package.id);
             }
         }
+    }
+}
+
+/// <summary>
+/// For a package that ships a managed assembly, the way one would be dropped into the plugin
+/// folder. The manifest says where it is; the assembly itself says what it adds. The path guard
+/// and the registration both belong to <see cref="Core.Plugins.PluginDllLoader"/>, which owns
+/// plugin assemblies from either place.
+/// </summary>
+public class PackagedPluginLoader : IOudepLoader {
+    public void Load(string packagePath, OudepMetadata metadata, OudepEntrypoint entrypoint) {
+        var file = Core.Plugins.PluginDllLoader.Resolve(packagePath, entrypoint.path);
+        DocManager.Inst.DllPlugins.Load(file, metadata.id);
     }
 }
 
