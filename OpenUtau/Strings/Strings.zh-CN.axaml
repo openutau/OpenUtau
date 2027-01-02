@@ -1,4 +1,4 @@
-<!--UI strings. Entries commented out are untranslated and fall back to en-US.-->
+﻿<!--UI strings. Entries commented out are untranslated and fall back to en-US.-->
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:system="clr-namespace:System;assembly=mscorlib"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
@@ -187,6 +187,14 @@ CLAP: C:\Program Files\Common Files\CLAP
   <system:String x:Key="debug.packages.openlocation">打开插件包目录</system:String>
   <system:String x:Key="debug.reverselogorder">反序</system:String>
 
+  <system:String x:Key="dialogs.backupdata.done">已写入 {0} 个文件（{1} MB）：
+{2}
+
+其中包含歌手、重采样器、wavtool、词典、模板、主题、首选项和音符预设；缓存、日志以及 Dependencies 里的预置运行时不包含在内。</system:String>
+  <system:String x:Key="dialogs.restoredata.confirm">要用备份覆盖当前数据文件夹吗？
+
+备份里有的文件会被覆盖，备份里没有的文件会保留。还原后需要重启 OpenUtau，歌手、重采样器和设置才会生效。</system:String>
+  <system:String x:Key="dialogs.restoredata.done">已还原 {0} 个文件，重启 OpenUtau 后生效。</system:String>
   <system:String x:Key="dialogs.about.caption">关于 OpenUTAU</system:String>
   <system:String x:Key="dialogs.about.message">
 OpenUtau 是一个开源项目, 旨在为 UTAU 用户社区提供现代的用户体验和智能的拆音支持。 请到 Github 访问我们。</system:String>
@@ -492,6 +500,8 @@ OpenUtau 是一个开源项目, 旨在为 UTAU 用户社区提供现代的用户
   <system:String x:Key="menu.file.open">打开...</system:String>
   <system:String x:Key="menu.file.openas">打开为</system:String>
   <system:String x:Key="menu.file.openexportlocation">打开导出位置</system:String>
+  <system:String x:Key="menu.file.backupdata">备份数据文件夹…</system:String>
+  <system:String x:Key="menu.file.restoredata">还原数据文件夹…</system:String>
   <system:String x:Key="menu.file.openprojectlocation">打开工程位置</system:String>
   <system:String x:Key="menu.file.openrecent">最近打开...</system:String>
   <system:String x:Key="menu.file.save">保存</system:String>
