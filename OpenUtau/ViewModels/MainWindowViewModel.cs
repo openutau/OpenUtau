@@ -470,9 +470,39 @@ namespace OpenUtau.App.ViewModels {
         /// Remap a tick position from the old time axis to the new time axis without changing its absolute position (in ms).
         /// Note that this can only be used on positions, not durations.
         /// </summary>
-        private int RemapTickPos(int tickPos, TimeAxis oldTimeAxis, TimeAxis newTimeAxis){
+        public static int RemapTickPos(int tickPos, TimeAxis oldTimeAxis, TimeAxis newTimeAxis){
             double msPos = oldTimeAxis.TickPosToMsPos(tickPos);
             return newTimeAxis.MsPosToTickPos(msPos);
+        }
+
+        /// <summary>
+        /// Remap part-relative expression curve sample positions (in ticks) from the old time axis to the new
+        /// time axis, so that each sample keeps its absolute position in ms. Sample Y values are unaffected.
+        /// </summary>
+        public static int[] RemapCurveXs(IReadOnlyList<int> xs, int partOldStartTick, int partNewStartTick,
+                TimeAxis oldTimeAxis, TimeAxis newTimeAxis) {
+            var result = new int[xs.Count];
+            for (int i = 0; i < xs.Count; i++) {
+                result[i] = RemapTickPos(xs[i] + partOldStartTick, oldTimeAxis, newTimeAxis) - partNewStartTick;
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// Remap a masked (step) expression curve from the old time axis to the new time axis, so that each
+        /// sample keeps its absolute position in ms. Remapped sample positions are snapped back onto the
+        /// curve's fixed sample grid and contiguous runs are re-joined, preserving the run representation.
+        /// </summary>
+        public static Core.Doc.MaskedCurveDoc RemapMaskedCurve(Core.Doc.MaskedCurveDoc curve,
+                int partOldStartTick, int partNewStartTick, TimeAxis oldTimeAxis, TimeAxis newTimeAxis) {
+            var values = curve.Runs
+                .SelectMany(run => run.Ys.Select((y, i) => (x: run.X + i * Core.Doc.CurveDoc.Interval, y: (float)y)))
+                .Select(v => (x: RemapTickPos(v.x + partOldStartTick, oldTimeAxis, newTimeAxis) - partNewStartTick, y: v.y))
+                .OrderBy(v => v.x)
+                .ToList();
+            // Passing existing: null rebuilds the curve from the remapped samples only; WithValues snaps
+            // every sample onto the grid and re-splits contiguous runs for us.
+            return Core.Doc.MaskedCurveDoc.WithValues(curve.Abbr, null, values);
         }
 
         /// <summary>
@@ -504,7 +534,28 @@ namespace OpenUtau.App.ViewModels {
                         if (deltaDur != 0) {
                             noteCommands.Add(new ResizeNoteCommand(voicePart.Id, note.Id, deltaDur));
                         }
-                        //TODO: expression curve remapping, phoneme timing remapping
+                        // Phoneme timing overrides (offset/preutter/overlap/attack/release) are stored in
+                        // milliseconds and are therefore already tempo-independent - nothing to remap.
+                    }
+                    // Remap expression curve sample positions so that curve samples stay aligned with
+                    // the notes in absolute time (ms). Free curves accept arbitrary int X, so no grid
+                    // snapping is needed here.
+                    foreach (var curve in voicePart.Curves) {
+                        var newXs = RemapCurveXs(curve.Xs, partOldStartTick, partNewStartTick, oldTimeAxis, newTimeAxis);
+                        if (!newXs.SequenceEqual(curve.Xs)) {
+                            noteCommands.Add(new MergedSetCurveCommand(voicePart.Id, curve.Abbr, newXs, curve.Ys.ToArray()));
+                        }
+                    }
+                    // Masked (step) curves are stored on a fixed sample grid; the remapped samples are
+                    // re-snapped and re-joined onto that grid by RemapMaskedCurve.
+                    foreach (var masked in voicePart.MaskedCurves) {
+                        var remapped = RemapMaskedCurve(masked, partOldStartTick, partNewStartTick, oldTimeAxis, newTimeAxis);
+                        // MaskedRunDoc has no value equality for its ImmutableArray Ys, so compare structurally.
+                        bool runsChanged = remapped.Runs.Length != masked.Runs.Length || remapped.Runs
+                            .Where((run, i) => run.X != masked.Runs[i].X || !run.Ys.SequenceEqual(masked.Runs[i].Ys)).Any();
+                        if (runsChanged) {
+                            noteCommands.Add(new ReplaceMaskedCurveCommand(voicePart.Id, masked.Abbr, remapped));
+                        }
                     }
                     foreach (var command in noteCommands) {
                         DocManager.Inst.ExecuteCmd(command);
