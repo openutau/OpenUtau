@@ -12,8 +12,6 @@ using ReactiveUI.Primitives;
 
 namespace OpenUtau.App.Controls {
     public partial class SingerFlyout : UserControl {
-        const double TileWidth = 180;
-        const double TileHeight = 40;
         const int MinRows = 3;
         const double WheelStep = 60;
         // Flyout presenter padding and border plus the search box, the type filter row and the footer rows,
@@ -27,11 +25,14 @@ namespace OpenUtau.App.Controls {
         const double MinHoverSpeed = 150;
         const double MaxHoverSpeed = 1200;
 
+        private double TileWidth { get; } = 180;
+        private double TileHeight { get; set; } = 40;
         private int maxRows = int.MaxValue;
         private int maxColumns = int.MaxValue;
         private int rows = 1;
         private IDisposable? tilesSubscription;
         private IDisposable? sizeSubscription;
+        private IDisposable? hideIconsSubscription;
         private readonly DispatcherTimer hoverTimer;
         private readonly Stopwatch hoverClock = new Stopwatch();
         private Control? hoveredGrabber;
@@ -50,12 +51,19 @@ namespace OpenUtau.App.Controls {
             tilesSubscription = null;
             sizeSubscription?.Dispose();
             sizeSubscription = null;
+            hideIconsSubscription?.Dispose();
+            hideIconsSubscription = null;
             if (DataContext is SingerFlyoutViewModel viewModel) {
                 // Sized for the singers the filter leaves, so searching doesn't resize the flyout.
                 sizeSubscription = viewModel.WhenAnyValue(x => x.GridTileCount)
                     .Subscribe(_ => UpdateSize());
                 tilesSubscription = viewModel.WhenAnyValue(x => x.Tiles)
                     .Subscribe(_ => UpdateTiles());
+                hideIconsSubscription = viewModel.WhenAnyValue(x => x.HideIcons)
+                    .Subscribe(v => {
+                        TileHeight = v ? 26 : 40;
+                        UpdateTiles();
+                    });
             }
         }
 
@@ -105,10 +113,7 @@ namespace OpenUtau.App.Controls {
         void UpdateSize() {
             int count = (DataContext as SingerFlyoutViewModel)?.GridTileCount ?? 0;
             rows = Math.Clamp(count, 1, Math.Max(1, maxRows));
-            int columns = Math.Max(1, (count + rows - 1) / rows);
-            TileScroller.Height = rows * TileHeight;
-            // At least wide enough for the tiles; the filter row widens the flyout beyond that when it is wider.
-            TileScroller.MinWidth = Math.Min(columns, maxColumns) * TileWidth;
+            TileScroller.MaxHeight = maxRows * TileHeight;
             // The flyout presenter measures its content with unlimited width, so without a cap
             // the grid grows to fit every column and has nothing left to scroll.
             TileScroller.MaxWidth = maxColumns * TileWidth;

@@ -354,6 +354,8 @@ namespace OpenUtau.Core.Util {
             public bool? PreferPortAudio = false;
             public double UiScale = 1.0;
 
+            public bool SingerFlyoutHideIcons = false;
+
             public void MigrateRealTimePitchMode() {
                 if (RealTimePitchGeneration && RealTimePitchMode == (int)LivePitchMode.Off) {
                     RealTimePitchMode = (int)LivePitchMode.Normal;

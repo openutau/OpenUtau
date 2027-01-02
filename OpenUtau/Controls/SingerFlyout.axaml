@@ -35,6 +35,9 @@
       <Style Selector="^.missing Panel.avatar, ^.missing TextBlock">
         <Setter Property="Opacity" Value="0.5"/>
       </Style>
+      <Style Selector="^.no-icon">
+        <Setter Property="Height" Value="26"/>
+      </Style>
     </Style>
     <!-- Favorite badge: theme-background disc with an amber star. -->
     <Style Selector="Border.favStar">
@@ -57,6 +60,16 @@
       </Style>
       <Style Selector="^.on > Path">
         <Setter Property="Data" Value="{StaticResource StarFilledGeometry}"/>
+      </Style>
+      <Style Selector="^.no-icon">
+        <Setter Property="Margin" Value="0"/>
+        <Setter Property="HorizontalAlignment" Value="Center"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+      </Style>
+      <Style Selector="^.no-icon:not(.on)">
+        <Setter Property="Opacity" Value="0.5"/>
       </Style>
     </Style>
     <!-- After the badge's own style so it wins: the outline star shows while hovering its tile. -->
@@ -162,39 +175,48 @@
   <DockPanel>
     <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" Margin="0,4,0,0" Padding="0,4,0,0"
             BorderBrush="{DynamicResource NeutralAccentBrushSemi}">
-      <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
-        <!-- mdi-plus -->
-        <Button Classes="footer" ToolTip.Tip="{DynamicResource tracks.installsinger}" Command="{Binding InstallSinger}">
-          <Viewbox><Canvas>
-            <Path Data="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z"/>
-          </Canvas></Viewbox>
-        </Button>
-        <!-- mdi-folder-outline -->
-        <Button Classes="footer" ToolTip.Tip="{DynamicResource tracks.opensingers}" Command="{Binding OpenSingersFolder}">
-          <Viewbox><Canvas>
-            <Path Data="M20,18H4V8H20M20,6H12L10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6Z"/>
-          </Canvas></Viewbox>
-        </Button>
-        <!-- mdi-folder-plus-outline -->
-        <Button Classes="footer" ToolTip.Tip="{DynamicResource tracks.openaddsingers}" Command="{Binding OpenAdditionalSingersFolder}"
-                IsVisible="{Binding HasAdditionalSingersFolder}">
-          <Viewbox><Canvas>
-            <Path Data="M12,12H14V10H16V12H18V14H16V16H14V14H12V12M22,8V18C22,19.11 21.11,20 20,20H4C2.89,20 2,19.11 2,18V6C2,4.89 2.89,4 4,4H10L12,6H20C21.11,6 22,6.89 22,8M20,8H4V18H20V8Z"/>
-          </Canvas></Viewbox>
-        </Button>
-        <Button Classes="footer" ToolTip.Tip="{DynamicResource tracks.clearsinger}" Command="{Binding ClearSinger}"
-                IsVisible="{Binding CanClearSinger}">
-          <Viewbox><Canvas>
-            <Path Data="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/>
-          </Canvas></Viewbox>
-        </Button>
-        <!-- mdi-refresh -->
-        <Button Classes="footer" ToolTip.Tip="{DynamicResource singers.refresh}" Command="{Binding RefreshSingers}">
-          <Viewbox><Canvas>
-            <Path Data="M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z"/>
-          </Canvas></Viewbox>
-        </Button>
-      </StackPanel>
+      <Grid ColumnDefinitions="auto,*,auto">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+          <!-- mdi-plus -->
+          <Button Classes="footer" ToolTip.Tip="{DynamicResource tracks.installsinger}" Command="{Binding InstallSinger}">
+            <Viewbox><Canvas>
+              <Path Data="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z"/>
+            </Canvas></Viewbox>
+          </Button>
+          <!-- mdi-folder-outline -->
+          <Button Classes="footer" ToolTip.Tip="{DynamicResource tracks.opensingers}" Command="{Binding OpenSingersFolder}">
+            <Viewbox><Canvas>
+              <Path Data="M20,18H4V8H20M20,6H12L10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6Z"/>
+            </Canvas></Viewbox>
+          </Button>
+          <!-- mdi-folder-plus-outline -->
+          <Button Classes="footer" ToolTip.Tip="{DynamicResource tracks.openaddsingers}" Command="{Binding OpenAdditionalSingersFolder}"
+                  IsVisible="{Binding HasAdditionalSingersFolder}">
+            <Viewbox><Canvas>
+              <Path Data="M12,12H14V10H16V12H18V14H16V16H14V14H12V12M22,8V18C22,19.11 21.11,20 20,20H4C2.89,20 2,19.11 2,18V6C2,4.89 2.89,4 4,4H10L12,6H20C21.11,6 22,6.89 22,8M20,8H4V18H20V8Z"/>
+            </Canvas></Viewbox>
+          </Button>
+          <Button Classes="footer" ToolTip.Tip="{DynamicResource tracks.clearsinger}" Command="{Binding ClearSinger}"
+                  IsVisible="{Binding CanClearSinger}">
+            <Viewbox><Canvas>
+              <Path Data="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/>
+            </Canvas></Viewbox>
+          </Button>
+          <!-- mdi-refresh -->
+          <Button Classes="footer" ToolTip.Tip="{DynamicResource singers.refresh}" Command="{Binding RefreshSingers}">
+            <Viewbox><Canvas>
+              <Path Data="M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z"/>
+            </Canvas></Viewbox>
+          </Button>
+        </StackPanel>
+        <ToggleButton Grid.Column="1" Classes="toolbar" Padding="0" ToolTip.Tip="{DynamicResource tracks.hidesingericons}" 
+                      IsChecked="{Binding HideIcons}" HorizontalAlignment="Right" Height="20" Width="20">
+            <Path Fill="{Binding $parent[Window].Foreground}" Height="20" Width="20"
+                  Data="M6.78,2.72C4.58,2.72 2.8,4.52 2.8,6.71V13.27C2.8,13.9 2.95,14.48 3.2,15.01L4.41,13.8C4.38,13.64 4.36,13.47 4.36,13.28V6.72C4.36,5.35 5.43,4.28 6.78,4.28H13.21C13.41,4.28 13.61,4.3 13.8,4.35L15,3.15C14.46,2.88 13.85,2.72 13.22,2.72ZM16,2.9A1.03,1.03 0
+                        0015.27,3.21L3.32,15.24A1.03,1.03 0 003.32,16.7A1.03,1.03 0 004.78,16.69L16.74,4.67A1.03,1.03 0 0016.73,3.21A1.03,1.03 0 0016,2.91ZM10,4.56C8.76,4.56 7.74,5.59 7.74,6.85C7.74,7.82 8.35,8.66 9.2,8.99L9.61,8.58L10.06,8.11L11.25,6.93L11.71,6.46L12.12,6.05C11.8,5.19 10.97,4.56 10,4.56ZM16.81,5.01L15.6,6.23C15.63,6.38
+                        15.65,6.56 15.65,6.72V13.28C15.65,14.37 14.97,15.27 14.01,15.6C13.94,14.23 13.55,12.98 12.91,12.03C12.48,11.39 11.93,10.87 11.29,10.57L10.91,10.96L10.51,11.36L7.14,14.76L6.55,15.35L6.22,15.68L6.01,15.89L5.03,16.88C5.56,17.14 6.16,17.29 6.79,17.29H13.21C15.41,17.29 17.19,15.49 17.19,13.3V6.72C17.19,6.11 17.05,5.52 16.8,5Z"/>
+        </ToggleButton>
+      </Grid>
     </Border>
     <TextBox Name="SearchBox" DockPanel.Dock="Top" Height="24" Padding="4,3" Margin="0,0,0,4"
              Text="{Binding SearchText}" PlaceholderText="{DynamicResource tracks.searchsinger}"
@@ -234,15 +256,19 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:SingerTileViewModel">
                   <Border Classes="singerTile" Classes.current="{Binding IsCurrent}" Classes.missing="{Binding IsMissing}"
+                          Classes.no-icon="{Binding $parent[ItemsControl].DataContext.HideIcons}"
                           ToolTip.Tip="{Binding ToolTipText}"
                           PointerPressed="TilePressed" PointerReleased="TileReleased"
                           ContextRequested="TileContextRequested">
                     <DockPanel>
-                      <Panel Classes="avatar" DockPanel.Dock="Left" Width="32" Height="32"
-                             Background="{DynamicResource NeutralAccentBrushSemi2}">
-                        <Image Source="{Binding Avatar}" Stretch="UniformToFill"
-                               RenderOptions.BitmapInterpolationMode="HighQuality"/>
-                        <Border Classes="favStar" Classes.on="{Binding IsFavourite}" IsVisible="{Binding !IsMissing}"
+                      <Panel Classes="avatar" DockPanel.Dock="Left">
+                        <Border Width="32" Height="32" Background="{DynamicResource NeutralAccentBrushSemi2}"
+                            IsVisible="{Binding !$parent[ItemsControl].DataContext.HideIcons}">
+                          <Image Source="{Binding Avatar}" Stretch="UniformToFill"
+                                RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                        </Border>
+                        <Border Classes="favStar" Classes.on="{Binding IsFavourite}" 
+                                Classes.no-icon="{Binding $parent[ItemsControl].DataContext.HideIcons}" IsVisible="{Binding !IsMissing}"
                                 ToolTip.Tip="{DynamicResource tracks.favorite}" PointerPressed="FavStarPressed">
                           <Path/>
                         </Border>
