@@ -49,6 +49,7 @@ namespace OpenUtau.App.Views {
         private WindowNotificationManager notificationManager;
 
         private PartEditState? partEditState;
+        private IPointer? partEditPointer;
 
         // Time range selection state
         private bool isSelectingRange;
@@ -1546,6 +1547,7 @@ namespace OpenUtau.App.Views {
                 Cursor = ViewConstants.cursorHand;
             }
             if (partEditState != null) {
+                partEditPointer = point.Pointer;
                 partEditState.Begin(point.Pointer, point.Position);
                 partEditState.Update(point.Pointer, point.Position);
             }
@@ -1555,7 +1557,9 @@ namespace OpenUtau.App.Views {
             var control = (Control)sender;
             var point = args.GetCurrentPoint(control);
             if (partEditState != null) {
-                partEditState.Update(point.Pointer, point.Position);
+                if (point.Pointer == partEditPointer) {
+                    partEditState.Update(point.Pointer, point.Position);
+                }
                 return;
             }
             var sourceControl = args.Source as Control;
@@ -1597,14 +1601,31 @@ namespace OpenUtau.App.Views {
         }
 
         public void PartsCanvasPointerReleased(object sender, PointerReleasedEventArgs args) {
-            if (partEditState?.MouseButton != args.InitialPressMouseButton) {
+            if (partEditState?.MouseButton == args.InitialPressMouseButton) {
+                EndPartEdit(args.Pointer);
+            }
+        }
+
+        public void PartsCanvasPointerCaptureLost(object sender, PointerCaptureLostEventArgs args) {
+            if (args.Source == sender) {
+                EndPartEdit(args.Pointer);
+            }
+        }
+
+        private void EndPartEdit(IPointer pointer) {
+            if (partEditState == null || pointer != partEditPointer) {
                 return;
             }
-            var control = (Control)sender;
-            var point = args.GetCurrentPoint(control);
-            partEditState.End(point.Pointer, point.Position);
+            // Releasing capture can synchronously raise PointerCaptureLost. Finish only once,
+            // and leave capture alone if another control has taken it.
+            var edit = partEditState;
             partEditState = null;
+            partEditPointer = null;
             Cursor = null;
+            if (pointer.Captured == edit.control) {
+                pointer.Capture(null);
+            }
+            edit.End();
         }
 
         public async void PartsCanvasDoubleTapped(object sender, TappedEventArgs args) {
@@ -1620,6 +1641,11 @@ namespace OpenUtau.App.Views {
             if (hitPartControl?.IsVoicePart == true) {
                 if (!DocManager.Inst.ProjectDoc.TryGetVoicePart(hitPartControl.PartId, out _)) {
                     return;
+                }
+                // The second press starts a drag, but the piano roll may receive its release.
+                // Finish the gesture before opening the editor or yielding to the UI thread.
+                if (partEditPointer != null) {
+                    EndPartEdit(partEditPointer);
                 }
                 if (pianoRoll == null) {
                     LoadingWindow.BeginLoading(this);

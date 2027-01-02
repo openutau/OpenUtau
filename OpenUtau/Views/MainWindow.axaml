@@ -417,6 +417,7 @@
                         PointerMoved="PartsCanvasPointerMoved"
                         PointerExited="PartsCanvasPointerExited"
                         PointerReleased="PartsCanvasPointerReleased"
+                        PointerCaptureLost="PartsCanvasPointerCaptureLost"
                         DoubleTapped="PartsCanvasDoubleTapped"
                         PointerWheelChanged="MainPagePointerWheelChanged">
             <Rectangle Name="PlayPosHighlight"

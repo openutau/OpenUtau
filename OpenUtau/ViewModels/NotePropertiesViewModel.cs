@@ -114,7 +114,7 @@ namespace OpenUtau.App.ViewModels {
 
             SubscribeExtensions.Subscribe(this.WhenAnyValue(vm => vm.ApplyPortamentoPreset)
                     .OfType<NotePresets.PortamentoPreset>(), portamentoPreset => {
-                        if (portamentoPreset != null) {
+                        if (portamentoPreset != null && IsNoteSelected) {
                             DocManager.Inst.StartUndoGroup("command.pitch.editpoint");
                             PanelControlPressed = true;
                             SetNoteParams("PortamentoPreset", portamentoPreset);
@@ -125,7 +125,7 @@ namespace OpenUtau.App.ViewModels {
                     });
             SubscribeExtensions.Subscribe(this.WhenAnyValue(vm => vm.ApplyVibratoPreset)
                     .OfType<NotePresets.VibratoPreset>(), vibratoPreset => {
-                        if (vibratoPreset != null) {
+                        if (vibratoPreset != null && IsNoteSelected) {
                             DocManager.Inst.StartUndoGroup("command.vibrato.edit");
                             PanelControlPressed = true;
                             SetNoteParams("VibratoLength", Math.Max(0, Math.Min(100, vibratoPreset.VibratoLength)));

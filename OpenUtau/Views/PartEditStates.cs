@@ -27,8 +27,7 @@ namespace OpenUtau.App.Views {
             startPoint = point;
             DocManager.Inst.StartUndoGroup(commandNameKey);
         }
-        public virtual void End(IPointer pointer, Point point) {
-            pointer.Capture(null);
+        public virtual void End() {
             DocManager.Inst.EndUndoGroup();
         }
         public virtual void Update(IPointer pointer, Point point) { }
@@ -55,8 +54,7 @@ namespace OpenUtau.App.Views {
             startTick = tracksVm.PointToTick(point);
             startTrack = tracksVm.PointToTrackNo(point);
         }
-        public override void End(IPointer pointer, Point point) {
-            pointer.Capture(null);
+        public override void End() {
             selectionBox.IsVisible = false;
             var tracksVm = vm.TracksViewModel;
             tracksVm.CommitTempSelectParts();
@@ -317,9 +315,7 @@ namespace OpenUtau.App.Views {
             startPoint = point;
             startTickOffset = notesVm.TickOffset;
         }
-        public override void End(IPointer pointer, Point point) {
-            pointer.Capture(null);
-        }
+        public override void End() { }
         public override void Update(IPointer pointer, Point point) {
             double deltaTicks = (point.X - startPoint.X) / vm.TracksViewModel.TickWidth;
             notesVm.TickOffset = notesVm.ClampTickOffset(startTickOffset + deltaTicks);
@@ -333,9 +329,7 @@ namespace OpenUtau.App.Views {
             pointer.Capture(control);
             startPoint = point;
         }
-        public override void End(IPointer pointer, Point point) {
-            pointer.Capture(null);
-        }
+        public override void End() { }
         public override void Update(IPointer pointer, Point point) {
             var tracksVm = vm.TracksViewModel;
             double deltaX = (point.X - startPoint.X) / tracksVm.TickWidth;
